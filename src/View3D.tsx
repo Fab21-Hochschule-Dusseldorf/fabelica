@@ -521,7 +521,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       return out;
     };
     // (`inst`: the part's path in the run, an array's element's, `bottle[3]`; a body's)
-    type Shown = { inst: string; names: string[]; mesh: THREE.Mesh; scale: number; ready: boolean; /** its look failed: none to wait for */ dead?: boolean; posed: boolean; look?: Look; msl?: MslShape; /** a spring's: the length to width its coil was made for */ coiled?: number; path?: string; /** its look's values, OpenSCAD's -D (`part="rod"`): its file made again with them, to export */ defines?: string[]; /** its look's OpenSCAD text: a library part's, of no path, exported from it */ scad?: string; /** an external file's own colours, by face: the shape's colour not laid over them */ painted?: boolean };
+    type Shown = { inst: string; names: string[]; /** its pose as it stands, read from no run: a workpiece class seen alone */ fixed?: number[]; mesh: THREE.Mesh; scale: number; ready: boolean; /** its look failed: none to wait for */ dead?: boolean; posed: boolean; look?: Look; msl?: MslShape; /** a spring's: the length to width its coil was made for */ coiled?: number; path?: string; /** its look's values, OpenSCAD's -D (`part="rod"`): its file made again with them, to export */ defines?: string[]; /** its look's OpenSCAD text: a library part's, of no path, exported from it */ scad?: string; /** an external file's own colours, by face: the shape's colour not laid over them */ painted?: boolean };
     const stick = (b: { name: string; to: boolean }, k: number): Shown => ({ inst: b.name, names: poseNames(b), mesh: mesh(unit, new THREE.MeshStandardMaterial({ color: COLORS[k % COLORS.length], roughness: 0.6 })), scale: 0, ready: true, posed: false });
     const shown: Shown[] = sticks.map(stick);
     // (MultiBody's own looks: a unit shape of each kind, along x from 0 to 1, across y and z from -0.5 to 0.5,
@@ -711,9 +711,12 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       if (p.error) return;
       // (a part the run has nothing of, an array of none: not there; a frame the run does not have, a
       // frame misnamed in shape3d, its R.T not recorded: said, not a part that never shows)
-      const each = p.each, esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      if (!p.any) return;
-      const miss = each.length ? each.flatMap((e) => frameNames(at(e, p.frame))).find((n) => !has.has(n)) : at(p.inst, p.frame);
+      // (a workpiece class's look, its parts at no frame: in a run the material flow's, at each workpiece; a
+      // class seen alone, a preview's: at its origin, as it stands)
+      const loose = !p.frame && !!preview;
+      const each = loose ? [p.inst] : p.each, esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (!p.any && !loose) return;
+      const miss = loose ? undefined : each.length ? each.flatMap((e) => frameNames(at(e, p.frame))).find((n) => !has.has(n)) : at(p.inst, p.frame);
       if (miss) return failed(p, `the run has no ${miss} (the class's shape3d(parts or frames = ...))`);
       // (an array's elements the run has, `bottle[1].h[1]`, `[2]` …, in order)
       const elements = (base: string) => ((re) => (names ?? []).flatMap((n) => ((m) => (m ? [[+m[1], n] as const] : []))(re.exec(n))).sort((a, b) => a[0] - b[0]).map(([, n]) => n))(new RegExp(`^${esc(base)}\\[(\\d+)\\]$`));
@@ -722,7 +725,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         // (what its look names, as the run has it: a variable of its own, an array's elements, `time` the run's)
         const from = p.refs.map((r) => (r === "time" ? { r, names: [] as string[] } : has.has(at(e, r)) ? { r, names: [at(e, r)] } : { r, names: elements(at(e, r)), array: true }));
         // (the model's own look's part: the component at its frame, `pendulum` of `pendulum.frame_a`, to select)
-        const s: Shown = { inst: e || p.frame.replace(/\.frame_[ab]$/, ""), path: p.path, defines: p.defines, scad: p.scad, names: [...frameNames(at(e, p.frame)), ...from.flatMap((f) => f.names)], mesh: mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial()), scale: 0.001, ready: false, posed: false, look: { dyn, stat: p.stat, from } };
+        const s: Shown = { inst: e || p.frame.replace(/\.frame_[ab]$/, ""), path: p.path, defines: p.defines, scad: p.scad, names: [...(loose ? [] : frameNames(at(e, p.frame))), ...from.flatMap((f) => f.names)], fixed: loose ? [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1] : undefined, mesh: mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial()), scale: 0.001, ready: false, posed: false, look: { dyn, stat: p.stat, from } };
         shown.push(s);
         return s;
       });
@@ -967,7 +970,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         if (now === last && !fresh) return;
         last = now;
         let k = 0;
-        const poses = these.map((s) => s.names.map(() => v[k++] ?? NaN));
+        const poses = these.map((s) => [...(s.fixed ?? []), ...s.names.map(() => v[k++] ?? NaN)]);
         // (a part's look now: what its expressions say with the run's values)
         const looks = these.map((it, i) => it.look && lookOf(it.look, live(it.look.from, poses[i].slice(12), t)));
         // (a frame's origin, a link's frame_b's: the first three values and, for a stick of a link, its
