@@ -9799,3 +9799,32 @@ fn a_mobile_robot_carries_workpieces_between_belts() {
     assert!(at_b.len() >= 2 && (at_b[0] - 10.3).abs() < 0.5 && present[t.iter().position(|x| *x >= at_b[0]).unwrap()] > 0.5, "{at_b:?}");
     assert!(*series("Collected").1.last().unwrap() == 2.0);
 }
+
+/// A MultiBody shape inside a part of the model's own class is drawn as its modifiers say, as one the
+/// diagram places is: the run tells the 3D view each one's path, class and the modifiers its look goes by
+/// (`shapeType`, `extra`), its declaration's and those from outside, the outermost first; those the diagram
+/// places itself not (it knows them), nor a station's other parts.
+#[test]
+fn shapes_inside_a_part_tell_what_they_are() {
+    let text = r#"model Hall "A station of a box and a cone, a sphere of the hall's own"
+  model Station
+    Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a;
+    Modelica.Mechanics.MultiBody.Visualizers.FixedShape panel(shapeType = "box", length = 0.2, width = 0.1, height = 0.05);
+    Modelica.Mechanics.MultiBody.Visualizers.FixedShape funnel(shapeType = "cone", extra = 0.4, length = 0.1, width = 0.1, height = 0.1);
+    Modelica.Blocks.Sources.Constant k(k = 1);
+  equation
+    connect(frame_a, panel.frame_a);
+    connect(frame_a, funnel.frame_a);
+  end Station;
+  inner Modelica.Mechanics.MultiBody.World world;
+  Station st(funnel(extra = 0.3));
+  Modelica.Mechanics.MultiBody.Visualizers.FixedShape own(shapeType = "sphere");
+equation
+  connect(world.frame_b, st.frame_a);
+  connect(world.frame_b, own.frame_a);
+end Hall;"#;
+    let got = MoLib::for_dir(None, &[]).msl_shapes(text, "Hall");
+    assert!(got.iter().any(|(p, c, m)| p == "st.panel" && c == "Modelica.Mechanics.MultiBody.Visualizers.FixedShape" && m == r#"shapeType = "box""#), "{got:?}");
+    assert!(got.iter().any(|(p, _, m)| p == "st.funnel" && m.starts_with(r#"extra = 0.3, shapeType = "cone""#)), "the outermost extra first: {got:?}");
+    assert_eq!(got.len(), 2, "not the diagram's own, nor the station's block: {got:?}");
+}

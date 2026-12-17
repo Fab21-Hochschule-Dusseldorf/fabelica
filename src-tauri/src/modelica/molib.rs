@@ -938,7 +938,8 @@ impl MoLib {
             if v.contains("Parameter") || v.contains("Constant") || comp.outer || comp.condition.is_some() || matches!(t.as_str(), "Real" | "Integer" | "Boolean" | "String") {
                 continue;
             }
-            let Some(ty) = self.resolve(q, &t).filter(|ty| !ty.starts_with("Modelica.")) else { continue };
+            // (an MSL class only as a part asked for, a MultiBody shape; not looked into)
+            let Some(ty) = self.resolve(q, &t).filter(|ty| !ty.starts_with("Modelica.") || is_part(ty)) else { continue };
             let part = is_part(&ty);
             if !part && self.find(&ty).is_none_or(|k| k.components.is_empty() && k.extends.is_empty()) {
                 continue;
@@ -967,6 +968,21 @@ impl MoLib {
                 }
             }
         }
+    }
+
+    /// The MultiBody shapes inside the model's parts (a station's FixedShape, `station.looks.panel`), which the
+    /// 3D view does not find among the diagram's parts: each by its path, its class and the modifiers its
+    /// look goes by (its `shapeType`, `extra`, …: a String is no value of the run), its declaration's and
+    /// those from outside ([`Self::flow_in`]); a shape the diagram places itself not.
+    pub(super) fn msl_shapes(&self, src: &str, scope: &str) -> Vec<(String, String, String)> {
+        const SHAPES: [&str; 12] = ["Modelica.Mechanics.MultiBody.Visualizers.FixedShape", "Modelica.Mechanics.MultiBody.Visualizers.FixedShape2", "Modelica.Mechanics.MultiBody.Parts.BodyShape", "Modelica.Mechanics.MultiBody.Parts.FixedTranslation", "Modelica.Mechanics.MultiBody.Parts.FixedRotation", "Modelica.Mechanics.MultiBody.Parts.Fixed", "Modelica.Mechanics.MultiBody.Parts.BodyBox", "Modelica.Mechanics.MultiBody.Parts.BodyCylinder", "Modelica.Mechanics.MultiBody.Forces.Spring", "Modelica.Mechanics.MultiBody.Forces.SpringDamperParallel", "Modelica.Mechanics.MultiBody.Forces.SpringDamperSeries", "Fabelica.Handling.Fixture"];
+        let (doc, _) = self.with_diagram(src);
+        let mut found = vec![];
+        doc.flow_in(scope, "", 0, &[], &|ty| SHAPES.contains(&ty), &mut found);
+        found.into_iter().filter(|f| f.path.contains('.')).map(|f| {
+            let mods: Vec<String> = f.mods.iter().filter(|(k, _)| matches!(k.as_str(), "shapeType" | "extra" | "innerDiameter" | "numberOfWindings" | "File")).map(|(k, v)| format!("{k} = {v}")).collect();
+            (f.path, f.ty, mods.join(", "))
+        }).collect()
     }
 
     /// What a run of model `src` (its class `scope`) asks of its compile for the parts of a 3D look

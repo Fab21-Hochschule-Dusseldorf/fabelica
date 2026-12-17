@@ -184,6 +184,9 @@ export interface Sim {
    *  their parameters as the compiled model has them (an array's: its first element's), those of
    *  no such value (a String) */
   shapes?: { inst: string; shape: NonNullable<SymbolDef["shape3d"]>; values: [string, MoVal][]; skipped?: string[] }[];
+  /** a Modelica run's MultiBody shapes inside its parts (`station.looks.panel`): path, class, the modifiers
+   *  their looks go by (`shapeType = "box"`), which the diagram's own parts do not tell */
+  msl?: [string, string, string][];
   /** a Modelica run's World's gravity `n` (which way is up) */
   up?: [number, number, number];
 }

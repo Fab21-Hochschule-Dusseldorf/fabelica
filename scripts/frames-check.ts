@@ -147,6 +147,12 @@ assert.deepEqual(mslKind("old.vis", () => ({ cls: `${MB}Visualizers.FixedShape`,
 assert.deepEqual(mslKind("wheel.look.vis", () => ({ cls: "Fabelica.Handling.Fixture", mods: 'File = "modelica://B1/Resources/wheel.stl"' })), { kind: "file", extra: 0, file: "modelica://B1/Resources/wheel.stl" });
 assert.deepEqual(mslKind("wheel.look.vis", () => ({ cls: "Fabelica.Handling.Fixture", mods: "File = name" })), { kind: "box", extra: 0, unknown: "name" });
 assert.deepEqual(mslKind("chute.look.vis", () => ({ cls: "Fabelica.Handling.Fixture", mods: 'File = "chute.stl"' })), { kind: "file", extra: 0, file: "chute.stl" }, "a file beside the diagram");
+// (a shape inside a part of the model's own class, `station.looks.panel.vis`: as the deepest part known says, the
+// run's MultiBody shapes inside its parts; the station `station` itself is no shape, an array's element its own)
+{
+  const nested: Record<string, { cls: string; mods: string }> = { station: { cls: "Hall.Station", mods: "" }, "station.looks.panel": { cls: `${MB}Visualizers.FixedShape`, mods: 'shapeType = "box"' }, "station.looks.funnel": { cls: `${MB}Visualizers.FixedShape`, mods: 'shapeType = "cone", extra = 0.3' }, "station.looks.marks[2]": { cls: `${MB}Visualizers.FixedShape`, mods: 'shapeType = "sphere"' } };
+  assert.deepEqual(["station.looks.panel.vis", "station.looks.funnel.vis", "station.looks.marks[2].vis", "station.looks.other.vis"].map((n) => ((k) => [k.kind, k.extra])(mslKind(n, (i) => nested[i]))), [["box", 0], ["cone", 0.3], ["sphere", 0], ["cylinder", 0]]);
+}
 // a file sized by its length, width and height where extra = 1 (MSL's); a number set by an expression not read; an array's element's part;
 // a BodyCylinder's pipe, its hole innerDiameter of its diameter; a Spring's mass a sphere
 const more: Record<string, { cls: string; mods: string }> = {

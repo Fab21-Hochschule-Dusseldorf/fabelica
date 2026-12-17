@@ -243,6 +243,8 @@ pub struct Started {
     pub shapes: Vec<Shaped>,
     /// its World's gravity `n` (which way is up), where it has a World of its own (not the MSL's in a part)
     pub up: Option<[f64; 3]>,
+    /// its MultiBody shapes inside its parts: path, class, the modifiers their looks go by ([`super::molib::MoLib::msl_shapes`])
+    pub msl: Vec<(String, String, String)>,
 }
 
 pub fn start(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static) -> Result<Started, String> {
@@ -384,7 +386,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     // (the text without the variables for its parts of a 3D look, where it has them: made and compiled
     // instead when the compiler refuses those, the run without its parts' values, said)
     let plain = p.shaped.may_be_refused().then(|| (items.to_vec(), dir.map(|d| d.to_path_buf())));
-    let Prepared { name, src, stubs, used, placed, root, broken, forces, shaped, flows, library, .. } = p;
+    let Prepared { name, src, stubs, used, placed, root, broken, forces, shaped, msl, flows, library, .. } = p;
     // (a preview: from its start, a step of a millisecond; its text as the check's, its compile that one)
     let (t_start, stop, dt) = match experiment3(&src) {
         (t0, ..) if preview => (t0, t0 + 0.001, 0.001),
@@ -1010,7 +1012,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             }
         }
     };
-    Ok(Started { units, id, names, signals, log, forces, shapes, up })
+    Ok(Started { units, id, names, signals, log, forces, shapes, up, msl })
 }
 
 /// A session of `dae` from `states` (a trim's, a snapshot's): those rumoca takes as the model's

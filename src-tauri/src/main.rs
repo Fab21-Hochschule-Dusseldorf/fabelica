@@ -417,6 +417,9 @@ struct Sim {
     /// a Modelica run's parts of a 3D look, their parameters as the compiled model has them
     #[serde(skip_serializing_if = "Vec::is_empty")]
     shapes: Vec<modelica::Shaped>,
+    /// its MultiBody shapes inside its parts: path, class, what their looks go by
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    msl: Vec<(String, String, String)>,
     /// what a Modelica run's start tells explicitly (a recipe left out of a run served to a POL)
     #[serde(skip_serializing_if = "Option::is_none")]
     notice: Option<String>,
@@ -506,8 +509,8 @@ async fn simulate(window: tauri::Window, items: Vec<Item>, dir: Option<String>, 
             vec![]
         };
         match res {
-            Ok(mut run) => Sim { netlist, simulated, sweepable, symbols, log: std::mem::take(&mut run.log), run: Some(run), signals: vec![], units: Default::default(), forces: vec![], shapes: vec![], notice: None, up: None },
-            Err(log) => Sim { netlist, simulated, sweepable, symbols, run: None, log, signals: vec![], units: Default::default(), forces: vec![], shapes: vec![], notice: None, up: None },
+            Ok(mut run) => Sim { netlist, simulated, sweepable, symbols, log: std::mem::take(&mut run.log), run: Some(run), signals: vec![], units: Default::default(), forces: vec![], shapes: vec![], msl: vec![], notice: None, up: None },
+            Err(log) => Sim { netlist, simulated, sweepable, symbols, run: None, log, signals: vec![], units: Default::default(), forces: vec![], shapes: vec![], msl: vec![], notice: None, up: None },
         }
     }).await.map_err(|e| e.to_string())
 }
@@ -667,7 +670,7 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
     if let Some(n) = &notice {
         log.push(format!("note: {n}"));
     }
-    Ok(Sim { netlist: Netlist::default(), simulated: String::new(), run: Some(run), log, sweepable: vec![], symbols: false, signals: st.signals, units: st.units, forces: st.forces, shapes: st.shapes, notice, up: st.up })
+    Ok(Sim { netlist: Netlist::default(), simulated: String::new(), run: Some(run), log, sweepable: vec![], symbols: false, signals: st.signals, units: st.units, forces: st.forces, shapes: st.shapes, msl: st.msl, notice, up: st.up })
 }
 
 /// A Modelica diagram's source text as its items are now, and a text's items (the Text view).

@@ -33,7 +33,7 @@ export function relay3dMenu(p: { id: string; after: number }, run: (id: string) 
 }
 const stateOf = (): View3DState => {
   const s = useS.getState();
-  return { seq: applied, items: s.items, path: s.path, libraries: s.libraries, sel: s.sel, doc: s.doc, moMode: s.moMode, view: s.view, unwritten: s.unwritten, sim: s.sim && ({ run: s.sim.run && { id: s.sim.run.id, vectors: s.sim.run.vectors }, shapes: s.sim.shapes, up: s.sim.up, units: s.sim.units } as S["sim"]) };
+  return { seq: applied, items: s.items, path: s.path, libraries: s.libraries, sel: s.sel, doc: s.doc, moMode: s.moMode, view: s.view, unwritten: s.unwritten, sim: s.sim && ({ run: s.sim.run && { id: s.sim.run.id, vectors: s.sim.run.vectors }, shapes: s.sim.shapes, msl: s.sim.msl, up: s.sim.up, units: s.sim.units } as S["sim"]) };
 };
 
 /** The document's side of its 3D window: whether it is out; sent what it shows as that changes; what

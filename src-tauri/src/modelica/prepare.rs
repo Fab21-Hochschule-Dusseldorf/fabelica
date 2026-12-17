@@ -85,6 +85,8 @@ pub(super) struct Prepared {
     pub(super) forces: Vec<(String, bool)>,
     /// a run's parts of a 3D look: what their parameters are read as (none: no such part)
     pub(super) shaped: ShapeAsks,
+    /// a run's MultiBody shapes inside its parts, what their looks go by ([`MoLib::msl_shapes`])
+    pub(super) msl: Vec<(String, String, String)>,
     /// its material flow's parts (Rapier, beside the model: [`flow_parts`]); none without a source;
     /// bound to the run's inputs where `force` (a run's text) only
     pub(super) flows: Vec<FlowPart>,
@@ -936,6 +938,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
             shaped.world = None;
         }
     }
+    let msl = if force && !library { all.msl_shapes(text0.trim_start_matches('\u{feff}'), &scope0) } else { vec![] };
     decls.extend(shaped.decls.iter().cloned());
     let added = insert(&mut src, &decls, &eqs)?;
     let prefix = if fabelica_lib_in(libs).is_some() { "" } else { FABELICA_LIB };
@@ -943,7 +946,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     // (said after a compile that fails: a loaded library made for another Standard Library is the
     // likely reason for a list of names not found)
     broken.extend(library_misfits(libs));
-    Ok(Prepared { name, src, stubs, used, placed, root, broken, added, library, file, prefix, forces, shaped, flows })
+    Ok(Prepared { name, src, stubs, used, placed, root, broken, added, library, file, prefix, forces, shaped, msl, flows })
 }
 
 /// The Modelica text a run of the diagram compiles and the model's name in it (the command line's

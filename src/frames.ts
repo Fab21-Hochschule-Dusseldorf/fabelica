@@ -246,6 +246,8 @@ const OWN_SHAPE: [RegExp, string, string][] = [
   [/\.Parts\.Fixed$/, "shape", "cylinder"],
 ];
 const KINDS = new Set(["box", "cylinder", "sphere", "cone", "pipe", "beam", "gearwheel", "spring"]);
+/** The classes whose look `mslKind` knows by their modifiers. */
+const SHAPE_OWNERS = /\.(Visualizers\.FixedShape2?|Parts\.(BodyShape|FixedTranslation|FixedRotation|Fixed|BodyBox|BodyCylinder)|Forces\.(Spring|SpringDamperParallel|SpringDamperSeries)|Handling\.Fixture)$/;
 /** A shapeType as drawn: an external file's, one of MSL's (any other: a cylinder); its `extra`, else MSL's default. */
 function ofType(t: string, extra = NaN): Omit<MslShape, "name"> {
   if (/^(modelica|file):\/\//.test(t)) return { kind: "file", extra: extra === 1 ? 1 : 0, file: t };
@@ -258,10 +260,15 @@ function ofType(t: string, extra = NaN): Omit<MslShape, "name"> {
  *  diagram's part it is of says, its `shapeType` and `extra` modifiers or its class's default (a
  *  FixedShape's, a BodyShape's, a FixedTranslation's); as MSL draws it inside its parts (an arrow's
  *  head a cone, a Spring's line a spring, a BodyBox's box); else as its name says (a sphere, a box),
- *  a cylinder. ponytail: one inside a class of the diagram's own, a shapeType set there: by its name. */
+ *  a cylinder. One inside a part of the model's own class, `station.looks.panel.vis`, as the deepest part
+ *  `part` knows says (the run's MultiBody shapes inside its parts, `Sim.msl`). */
 export function mslKind(name: string, part: PartOf = () => undefined): Omit<MslShape, "name"> {
-  // (an array's element's, `tips[2].vis`: the part `tips`)
-  const path = name.split("."), top = part(path[0].replace(/\[.*$/, "")), sub = path.slice(1).join("."), last = path[path.length - 1];
+  // (the part it is of: the diagram's, `tips` of an array's element's `tips[2].vis`, or, where that is none of
+  // a shape's classes, the first one inside it that `part` knows as one, `station.looks.panel` of `station.looks.panel.vis`)
+  const path = name.split("."), last = path[path.length - 1];
+  const known = (k: number) => part(path.slice(0, k).join(".")) ?? (k === 1 ? part(path[0].replace(/\[.*$/, "")) : undefined);
+  const k = [...path.keys()].slice(1).find((j) => ((p) => p && SHAPE_OWNERS.test(p.cls))(known(j))) ?? 1;
+  const top = known(k), sub = path.slice(k).join(".");
   // (a String or a number as written; one set by an expression, `extra = 0.5*k`: none, MSL's default)
   const str = (k: string) => (top ? new RegExp(`(?:^|[,(\\s])${k}\\s*=\\s*"([^"]*)"\\s*(?:,|\\)|$)`).exec(top.mods)?.[1] : undefined);
   const num = (k: string) => (top ? Number(new RegExp(`(?:^|[,(\\s])${k}\\s*=\\s*([-+]?[0-9.]+(?:[eE][-+]?[0-9]+)?)\\s*(?:,|\\)|$)`).exec(top.mods)?.[1] ?? NaN) : NaN);
