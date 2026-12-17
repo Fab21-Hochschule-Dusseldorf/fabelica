@@ -1386,19 +1386,20 @@ of the modeller. Increase nPorts to add an additional port.
     end Net;
 
     package Fittings "Pipes, junctions, orifices, filters"
-      model Pipe "Pipe: pressure drop from length, diameter, wall roughness and elbows, the medium's own viscosity (Modelica.Fluid StaticPipe)"
+      model Pipe "Pipe: pressure drop from length, diameter, wall roughness and elbows, the medium's own viscosity, and its rise: the static head of a liquid lifted from A up to B (Modelica.Fluid StaticPipe)"
         replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
         parameter Real Diameter(unit = "mm") = 200 "Inner diameter";
         parameter Real Length(unit = "m") = 1.0 "Length";
         parameter Real Roughness(unit = "mm") = 0.05 "Wall roughness";
         parameter Integer Elbows = 0 "Number of 90 degree elbows";
         parameter Real BendRatio = 5.0 "Ratio of an elbow's bend radius to the diameter";
+        parameter Real Rise(unit = "m") = 0 "How far B is above A: the static head a liquid flowing up it is lifted by (below 0: B below A, it falls)";
         Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
         Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
         Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
       protected
         // ponytail: an elbow as its arc's length of straight pipe; its own bend loss not
-        Modelica.Fluid.Pipes.StaticPipe pipe(redeclare package Medium = Medium, length = Length + Elbows*Modelica.Constants.pi/2*BendRatio*Diameter/1000, diameter = Diameter/1000, roughness = Roughness/1000);
+        Modelica.Fluid.Pipes.StaticPipe pipe(redeclare package Medium = Medium, length = Length + Elbows*Modelica.Constants.pi/2*BendRatio*Diameter/1000, diameter = Diameter/1000, roughness = Roughness/1000, height_ab = Rise);
       equation
         connect(A, pipe.port_a);
         connect(pipe.port_b, B);

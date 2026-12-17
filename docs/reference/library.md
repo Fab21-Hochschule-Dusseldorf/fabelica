@@ -214,7 +214,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 ### Pipe
 
-`Fabelica.Process.Fittings.Pipe`: Pipe: pressure drop from length, diameter, wall roughness and elbows, the medium's own viscosity (Modelica.Fluid StaticPipe).
+`Fabelica.Process.Fittings.Pipe`: Pipe: pressure drop from length, diameter, wall roughness and elbows, the medium's own viscosity, and its rise: the static head of a liquid lifted from A up to B (Modelica.Fluid StaticPipe).
 
 See the examples [Flow measuring run](../examples/flow-and-pressure.md#flowmeasuringrun), [Tempered water station](../examples/heat-and-temperature.md#temperedwaterstation).
 
@@ -235,6 +235,7 @@ See the examples [Flow measuring run](../examples/flow-and-pressure.md#flowmeasu
 | `Roughness` | Real | `0.05` | mm | Wall roughness |
 | `Elbows` | Integer | `0` |  | Number of 90 degree elbows |
 | `BendRatio` | Real | `5.0` |  | Ratio of an elbow's bend radius to the diameter |
+| `Rise` | Real | `0` | m | How far B is above A: the static head a liquid flowing up it is lifted by (below 0: B below A, it falls) |
 
 **Variables**
 

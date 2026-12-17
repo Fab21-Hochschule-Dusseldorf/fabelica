@@ -205,11 +205,11 @@ parts["Net"] = ('"Net parametrization and the net\'s boundaries"', [
 
 # Fittings ---------------------------------------------------------------------------------------
 parts["Fittings"] = ('"Pipes, junctions, orifices, filters"', [
-'''    model Pipe "Pipe: pressure drop from length, diameter, wall roughness and elbows, the medium's own viscosity (Modelica.Fluid StaticPipe)"
-''' + MEDIUM + par("Real", "Diameter", "200", "mm", "Inner diameter") + par("Real", "Length", "1.0", "m", "Length") + par("Real", "Roughness", "0.05", "mm", "Wall roughness") + par("Integer", "Elbows", "0", "", "Number of 90 degree elbows") + par("Real", "BendRatio", "5.0", "", "Ratio of an elbow's bend radius to the diameter") + port("A", "{{-110, -10}, {-90, 10}}") + port("B", "{{90, -10}, {110, 10}}", b=True) + '''      Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+'''    model Pipe "Pipe: pressure drop from length, diameter, wall roughness and elbows, the medium's own viscosity, and its rise: the static head of a liquid lifted from A up to B (Modelica.Fluid StaticPipe)"
+''' + MEDIUM + par("Real", "Diameter", "200", "mm", "Inner diameter") + par("Real", "Length", "1.0", "m", "Length") + par("Real", "Roughness", "0.05", "mm", "Wall roughness") + par("Integer", "Elbows", "0", "", "Number of 90 degree elbows") + par("Real", "BendRatio", "5.0", "", "Ratio of an elbow's bend radius to the diameter") + par("Real", "Rise", "0", "m", "How far B is above A: the static head a liquid flowing up it is lifted by (below 0: B below A, it falls)") + port("A", "{{-110, -10}, {-90, 10}}") + port("B", "{{90, -10}, {110, 10}}", b=True) + '''      Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
     protected
       // ponytail: an elbow as its arc's length of straight pipe; its own bend loss not
-      Modelica.Fluid.Pipes.StaticPipe pipe(redeclare package Medium = Medium, length = Length + Elbows*Modelica.Constants.pi/2*BendRatio*Diameter/1000, diameter = Diameter/1000, roughness = Roughness/1000);
+      Modelica.Fluid.Pipes.StaticPipe pipe(redeclare package Medium = Medium, length = Length + Elbows*Modelica.Constants.pi/2*BendRatio*Diameter/1000, diameter = Diameter/1000, roughness = Roughness/1000, height_ab = Rise);
     equation
       connect(A, pipe.port_a);
       connect(pipe.port_b, B);
