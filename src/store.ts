@@ -241,8 +241,8 @@ export const keepCursorTime = () =>
  *  `password`; `secure`: signed and encrypted), `profinet` (`pn`, the pn-device-sim's address;
  *  `channels`). Each input one source: a PROFINET channel takes it from the client's template.
  *  `mode`: a project's one coupling from before, read once ([migrated]). */
-export interface Coupling { server: boolean; client: boolean; profinet: boolean; port: number; url: string; template: string; nodes?: Record<string, string>; user?: string; password?: string; secure?: boolean; host?: string; serverUser?: string; serverPassword?: string; serverSecure?: boolean; pn?: string; channels?: Record<string, string>; mode?: "off" | "server" | "client" | "profinet" }
-const COUPLING: Coupling = { server: false, client: false, profinet: false, port: 4840, url: "opc.tcp://192.168.0.1:4840", template: 'ns=3;s="DB_Sim"."{name}"', pn: "http://127.0.0.1:8099" };
+export interface Coupling { server: boolean; client: boolean; profinet: boolean; port: number; url: string; template: string; nodes?: Record<string, string>; user?: string; password?: string; secure?: boolean; host?: string; serverUser?: string; serverPassword?: string; serverSecure?: boolean; pn?: string; channels?: Record<string, string>; mqtt?: boolean; broker?: string; mqttUser?: string; mqttPassword?: string; clientId?: string; statusTopic?: string; mode?: "off" | "server" | "client" | "profinet" }
+const COUPLING: Coupling = { server: false, client: false, profinet: false, port: 4840, url: "opc.tcp://192.168.0.1:4840", template: 'ns=3;s="DB_Sim"."{name}"', pn: "http://127.0.0.1:8099", broker: "mqtt://127.0.0.1:1883" };
 /** A coupling as written, of today or from before (one `mode`: its switch on, a server's login its own). */
 export function migrated(c: Partial<Coupling>): Coupling {
   const { mode, ...now } = { ...COUPLING, ...c };
@@ -260,9 +260,9 @@ export function couplingTargets(c: Coupling, g: { name: string; node?: string })
 // A login's password is this session's only (by server and user): never in a file, nor in the
 // browser's storage. (One in a project's file from before is used, and not written again.)
 const passwords = new Map<string, string>();
-const clientKey = (c: Coupling) => `${c.url}|${c.user ?? ""}`, serverKey = (c: Coupling) => `server ${c.port}|${c.serverUser ?? ""}`;
-const withPassword = (c: Coupling): Coupling => ({ ...c, password: passwords.get(clientKey(c)) ?? c.password, serverPassword: passwords.get(serverKey(c)) ?? c.serverPassword });
-const noPassword = ({ password: _, serverPassword: __, ...c }: Coupling) => c;
+const clientKey = (c: Coupling) => `${c.url}|${c.user ?? ""}`, serverKey = (c: Coupling) => `server ${c.port}|${c.serverUser ?? ""}`, mqttKey = (c: Coupling) => `${c.broker ?? ""}|${c.mqttUser ?? ""}`;
+const withPassword = (c: Coupling): Coupling => ({ ...c, password: passwords.get(clientKey(c)) ?? c.password, serverPassword: passwords.get(serverKey(c)) ?? c.serverPassword, mqttPassword: passwords.get(mqttKey(c)) ?? c.mqttPassword });
+const noPassword = ({ password: _, serverPassword: __, mqttPassword: ___, ...c }: Coupling) => c;
 function savedCoupling(): Coupling {
   try {
     return withPassword(migrated(JSON.parse(localStorage.getItem("fabelica.coupling") ?? "{}")));
@@ -273,6 +273,7 @@ function savedCoupling(): Coupling {
 export function setCoupling(c: Coupling) {
   if (c.password) passwords.set(clientKey(c), c.password);
   if (c.serverPassword) passwords.set(serverKey(c), c.serverPassword);
+  if (c.mqttPassword) passwords.set(mqttKey(c), c.mqttPassword);
   localStorage.setItem("fabelica.coupling", JSON.stringify(noPassword(c)));
   useS.setState({ coupling: c });
   saveProject("coupling");
@@ -936,9 +937,9 @@ async function runOnce(): Promise<boolean> {
   if (mo) useStart.setState({ phase: "wait", since: Date.now(), started: Date.now(), took: {}, path });
   let started = false;
   // (the couplings are Real time's, where they are set; each on or off, side by side)
-  const c = get().coupling, rt = get().moMode === "realtime", on = { server: rt && c.server, client: rt && c.client, profinet: rt && c.profinet };
+  const c = get().coupling, rt = get().moMode === "realtime", on = { server: rt && c.server, client: rt && c.client, profinet: rt && c.profinet, mqtt: rt && !!c.mqtt };
   try {
-    const sim = mo ? await invoke<Sim>("simulate_mo", { items, dir: dirOf(path), libraries: get().libraries, pace: get().pace, endless: get().endless, opcua: on.server ? c.port : null, client: on.client ? [c.url, c.template] : null, profinet: on.profinet ? c.pn?.trim() ?? "" : null, nodes: c.nodes ?? null, channels: c.channels ?? null, login: c.user ? [c.user, c.password ?? ""] : null, secure: !!c.secure, serverLogin: c.serverUser ? [c.serverUser, c.serverPassword ?? ""] : null, serverSecure: !!c.serverSecure, from: get().snapshots[get().from ?? -1]?.snap ?? null, host: get().coupling.host?.trim() || null }) : await invoke<Sim>("simulate", { items: deck, dir: dirOf(path) });
+    const sim = mo ? await invoke<Sim>("simulate_mo", { items, dir: dirOf(path), libraries: get().libraries, pace: get().pace, endless: get().endless, opcua: on.server ? c.port : null, client: on.client ? [c.url, c.template] : null, profinet: on.profinet ? c.pn?.trim() ?? "" : null, nodes: c.nodes ?? null, channels: c.channels ?? null, login: c.user ? [c.user, c.password ?? ""] : null, secure: !!c.secure, serverLogin: c.serverUser ? [c.serverUser, c.serverPassword ?? ""] : null, serverSecure: !!c.serverSecure, from: get().snapshots[get().from ?? -1]?.snap ?? null, host: get().coupling.host?.trim() || null, mqtt: on.mqtt ? { url: c.broker ?? "", user: c.mqttUser ?? "", password: c.mqttPassword ?? "", client_id: c.clientId ?? "", status: c.statusTopic ?? "" } : null }) : await invoke<Sim>("simulate", { items: deck, dir: dirOf(path) });
     started = mo && !!sim.run;
     if (gen !== docGen) {
       if (mo && sim.run) void invoke("mo_stop", { run: sim.run.id }).catch(() => {}); // (its document is gone: its run too)

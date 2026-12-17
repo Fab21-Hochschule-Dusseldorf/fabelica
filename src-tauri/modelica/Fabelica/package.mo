@@ -3000,7 +3000,7 @@ of the modeller. Increase nPorts to add an additional port.
     end CombustionChamber;
   end Thermal;
 
-  package Automation "The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence)"
+  package Automation "The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT)"
     package Drives "Drives of valves and pumps (ValveDrive, ValveDriveOpenClose, ValveDrivePulse, ValvePositioner; PumpDrive, PumpDrivePulse): what the PLC sees; their Y to a valve's Position, a pump's Speed"
       type InitialValue = enumeration(Closed "Closed", Open "Open") "A valve drive's position at the start";
 
@@ -7219,6 +7219,64 @@ of the modeller. Increase nPorts to add an additional port.
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "PEA INFO", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -20}}, textString = "", textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end PeaInformationLabel;
     end MTP;
+
+    package MQTT "Messages over an MQTT broker: Subscribe gives a topic's last value and how many messages came, Publish sends a value on a topic as it changes, Connection tells whether the broker is there. The broker is the Coupling's (MQTT), not the model's: the same model runs at another broker unchanged. The blocks may stand at any depth of the model (inside a station)"
+      model Subscribe "A topic's messages, as a number: Y the last one's value (0 until one came), Count how many came; each one counts, two equal in a row too (when change(Count) then: a message). Topic may be a filter (+ one level, # all levels below). Field: a field of a JSON object (a.b: b inside a), a number, a Boolean or a string of a number. The run takes the messages at the start of each of its steps; its broker is the Coupling's (MQTT), off there: Y stays 0"
+        parameter String Topic = "fabelica/in" "The topic, or a filter: + one level, # all levels below";
+        parameter String Field = "" "A field of a JSON object (a.b: b inside a); empty: the message itself";
+        parameter Integer QoS(min = 0, max = 1) = 0 "0: at most once; 1: at least once (the broker confirms it)";
+        Interfaces.RealOutput Y "The last message's value" annotation(Placement(transformation(extent = {{100, 10}, {120, 30}})));
+        Interfaces.RealOutput Count "How many messages came" annotation(Placement(transformation(extent = {{100, -30}, {120, -10}})));
+        Real MqttValue = 0 "The last message's value (the run sets it)";
+        Real MqttCount = 0 "How many messages came (the run sets it)";
+      equation
+        Y = MqttValue;
+        Count = MqttCount;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "MQTT IN", textColor = {63, 63, 70}), Text(extent = {{-94, -24}, {94, -52}}, textString = "%Topic"), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(Y)), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end Subscribe;
+
+      model SubscribeBoolean "A topic's messages, as true or false (true, on, or a number above 0.5): Y the last one's value (false until one came), Count how many came; each one counts, two equal in a row too (when change(Count) then: a message). Topic may be a filter (+ one level, # all levels below). Field: a field of a JSON object (a.b: b inside a), a number, a Boolean or a string of a number. The run takes the messages at the start of each of its steps; its broker is the Coupling's (MQTT), off there: Y stays false"
+        parameter String Topic = "fabelica/in" "The topic, or a filter: + one level, # all levels below";
+        parameter String Field = "" "A field of a JSON object (a.b: b inside a); empty: the message itself";
+        parameter Integer QoS(min = 0, max = 1) = 0 "0: at most once; 1: at least once (the broker confirms it)";
+        Interfaces.BooleanOutput Y "The last message's value" annotation(Placement(transformation(extent = {{100, 10}, {120, 30}})));
+        Interfaces.RealOutput Count "How many messages came" annotation(Placement(transformation(extent = {{100, -30}, {120, -10}})));
+        Real MqttValue = 0 "The last message's value (the run sets it)";
+        Real MqttCount = 0 "How many messages came (the run sets it)";
+      equation
+        Y = MqttValue > 0.5;
+        Count = MqttCount;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "MQTT IN", textColor = {63, 63, 70}), Text(extent = {{-94, -24}, {94, -52}}, textString = "%Topic"), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if Y then "1" else "0"), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end SubscribeBoolean;
+
+      model Publish "U as a message on Topic (a number, as short as it is: 3, 0.25) at the start of the run's step after the one it changed in, and once at the start: a counter published (a TriggeredAdd's) sends one message each time it counts. Field: sent as a JSON object of that field. Retain: the broker keeps the last one for those who subscribe later. A value that changes each step is sent each step (a Sampler before it sends less). Its broker is the Coupling's (MQTT)"
+        parameter String Topic = "fabelica/out" "The topic";
+        parameter String Field = "" "A field of a JSON object (a.b: b inside a); empty: the message itself";
+        parameter Integer QoS(min = 0, max = 1) = 0 "0: at most once; 1: at least once (the broker confirms it)";
+        parameter Boolean Retain = false "The broker keeps the last message for those who subscribe later";
+        Interfaces.RealInput U "The value sent" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      equation
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "MQTT OUT", textColor = {63, 63, 70}), Text(extent = {{-94, -24}, {94, -52}}, textString = "%Topic"), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(U)), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end Publish;
+
+      model PublishBoolean "U as a message on Topic (true or false) at the start of the run's step after the one it changed in, and once at the start: a counter published (a TriggeredAdd's) sends one message each time it counts. Field: sent as a JSON object of that field. Retain: the broker keeps the last one for those who subscribe later. A value that changes each step is sent each step (a Sampler before it sends less). Its broker is the Coupling's (MQTT)"
+        parameter String Topic = "fabelica/out" "The topic";
+        parameter String Field = "" "A field of a JSON object (a.b: b inside a); empty: the message itself";
+        parameter Integer QoS(min = 0, max = 1) = 0 "0: at most once; 1: at least once (the broker confirms it)";
+        parameter Boolean Retain = false "The broker keeps the last message for those who subscribe later";
+        Interfaces.BooleanInput U "The value sent" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      equation
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "MQTT OUT", textColor = {63, 63, 70}), Text(extent = {{-94, -24}, {94, -52}}, textString = "%Topic"), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if U then "1" else "0"), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end PublishBoolean;
+
+      model Connection "The broker's connection: Connected while the run is connected to the Coupling's broker (MQTT); false before it is up, after it is lost (tried again each second), and with MQTT off"
+        Interfaces.BooleanOutput Connected "Connected to the broker" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Real MqttConnected = 0 "1 while connected (the run sets it)";
+      equation
+        Connected = MqttConnected > 0.5;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "MQTT", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if Connected then "up" else "down"), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end Connection;
+    end MQTT;
   end Automation;
 
   package Handling "A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink, a light barrier, a processing station and a filler, a star wheel and a guide rail, a proximity sensor, an inspection camera and an RFID head, a gripper that carries workpieces and sets one on another (a cap on a bottle), a fixture of one's own shape (an STL file: a CAD part), a frame's aluminium slot profiles, workpiece classes (a bottle, a cap) (the workpieces rigid bodies, run beside the model; the machines' moving parts, a cylinder's rod, a table's plate, an axis's carriage, a swivel's arm, move them where the model has them). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters"

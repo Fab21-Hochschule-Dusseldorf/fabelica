@@ -58,6 +58,20 @@ Tanks filled, pumped and drained, their levels measured, switched and held by co
 
 [Download LevelControlFeedforward.mo](LevelControlFeedforward.mo){ download="LevelControlFeedforward.mo" }
 
+## Level control over MQTT {#levelcontrolmqtt}
+
+![The LevelControlMqtt diagram: LevelControl's loop, its set point through a switch: the supervisor's from the MQTT block sp while remote and the broker's connection link are both true, else the local LIC101_SP; the level through a sampler to the MQTT block pv, and through a threshold of 1.8 m to the MQTT block alarm](../img/examples/LevelControlMqtt.png)
+
+**The plant.** [LevelControl](#levelcontrol)'s tank and loop, with a supervisor over MQTT. Its set point comes through spSwitch: the supervisor's, the Subscribe block sp on `plant/t101/sp`, while the SubscribeBoolean remote on `plant/t101/remote` is true and the Connection block link says the broker is there; else the local LIC101_SP (1 m). The level goes through a Sampler of 5 s to the Publish block pv on `plant/t101/level` (retained), and above 1.8 m the PublishBoolean alarm sends `true` on `plant/t101/high`.
+
+**What it shows.** [MQTT](../how-to/mqtt.md): what the model exchanges is in its blocks, the broker in the Coupling. A remote set point with the local one as its fallback when the supervisor lets go or the broker is lost; a value published at a pace of its own, not each step; an alarm sent as it comes and as it goes.
+
+**Try it.** Start a broker (mosquitto) and, in Real time, turn on MQTT in the Coupling at `mqtt://127.0.0.1:1883`. Send `mosquitto_pub -r -t plant/t101/remote -m true` and `mosquitto_pub -r -t plant/t101/sp -m 1.4`, and watch `mosquitto_sub -v -t 'plant/#'`. Then the set point 1.85, then remote `false`.
+
+**What you should see.** Without a broker the run is LevelControl's: the Log says the MQTT blocks are off and the level holds 1 m. Coupled, with remote and 1.4 m: the level rises to 1.43 m and settles at 1.4 m, a message on `plant/t101/level` every 5 s. At 1.85 m it overshoots to 1.90 m, and `plant/t101/high` says `true` once it passes 1.8 m. With remote `false` the set point is the local 1 m again, the alarm says `false`, and the level settles at 1 m.
+
+[Download LevelControlMqtt.mo](LevelControlMqtt.mo){ download="LevelControlMqtt.mo" }
+
 ## Model predictive level control {#levelmpc}
 
 ![The LevelMPC diagram: two tanks alike, above T101 with the PI controller LIC101 on its feed valve V101, below T201 with the model predictive controller LIC201 on V201; the set point and the outlet valves' position shared](../img/examples/LevelMPC.png)

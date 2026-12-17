@@ -102,6 +102,7 @@ nav:
           - Operate a plant by hand: how-to/operate-by-hand.md
           - Couple to a PLC over OPC UA: how-to/opc-ua.md
           - Couple to a PLC over PROFINET: how-to/profinet.md
+          - Exchange messages over MQTT: how-to/mqtt.md
           - Build a control loop: how-to/controllers.md
           - Build interlocks and sequences: how-to/interlocks-and-sequences.md
           - Export a controller as code: how-to/export-code.md

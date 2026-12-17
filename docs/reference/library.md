@@ -39,6 +39,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
+| [Automation.MQTT](#automationmqtt) | Subscribe, SubscribeBoolean, Publish, PublishBoolean, Connection |
 | [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, Fab21Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, MobileRobot, RotaryTable, StarWheel, Fixture, Guide, LeadIn, Channel, GuideRing, Plate, Profile, WiringDuct, Tank, Fittings, Fab21 |
 | [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
@@ -2139,7 +2140,7 @@ Preview (`Fabelica.Previews.CombustionChamber`): Air of 1 kg/s at 20 degC throug
 
 Drives of valves and pumps (ValveDrive, ValveDriveOpenClose, ValveDrivePulse, ValvePositioner; PumpDrive, PumpDrivePulse): what the PLC sees; their Y to a valve's Position, a pump's Speed.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
 
 | Type | Values | Description |
 |---|---|---|
@@ -2338,7 +2339,7 @@ See the examples [Semi-batch reactor](../examples/mixtures-and-reactions.md#semi
 
 Controllers and the blocks a control loop is built of: PID and two-point controller, split range, selector, ratio station, lead-lag, dead time, set point ramp, characteristic curve and map; a controller's output in %, its SP and PV in the measured unit.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
 
 | Type | Values | Description |
 |---|---|---|
@@ -2628,7 +2629,7 @@ Preview (`Fabelica.Previews.LookupTable2D`): A map of three by three points over
 
 Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, edge detector, step chain; Boolean signals in and out; an alarm's priority.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
 
 | Type | Values | Description |
 |---|---|---|
@@ -2811,7 +2812,7 @@ Preview (`Fabelica.Previews.StepChain`): Three steps: started at 1 s, on at 3 s 
 
 Sequences drawn as steps and transitions: alternative branches (a step with transitions out at several ports, the first of most priority), parallel branches (a transition into several steps) and their joins (a transition out of several). Run as a PLC's cycle runs them, each block every Ts, a transition a cycle at most per step; simulated and exported as C and Structured Text alike. A step's Active is the step as the cycle starts, so a condition may read any step. A recipe's ServiceStep calls a procedure of a PEA (MTP) in the POL's place, its chain exported as BatchML. A SuperStep is a part of a sequence one level deeper, which a transition may abort as a whole.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
 
 <a id="fabelica-automation-sequence-initialstep"></a>
 
@@ -3005,7 +3006,7 @@ See the examples [Batch by a sequence with branches](../examples/sequences-and-i
 
 The measurement as the PLC sees it: a sensor's lag, a 4-20 mA transmitter with NE 43's fault signals, noise, an ADC's steps; signal blocks between a measured value and a controller.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
 
 | Type | Values | Description |
 |---|---|---|
@@ -3122,7 +3123,7 @@ Preview (`Fabelica.Previews.Quantizer`): The input from 0 to 100 through 3 bits:
 
 The controllers and logic blocks sampled every Ts, as a PLC's cyclic task runs them: each cycle its inputs read, its state one cycle on (integrals and lags by Euler, times by counted cycles), its outputs held until the next. Their continuous twins' parameters and connectors, and a cycle time Ts. What fabelica exports as C and as IEC 61131-3 Structured Text; a diagram's continuous blocks are exported as these.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
 
 <a id="fabelica-automation-sampled-pidcontroller"></a>
 
@@ -3526,7 +3527,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 Model predictive control: a controller that each cycle predicts, by a model you give as a function, how its controlled variable goes over a horizon for a plan of moves of its manipulated variable, and sends the first move of the plan of least cost; limits of both, an observer for the state and an unmeasured disturbance. Its model a function of your own (extends Derivative, Output) or TankLevel, FirstOrderLag. Sampled: it runs as a PLC task, and exports as C and Structured Text.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
 
 <a id="fabelica-automation-predictive-mpc"></a>
 
@@ -3627,7 +3628,7 @@ See the examples [Linear model predictive level control](../examples/tanks-and-l
 
 Controllers learned on the plant: a small neural network that corrects another controller's output, its weights trained by fabelica on the diagram (Learn). Sampled: it runs as a PLC task, and exports as C and Structured Text.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
 
 <a id="fabelica-automation-learned-mlpcontroller"></a>
 
@@ -3676,7 +3677,7 @@ See example [Inverted pendulum on a cart](../examples/mechanics.md#invertedpendu
 
 A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (Module Type Package): its services with their state machine, their procedures, the parameters the POL sets and the values it reads, as blocks a PLC runs (sampled every Ts, exported as C and Structured Text). Each block's attributes are named as the guideline's; fabelica writes the MTP of a diagram of them.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
 
 <a id="fabelica-automation-mtp-service"></a>
 
@@ -5569,6 +5570,128 @@ See example [A transfer to receiving PEAs: the service level](../examples/pea.md
 | `Health` | Integer |  | Its worst quality code, as the PEA's logic aggregates it (255: good) |
 | `DeviceHealth` | Integer |  | The PEA's worst quality code |
 | `RevisionCounter` | Integer |  | Its parameters' revision |
+
+## Automation.MQTT
+
+Messages over an MQTT broker: Subscribe gives a topic's last value and how many messages came, Publish sends a value on a topic as it changes, Connection tells whether the broker is there. The broker is the Coupling's (MQTT), not the model's: the same model runs at another broker unchanged. The blocks may stand at any depth of the model (inside a station).
+
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
+
+<a id="fabelica-automation-mqtt-subscribe"></a>
+
+### Subscribe
+
+`Fabelica.Automation.MQTT.Subscribe`: A topic's messages, as a number: Y the last one's value (0 until one came), Count how many came; each one counts, two equal in a row too (when change(Count) then: a message). Topic may be a filter (+ one level, # all levels below). Field: a field of a JSON object (a.b: b inside a), a number, a Boolean or a string of a number. The run takes the messages at the start of each of its steps; its broker is the Coupling's (MQTT), off there: Y stays 0.
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Y` | Real output |  | The last message's value |
+| `Count` | Real output |  | How many messages came |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Topic` | String | `"fabelica/in"` |  | The topic, or a filter: + one level, # all levels below |
+| `Field` | String | `""` |  | A field of a JSON object (a.b: b inside a); empty: the message itself |
+| `QoS` | Integer | `0` |  | 0: at most once; 1: at least once (the broker confirms it) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `MqttValue` | Real |  | The last message's value (the run sets it) |
+| `MqttCount` | Real |  | How many messages came (the run sets it) |
+
+<a id="fabelica-automation-mqtt-subscribeboolean"></a>
+
+### SubscribeBoolean
+
+`Fabelica.Automation.MQTT.SubscribeBoolean`: A topic's messages, as true or false (true, on, or a number above 0.5): Y the last one's value (false until one came), Count how many came; each one counts, two equal in a row too (when change(Count) then: a message). Topic may be a filter (+ one level, # all levels below). Field: a field of a JSON object (a.b: b inside a), a number, a Boolean or a string of a number. The run takes the messages at the start of each of its steps; its broker is the Coupling's (MQTT), off there: Y stays false.
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Y` | Boolean output |  | The last message's value |
+| `Count` | Real output |  | How many messages came |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Topic` | String | `"fabelica/in"` |  | The topic, or a filter: + one level, # all levels below |
+| `Field` | String | `""` |  | A field of a JSON object (a.b: b inside a); empty: the message itself |
+| `QoS` | Integer | `0` |  | 0: at most once; 1: at least once (the broker confirms it) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `MqttValue` | Real |  | The last message's value (the run sets it) |
+| `MqttCount` | Real |  | How many messages came (the run sets it) |
+
+<a id="fabelica-automation-mqtt-publish"></a>
+
+### Publish
+
+`Fabelica.Automation.MQTT.Publish`: U as a message on Topic (a number, as short as it is: 3, 0.25) at the start of the run's step after the one it changed in, and once at the start: a counter published (a TriggeredAdd's) sends one message each time it counts. Field: sent as a JSON object of that field. Retain: the broker keeps the last one for those who subscribe later. A value that changes each step is sent each step (a Sampler before it sends less). Its broker is the Coupling's (MQTT).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `U` | Real input |  | The value sent |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Topic` | String | `"fabelica/out"` |  | The topic |
+| `Field` | String | `""` |  | A field of a JSON object (a.b: b inside a); empty: the message itself |
+| `QoS` | Integer | `0` |  | 0: at most once; 1: at least once (the broker confirms it) |
+| `Retain` | Boolean | `false` |  | The broker keeps the last message for those who subscribe later |
+
+<a id="fabelica-automation-mqtt-publishboolean"></a>
+
+### PublishBoolean
+
+`Fabelica.Automation.MQTT.PublishBoolean`: U as a message on Topic (true or false) at the start of the run's step after the one it changed in, and once at the start: a counter published (a TriggeredAdd's) sends one message each time it counts. Field: sent as a JSON object of that field. Retain: the broker keeps the last one for those who subscribe later. A value that changes each step is sent each step (a Sampler before it sends less). Its broker is the Coupling's (MQTT).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `U` | Boolean input |  | The value sent |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Topic` | String | `"fabelica/out"` |  | The topic |
+| `Field` | String | `""` |  | A field of a JSON object (a.b: b inside a); empty: the message itself |
+| `QoS` | Integer | `0` |  | 0: at most once; 1: at least once (the broker confirms it) |
+| `Retain` | Boolean | `false` |  | The broker keeps the last message for those who subscribe later |
+
+<a id="fabelica-automation-mqtt-connection"></a>
+
+### Connection
+
+`Fabelica.Automation.MQTT.Connection`: The broker's connection: Connected while the run is connected to the Coupling's broker (MQTT); false before it is up, after it is lost (tried again each second), and with MQTT off.
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Connected` | Boolean output |  | Connected to the broker |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `MqttConnected` | Real |  | 1 while connected (the run sets it) |
 
 ## Handling
 

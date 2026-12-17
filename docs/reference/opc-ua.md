@@ -39,6 +39,7 @@ Each is switched on in the dialog by itself; none on: the run is not coupled.
 | Server | an OPC UA server; a PLC, a PLC simulator or an HMI connects to it | the signals' values published with every report of the run (at most every 50 ms), subscribers told of changes; a client's write to an input goes to the model before its next step |
 | Client | connects to the PLC's OPC UA server | every 100 ms: the inputs' variables read, those that changed given to the model; the outputs that changed written to the PLC |
 | PROFINET | the stations of a pn-device-sim | every 50 ms ([Couple to a PLC over PROFINET](../how-to/profinet.md)) |
+| MQTT | a client of an MQTT broker, for the model's MQTT blocks (`Fabelica.Automation.MQTT`), not for the diagram's signals | each step of the run: the messages that came taken at its start, the Publish blocks' changed values sent ([Exchange messages over MQTT](../how-to/mqtt.md)) |
 
 Side by side, an output goes to every coupling that takes it; an input has one source:
 
@@ -123,8 +124,13 @@ The coupling is the `coupling` entry of `fabelica.json` in the diagram's folder 
 | `secure` | `true`: the client signed and encrypted |
 | `pn` | PROFINET: the pn-device-sim's address, `http://127.0.0.1:8099` |
 | `channels` | PROFINET: each signal's channel, signal name → `station/channel id` |
+| `mqtt` | MQTT on (`true`) or off |
+| `broker` | MQTT: the broker's address, `mqtt://127.0.0.1:1883` |
+| `mqttUser` | MQTT: the login at the broker; missing or empty: anonymous |
+| `clientId` | MQTT: the client ID; missing or empty: fabelica and a number of its own |
+| `statusTopic` | MQTT: the topic of `online` and `offline`; missing or empty: none |
 
-No password is written (`password`, the server's neither); one in an older file is used and removed with the next write. A file from before with one `mode` (`"off"`, `"server"`, `"client"`, `"profinet"`) is read as that coupling on, a server's `user` and `secure` as its own; the next write has the switches. A diagram not saved in a folder yet, or in a folder without a `coupling` entry, uses the coupling last set on this computer; saving a diagram into a folder without one writes it there.
+No password is written (`password`, the server's and the broker's neither); one in an older file is used and removed with the next write. A file from before with one `mode` (`"off"`, `"server"`, `"client"`, `"profinet"`) is read as that coupling on, a server's `user` and `secure` as its own; the next write has the switches. A diagram not saved in a folder yet, or in a folder without a `coupling` entry, uses the coupling last set on this computer; saving a diagram into a folder without one writes it there.
 
 ## Messages
 

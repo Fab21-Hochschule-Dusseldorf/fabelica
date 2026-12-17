@@ -881,7 +881,7 @@ export function App() {
           </label>
           {s.moMode === "realtime" && (<>
           <ToolbarButton label="Couplings of a run, each on or off, side by side: fabelica's OPC UA server, its OPC UA client of a PLC, PROFINET (stations of a pn-device-sim)" icon={<Network />} pressable active={s.coupling.server || s.coupling.client || s.coupling.profinet} disabled={s.moLive}
-            onClick={() => useS.setState({ dialog: { k: "coupling" } })}>{[s.coupling.server && `Server :${s.coupling.port}`, s.coupling.client && "Client", s.coupling.profinet && "PROFINET"].filter(Boolean).join(" · ") || undefined}</ToolbarButton>
+            onClick={() => useS.setState({ dialog: { k: "coupling" } })}>{[s.coupling.server && `Server :${s.coupling.port}`, s.coupling.client && "Client", s.coupling.profinet && "PROFINET", s.coupling.mqtt && "MQTT"].filter(Boolean).join(" · ") || undefined}</ToolbarButton>
           <ToolbarButton label="Snapshot: keep the run's state now, to start a run from it" icon={<Camera />} disabled={!s.moOn} onClick={() => void moSnapshot()} />
           </>)}
           {/* (Simulate and Real time: the plot in a window of its own, the diagram where it was) */}

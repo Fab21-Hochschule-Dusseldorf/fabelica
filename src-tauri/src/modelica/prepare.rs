@@ -4,6 +4,7 @@
 
 use super::*;
 use super::flow::{FlowKind, FlowPart, FLOW_CLASSES, flow_outputs};
+use super::mqtt::{MqttKind, MqttPart, MQTT_CLASSES, mqtt_outputs};
 
 /// A signal connector's class by its name, as the MSL's and the library's are named: RealInput,
 /// BooleanOutput, IntegerOutput, RealVectorInput … (a model named `GPIOInput` is none, fabelica#25).
@@ -90,6 +91,8 @@ pub(super) struct Prepared {
     /// its material flow's parts (Rapier, beside the model: [`flow_parts`]); none without a source;
     /// bound to the run's inputs where `force` (a run's text) only
     pub(super) flows: Vec<FlowPart>,
+    /// its MQTT blocks at any depth (fabelica#40), a run's only
+    pub(super) mqtts: Vec<MqttPart>,
 }
 
 impl Prepared {
@@ -842,27 +845,36 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str, bind: boo
     if !bind {
         return (parts, vec![]);
     }
+    let outs = parts.iter().flat_map(|p| flow_outputs(p).into_iter().map(|(v, i)| (p.inst.clone(), v, i))).collect();
+    let raw = bind_parts(kept, outs);
+    (parts, raw)
+}
+
+/// The variables of the parts the run sets (`filler.FlowCount`, `toRobot.MqttValue`), each part by its
+/// path (`a5.filler`), bound to the run's inputs: by a modifier of the part's top-level component,
+/// `a5(filler.FlowCount = …)`, an array's elements' by an array, `robot(gripper.FlowCount = {…, …})`:
+/// on the diagram's part where it is one; else returned, for the run's text (an array of stations, a
+/// part of no place).
+fn bind_parts(kept: &mut [Item], outs: Vec<(String, &'static str, String)>) -> Vec<(String, Vec<(String, String)>)> {
     // (each output by its top-level component and its path from there, `filler.FlowCount`, with the
     // subscripts on the way, `robot[2]`'s 2: an array's elements' values one array, nested as they are)
     let mut binds: Vec<(String, Vec<(String, Vec<(Vec<usize>, String)>)>)> = vec![];
-    for part in &parts {
-        for (var, input) in flow_outputs(part) {
-            let segs: Vec<&str> = part.inst.split('.').collect();
-            let name = |s: &str| s.split('[').next().unwrap_or(s).to_string();
-            let subs: Vec<usize> = segs.iter().flat_map(|s| s.split_once('[').map_or(vec![], |(_, i)| i.trim_end_matches(']').split(',').filter_map(|k| k.trim().parse().ok()).collect())).collect();
-            let key = segs[1..].iter().map(|s| name(s)).chain([var.to_string()]).collect::<Vec<_>>().join(".");
-            let top = name(segs[0]);
-            let at = match binds.iter().position(|b| b.0 == top) {
-                Some(k) => k,
-                None => {
-                    binds.push((top.clone(), vec![]));
-                    binds.len() - 1
-                }
-            };
-            match binds[at].1.iter_mut().find(|k| k.0 == key) {
-                Some(k) => k.1.push((subs, input)),
-                None => binds[at].1.push((key, vec![(subs, input)])),
+    for (inst, var, input) in outs {
+        let segs: Vec<&str> = inst.split('.').collect();
+        let name = |s: &str| s.split('[').next().unwrap_or(s).to_string();
+        let subs: Vec<usize> = segs.iter().flat_map(|s| s.split_once('[').map_or(vec![], |(_, i)| i.trim_end_matches(']').split(',').filter_map(|k| k.trim().parse().ok()).collect())).collect();
+        let key = segs[1..].iter().map(|s| name(s)).chain([var.to_string()]).collect::<Vec<_>>().join(".");
+        let top = name(segs[0]);
+        let at = match binds.iter().position(|b| b.0 == top) {
+            Some(k) => k,
+            None => {
+                binds.push((top.clone(), vec![]));
+                binds.len() - 1
             }
+        };
+        match binds[at].1.iter_mut().find(|k| k.0 == key) {
+            Some(k) => k.1.push((subs, input)),
+            None => binds[at].1.push((key, vec![(subs, input)])),
         }
     }
     fn nest(vals: &[(Vec<usize>, String)], level: usize) -> String {
@@ -885,7 +897,43 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str, bind: boo
             _ => raw.push((top, set)),
         }
     }
-    (parts, raw)
+    raw
+}
+
+/// The diagram's MQTT blocks (fabelica#40, [`super::mqtt`]) at any depth of its model, found as its
+/// material flow's parts are: each by its path, its Topic, Field, QoS and Retain as its declaration or
+/// its class gives them (a String in quotes: a parameter's name is not looked up, said). `bind` (a
+/// run's text): the variables the run sets bound to its inputs.
+#[allow(clippy::type_complexity)]
+fn mqtt_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str, bind: bool) -> Result<(Vec<MqttPart>, Vec<(String, Vec<(String, String)>)>), String> {
+    let (doc, _) = lib.with_diagram(text);
+    let kind_of = |ty: &str| MQTT_CLASSES.iter().find(|(c, _)| ty == *c || doc.is_a(ty, c, 0)).map(|x| x.1);
+    let mut found = vec![];
+    doc.flow_in(scope, "", 0, &[], &|ty| kind_of(ty).is_some(), &mut found);
+    let parts = found.iter().filter_map(|f| Some((f, kind_of(&f.ty)?))).map(|(f, kind)| {
+        let given = |name: &str| f.mods.iter().find(|(k, _)| k == name).map(|(_, v)| v.trim().to_string());
+        let param = |name: &str| given(name).or_else(|| doc.symbol_in("", &f.ty).and_then(|d| d.params.iter().find(|p| p.0 == name).map(|p| p.1.trim().to_string())));
+        let quoted = |name: &str| match param(name) {
+            None => Ok(String::new()),
+            Some(v) if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') => Ok(v[1..v.len() - 1].to_string()),
+            Some(v) => Err(format!("MQTT: {}.{name} = {v}: a String in quotes (a parameter's name is not looked up)", f.path)),
+        };
+        let topic = quoted("Topic")?;
+        let publish = matches!(kind, MqttKind::Publish | MqttKind::PublishBoolean);
+        if kind != MqttKind::Connection && topic.is_empty() {
+            return Err(format!("MQTT: {}: its Topic is empty", f.path));
+        }
+        if publish && topic.contains(['+', '#']) {
+            return Err(format!("MQTT: {}: Topic {topic}: a filter's + and # are for a Subscribe; a message goes to one topic", f.path));
+        }
+        Ok(MqttPart { inst: f.path.clone(), kind, topic, field: quoted("Field")?, qos: param("QoS").and_then(|v| v.parse().ok()).unwrap_or(0), retain: param("Retain").is_some_and(|v| v == "true") })
+    }).collect::<Result<Vec<_>, String>>()?;
+    if !bind || parts.is_empty() {
+        return Ok((parts, vec![]));
+    }
+    let outs = parts.iter().flat_map(|p| mqtt_outputs(p).into_iter().map(|(v, i)| (p.inst.clone(), v, i))).collect();
+    let raw = bind_parts(kept, outs);
+    Ok((parts, raw))
 }
 
 /// The class of workpieces `name` (Fabelica.Handling.Bottle, one of the folder's): its shape (a
@@ -939,7 +987,9 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     super::recipe::give_values(&mut kept, &all, &scope0)?;
     // (the pull resistor an MCU block's program sets on an input pin, to the part at that pin)
     chip_pulls(&mut kept, items, dir, &all, &scope0);
-    let (flows, flow_binds) = flow_parts(&mut kept, &all, &text0, &scope0, force, dir, libs);
+    let (flows, mut flow_binds) = flow_parts(&mut kept, &all, &text0, &scope0, force, dir, libs);
+    let (mqtts, mqtt_binds) = mqtt_parts(&mut kept, &all, &text0, &scope0, force)?;
+    flow_binds.extend(mqtt_binds);
     let (forced_classes, value_decls, value_forces) = match lib {
         Some(lib) => forceable_values(&mut kept, items, lib, &scope0),
         None => (String::new(), vec![], vec![]),
@@ -986,7 +1036,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     }
     // (its material flow neither: the class compiled has not the run's inputs `flow__…`, which a
     // session refuses; its counts and barriers stay 0)
-    let flows = if library { vec![] } else { flows };
+    let (flows, mqtts) = if library { (vec![], vec![]) } else { (flows, mqtts) };
     // the diagram's SPICE blocks: for each, model variables of its own at the top level, which
     // the co-simulation reads (the block's inputs) and sets (its outputs)
     let known = spice_blocks(dir);
@@ -1088,6 +1138,10 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     for part in flows.iter().filter(|_| force) {
         decls.extend(flow_outputs(part).into_iter().map(|(_, input)| format!("input Real {input}(start = 0);")));
     }
+    // (the MQTT blocks' values and counts: the run's inputs, set each step by its MqttSide)
+    for part in mqtts.iter().filter(|_| force) {
+        decls.extend(mqtt_outputs(part).into_iter().map(|(_, input)| format!("input Real {input}(start = 0);")));
+    }
     for (inst, b) in &placed {
         for p in &b.ins {
             decls.push(format!("output Real {};", signal(inst, p)));
@@ -1130,7 +1184,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     // (said after a compile that fails: a loaded library made for another Standard Library is the
     // likely reason for a list of names not found)
     broken.extend(library_misfits(libs));
-    Ok(Prepared { name, src, stubs, used, placed, root, broken, added, library, file, prefix, forces, shaped, msl, flows })
+    Ok(Prepared { name, src, stubs, used, placed, root, broken, added, library, file, prefix, forces, shaped, msl, flows, mqtts })
 }
 
 /// The Modelica text a run of the diagram compiles and the model's name in it (the command line's

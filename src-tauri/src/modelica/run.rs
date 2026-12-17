@@ -386,7 +386,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     // (the text without the variables for its parts of a 3D look, where it has them: made and compiled
     // instead when the compiler refuses those, the run without its parts' values, said)
     let plain = p.shaped.may_be_refused().then(|| (items.to_vec(), dir.map(|d| d.to_path_buf())));
-    let Prepared { name, src, stubs, used, placed, root, broken, forces, shaped, msl, flows, library, .. } = p;
+    let Prepared { name, src, stubs, used, placed, root, broken, forces, shaped, msl, flows, mqtts, library, .. } = p;
     // (a preview: from its start, a step of a millisecond; its text as the check's, its compile that one)
     let (t_start, stop, dt) = match experiment3(&src) {
         (t0, ..) if preview => (t0, t0 + 0.001, 0.001),
@@ -426,7 +426,9 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     let block_outs: Vec<(String, f64)> = placed.iter().flat_map(|(inst, b)| b.outs.iter().map(|p| (signal(inst, p), 0.0)).collect::<Vec<_>>())
         .chain(mcus.iter().flat_map(|(inst, b)| b.outs.iter().map(|p| (signal(inst, p), 0.0)).chain(mcu_block::pad_signals(inst, b)).collect::<Vec<_>>()))
         // (and the material flow's counts and barriers: 0 until it has stepped)
-        .chain(flows.iter().flat_map(|part| super::flow::flow_outputs(part).into_iter().map(|(_, input)| (input, 0.0)))).collect();
+        .chain(flows.iter().flat_map(|part| super::flow::flow_outputs(part).into_iter().map(|(_, input)| (input, 0.0))))
+        // (and the MQTT blocks' values and counts: 0 until a message came, fabelica#40)
+        .chain(mqtts.iter().flat_map(|part| super::mqtt::mqtt_outputs(part).into_iter().map(|(_, input)| (input, 0.0)))).collect();
     // (a preview, a millisecond for a look at the start: no side beside the model, neither
     // ngspice nor a chip, nothing fetched for one; their outputs at those values, as a run's
     // before its first step)
@@ -700,7 +702,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // (a forceable part's switches too, `tank.force__level`)
         // (nor a dead time's cut for a linearization, `dead.lin__w`)
         // (nor what reads the parameters of its parts of a 3D look, `shape3d__3`: read once, below)
-        // (nor the material flow's inputs, `flow__bin__count`: the parts' own outputs say them)
+        // (nor the material flow's inputs, `flow__bin__count`: the parts' own outputs say them; nor the MQTT blocks')
         names.retain(|n| recorded(n));
         // (its parts of a 3D look and their parameters' values, as the compiled model has them at the start)
         // (all at once, as `sample` reads them: rumoca's `get` works out every value for each name)
@@ -752,6 +754,21 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     sides.iter_mut().for_each(|x| _ = x.finish());
                     live.done.store(true, Ordering::SeqCst);
                     return void(ready.send(Err(format!("material flow: {e}"))));
+                }
+            }
+            // (its MQTT blocks over the Coupling's broker, fabelica#40: connected in the background, the
+            // run under way at once)
+            if !mqtts.is_empty() {
+                match super::mqtt::broker() {
+                    Some(b) => match super::mqtt::MqttSide::start(&mqtts, &b) {
+                        Ok(side) => sides.push(Box::new(side)),
+                        Err(e) => {
+                            sides.iter_mut().for_each(|x| _ = x.finish());
+                            live.done.store(true, Ordering::SeqCst);
+                            return void(ready.send(Err(e)));
+                        }
+                    },
+                    None => warned.push(format!("MQTT: {} MQTT block{} of the model's, MQTT is off (Coupling): nothing sent, a Subscribe's value 0", mqtts.len(), if mqtts.len() == 1 { "" } else { "s" })),
                 }
             }
         }
@@ -1870,5 +1887,5 @@ mod at_time {
 /// a dead time's cut for a linearization (`lin__`), what reads its looks' parameters (`shape3d__`, read
 /// once), the material flow's inputs (`flow__`, its parts' outputs say them).
 fn recorded(n: &str) -> bool {
-    !n.split('.').any(|s| s.starts_with("force__") || s.starts_with("forceval__") || s.starts_with("lin__") || s.starts_with("shape3d__")) && !n.starts_with("flow__")
+    !n.split('.').any(|s| s.starts_with("force__") || s.starts_with("forceval__") || s.starts_with("lin__") || s.starts_with("shape3d__")) && !n.starts_with("flow__") && !n.starts_with("mqtt__")
 }

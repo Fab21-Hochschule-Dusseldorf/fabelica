@@ -163,7 +163,7 @@ parts = {}
 # (a package of packages: its description, its packages; where the first of them stands)
 GROUPS = {"Process": ('"The plant\'s process parts: the net\'s medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid"',
                      ["Net", "Fittings", "Valves", "Pumps", "Vessels", "Measurements", "HeatExchangers", "Combustion", "Separators", "Reactors", "Refrigeration"]),
-          "Automation": ('"The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence)"', ["Drives", "Control", "Logic", "Sequence", "Instrumentation", "Sampled", "Predictive", "Learned", "MTP"])}
+          "Automation": ('"The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT)"', ["Drives", "Control", "Logic", "Sequence", "Instrumentation", "Sampled", "Predictive", "Learned", "MTP", "MQTT"])}
 
 # System -----------------------------------------------------------------------------------------
 parts["Net"] = ('"Net parametrization and the net\'s boundaries"', [
@@ -3693,6 +3693,46 @@ parts["MTP"] = ('"A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (M
     REPORT_VALUE,
     pv_in("Ana"), pv_in("DInt"), pv_in("Bin"),
     PEA_INFO,
+])
+
+# MQTT ---------------------------------------------------------------------------------------------
+# A model's messages over an MQTT broker (fabelica#40): blocks that name their topics, at any depth of
+# the model (in a station's class too); the run subscribes and publishes as they say, over the broker
+# the Coupling names (MQTT): the same model at another broker unchanged. The values the run sets are
+# variables of their own, bound by the run as the material flow's parts' are.
+MQTT_TOPIC = '      parameter String Topic = "%s" "%s";\n'
+MQTT_FIELD = '      parameter String Field = "" "A field of a JSON object (a.b: b inside a); empty: the message itself";\n'
+MQTT_QOS = '      parameter Integer QoS(min = 0, max = 1) = 0 "0: at most once; 1: at least once (the broker confirms it)";\n'
+MQTT_RUN = '      Real MqttValue = 0 "The last message\'s value (the run sets it)";\n      Real MqttCount = 0 "How many messages came (the run sets it)";\n'
+def mqtt_ic(tag, *gs): return mtp_ic(tag, text("{{-94, -24}, {94, -52}}", "%Topic"), *gs)
+SUB_DESC = ("A topic's messages, %s: Y the last one's value (%s until one came), Count how many came; each one counts, two equal in a row too (when change(Count) then: a message). "
+            "Topic may be a filter (+ one level, # all levels below). Field: a field of a JSON object (a.b: b inside a), a number, a Boolean or a string of a number. "
+            "The run takes the messages at the start of each of its steps; its broker is the Coupling's (MQTT), off there: Y stays %s")
+PUB_DESC = ("U as a message on Topic%s at the start of the run's step after the one it changed in, and once at the start: a counter published (a TriggeredAdd's) sends one message each time it counts. "
+            "Field: sent as a JSON object of that field. Retain: the broker keeps the last one for those who subscribe later. A value that changes each step is sent each step (a Sampler before it sends less). Its broker is the Coupling's (MQTT)")
+parts["MQTT"] = ('"Messages over an MQTT broker: Subscribe gives a topic\'s last value and how many messages came, Publish sends a value on a topic as it changes, Connection tells whether the broker is there. The broker is the Coupling\'s (MQTT), not the model\'s: the same model runs at another broker unchanged. The blocks may stand at any depth of the model (inside a station)"', [
+    block("Subscribe", SUB_DESC % ("as a number", "0", "0"),
+          MQTT_TOPIC % ("fabelica/in", "The topic, or a filter: + one level, # all levels below") + MQTT_FIELD + MQTT_QOS
+          + rout("Y", pin_r(20), "", "The last message's value") + rout("Count", pin_r(-20), "", "How many messages came") + MQTT_RUN,
+          "      Y = MqttValue;\n      Count = MqttCount;\n",
+          mqtt_ic("MQTT IN", text("{{-94, 20}, {94, -20}}", None, VALUE, "String(Y)"))),
+    block("SubscribeBoolean", SUB_DESC % ("as true or false (true, on, or a number above 0.5)", "false", "false"),
+          MQTT_TOPIC % ("fabelica/in", "The topic, or a filter: + one level, # all levels below") + MQTT_FIELD + MQTT_QOS
+          + rout("Y", pin_r(20), "", "The last message's value", boolean=True) + rout("Count", pin_r(-20), "", "How many messages came") + MQTT_RUN,
+          "      Y = MqttValue > 0.5;\n      Count = MqttCount;\n",
+          mqtt_ic("MQTT IN", text("{{-94, 20}, {94, -20}}", None, VALUE, 'if Y then "1" else "0"'))),
+    block("Publish", PUB_DESC % " (a number, as short as it is: 3, 0.25)",
+          MQTT_TOPIC % ("fabelica/out", "The topic") + MQTT_FIELD + MQTT_QOS + par("Boolean", "Retain", "false", "", "The broker keeps the last message for those who subscribe later")
+          + rin("U", pin_l(0), "", "The value sent"),
+          "", mqtt_ic("MQTT OUT", text("{{-94, 20}, {94, -20}}", None, VALUE, "String(U)"))),
+    block("PublishBoolean", PUB_DESC % " (true or false)",
+          MQTT_TOPIC % ("fabelica/out", "The topic") + MQTT_FIELD + MQTT_QOS + par("Boolean", "Retain", "false", "", "The broker keeps the last message for those who subscribe later")
+          + rin("U", pin_l(0), "", "The value sent", boolean=True),
+          "", mqtt_ic("MQTT OUT", text("{{-94, 20}, {94, -20}}", None, VALUE, 'if U then "1" else "0"'))),
+    block("Connection", "The broker's connection: Connected while the run is connected to the Coupling's broker (MQTT); false before it is up, after it is lost (tried again each second), and with MQTT off",
+          rout("Connected", pin_r(0), "", "Connected to the broker", boolean=True) + '      Real MqttConnected = 0 "1 while connected (the run sets it)";\n',
+          "      Connected = MqttConnected > 0.5;\n",
+          mtp_ic("MQTT", text("{{-94, 20}, {94, -20}}", None, VALUE, 'if Connected then "up" else "down"'))),
 ])
 
 # Instrumentation ----------------------------------------------------------------------------------

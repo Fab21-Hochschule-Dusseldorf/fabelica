@@ -871,7 +871,8 @@ function CouplingSignals({ c, pn, nodes, setNodes }: { c: Coupling; pn: boolean;
 }
 
 /** A Modelica run's couplings, each on or off, side by side (fabelica#39): fabelica as an OPC UA server,
- *  as an OPC UA client of a PLC, PROFINET (the stations of a pn-device-sim). */
+ *  as an OPC UA client of a PLC, PROFINET (the stations of a pn-device-sim), MQTT (the model's MQTT
+ *  blocks' broker, fabelica#40). */
 function CouplingDialog() {
   const [c, setC] = useState(useS.getState().coupling);
   const [nodes, setNodes] = useState<Record<string, string>>(c.nodes ?? {});
@@ -880,7 +881,8 @@ function CouplingDialog() {
   const port = Number(c.port), bad = c.server && !(Number.isInteger(port) && port > 0 && port < 65536) ? "a port from 1 to 65535"
     : c.client && !/^opc\.tcp:\/\/\S+$/.test(c.url.trim()) ? "an address like opc.tcp://192.168.0.1:4840"
     : c.client && !c.template.includes("{name}") ? "{name} stands for the signal's name"
-    : c.profinet && !pnAddress(c.pn?.trim() ?? "") ? "an address like http://127.0.0.1:8099" : undefined;
+    : c.profinet && !pnAddress(c.pn?.trim() ?? "") ? "an address like http://127.0.0.1:8099"
+    : c.mqtt && !/^((mqtts?|tcp|ssl):\/\/)?[^\s/:]+(:\d{1,5})?\/?$/.test(c.broker?.trim() ?? "") ? "mqtt: an address like mqtt://127.0.0.1:1883" : undefined;
   // (an input a channel and a node of its own both feed: the run couples neither client then; said here first)
   const both = c.client && c.profinet ? Object.keys(trimmed(channels)).filter((n) => trimmed(nodes)[n] && useS.getState().items.some((it) => it.t === "sym" && it.attrs.InstName === n && signalOf(it.sym)?.input)) : [];
   const section = (on: boolean, set: (on: boolean) => void, title: string, hint: string) => (
@@ -903,8 +905,8 @@ function CouplingDialog() {
     {!!user && !secure && <p className="text-2xs text-status-danger">Without encryption the password crosses the network readable: turn it on where the {server ? "clients" : "PLC"} can.</p>}
   </>;
   return (
-    <Modal title="Coupling" wide="xl" onSubmit={() => !bad && (setCoupling({ ...c, port, url: c.url.trim(), template: c.template.trim(), nodes: trimmed(nodes), pn: c.pn?.trim(), channels: trimmed(channels) }), close())}>
-      <p className="text-2xs text-text-secondary">Each coupling on or off, side by side. An input has one source: a PROFINET channel takes it from the OPC UA client&apos;s template, and the server&apos;s clients write only the inputs neither feeds (shown to them, read-only).</p>
+    <Modal title="Coupling" wide="xl" onSubmit={() => !bad && (setCoupling({ ...c, port, url: c.url.trim(), template: c.template.trim(), nodes: trimmed(nodes), pn: c.pn?.trim(), channels: trimmed(channels), broker: c.broker?.trim(), clientId: c.clientId?.trim(), statusTopic: c.statusTopic?.trim() }), close())}>
+      <p className="text-2xs text-text-secondary">Each coupling on or off, side by side. An input has one source: a PROFINET channel takes it from the OPC UA client&apos;s template, and the server&apos;s clients write only the inputs neither feeds (shown to them, read-only). MQTT takes no signals of the diagram&apos;s: the model&apos;s MQTT blocks name their topics.</p>
       {section(c.server, (server) => setC({ ...c, server }), "OPC UA server", "a PLC, a PLC simulator or an HMI connects to fabelica; the signals are ns=2;s=<name>")}
       {c.server && <>
         <div className="grid grid-cols-2 gap-2">
@@ -927,8 +929,29 @@ function CouplingDialog() {
         <Field label="pn-device-sim address" hint={bad?.startsWith("an address like http") ? bad : "its page's address; the PLC connects to its stations as to IO devices"}><input className={FIELD} value={c.pn ?? ""} onChange={(e) => setC({ ...c, pn: e.target.value })} spellCheck={false} /></Field>
         <CouplingSignals c={c} pn nodes={channels} setNodes={setChannels} />
       </>}
+      {section(!!c.mqtt, (mqtt) => setC({ ...c, mqtt }), "MQTT", "the broker of the model's MQTT blocks (Automation.MQTT: Subscribe, Publish, Connection), at any depth of the model")}
+      {c.mqtt && <>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Broker" hint={bad?.startsWith("mqtt:") ? bad.slice(6) : "mqtt://host:1883; mqtts://host:8883 encrypted (TLS), the broker's certificate checked"}>
+            <input className={FIELD} value={c.broker ?? ""} onChange={(e) => setC({ ...c, broker: e.target.value })} spellCheck={false} autoComplete="off" />
+          </Field>
+          <Field label="Client ID" hint="empty: fabelica and a number of its own; two clients of one ID push each other out">
+            <input className={FIELD} value={c.clientId ?? ""} placeholder="automatic" onChange={(e) => setC({ ...c, clientId: e.target.value })} spellCheck={false} autoComplete="off" />
+          </Field>
+          <Field label="User" hint="empty: anonymous">
+            <input className={FIELD} value={c.mqttUser ?? ""} onChange={(e) => setC({ ...c, mqttUser: e.target.value })} spellCheck={false} autoComplete="off" />
+          </Field>
+          <Field label="Password" hint="kept until fabelica quits: in no file">
+            <input type="password" disabled={!c.mqttUser} className={FIELD} value={c.mqttPassword ?? ""} onChange={(e) => setC({ ...c, mqttPassword: e.target.value })} autoComplete="off" />
+          </Field>
+        </div>
+        {!!c.mqttUser && !/^(mqtts|ssl):/.test(c.broker?.trim() ?? "") && <p className="text-2xs text-status-danger">Without TLS the password crosses the network readable: mqtts:// where the broker can.</p>}
+        <Field label="Status topic" hint="online (retained) once connected, offline at the run's end or as the broker loses it (its last will); empty: none">
+          <input className={FIELD} value={c.statusTopic ?? ""} placeholder="none" onChange={(e) => setC({ ...c, statusTopic: e.target.value })} spellCheck={false} autoComplete="off" />
+        </Field>
+      </>}
       {both.length > 0 && <p className="text-2xs text-status-warning">⚠ {both.join(", ")}: fed by a PROFINET channel and by a node of {both.length === 1 ? "its" : "their"} own on the OPC UA client; an input has one source, so the run couples neither client: clear one.</p>}
-      <p className="text-2xs text-text-tertiary">For a simulation on a lab network: certificates are not checked. The couplings start with the next run in Real time; they are kept in the diagram&apos;s folder (fabelica.json).</p>
+      <p className="text-2xs text-text-tertiary">For a simulation on a lab network: OPC UA&apos;s certificates are not checked. The couplings start with the next run in Real time; they are kept in the diagram&apos;s folder (fabelica.json).</p>
     </Modal>
   );
 }

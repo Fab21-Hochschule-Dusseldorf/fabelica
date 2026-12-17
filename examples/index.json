@@ -4,6 +4,7 @@
     {"name": "TankTransfer", "title": "Transfer between two tanks"},
     {"name": "LevelControl", "title": "Level control loop"},
     {"name": "LevelControlFeedforward", "title": "Level control with feedforward"},
+    {"name": "LevelControlMqtt", "title": "Level control over MQTT"},
     {"name": "LevelMPC", "title": "Model predictive level control"},
     {"name": "LevelLinearMPC", "title": "Linear model predictive level control"},
     {"name": "LevelMPCPlant", "title": "A tank for a controller on a PLC"},

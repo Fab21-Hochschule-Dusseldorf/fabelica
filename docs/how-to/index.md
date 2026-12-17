@@ -11,6 +11,7 @@ Recipes for particular tasks. They assume you know the basics from the [tutorial
 - [Operate a plant by hand](operate-by-hand.md)
 - [Couple to a PLC over OPC UA](opc-ua.md)
 - [Couple to a PLC over PROFINET](profinet.md)
+- [Exchange messages over MQTT](mqtt.md)
 - [Build a control loop](controllers.md)
 - [Build interlocks and sequences](interlocks-and-sequences.md)
 - [Export a controller as code](export-code.md)

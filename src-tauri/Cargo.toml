@@ -24,6 +24,10 @@ async-opcua = { version = "0.19", default-features = false, features = ["server"
 tokio = { version = "1", features = ["net", "time"] }
 # the PROFINET coupling: a pn-device-sim's HTTP API (in the tree already: the updater's)
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
+# the MQTT coupling: a model's Subscribe and Publish blocks over a broker (fabelica#40); TLS on the
+# ring provider in the tree (no aws-lc)
+rumqttc = { version = "0.25", default-features = false, features = ["use-rustls-no-provider"] }
+rustls-native-certs = "0.8"
 # a library of GitHub's: its archive unpacked (both in the tree already: the updater's)
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
