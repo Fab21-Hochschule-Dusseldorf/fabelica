@@ -1162,6 +1162,38 @@ export function autoRoute(items: Item[], lib: Lib, which: (c: Extract<Item, { t:
 const wayOut = (c: { p: Pt; side: string }, b: Box) => (c.side === "h" ? (c.p[0] < (b[0] + b[2]) / 2 ? 1 : 0) : c.p[1] < (b[1] + b[3]) / 2 ? 3 : 2);
 const WAY: Pt[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
+/** Parts of no placement (`attrs.Unplaced`: a class a tool wrote with no diagram, its parts drawn as it is
+ *  inherited) spread out by their connections, force-directed (Fruchterman and Reingold): each pair pushed
+ *  apart, each connection pulling its two parts together (an array's element counted as the array, `n[2]`
+ *  as `n`), from where they are, on the grid; the other parts as they are. */
+export function spread(items: Item[]): Item[] {
+  const free = items.flatMap((it, k) => (it.t === "sym" && it.attrs.Unplaced ? [k] : []));
+  if (free.length < 2) return items;
+  const of = new Map(free.map((k, i) => [(items[k] as Sym).attrs.InstName ?? "", i]));
+  const part = (end: string) => of.get(end.split(".")[0].replace(/\[.*$/, ""));
+  const edges = items.flatMap((it) => (it.t === "conn" ? ((a, b) => (a !== undefined && b !== undefined && a !== b ? [[a, b]] : []))(part(it.a), part(it.b)) : []));
+  // (each a little off where it is, the same each time: parts in a row would stay in it)
+  const K = 200, N = 300, pos = free.map((k, i) => [(items[k] as Sym).x + ((i * 37) % 23) - 11, (items[k] as Sym).y + ((i * 53) % 29) - 14]);
+  for (let step = 0; step < N; step++) {
+    const d = pos.map(() => [0, 0]), most = K * (1 - step / N);
+    for (let i = 0; i < pos.length; i++)
+      for (let j = i + 1; j < pos.length; j++) {
+        // (two on one spot: apart along x, the one after the other)
+        const dy = pos[i][1] - pos[j][1], dx = pos[i][0] - pos[j][0] || (dy ? 0 : i - j), f = (K * K) / Math.max(dx * dx + dy * dy, 1);
+        d[i][0] += dx * f, d[i][1] += dy * f, d[j][0] -= dx * f, d[j][1] -= dy * f;
+      }
+    for (const [i, j] of edges) {
+      const dx = pos[i][0] - pos[j][0], dy = pos[i][1] - pos[j][1], f = Math.hypot(dx, dy) / K;
+      d[i][0] -= dx * f, d[i][1] -= dy * f, d[j][0] += dx * f, d[j][1] += dy * f;
+    }
+    // (each moved at most as far as it may still go: less and less, so that it settles)
+    pos.forEach((p, i) => ((m) => ((p[0] += (d[i][0] * Math.min(m, most)) / m), (p[1] += (d[i][1] * Math.min(m, most)) / m)))(Math.hypot(d[i][0], d[i][1]) || 1));
+  }
+  const out = items.slice();
+  free.forEach((k, i) => (out[k] = { ...(out[k] as Sym), x: Math.round(pos[i][0] / GRID) * GRID, y: Math.round(pos[i][1] / GRID) * GRID }));
+  return out;
+}
+
 /** The diagram's parts tidied where they are (its arrangement kept): parts that touch or overlap moved
  *  apart, room for lines between them; each turned the way (as it is, or mirrored) its connectors face
  *  what they are connected with; each moved so that its lines run straight: a fluid part to the

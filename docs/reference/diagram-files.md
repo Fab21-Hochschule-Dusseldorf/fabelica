@@ -11,6 +11,7 @@ The diagram is the first class of the file: a `model`, `block`, `class`, `connec
 | a component with `annotation(Placement(transformation(…)))` | a part: its class, name, modifiers, place, rotation, mirroring and size |
 | `connect(a, b)`, with or without `annotation(Line(points = …))` | a connection: its two ends and the bends between them |
 | everything else: equations, declarations without a `Placement`, arrays of components, comments, blank lines | text, kept as it is |
+| `extends Base` | Base's parts and connections, and those its own bases have, drawn greyed under the model's own: to see, not to edit (they are Base's); the model's own connections to them drawn to their connectors. A part Base declares without a `Placement` (a model another tool wrote with no diagram) is drawn as its class's box, laid out by its connections, and a connection whose connectors have no place as a line between its two parts |
 
 | Placement | Read as |
 |---|---|

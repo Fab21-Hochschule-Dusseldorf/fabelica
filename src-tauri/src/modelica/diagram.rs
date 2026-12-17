@@ -302,6 +302,14 @@ pub fn load(src: &str) -> Vec<Item> {
     items
 }
 
+/// The components a class's text declares without a placement (a tool's model that has no diagram):
+/// class, name, modifiers each.
+pub(super) fn unplaced(src: &str) -> Vec<(String, String, String)> {
+    let Some(sc) = scan(src) else { return vec![] };
+    // (the scan's components are those placed: one of none among its other statements, an equation not one)
+    sc.stmts.iter().filter(|st| matches!(st.kind, Sk::Other)).filter_map(|st| comp_decl(&src[st.s..st.e])).collect()
+}
+
 pub(super) fn sym_place(x: i32, y: i32, rot: &str, attrs: &BTreeMap<String, String>) -> Place {
     let mut k = attrs.get("MoScale").map_or(vec![], |s| s.split_whitespace().filter_map(|v| v.parse().ok()).collect::<Vec<f64>>());
     k.resize(2, 1.0);

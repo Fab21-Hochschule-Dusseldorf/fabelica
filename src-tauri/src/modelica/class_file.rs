@@ -141,7 +141,7 @@ pub fn copy_fabelica_lib(root: &std::path::Path) -> Result<std::path::PathBuf, S
 
 /// Where class `q` is in the text of its file: from its line's start (its prefixes, `partial
 /// model`) to its end's `;` (rumoca's location of it).
-fn class_range(src: &str, q: &str) -> Option<(usize, usize)> {
+pub(super) fn class_range(src: &str, q: &str) -> Option<(usize, usize)> {
     let def = rumoca_phase_parse::parse_to_ast(src, "class.mo").ok()?;
     let within = def.within.as_ref().map(|w| w.to_string()).unwrap_or_default();
     let inner = if within.is_empty() { q } else { q.strip_prefix(&within)?.strip_prefix('.')? };

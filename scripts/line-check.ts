@@ -1,6 +1,6 @@
 // Self-check of the right-angled connections of src/geom.ts (squareLine, moveSegment, tidyLine, connShape):
 // node scripts/line-check.ts (pnpm check runs it)
-import { autoPlace, autoRoute, connShape, instPins, modelicaItems, moveSegment, squareLine, symBox, tidyLine } from "../src/geom.ts";
+import { autoPlace, autoRoute, connShape, spread, instPins, modelicaItems, moveSegment, squareLine, symBox, tidyLine } from "../src/geom.ts";
 import assert from "node:assert/strict";
 import { lineLive, lineRefs } from "../src/lines.ts";
 const h = (x: number, y: number) => ({ p: [x, y] as [number, number], side: "h" as const, domain: "" });
@@ -74,4 +74,12 @@ assert.equal(modelicaItems([], [world], {}).length, 1, "a World placed as inner 
 const prismatic = { name: "p", prefix: "", value: "", spice_line: "", desc: "", pins: [{ x: -100, y: 0, name: "frame_a" }], shapes: [], windows: {}, pin_labels: false, params: [["useAxisFlange", "false", ""]], cond_pins: [{ x: 0, y: 40, name: "axis", cond: "useAxisFlange" }] } as unknown as SymbolDef;
 const slide = (mods: string) => ({ t: "sym", sym: "p", x: 0, y: 0, rot: "R0", attrs: { InstName: "slide", Modifiers: mods } }) as Extract<Item, { t: "sym" }>;
 assert.deepEqual([slide(""), slide("useAxisFlange = true")].map((it) => instPins(it, prismatic).map((p) => p.name)), [["frame_a"], ["frame_a", "axis"]]);
-console.log("line-check: autoRoute, autoPlace ok");
+// spread: parts of no placement, a and b connected, c not: a and b end closer to each other than to c,
+// an array's element counted as its array; a placed part stays
+const un = (n: string, x: number) => ({ t: "sym" as const, sym: "P", x, y: 0, rot: "R0", attrs: { InstName: n, Unplaced: "1" } });
+const sp = spread([un("a", 0), un("c", 400), un("b", 800), { t: "sym", sym: "P", x: 5, y: 5, rot: "R0", attrs: { InstName: "fixed" } }, { t: "conn", a: "a.p", b: "b[2].p", p: [] }]);
+const P = (n: string) => sp.find((it) => it.t === "sym" && it.attrs.InstName === n) as { x: number; y: number };
+const dist = (u: { x: number; y: number }, w: { x: number; y: number }) => Math.hypot(u.x - w.x, u.y - w.y);
+assert.ok(dist(P("a"), P("b")) < dist(P("a"), P("c")) && dist(P("a"), P("b")) < dist(P("b"), P("c")), JSON.stringify(sp));
+assert.deepEqual([P("fixed").x, P("fixed").y], [5, 5]);
+console.log("line-check: autoRoute, autoPlace, spread ok");

@@ -9661,3 +9661,44 @@ end Held;"#;
     let angle = *trace("table.Angle", id, None).unwrap().unwrap().1.last().unwrap();
     assert!(stopped.is_none() && angle < 10.0 && deep(&f, "wheel") > 6.0 && deep(&f, "wheel") < 8.0 && log.iter().any(|l| l.starts_with("material flow: table held by a workpiece 1 time")), "{angle} {f} {log:?}");
 }
+
+/// A model that `extends` another shows that one's parts and connections in its diagram, as Modelica
+/// tools draw them: the base's components and connections from its own text, in a package's file
+/// among other classes, their classes by their full names as the base sees them; a base's base too.
+#[test]
+fn a_derived_model_draws_what_it_inherits() {
+    let dir = std::env::temp_dir().join(format!("fabelica-inherited-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Plant.mo"), r#"package Plant "A plant"
+  model Pump "A pump"
+    Modelica.Blocks.Interfaces.RealInput u annotation(Placement(transformation(origin = {-100, 0}, extent = {{-10, -10}, {10, 10}})));
+  end Pump;
+  model Core "Its source"
+    Modelica.Blocks.Sources.Constant c(k = 1) annotation(Placement(transformation(origin = {-60, 0}, extent = {{-10, -10}, {10, 10}})));
+  end Core;
+  model Base "The plant"
+    extends Core;
+    Pump pump annotation(Placement(transformation(origin = {20, 0}, extent = {{-10, -10}, {10, 10}})));
+    Pump spare(u = 2);
+    Pump row[2](u = {1, 2});
+    parameter Real k = 1;
+    model Inner "a class defined inside"
+    end Inner;
+  equation
+    connect(c.y, pump.u) annotation(Line(points = {{-49, 0}, {10, 0}}));
+  end Base;
+end Plant;
+"#).unwrap();
+    let station = "model Station \"The station\"\n  extends Plant.Base;\nend Station;\n";
+    let got = MoLib::for_dir(Some(&dir), &[]).with_text(station).inherited_items("Station");
+    let _ = std::fs::remove_dir_all(&dir);
+    let names: Vec<&str> = got.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["Plant.Core", "Plant.Base"], "{got:?}");
+    let syms = |k: usize| got[k].1.iter().filter_map(|it| match it { Item::Sym { sym, attrs, .. } => Some((attrs["InstName"].as_str(), sym.as_str())), _ => None }).collect::<Vec<_>>();
+    assert_eq!((syms(0), syms(1)), (vec![("c", "Modelica.Blocks.Sources.Constant")], vec![("pump", "Plant.Pump"), ("spare", "Plant.Pump"), ("row", "Plant.Pump")]));
+    // (a part of no placement, a tool's model with no diagram: there, marked to be laid out; a parameter not)
+    assert!(got[1].1.iter().any(|it| matches!(it, Item::Sym { attrs, .. } if attrs["InstName"] == "spare" && attrs.get("Unplaced").is_some() && attrs["Modifiers"] == "u = 2")), "{:?}", got[1].1);
+    assert!(got[1].1.iter().any(|it| matches!(it, Item::Conn { a, b, .. } if a == "c.y" && b == "pump.u")), "{:?}", got[1].1);
+    // (a model that extends nothing: nothing)
+    assert!(MoLib::for_dir(None, &[]).with_text("model M\nend M;\n").inherited_items("M").is_empty());
+}

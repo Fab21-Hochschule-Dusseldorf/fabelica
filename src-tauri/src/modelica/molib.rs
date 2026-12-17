@@ -1051,6 +1051,47 @@ impl MoLib {
         self.found(q).and_then(|(d, _)| self.paths.get(&(std::sync::Arc::as_ptr(d) as usize)))
     }
 
+    /// What class `q`'s diagram inherits (a model that `extends` another shows that one's parts and
+    /// connections, as Modelica tools draw them): each base by its full name, its components and
+    /// connections as its own text has them, their classes by their full names as the base sees them;
+    /// a base's bases before it, each once.
+    pub fn inherited_items(&self, q: &str) -> Vec<(String, Vec<Item>)> {
+        let mut out = vec![];
+        self.inherited_into(q, 0, &mut out);
+        out
+    }
+    fn inherited_into(&self, q: &str, depth: usize, out: &mut Vec<(String, Vec<Item>)>) {
+        let Some(c) = self.find(q).filter(|_| depth < 8) else { return };
+        for e in &c.extends {
+            let Some(b) = self.resolve(parent(q), &e.base_name.to_string()) else { continue };
+            if out.iter().any(|(n, _)| *n == b) {
+                continue;
+            }
+            self.inherited_into(&b, depth + 1, out);
+            // (its text in its file: a package's file holds it among others)
+            let Some(src) = self.file_of(&b).and_then(|p| std::fs::read(p).ok()).map(|t| crate::schematic::decode(&t)) else { continue };
+            let src = src.trim_start_matches('\u{feff}');
+            let Some((from, to)) = class_range(src, &b) else { continue };
+            let mut items: Vec<Item> = load(&src[from..to]).into_iter().filter_map(|it| match it {
+                Item::Sym { sym, x, y, rot, attrs, extra } => Some(Item::Sym { sym: self.resolve(&b, &sym).unwrap_or(sym), x, y, rot, attrs, extra }),
+                Item::Conn { .. } => Some(it),
+                _ => None,
+            }).collect();
+            // (its parts of no placement, a tool's model with no diagram: on a grid 50 apart, `Unplaced`, the
+            // diagram lays them out to draw them)
+            let free = unplaced(&src[from..to]);
+            let cols = (free.len() as f64).sqrt().ceil().max(1.0) as usize;
+            items.extend(free.into_iter().enumerate().map(|(k, (ty, inst, mods))| {
+                let mut attrs = std::collections::BTreeMap::from([("InstName".to_string(), inst), ("Unplaced".to_string(), "1".to_string())]);
+                if !mods.is_empty() {
+                    attrs.insert("Modifiers".into(), mods);
+                }
+                Item::Sym { sym: self.resolve(&b, &ty).unwrap_or(ty), x: (k % cols) as i32 * 400, y: (k / cols) as i32 * 400, rot: "R0".into(), attrs, extra: vec![] }
+            }));
+            out.push((b, items));
+        }
+    }
+
     /// `name` as seen from inside class `scope`: its full name (the innermost enclosing match).
     // ponytail: no imports; Modelica's lookup of the first identifier only, then descent
     pub(super) fn resolve(&self, scope: &str, name: &str) -> Option<String> {

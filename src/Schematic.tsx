@@ -650,6 +650,7 @@ function designShapes(items: Item[], lib: Lib) {
   return out;
 }
 
+const NO_ITEMS: Item[] = [];
 const colorOf = (it: Shape) => (it.t === "text" && it.directive ? "var(--sch-directive)" : COLOR[it.t]);
 
 export const Schematic = memo(function Schematic() {
@@ -657,6 +658,9 @@ export const Schematic = memo(function Schematic() {
     useShallow((s) => ({ items: s.items, lib: s.lib, sel: s.sel, tool: s.tool, nets: currentNets(s), sim: s.sim, fitToken: s.fitToken, stale: s.stale, diff: s.diff, symbolDoc: isSymbolDoc(s.path) || s.view === "icon", icon: s.view === "icon" ? s.icon : null })),
   );
   const moFile = isModelicaDoc(useS((s) => s.path)), moDoc = moFile && !icon; // (a diagram: not while its icon is drawn)
+  // (what its model inherits, `extends Base`: drawn greyed under its own parts, not to edit; its own
+  // connections to them routed to their connectors)
+  const inheritedAll = useS((s) => s.inherited), inh = moDoc ? inheritedAll : NO_ITEMS;
   const realtime = useS((s) => s.moMode === "realtime") && moDoc; // (a click on a component: its faceplate)
   const design = useS((s) => s.moMode === "design") && moDoc; // (its parts' connectors named)
   // (the operator picture: its parts and lines as the backend finds them (hmi.rs), asked anew as the
@@ -777,7 +781,7 @@ export const Schematic = memo(function Schematic() {
     return out;
   }, [problems, moDoc]);
   const selSet = useMemo(() => new Set(sel), [sel]);
-  const conn = useMemo(() => connectivity(shown, lib), [shown, lib]);
+  const conn = useMemo(() => connectivity(inh.length ? [...shown, ...inh] : shown, lib), [shown, inh, lib]);
   // the select tool and the move tool (dragging parts off their wires) select alike
   const selecting = tool.k === "select" || tool.k === "move";
   // (a Modelica part selected in the design: resized by its corners)
@@ -785,10 +789,19 @@ export const Schematic = memo(function Schematic() {
   const [, ended] = useState(0);
   const probing = probeMode(sim) && selecting && !moFile; // (a Modelica diagram's runs plot from the Variables panel)
   const defs = useMemo(() => Object.values(lib), [lib]);
-  const connAt = useMemo(() => connPins(shown, lib), [shown, lib]);
+  const connAt = useMemo(() => connPins(inh.length ? [...shown, ...inh] : shown, lib), [shown, inh, lib]);
   const itemsAt = useMemo(() => (shown === items ? connAt : connPins(items, lib)), [shown, items, lib, connAt]); // (hover: not anew every move)
   // (each connection's shape once per change: the same object while nothing moves, so its view is not drawn anew)
   const connShapes = useMemo(() => new Map(shown.flatMap((it) => (it.t === "conn" ? [[it, connShape(it, connAt)] as const] : []))), [shown, connAt]);
+  // (an inherited connection whose connectors have no place, a class a tool wrote with no diagram: a line
+  // between its two parts, to see what is connected with what)
+  const inhAt = useMemo(() => new Map(inh.flatMap((it) => (it.t === "sym" ? [[it.attrs.InstName ?? "", [it.x, it.y] as [number, number]] as const] : []))), [inh]);
+  const inhShapes = useMemo(() => new Map(inh.flatMap((it) => {
+    if (it.t !== "conn") return [];
+    const at = (end: string) => inhAt.get(end.split(".")[0].replace(/\[.*$/, "")); // (an array's element: the array's box)
+    const sh = connShape(it, connAt), a = at(it.a), b = at(it.b);
+    return [[it, !sh.pts.length && a && b ? { ...sh, pts: [a, b] } : sh] as const];
+  })), [inh, connAt, inhAt]);
   const main = mainDomain([...connShapes.values()].map((c) => c.domain)), inkStyle = useMemo(() => inkVars(main), [main]);
   // (the operator picture's legend: its lines' kinds alone)
   const legendShapes = useMemo(() => (picture ? new Map([...connShapes].filter(([it]) => inPicture(it))) : connShapes), [picture, connShapes]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -926,10 +939,12 @@ export const Schematic = memo(function Schematic() {
   };
   const fit = () => {
     autoFit.current = true;
-    frame(items.filter(inPicture));
+    frame([...items.filter(inPicture), ...(picture ? [] : inh)]);
   };
   // refit on document load, and on layout changes (waveform pane opening) while still auto-fitted
   useEffect(fit, [fitToken, size.w === 0]);
+  // (what the model inherits, answered after its own parts: fitted to them all while still auto-fitted)
+  useEffect(() => void (autoFit.current && inh.length && fit()), [inh]); // eslint-disable-line react-hooks/exhaustive-deps
   // (the operator picture switched on or off, another document: fitted to it once it is answered (the last
   // one's dropped; its data unclear, to all), to all when off; not as it is edited)
   const refit = useRef(false);
@@ -1597,6 +1612,11 @@ export const Schematic = memo(function Schematic() {
               <g color="var(--sch-symbol)" strokeLinecap="round" strokeLinejoin="round">{icon.bg.map((m, k) => (m.k === "text" ? <text key={k} x={(m.p[0] + m.p[2]) / 2} y={(m.p[1] + m.p[3]) / 2} textAnchor="middle" dominantBaseline="central" fill="var(--sch-label)" stroke="none" fontSize={40}>{m.text}</text> : moEl(m, k)))}</g>
             </g>
           )}
+          {inh.map((it, j) => isShape(it) && (
+            <g key={`inh${j}`} color={colorOf(it)} stroke="currentColor" strokeWidth={it.t === "conn" ? 2 : 1.6} opacity={0.5} pointerEvents="none" className="[&_*]:[vector-effect:non-scaling-stroke]">
+              <ItemView it={it} lib={lib} conn={it.t === "conn" ? inhShapes.get(it) : undefined} />
+            </g>
+          ))}
           {shown.map((it, i) => {
             if (!isShape(it)) return null;
             // (Real time: the process alone; Modelica.Fluid's `system`, its settings, not drawn)

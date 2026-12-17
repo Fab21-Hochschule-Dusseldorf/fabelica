@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { emit, emitTo } from "@tauri-apps/api/event";
 import type { GitStatus, Item, LearnTask, Netlist, Shape, Sim, SymbolDef, Trace, TraceData } from "./types";
-import { autoRoute, modelicaItems, moScope, defOf, funcsIn, funcsLeft, isNet, partCurrent, pinLine, POWER_ANY, POWER_CALL, powerExpr, powersIn, prefixOf, symKey, TWO_PORT_CALL, twoPortIn, vexpr, type Lib } from "./geom";
+import { autoPlace, autoRoute, spread, modelicaItems, moScope, defOf, funcsIn, funcsLeft, isNet, partCurrent, pinLine, POWER_ANY, POWER_CALL, powerExpr, powersIn, prefixOf, symKey, TWO_PORT_CALL, twoPortIn, vexpr, type Lib } from "./geom";
 import { mountOf, placedAt, TRANSLATION } from "./place3d";
 import { ANALYSIS, ANY_ANALYSIS, analysisLineIndex, analysisOptions, continuation, parseAnalysis, stripAnalyses, type Analysis, type FftWindow } from "./spice";
 import { rememberName } from "./catalog";
@@ -57,6 +57,9 @@ export type Dialog =
 
 export interface State {
   items: Item[];
+  /** What a Modelica diagram's model inherits (`extends Base`): its bases' parts and connections, drawn
+   *  in the diagram as Modelica tools draw them, greyed; not the document's own, not saved, not undone. */
+  inherited: Item[];
   past: Item[][];
   future: Item[][];
   sel: number[];
@@ -336,7 +339,7 @@ async function projectFile(dir: string) {
 }
 
 export const useS = create<State>(() => ({
-  items: [], past: [], future: [], sel: [], tool: { k: "select" }, lib: {}, path: null, dirty: false,
+  items: [], inherited: [], past: [], future: [], sel: [], tool: { k: "select" }, lib: {}, path: null, dirty: false,
   nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, watch: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], learn: null, linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], show3d: false, picture: false, only3d: false, nudge: null, view3dOut: false, lookOwn: false, at: null, forced: {},
   fitToken: 0, doc: 0, unwritten: null, parents: [], plot: NO_PLOT, menu: null, git: null, diff: null, tab: null, tabs: {}, shown: null,
 }));
@@ -556,7 +559,7 @@ async function loadSymbolsNow(items: Item[], dir: string | null, { force = false
   const placing = s.tool.k === "place" ? [s.tool.item] : s.tool.k === "paste" ? s.tool.items : []; // parts being placed, too
   // (in the Icon view: the diagram it is the icon of too)
   const stash = s.icon ? [s.icon.stash.items, ...s.icon.stash.past, ...s.icon.stash.future] : [];
-  if (!fresh) for (const its of [s.items, ...s.past, ...s.future, s.diff?.items ?? [], placing, ...stash]) for (const it of its) if (it.t === "sym") names.add(it.sym);
+  if (!fresh) for (const its of [s.items, ...s.past, ...s.future, s.diff?.items ?? [], placing, ...stash, s.inherited]) for (const it of its) if (it.t === "sym") names.add(it.sym);
   // (a diagram's with its 3D view: the FixedTranslation a part moved there may be put on, there at once, its edit made
   // without a wait)
   if (mo && s.show3d) names.add(TRANSLATION);
@@ -569,6 +572,28 @@ async function loadSymbolsNow(items: Item[], dir: string | null, { force = false
   symDir = dir; // only once answered: a failed request is asked again next time
   set({ lib: Object.fromEntries(defs.map((d) => [d.name, d])) }); // the backend's whole set
 }
+
+// (what a Modelica diagram's model inherits: asked again as the text outside its parts and connections
+// changes, `extends Base` written or taken out, or the file or its libraries do; its classes' symbols with it)
+let inheritedKey = "";
+useS.subscribe((s) => {
+  const raw = isModelicaDoc(s.path) ? s.items.flatMap((it) => (it.t === "raw" ? [it.line] : [])).join("") : "";
+  const key = `${s.path}\n${JSON.stringify(s.libraries)}\n${raw}`;
+  if (key === inheritedKey) return;
+  inheritedKey = key;
+  if (!/\bextends\b/.test(raw)) return void (s.inherited.length && set({ inherited: [] }));
+  void invoke<[string, Item[]][]>("mo_inherited", { items: s.items, dir: dirOf(s.path), libraries: s.libraries }).then((bases) => {
+    if (inheritedKey !== key) return;
+    const inherited = bases.flatMap(([, its]) => its);
+    set({ inherited });
+    if (inherited.length) void loadSymbols(inherited).then(() => {
+      // (parts of no placement, a tool's model with no diagram: laid out, their connections routed, to be drawn)
+      if (inheritedKey !== key || !inherited.some((it) => it.t === "sym" && it.attrs.Unplaced)) return;
+      const lib = get().lib;
+      set({ inherited: autoRoute(autoPlace(spread(inherited), lib), lib) });
+    });
+  }).catch(() => {});
+});
 
 /** Bumped on every document load; in-flight simulations of an older document are discarded. */
 let docGen = 0;

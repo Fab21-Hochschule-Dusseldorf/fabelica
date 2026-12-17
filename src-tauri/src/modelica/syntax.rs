@@ -701,6 +701,45 @@ pub(super) fn comp_info(st: &str) -> Option<CompInfo> {
     Some(CompInfo { ty, inst, inst_at, mods, mods_at, place, tr_at: (t[tr].s, t[end].e), est, est_at: es.map(|(j, e)| (t[j].s, t[e].e)), fabelica_at: nm.map(|(k, e)| (t[k].s, t[e].e)), annotation_end: t[a_end].s })
 }
 
+/// A component declaration's class, name and modifiers, with a placement or without one (a part a tool
+/// wrote with no diagram, `Valve v1(cq = 0.2);`, an array of them by its name, `Joint n[3]`); none for a
+/// parameter, a constant, a discrete variable or a variable of a built-in type.
+pub(super) fn comp_decl(st: &str) -> Option<(String, String, String)> {
+    let t = lex(st);
+    let tx = |k: usize| t.get(k).map_or("", |t| &st[t.s..t.e]);
+    let mut p = Parser::new(st, &t);
+    while COMP_PREFIX.contains(&p.peek()?) {
+        if matches!(p.peek()?, "parameter" | "constant" | "discrete") {
+            return None;
+        }
+        p.i += 1;
+    }
+    if matches!(p.peek()?, "extends" | "import") {
+        return None;
+    }
+    let ty = p.name()?;
+    // (a keyword, `model` of a class defined inside, `Real` a built-in type's: none)
+    if KEYWORDS.contains(&ty.as_str()) || t.get(p.i)?.k != Kind::Ident || tx(p.i) == "annotation" {
+        return None;
+    }
+    let inst = tx(p.i).to_string();
+    // (an array's dimensions, `[3]`: its modifiers after them)
+    let mut at = p.i;
+    if tx(at + 1) == "[" {
+        at += 1;
+        let mut depth = 0;
+        while at < t.len() {
+            depth += match tx(at) { "[" => 1, "]" => -1, _ => 0 };
+            if depth == 0 {
+                break;
+            }
+            at += 1;
+        }
+    }
+    let mods = call_at(st, &t, at).map_or(String::new(), |j| st[t[at + 1].e..t[j].s].trim().to_string());
+    Some((ty, inst, mods))
+}
+
 /// A `connect(a, b)` and its line.
 #[derive(Debug)]
 pub(super) struct ConnInfo {
