@@ -2949,10 +2949,10 @@ fn workpieces_ride_a_belt_past_a_barrier_into_a_bin() {
     let (hid, ..) = run_to_end_given(&load(&held), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
     let released = trace("Released", hid, None).unwrap().unwrap().1;
     assert!(*released.last().unwrap() == 1.0, "{:?}", released.last());
-    // (a barrier in an array, which the material flow does not take: said, not left at 0 unsaid)
+    // (a barrier in an array: taken by its path, `barrier[1]`, nothing left out)
     let arr = text.replace("LightBarrier barrier(Width = 250)", "LightBarrier barrier[1](each Width = 250)").replace("barrier.", "barrier[1].").replace("StopTime = 30", "StopTime = 1");
-    let (_, _, alog, _) = run_to_end_given(&load(&arr), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
-    assert!(alog.iter().any(|l| l.starts_with("material flow: barrier[1] left out")), "{alog:?}");
+    let (aid, _, alog, _) = run_to_end_given(&load(&arr), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(!alog.iter().any(|l| l.contains("left out")) && super::flow_stats(aid).unwrap()["barriers"].get("barrier[1]").is_some(), "{alog:?}");
     // (an Interval of 0.1 s: blocked over each step the cube was in the beam at all, the one it
     // leaves in too, 4.43 s to 4.70 s: the steps ending at 4.5, 4.6 and 4.7 s)
     let coarse = text.replace("StopTime = 30, Interval = 0.01", "StopTime = 6, Interval = 0.1");
@@ -9463,11 +9463,11 @@ fn a_fixture_of_an_stl_file_carries_a_cube() {
     let (iid, ..) = run_to_end_given(&load(&text(&dir.join("inward.stl").display().to_string())), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
     let w = super::workpieces(iid, Some(0.9));
     assert!(w.len() == 1 && (w[0].1[2] - 0.185).abs() < 0.003, "{w:?}");
-    // (a Friction it cannot read, an expression: said, 0.3 taken; a sensor in an array, which the
-    // flow does not take: said, not left at 0 unsaid)
+    // (a Friction it cannot read, an expression: said, 0.3 taken; a sensor in an array: taken, by its
+    // path, not said to be left out)
     let odd = text(&format!("file://{}", dir.join("plate.stl").display())).replace("Fixture plate(File", "Fixture plate(Friction = 0.1*1, File").replace("equation\n", "  Fabelica.Handling.Proximity near[1];\n  Fabelica.Handling.LightBarrier gate(Width = 500) annotation(Placement(transformation(origin = {300, 0}, extent = {{-10, -10}, {10, 10}})));\n  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toGate(r = {-0.15, 0, 0.15}, animation = false) annotation(Placement(transformation(origin = {330, 0}, extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(world.frame_b, near[1].frame_a);\n  connect(world.frame_b, toGate.frame_a);\n  connect(toGate.frame_b, gate.frame_a);\n");
     let (oid, _, olog, _) = run_to_end_given(&load(&odd), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
-    assert!(olog.iter().any(|l| l.starts_with("material flow: plate's Friction 0.1*1 is no number")) && olog.iter().any(|l| l.starts_with("material flow: near[1] left out")), "{olog:?}");
+    assert!(olog.iter().any(|l| l.starts_with("material flow: plate's Friction 0.1 * 1 is no number")) && !olog.iter().any(|l| l.contains("left out")), "{olog:?}");
     // (a light barrier whose beam passes through the plate, a machine part: not blocked by it)
     assert!(trace("gate.Blocked", oid, None).unwrap().unwrap().1.iter().all(|b| *b < 0.5));
     // (a text STL as three's loader takes it: a byte order mark, a tab after `vertex`)
@@ -9701,4 +9701,73 @@ end Plant;
     assert!(got[1].1.iter().any(|it| matches!(it, Item::Conn { a, b, .. } if a == "c.y" && b == "pump.u")), "{:?}", got[1].1);
     // (a model that extends nothing: nothing)
     assert!(MoLib::for_dir(None, &[]).with_text("model M\nend M;\n").inherited_items("M").is_empty());
+}
+
+/// A factory of stations is one material flow: its parts at any depth of the model (inside a station,
+/// inherited by one, in an array of stations, an array of bins), each by its path, all in one Rapier
+/// world. Station a's source lets a cube go every 2 s onto its belt, b's belt takes it on from a's end
+/// into the bin behind it; the two stations of the array `line` each feed their own bin of `bins`.
+/// Each part's outputs reach the model: b's barrier, line[2]'s, the sources' and bins' counts.
+#[test]
+fn a_factory_of_stations_is_one_material_flow() {
+    let text = r#"model Factory "Stations in a hierarchy, one material flow"
+  model Station "A belt 1 m long and a light barrier at 0.8 m, standing on its frame_a"
+    Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Where it stands";
+    Fabelica.Handling.Conveyor belt(Length = 1000, Width = 150, Height = 300, Speed = 200);
+    Modelica.Mechanics.MultiBody.Parts.FixedTranslation toBarrier(r = {0.8, 0, 0.325}, animation = false);
+    Fabelica.Handling.LightBarrier barrier(Width = 250);
+    Modelica.Blocks.Sources.BooleanConstant run(k = true);
+  equation
+    connect(frame_a, belt.frame_a);
+    connect(frame_a, toBarrier.frame_a);
+    connect(toBarrier.frame_b, barrier.frame_a);
+    connect(run.y, belt.Run);
+  end Station;
+  model Feeder "A station with a source over its belt's start"
+    extends Station;
+    Fabelica.Handling.WorkpieceSource source(Size = 50, Mass = 0.2, Period = 2);
+    Modelica.Mechanics.MultiBody.Parts.FixedTranslation toSource(r = {0.1, 0, 0.305}, animation = false);
+  equation
+    connect(frame_a, toSource.frame_a);
+    connect(toSource.frame_b, source.frame_a);
+  end Feeder;
+  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});
+  Feeder a "The first station, its source";
+  Station b "The second, its belt on from the first's end";
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toB(r = {1.0, 0, 0}, animation = false);
+  Fabelica.Handling.WorkpieceSink bin(Length = 300, Width = 300, Height = 200);
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toBin(r = {2.15, 0, 0}, animation = false);
+  Feeder line[2] "Two more, side by side, 1 m apart across";
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toLine[2](r = {{0, 1, 0}, {0, 2, 0}}, each animation = false);
+  Fabelica.Handling.WorkpieceSink bins[2](each Length = 300, each Width = 300, each Height = 200);
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toBins[2](r = {{1.15, 1, 0}, {1.15, 2, 0}}, each animation = false);
+equation
+  connect(world.frame_b, a.frame_a);
+  connect(world.frame_b, toB.frame_a);
+  connect(toB.frame_b, b.frame_a);
+  connect(world.frame_b, toBin.frame_a);
+  connect(toBin.frame_b, bin.frame_a);
+  for i in 1:2 loop
+    connect(world.frame_b, toLine[i].frame_a);
+    connect(toLine[i].frame_b, line[i].frame_a);
+    connect(world.frame_b, toBins[i].frame_a);
+    connect(toBins[i].frame_b, bins[i].frame_a);
+  end for;
+  annotation(experiment(StopTime = 20, Interval = 0.01));
+end Factory;
+"#;
+    let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(stopped.is_none() && log.iter().any(|l| l.starts_with("material flow: Rapier, 4 belts, 3 sources")) && !log.iter().any(|l| l.contains("left out")), "{stopped:?} {log:?}");
+    let f = super::flow_stats(id).unwrap();
+    let n = |p: &str| f.pointer(p).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+    assert!(n("/let_go") == 30.0 && n("/fell_off") == 0.0 && n("/sinks/bin/taken") >= 5.0 && n("/sinks/bins[1]/taken") >= 7.0 && n("/sinks/bins[2]/taken") >= 7.0, "{f}");
+    assert!(["a.barrier", "b.barrier", "line[1].barrier", "line[2].barrier"].iter().all(|b| f["barriers"].get(b).is_some()), "{f}");
+    // (the model sees them: a barrier inside a station, one inside an array's element, the counts)
+    let ons = |name: &str| {
+        let v = trace(name, id, None).unwrap().unwrap().1;
+        (1..v.len()).filter(|&k| v[k] > 0.5 && v[k - 1] < 0.5).count()
+    };
+    assert!(ons("b.barrier.Blocked") >= 5 && ons("line[2].barrier.Blocked") >= 7, "{} {}", ons("b.barrier.Blocked"), ons("line[2].barrier.Blocked"));
+    let last = |name: &str| *trace(name, id, None).unwrap().unwrap().1.last().unwrap();
+    assert!(last("a.source.Count") == 10.0 && last("line[1].source.Count") == 10.0 && last("bins[2].Count") >= 7.0, "{} {} {}", last("a.source.Count"), last("line[1].source.Count"), last("bins[2].Count"));
 }

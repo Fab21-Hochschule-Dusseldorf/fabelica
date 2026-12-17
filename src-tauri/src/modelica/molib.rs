@@ -133,6 +133,19 @@ fn numbers(text: &str) -> Option<Vec<f64>> {
     inner.split(',').map(|x| x.trim().parse::<f64>().ok().filter(|x| x.is_finite())).collect()
 }
 
+/// A material flow's part found in a model's hierarchy ([`MoLib::flow_in`]).
+#[derive(Debug, Clone)]
+pub(super) struct FlowFound {
+    /// its path from the model, `a5.filler`, `robot[2].gripper`
+    pub(super) path: String,
+    /// its class by its full name
+    pub(super) ty: String,
+    /// the class that declares it, where its modifiers' names are looked up
+    pub(super) owner: String,
+    /// its declaration's modifiers, each its value as written (`Workpiece` → `"B1.Cap"`)
+    pub(super) mods: Vec<(String, String)>,
+}
+
 /// What a run of a model with parts of a 3D look asks of its compile ([MoLib::shape_asks]): a
 /// variable for each of their parameters, bound to it (`Real shape3d__3 = belt.L;`), read at the
 /// run's start; its World's gravity too (which way is up). None of it where there is neither.
@@ -861,16 +874,67 @@ impl MoLib {
         out
     }
 
-    /// What a run of model `src` (its class `scope`) asks of its compile for the parts of a 3D look
-    /// in it ([ShapeAsks]), the model's text read first, before the folder's file of its name.
-    /// `own`: the document's own file, saved or not (an example the start page opens in a folder,
-    /// unwritten): where its classes' looks are beside it, the file there or not.
-    pub(super) fn shape_asks(&self, src: &str, scope: &str, own: Option<&std::path::Path>) -> ShapeAsks {
+    /// These classes with model `src` read first, before the folder's file of its name (a diagram as it is
+    /// now, saved or not); how many classes its text holds.
+    pub(super) fn with_diagram(&self, src: &str) -> (MoLib, usize) {
         let mut lib = MoLib::new(&[("diagram".into(), src.to_string())]);
         let at = lib.defs.len();
         lib.defs.extend(self.defs.iter().cloned());
         lib.msl = self.msl.map(|m| m + at);
         lib.paths = self.paths.clone();
+        (lib, at)
+    }
+
+    /// The material flow's parts in class `q` at any depth (a factory of stations, each a model of its
+    /// parts): each component whose class `is_part` says, by its path from `q` (`at` the path so far:
+    /// `a5.filler`; an array's elements each, `robot[2].gripper`), its class, the class that declares it
+    /// and its declaration's modifiers (`Workpiece = "…"`); into the others' classes, inherited ones too,
+    /// not into the MSL's. Not a conditional part (it may not be there), not an outer one (it is
+    /// elsewhere), not an array whose size the compile works out (`n[k]`: none of its elements known here).
+    pub(super) fn flow_in(&self, q: &str, at: &str, depth: usize, is_part: &dyn Fn(&str) -> bool, out: &mut Vec<FlowFound>) {
+        let Some(c) = self.find(q).filter(|_| depth < 8) else { return };
+        for e in &c.extends {
+            if let Some(b) = self.resolve(parent(q), &e.base_name.to_string()).filter(|b| !b.starts_with("Modelica.")) {
+                self.flow_in(&b, at, depth + 1, is_part, out);
+            }
+        }
+        for (name, comp) in &c.components {
+            let v = format!("{:?}", comp.variability);
+            let t = comp.type_name.to_string();
+            if v.contains("Parameter") || v.contains("Constant") || comp.outer || comp.condition.is_some() || matches!(t.as_str(), "Real" | "Integer" | "Boolean" | "String") {
+                continue;
+            }
+            let Some(ty) = self.resolve(q, &t).filter(|ty| !ty.starts_with("Modelica.")) else { continue };
+            let part = is_part(&ty);
+            if !part && self.find(&ty).is_none_or(|k| k.components.is_empty() && k.extends.is_empty()) {
+                continue;
+            }
+            // (an array's elements, each by its subscripts: `[2]`, `[1,2]`; one of a size worked out, none)
+            if comp.shape_expr.len() > comp.shape.len() || comp.shape.contains(&0) {
+                continue;
+            }
+            let mut subs = vec![String::new()];
+            for n in &comp.shape {
+                subs = subs.iter().flat_map(|s| (1..=*n).map(move |k| if s.is_empty() { k.to_string() } else { format!("{s},{k}") })).collect();
+            }
+            for sub in subs {
+                let path = if sub.is_empty() { format!("{at}{name}") } else { format!("{at}{name}[{sub}]") };
+                if part {
+                    let mods = comp.modifications.iter().map(|(k, e)| (k.to_string(), e.to_string())).collect();
+                    out.push(FlowFound { path, ty: ty.clone(), owner: q.to_string(), mods });
+                } else {
+                    self.flow_in(&ty, &format!("{path}."), depth + 1, is_part, out);
+                }
+            }
+        }
+    }
+
+    /// What a run of model `src` (its class `scope`) asks of its compile for the parts of a 3D look
+    /// in it ([ShapeAsks]), the model's text read first, before the folder's file of its name.
+    /// `own`: the document's own file, saved or not (an example the start page opens in a folder,
+    /// unwritten): where its classes' looks are beside it, the file there or not.
+    pub(super) fn shape_asks(&self, src: &str, scope: &str, own: Option<&std::path::Path>) -> ShapeAsks {
+        let (mut lib, at) = self.with_diagram(src);
         // (the diagram's own file, in its folder: where a look of its own, its inner classes' too, is
         // beside it; one saved there, else the one it is to be, `own`)
         // (it parsed: else the first is the bundled library's, its resources not to be looked for there)

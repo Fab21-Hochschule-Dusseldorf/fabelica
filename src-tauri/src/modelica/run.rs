@@ -726,8 +726,8 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // (its material flow, Rapier's world of its flow parts: their frames as the session has them
         // at the start, their sizes as their looks, fabelica#29; a preview's none, as its other sides)
         if !preview {
-            // (a source, sink or barrier it does not take, in an array, inside a placed model or
-            // inherited: said, not left to read 0 without a word)
+            // (a source, sink or barrier it does not take, in an array of a size the compile works out, a
+            // conditional or an outer one: said, not left to read 0 without a word)
             // ponytail: a part without outputs left out (a Conveyor, RotaryTable, LinearAxis, Swivel,
             // StarWheel, Guide, LeadIn, Channel, GuideRing, Plate, Gripper, Fixture) is not said (no Flow… variable to find it by); its
             // class in ShapeAsks' parts would tell
@@ -738,7 +738,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 warned.push(match library {
                     // (a library class's copy runs as the library has it, without the run's inputs)
                     true => format!("material flow: none in a copy of a library's class, which runs as the library has it: {} read 0", left.join(", ")),
-                    false => format!("material flow: {} left out, their outputs 0: it takes the parts the diagram places itself only, not one in an array, inside a placed model or inherited (extends), and only where a WorkpieceSource is among them", left.join(", ")),
+                    false => format!("material flow: {} left out, their outputs 0: it takes the parts at any depth of the model (inside its stations, in arrays, inherited), not one in an array whose size only the compile works out, a conditional or an outer one, and only where a WorkpieceSource is among them", left.join(", ")),
                 });
             }
             match super::flow::FlowSide::start(&flows, &get, &shapes, up, t0, id, owner, given.seed, given.warmup) {

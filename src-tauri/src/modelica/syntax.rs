@@ -701,10 +701,19 @@ pub(super) fn comp_info(st: &str) -> Option<CompInfo> {
     Some(CompInfo { ty, inst, inst_at, mods, mods_at, place, tr_at: (t[tr].s, t[end].e), est, est_at: es.map(|(j, e)| (t[j].s, t[e].e)), fabelica_at: nm.map(|(k, e)| (t[k].s, t[e].e)), annotation_end: t[a_end].s })
 }
 
-/// A component declaration's class, name and modifiers, with a placement or without one (a part a tool
-/// wrote with no diagram, `Valve v1(cq = 0.2);`, an array of them by its name, `Joint n[3]`); none for a
-/// parameter, a constant, a discrete variable or a variable of a built-in type.
-pub(super) fn comp_decl(st: &str) -> Option<(String, String, String)> {
+/// A component declaration: its class, its name, where modifiers go (after its name and its array's
+/// dimensions) and the text between its modifiers' parentheses where it has them (bytes of `st`).
+struct Decl {
+    ty: String,
+    inst: String,
+    after: usize,
+    mods: Option<(usize, usize)>,
+}
+
+/// A component declaration's parts ([Decl]), with a placement or without one (a part a tool wrote with
+/// no diagram, `Valve v1(cq = 0.2);`, an array of them by its name, `Joint n[3]`); none for a parameter,
+/// a constant, a discrete variable or a variable of a built-in type.
+fn decl(st: &str) -> Option<Decl> {
     let t = lex(st);
     let tx = |k: usize| t.get(k).map_or("", |t| &st[t.s..t.e]);
     let mut p = Parser::new(st, &t);
@@ -736,8 +745,30 @@ pub(super) fn comp_decl(st: &str) -> Option<(String, String, String)> {
             at += 1;
         }
     }
-    let mods = call_at(st, &t, at).map_or(String::new(), |j| st[t[at + 1].e..t[j].s].trim().to_string());
-    Some((ty, inst, mods))
+    let mods = call_at(st, &t, at).map(|j| (t[at + 1].e, t[j].s));
+    Some(Decl { ty, inst, after: t.get(at)?.e, mods })
+}
+
+/// A component declaration's class, name and modifiers ([decl]).
+pub(super) fn comp_decl(st: &str) -> Option<(String, String, String)> {
+    let d = decl(st)?;
+    let mods = d.mods.map_or(String::new(), |(a, b)| st[a..b].trim().to_string());
+    Some((d.ty, d.inst, mods))
+}
+
+/// Model `src` with its component `inst`'s declaration given the modifiers `set`, merged with its own as
+/// [`super::linearize::with_modifiers`] merges them: the material flow's bindings of a part the diagram
+/// does not draw (an array of stations, a part of no place).
+pub(super) fn with_decl_modifiers(src: &str, inst: &str, set: &[(String, String)]) -> Option<String> {
+    let sc = scan(src)?;
+    let st = sc.stmts.iter().find(|st| decl(&src[st.s..st.e]).is_some_and(|d| d.inst == inst))?;
+    let text = &src[st.s..st.e];
+    let d = decl(text)?;
+    let out = match d.mods {
+        Some((a, b)) => format!("{}{}{}", &text[..a], super::linearize::with_modifiers(&text[a..b], set), &text[b..]),
+        None => format!("{}({}){}", &text[..d.after], super::linearize::with_modifiers("", set), &text[d.after..]),
+    };
+    Some(format!("{}{out}{}", &src[..st.s], &src[st.e..]))
 }
 
 /// A `connect(a, b)` and its line.

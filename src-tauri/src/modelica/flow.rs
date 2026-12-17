@@ -289,7 +289,26 @@ pub(super) const FLOW_CLASSES: [(&str, FlowKind); 21] = [
 /// The run's input a part's output comes from: `flow__<inst>__<x>`, a source's and a sink's
 /// `count`, a barrier's `blocked` and `kind`, a station's `busy`, `down` and `count`.
 pub(super) fn flow_signal(inst: &str, x: &str) -> String {
-    format!("flow__{inst}__{x}")
+    // (a part's path a name: `a5.filler` `a5__filler`, `robot[2].gripper` `robot_2___gripper`)
+    format!("flow__{}__{x}", inst.replace('.', "__").replace(['[', ']', ','], "_"))
+}
+
+/// Part `inst`'s look's values among `shapes` (its parameters as the run has them): by its path, an
+/// array's element by its array's, `robot[2].gripper` by `robot[].gripper`, as the looks ask them once.
+fn shaped<'a>(shapes: &'a [Shaped], inst: &str) -> Option<&'a Shaped> {
+    shapes.iter().find(|x| x.inst == inst).or_else(|| {
+        let mut pattern = String::new();
+        let mut inside = false;
+        for c in inst.chars() {
+            match c {
+                '[' => (inside, pattern) = (true, pattern + "[]"),
+                ']' => inside = false,
+                _ if !inside => pattern.push(c),
+                _ => {}
+            }
+        }
+        shapes.iter().find(|x| x.inst == pattern)
+    })
 }
 
 /// A part's outputs as the run's inputs, with their start values: (its variable, the input).
@@ -795,7 +814,7 @@ impl FlowSide {
             return Ok(None);
         }
         let mm = |inst: &str, n: &str, or: f64| -> f64 {
-            shapes.iter().find(|x| x.inst == inst).and_then(|x| x.values.iter().find(|v| v.0 == n)).and_then(|v| v.1.as_f64()).unwrap_or(or)
+            shaped(shapes, inst).and_then(|x| x.values.iter().find(|v| v.0 == n)).and_then(|v| v.1.as_f64()).unwrap_or(or)
         };
         let down = n.map(|n| Vector::new(n[0] as f32, n[1] as f32, n[2] as f32).normalize_or_zero()).filter(|d| *d != Vector::ZERO).unwrap_or(Vector::NEG_Z);
         let mut world = PhysicsWorld::default();
@@ -807,7 +826,7 @@ impl FlowSide {
         let events = ChannelEventCollector::new(collision_send, force_send, tear_send);
         let mut side = FlowSide { asked: vec![], deep: Default::default(), drives: vec![], record_from: None, recorded: 0, world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], movers: vec![], fillers: vec![], proximity: vec![], grippers: vec![], joined: Default::default(), tags: Default::default(), classes: vec![], class_of: Default::default(), contents: Default::default(), unmeasured: Default::default(), obstacles: vec![], rod_ends: Default::default(), notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, set_on: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
         // (a Distribution's literal, as the run has its looks' values)
-        let distribution = |inst: &str, n: &str| match shapes.iter().find(|x| x.inst == inst).and_then(|x| x.values.iter().find(|v| v.0 == n)).and_then(|v| v.1.as_str()) {
+        let distribution = |inst: &str, n: &str| match shaped(shapes, inst).and_then(|x| x.values.iter().find(|v| v.0 == n)).and_then(|v| v.1.as_str()) {
             Some("Exponential") => 1,
             Some("Uniform") => 2,
             _ => 0,
@@ -824,7 +843,7 @@ impl FlowSide {
         let drawn = |name: &str, inst: &str| -> Result<Vec<(Pose, SharedShape)>, String> {
             let file = format!("Resources/Handling/{name}.scad");
             let text = super::FABELICA_RESOURCES.iter().find(|r| r.0 == file).map_or("", |r| r.1);
-            let defines: Vec<String> = shapes.iter().filter(|x| x.inst == inst).flat_map(|x| x.values.iter()).map(|(n, v)| format!("{n}={v}")).chain(["Physics=true".into()]).collect();
+            let defines: Vec<String> = shaped(shapes, inst).into_iter().flat_map(|x| x.values.iter()).map(|(n, v)| format!("{n}={v}")).chain(["Physics=true".into()]).collect();
             let (node, _) = super::scad::evaluate_source(std::path::Path::new(&file), text, &defines).map_err(|e| format!("{inst}: {e}"))?;
             super::scad::deep(move || super::shape::pieces(&super::shape::closed(&node, gap), 0.001)).map(|x| x.0).map_err(|e| format!("{inst}: {e}"))
         };
@@ -978,7 +997,7 @@ impl FlowSide {
                     side.grippers.push(Gripper { inst, last: f.pose(), close: false, reach, holding: None });
                 }
                 FlowKind::Proximity => {
-                    let principle = shapes.iter().find(|x| x.inst == p.inst).and_then(|x| x.values.iter().find(|v| v.0 == "Principle")).and_then(|v| v.1.as_str().map(str::to_string));
+                    let principle = shaped(shapes, &p.inst).and_then(|x| x.values.iter().find(|v| v.0 == "Principle")).and_then(|v| v.1.as_str().map(str::to_string));
                     side.proximity.push(Proximity { inst, at: f, range: mm(&p.inst, "Range", 100.0).max(0.0) as f32 / 1000.0, metal: principle.as_deref() == Some("Inductive"), hit: None, now: false, seen: false });
                 }
                 FlowKind::Station => {

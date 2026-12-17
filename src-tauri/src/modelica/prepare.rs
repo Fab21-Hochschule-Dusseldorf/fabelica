@@ -606,49 +606,41 @@ fn chip_pulls(kept: &mut [Item], items: &[Item], dir: Option<&std::path::Path>, 
     }
 }
 
-/// The diagram's material flow parts (fabelica#29, [`super::flow`]): its top-level parts of a
-/// Handling class Rapier takes ([`FLOW_CLASSES`]: Conveyor, WorkpieceSource, WorkpieceSink,
-/// LightBarrier, Station, Cylinder, Filler), where it
-/// has a source (else none: a Conveyor alone is no material flow). `bind` (a run's text): each
-/// one's `Flow…` variable bound to the run's input `flow__<inst>__<x>` by a modifier, as
-/// `chip_pulls` binds a pin's pad; not a quick check's, whose places in the text stay as written.
-// ponytail: top-level parts only, as SPICE and MCU blocks
-fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Vec<FlowPart> {
-    let (mut parts, files): (Vec<FlowPart>, Vec<Option<(Result<String, String>, Option<String>)>>) = kept.iter().filter_map(|it| {
-        let Item::Sym { sym, attrs, .. } = it else { return None };
-        let q = lib.resolve(scope, sym)?;
-        let kind = FLOW_CLASSES.iter().find(|(c, _)| q == *c || lib.is_a(&q, c, 0))?.1;
-        // (a source's class of workpieces, its modifier `Workpiece = "…"`: a String, which the run's
-        // values have not; `final Workpiece = "…"` too)
-        let named = attrs.get("Modifiers").and_then(|m| super::syntax::top_level(m).into_iter().find_map(|(a, b)| {
-            let (n, v) = m[a..b].split_once('=')?;
-            (n.split_whitespace().last() == Some("Workpiece")).then(|| v.trim().trim_matches('"').to_string())
-        }))
-        // (none there: its class's own, a source of the folder's that extends WorkpieceSource(Workpiece = "…"))
-        .or_else(|| (kind == FlowKind::Source).then(|| lib.symbol_in(scope, sym)).flatten().and_then(|d| d.params.iter().find(|p| p.0 == "Workpiece").map(|p| p.1.trim().trim_matches('"').to_string())));
-        let workpiece = named.filter(|w| kind == FlowKind::Source && !w.is_empty()).map(|w| workpiece_class(lib, scope, &w));
-        // (a parameter of the part as written in its modifiers, else its class's default: a String or a
-        // number, which a Fixture's look does not give the run)
-        let param = |name: &str| attrs.get("Modifiers").and_then(|m| super::syntax::top_level(m).into_iter().find_map(|(a, b)| {
-            let (n, v) = m[a..b].split_once('=')?;
-            (n.split_whitespace().last() == Some(name)).then(|| v.trim().trim_matches('"').to_string())
-        })).or_else(|| lib.symbol_in(scope, sym).and_then(|d| d.params.iter().find(|p| p.0 == name).map(|p| p.1.trim().trim_matches('"').to_string())));
-        // (a Fixture's File, `modelica://Package/…` or `file:///…`, as the 3D view reads it; m; read
-        // where the parts' signals are bound, a run's and a check's, not a linearization's)
-        // (a String in quotes: a parameter's name, `File = wheelFile`, is not looked up, said)
-        let quoted = attrs.get("Modifiers").and_then(|m| super::syntax::top_level(m).into_iter().find_map(|(a, b)| {
-            let (n, v) = m[a..b].split_once('=')?;
-            (n.split_whitespace().last() == Some("File")).then(|| v.trim().starts_with('"'))
-        })).unwrap_or(true);
+/// The diagram's material flow parts (fabelica#29, [`super::flow`]) at any depth of its model (a
+/// factory of stations, each a model of its parts): each component of a Handling class Rapier takes
+/// ([`FLOW_CLASSES`]) by its path (`a5.filler`, `robot[2].gripper`), where the model has a source (else
+/// none: a Conveyor alone is no material flow). `bind` (a run's text): each one's `Flow…` variable bound
+/// to the run's input `flow__<path>__<x>` by a modifier of its top-level component, `a5(filler.FlowCount
+/// = …)`, an array's elements' by an array, `robot(gripper.FlowCount = {…, …})`: on the diagram's part
+/// where it is one; else returned, for the run's text (an array of stations, a part of no place). Not a
+/// quick check's, whose places in the text stay as written.
+#[allow(clippy::type_complexity)]
+fn flow_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str, bind: bool, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> (Vec<FlowPart>, Vec<(String, Vec<(String, String)>)>) {
+    let (doc, _) = lib.with_diagram(text);
+    let kind_of = |ty: &str| FLOW_CLASSES.iter().find(|(c, _)| ty == *c || doc.is_a(ty, c, 0)).map(|x| x.1);
+    let mut found = vec![];
+    doc.flow_in(scope, "", 0, &|ty| kind_of(ty).is_some(), &mut found);
+    let (mut parts, files): (Vec<FlowPart>, Vec<Option<(Result<String, String>, Option<String>)>>) = found.iter().filter_map(|f| {
+        let kind = kind_of(&f.ty)?;
+        // (a parameter as its declaration gives it, else its class's default: a String or a number,
+        // which the run's values have not; a source's Workpiece, `"Fabelica.Handling.Bottle"`, a class
+        // of the folder's that extends WorkpieceSource(Workpiece = "…") too)
+        let given = |name: &str| f.mods.iter().find(|(k, _)| k == name).map(|(_, v)| v.trim().to_string());
+        let param = |name: &str| given(name).or_else(|| doc.symbol_in("", &f.ty).and_then(|d| d.params.iter().find(|p| p.0 == name).map(|p| p.1.trim().to_string()))).map(|v| v.trim_matches('"').to_string());
+        let workpiece = param("Workpiece").filter(|w| kind == FlowKind::Source && !w.is_empty()).map(|w| workpiece_class(&doc, &f.owner, &w));
+        // (a Fixture's File, `modelica://Package/…` or `file:///…`, as the 3D view reads it; read where
+        // the parts' signals are bound, a run's and a check's, not a linearization's; a String in quotes:
+        // a parameter's name, `File = wheelFile`, is not looked up, said)
+        let quoted = given("File").is_none_or(|v| v.starts_with('"'));
         let file = (kind == FlowKind::Fixture && bind).then(|| param("File").filter(|f| !f.is_empty()).map(|f| if quoted { Ok(f) } else { Err(f) })).flatten();
         let friction = matches!(kind, FlowKind::Fixture | FlowKind::Plate).then(|| param("Friction").map(|v| v.parse::<f32>().map_err(|_| v))).flatten();
         let pieces = param("Collision").filter(|_| kind == FlowKind::Fixture).and_then(|v| [("Convex", true), ("Hulls", false)].into_iter().find(|(w, _)| v.ends_with(w)).map(|x| x.1));
         // (its Detail, m: the narrowest gap a workpiece goes into, those narrower closed for the physics)
         let detail = param("Detail").filter(|_| kind == FlowKind::Fixture);
-        Some((FlowPart { inst: attrs.get("InstName")?.clone(), kind, workpiece, mesh: None, friction, pieces }, file.map(|f| (f, detail))))
+        Some((FlowPart { inst: f.path.clone(), kind, workpiece, mesh: None, friction, pieces }, file.map(|f| (f, detail))))
     }).unzip();
     if !parts.iter().any(|p| p.kind == FlowKind::Source) {
-        return vec![];
+        return (vec![], vec![]);
     }
     // (its mesh read once there is a material flow: a CAD file of many MB not for a diagram without a source)
     // (a Fixture's Detail not given, or below 0: a third of the narrowest workpiece's width, a gap
@@ -661,16 +653,53 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool, dir: Opti
             f.map_err(|e| format!("a String in quotes, the file's own name, not {e}")).and_then(|f| super::flow::fixture_file(&f, detail, dir, libs))
         });
     }
-    for it in kept.iter_mut().filter(|_| bind) {
-        let Item::Sym { attrs, .. } = it else { continue };
-        let Some(part) = attrs.get("InstName").and_then(|n| parts.iter().find(|p| p.inst == *n)) else { continue };
-        let set: Vec<(String, String)> = flow_outputs(part).into_iter().map(|(var, input)| (var.to_string(), input)).collect();
-        if !set.is_empty() {
-            let mods = attrs.get("Modifiers").cloned().unwrap_or_default();
-            attrs.insert("Modifiers".into(), linearize::with_modifiers(&mods, &set));
+    if !bind {
+        return (parts, vec![]);
+    }
+    // (each output by its top-level component and its path from there, `filler.FlowCount`, with the
+    // subscripts on the way, `robot[2]`'s 2: an array's elements' values one array, nested as they are)
+    let mut binds: Vec<(String, Vec<(String, Vec<(Vec<usize>, String)>)>)> = vec![];
+    for part in &parts {
+        for (var, input) in flow_outputs(part) {
+            let segs: Vec<&str> = part.inst.split('.').collect();
+            let name = |s: &str| s.split('[').next().unwrap_or(s).to_string();
+            let subs: Vec<usize> = segs.iter().flat_map(|s| s.split_once('[').map_or(vec![], |(_, i)| i.trim_end_matches(']').split(',').filter_map(|k| k.trim().parse().ok()).collect())).collect();
+            let key = segs[1..].iter().map(|s| name(s)).chain([var.to_string()]).collect::<Vec<_>>().join(".");
+            let top = name(segs[0]);
+            let at = match binds.iter().position(|b| b.0 == top) {
+                Some(k) => k,
+                None => {
+                    binds.push((top.clone(), vec![]));
+                    binds.len() - 1
+                }
+            };
+            match binds[at].1.iter_mut().find(|k| k.0 == key) {
+                Some(k) => k.1.push((subs, input)),
+                None => binds[at].1.push((key, vec![(subs, input)])),
+            }
         }
     }
-    parts
+    fn nest(vals: &[(Vec<usize>, String)], level: usize) -> String {
+        if vals.first().is_none_or(|v| v.0.len() <= level) {
+            return vals.first().map_or(String::new(), |v| v.1.clone());
+        }
+        let mut idx: Vec<usize> = vals.iter().map(|v| v.0[level]).collect();
+        idx.sort_unstable();
+        idx.dedup();
+        format!("{{{}}}", idx.iter().map(|i| nest(&vals.iter().filter(|v| v.0[level] == *i).cloned().collect::<Vec<_>>(), level + 1)).collect::<Vec<_>>().join(", "))
+    }
+    let mut raw = vec![];
+    for (top, keys) in binds {
+        let set: Vec<(String, String)> = keys.iter().map(|(k, vals)| (k.clone(), nest(vals, 0))).collect();
+        match kept.iter_mut().find(|it| matches!(it, Item::Sym { attrs, .. } if attrs.get("InstName") == Some(&top))) {
+            Some(Item::Sym { attrs, .. }) => {
+                let mods = attrs.get("Modifiers").cloned().unwrap_or_default();
+                attrs.insert("Modifiers".into(), linearize::with_modifiers(&mods, &set));
+            }
+            _ => raw.push((top, set)),
+        }
+    }
+    (parts, raw)
 }
 
 /// The class of workpieces `name` (Fabelica.Handling.Bottle, one of the folder's): its shape (a
@@ -724,13 +753,18 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     super::recipe::give_values(&mut kept, &all, &scope0)?;
     // (the pull resistor an MCU block's program sets on an input pin, to the part at that pin)
     chip_pulls(&mut kept, items, dir, &all, &scope0);
-    let flows = flow_parts(&mut kept, &all, &scope0, force, dir, libs);
+    let (flows, flow_binds) = flow_parts(&mut kept, &all, &text0, &scope0, force, dir, libs);
     let (forced_classes, value_decls, value_forces) = match lib {
         Some(lib) => forceable_values(&mut kept, items, lib, &scope0),
         None => (String::new(), vec![], vec![]),
     };
     // (a byte order mark of its file: not in the middle of what is compiled)
     let mut src = write(&kept)?.trim_start_matches('\u{feff}').to_string();
+    // (the material flow's parts whose top-level component is no part of the diagram, an array of stations
+    // or one of no place: their outputs bound in the text, as the diagram's are by their modifiers)
+    for (top, set) in &flow_binds {
+        src = super::syntax::with_decl_modifiers(&src, top, set).ok_or_else(|| format!("material flow: {top}'s declaration not found to bind its parts' outputs"))?;
+    }
     let mut name = model_name(&src).ok_or("no model in this file")?;
     // a diagram of a package (`within P.Q;`): its package's root folder a source root. In its own
     // file there (Open class of a library's class, the project's package's): compiled as that file,
