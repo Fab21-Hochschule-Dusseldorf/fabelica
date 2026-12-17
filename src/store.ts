@@ -584,7 +584,16 @@ useS.subscribe((s) => {
   if (!/\bextends\b/.test(raw)) return void (s.inherited.length && set({ inherited: [] }));
   void invoke<[string, Item[]][]>("mo_inherited", { items: s.items, dir: dirOf(s.path), libraries: s.libraries }).then((bases) => {
     if (inheritedKey !== key) return;
-    const inherited = bases.flatMap(([, its]) => its);
+    // (a base's connector of no placement that the model's own connection draws a line to, a superstate's
+    // `enter` and `leave`: at that line's end, where the model has drawn it, not laid out elsewhere)
+    const own = get().items;
+    const inherited = bases.flatMap(([, its]) => its).map((it) => {
+      if (it.t !== "sym" || !it.attrs.Unplaced) return it;
+      const n = it.attrs.InstName, c = own.find((x): x is Extract<Item, { t: "conn" }> => x.t === "conn" && (x.a === n || x.b === n) && x.p.length >= 4);
+      if (!c) return it;
+      const k = c.a === n ? 0 : c.p.length - 2, { Unplaced: _, ...attrs } = it.attrs;
+      return { ...it, x: c.p[k], y: c.p[k + 1], attrs };
+    });
     set({ inherited });
     if (inherited.length) void loadSymbols(inherited).then(() => {
       // (parts of no placement, a tool's model with no diagram: laid out, their connections routed, to be drawn)
