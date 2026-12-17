@@ -9770,4 +9770,13 @@ end Factory;
     assert!(ons("b.barrier.Blocked") >= 5 && ons("line[2].barrier.Blocked") >= 7, "{} {}", ons("b.barrier.Blocked"), ons("line[2].barrier.Blocked"));
     let last = |name: &str| *trace(name, id, None).unwrap().unwrap().1.last().unwrap();
     assert!(last("a.source.Count") == 10.0 && last("line[1].source.Count") == 10.0 && last("bins[2].Count") >= 7.0, "{} {} {}", last("a.source.Count"), last("line[1].source.Count"), last("bins[2].Count"));
+    // (its parameters given from outside, as the compile takes them: station a's source its Workpiece by
+    // a's modifier, the line's by the extends clause of their class; the line's size a parameter)
+    let varied = text.replace("  Feeder a \"", "  Feeder a(source(Workpiece = \"Fabelica.Handling.Bottle\")) \"")
+        .replace("  end Feeder;\n", "  end Feeder;\n  model CapFeeder \"A feeder of caps\"\n    extends Feeder(source(Workpiece = \"Fabelica.Handling.Cap\"));\n  end CapFeeder;\n")
+        .replace("  Feeder line[2]", "  parameter Integer nLine = 2;\n  CapFeeder line[nLine]").replace("toLine[2]", "toLine[nLine]").replace("bins[2](", "bins[nLine](").replace("toBins[2]", "toBins[nLine]").replace("1:2 loop", "1:nLine loop");
+    let (vid, _, vlog, vstopped) = run_to_end_given(&load(&varied), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    let looks: Vec<String> = super::flow::workpiece_looks(vid).into_iter().map(|c| c.name).collect();
+    let g = super::flow_stats(vid).unwrap();
+    assert!(vstopped.is_none() && looks.iter().any(|n| n == "Fabelica.Handling.Bottle") && looks.iter().any(|n| n == "Fabelica.Handling.Cap") && g["sinks"].get("bins[2]").is_some() && g["sources"].get("line[2].source").is_some(), "{looks:?} {g} {vlog:?}");
 }

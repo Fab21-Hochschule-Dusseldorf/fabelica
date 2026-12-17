@@ -619,7 +619,7 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str, bind: boo
     let (doc, _) = lib.with_diagram(text);
     let kind_of = |ty: &str| FLOW_CLASSES.iter().find(|(c, _)| ty == *c || doc.is_a(ty, c, 0)).map(|x| x.1);
     let mut found = vec![];
-    doc.flow_in(scope, "", 0, &|ty| kind_of(ty).is_some(), &mut found);
+    doc.flow_in(scope, "", 0, &[], &|ty| kind_of(ty).is_some(), &mut found);
     let (mut parts, files): (Vec<FlowPart>, Vec<Option<(Result<String, String>, Option<String>)>>) = found.iter().filter_map(|f| {
         let kind = kind_of(&f.ty)?;
         // (a parameter as its declaration gives it, else its class's default: a String or a number,

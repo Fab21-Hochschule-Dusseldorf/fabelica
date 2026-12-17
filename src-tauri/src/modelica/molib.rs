@@ -133,6 +133,35 @@ fn numbers(text: &str) -> Option<Vec<f64>> {
     inner.split(',').map(|x| x.trim().parse::<f64>().ok().filter(|x| x.is_finite())).collect()
 }
 
+/// A modification of a component as rumoca's tree has it, `i` `i(S = "x", T = 1)` or `i.T` `"y"`, as
+/// paths and values: `i.S` `"x"`, `i.T` `1`, deeper ones deeper.
+fn flat_mod(key: &str, value: &str, out: &mut Vec<(String, String)>) {
+    let last = key.rsplit('.').next().unwrap_or(key);
+    match value.trim().strip_prefix(last).and_then(|r| r.trim_start().strip_prefix('(')).and_then(|r| r.strip_suffix(')')) {
+        Some(args) => super::syntax::top_level(args).into_iter().for_each(|(a, b)| flat_arg(key, &args[a..b], out)),
+        None => out.push((key.to_string(), value.trim().to_string())),
+    }
+}
+
+/// One argument of a modifier, `S = "x"`, `src(W = 1)`, `each T = 2`, under `prefix` (its path so far).
+fn flat_arg(prefix: &str, arg: &str, out: &mut Vec<(String, String)>) {
+    let mut arg = arg.trim();
+    while let Some(r) = ["each ", "final ", "redeclare "].iter().find_map(|w| arg.strip_prefix(w)) {
+        arg = r.trim_start();
+    }
+    let path = |n: &str| if prefix.is_empty() { n.trim().to_string() } else { format!("{prefix}.{}", n.trim()) };
+    // (a value, `S = "x"`: its `=` before any parenthesis; else a modification deeper, `src(W = 1)`)
+    match (arg.find('='), arg.find('(')) {
+        (Some(e), p) if p.is_none_or(|p| e < p) => out.push((path(&arg[..e]), arg[e + 1..].trim().to_string())),
+        (_, Some(p)) => {
+            let inner = arg[p + 1..].trim_end().strip_suffix(')').unwrap_or(&arg[p + 1..]);
+            let name = path(&arg[..p]);
+            super::syntax::top_level(inner).into_iter().for_each(|(a, b)| flat_arg(&name, &inner[a..b], out));
+        }
+        _ => {}
+    }
+}
+
 /// A material flow's part found in a model's hierarchy ([`MoLib::flow_in`]).
 #[derive(Debug, Clone)]
 pub(super) struct FlowFound {
@@ -888,14 +917,19 @@ impl MoLib {
     /// The material flow's parts in class `q` at any depth (a factory of stations, each a model of its
     /// parts): each component whose class `is_part` says, by its path from `q` (`at` the path so far:
     /// `a5.filler`; an array's elements each, `robot[2].gripper`), its class, the class that declares it
-    /// and its declaration's modifiers (`Workpiece = "…"`); into the others' classes, inherited ones too,
-    /// not into the MSL's. Not a conditional part (it may not be there), not an outer one (it is
-    /// elsewhere), not an array whose size the compile works out (`n[k]`: none of its elements known here).
-    pub(super) fn flow_in(&self, q: &str, at: &str, depth: usize, is_part: &dyn Fn(&str) -> bool, out: &mut Vec<FlowFound>) {
+    /// and its modifiers (`Workpiece = "…"`): its declaration's, and over them those from outside, `outer`
+    /// (the modifiers of `q`'s instance by their paths from it, `source.Workpiece`: the outermost one
+    /// counts, MLS 7.2.4); into the others' classes, inherited ones too, not into the MSL's. An array's size
+    /// a parameter gives, `robot[n]`, as `outer` or its class's default sets it. Not a conditional part (it
+    /// may not be there), not an outer one (it is elsewhere), not an array of a size worked out otherwise.
+    pub(super) fn flow_in(&self, q: &str, at: &str, depth: usize, outer: &[(String, String)], is_part: &dyn Fn(&str) -> bool, out: &mut Vec<FlowFound>) {
         let Some(c) = self.find(q).filter(|_| depth < 8) else { return };
         for e in &c.extends {
             if let Some(b) = self.resolve(parent(q), &e.base_name.to_string()).filter(|b| !b.starts_with("Modelica.")) {
-                self.flow_in(&b, at, depth + 1, is_part, out);
+                // (what the extends clause modifies of the base's, those from outside over it)
+                let mut mods = outer.to_vec();
+                e.modifications.iter().for_each(|m| flat_arg("", &m.expr.to_string(), &mut mods));
+                self.flow_in(&b, at, depth + 1, &mods, is_part, out);
             }
         }
         for (name, comp) in &c.components {
@@ -909,21 +943,27 @@ impl MoLib {
             if !part && self.find(&ty).is_none_or(|k| k.components.is_empty() && k.extends.is_empty()) {
                 continue;
             }
-            // (an array's elements, each by its subscripts: `[2]`, `[1,2]`; one of a size worked out, none)
-            if comp.shape_expr.len() > comp.shape.len() || comp.shape.contains(&0) {
-                continue;
-            }
+            // (its modifiers: those from outside over its declaration's, each by its path from it)
+            let mut mods: Vec<(String, String)> = outer.iter().filter_map(|(k, v)| Some((k.strip_prefix(name.as_str())?.strip_prefix('.')?.to_string(), v.clone()))).collect();
+            comp.modifications.iter().for_each(|(k, e)| flat_mod(&k.to_string(), &e.to_string(), &mut mods));
+            // (an array's elements, each by its subscripts: `[2]`, `[1,2]`; its size a number or a parameter
+            // of `q` as set from outside or by its default; one worked out otherwise, none)
+            let size = |e: &str| e.trim().parse::<usize>().ok().or_else(|| {
+                let v = outer.iter().find(|(k, _)| k == e.trim()).map(|x| x.1.clone()).or_else(|| self.param_value(q, e.trim(), 0))?;
+                v.trim().parse::<usize>().ok()
+            });
+            let shape: Option<Vec<usize>> = if comp.shape_expr.len() > comp.shape.len() { comp.shape_expr.iter().map(|e| size(&e.to_string())).collect() } else { Some(comp.shape.clone()) };
+            let Some(shape) = shape.filter(|s| !s.contains(&0)) else { continue };
             let mut subs = vec![String::new()];
-            for n in &comp.shape {
+            for n in &shape {
                 subs = subs.iter().flat_map(|s| (1..=*n).map(move |k| if s.is_empty() { k.to_string() } else { format!("{s},{k}") })).collect();
             }
             for sub in subs {
                 let path = if sub.is_empty() { format!("{at}{name}") } else { format!("{at}{name}[{sub}]") };
                 if part {
-                    let mods = comp.modifications.iter().map(|(k, e)| (k.to_string(), e.to_string())).collect();
-                    out.push(FlowFound { path, ty: ty.clone(), owner: q.to_string(), mods });
+                    out.push(FlowFound { path, ty: ty.clone(), owner: q.to_string(), mods: mods.clone() });
                 } else {
-                    self.flow_in(&ty, &format!("{path}."), depth + 1, is_part, out);
+                    self.flow_in(&ty, &format!("{path}."), depth + 1, &mods, is_part, out);
                 }
             }
         }
