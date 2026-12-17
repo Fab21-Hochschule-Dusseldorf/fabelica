@@ -70,7 +70,8 @@
     {"name": "StarWheelEntry", "title": "Bottles from a belt off the wheel's axis: a lead-in"},
     {"name": "FillingTurntable", "title": "A filling turntable: fill, inspect, tag, reject"},
     {"name": "CappingTurntable", "title": "A capping turntable: a gripper sets caps on the bottles"},
-    {"name": "B1Station", "title": "The bottling station B1 of the model factory"}
+    {"name": "B1Station", "title": "The bottling station B1 of the model factory"},
+    {"name": "MobileRobotTransfer", "title": "A mobile robot carries workpieces between stations"}
   ]},
   {"theme": "Process equipment assemblies", "page": "pea.md", "examples": [
     {"name": "DosingPEA", "title": "A dosing tank as a process equipment assembly"},

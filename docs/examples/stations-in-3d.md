@@ -129,3 +129,15 @@ Stations of the library's [Handling](../reference/library.md#handling) parts: co
 The HSD logo on the inspector camera (in `Resources/camera.scad`) is a mark of Hochschule Düsseldorf and not under fabelica's licence.
 
 [Download B1Station.zip](B1Station.zip){ download="B1Station.zip" }: the model, [B1Station.mo](B1Station.mo){ download="B1Station.mo" }, its package B1 and its OpenSCAD files in Resources/, which the model needs beside it.
+
+## A mobile robot carries workpieces between stations {#mobilerobottransfer}
+
+![The MobileRobotTransfer example in the 3D view during a run: on the left belt A with its source at its start, a cube on it; in the middle the mobile robot, a round body on the floor with a belt on its top, driving across with a cube on its belt; on the right belt B and the bin behind its end.](../img/examples/MobileRobotTransfer.png)
+
+**The plant.** Two stations' belts 1.5 m apart, and a `Fabelica.Handling.MobileRobot` between them: a robot that drives over the floor along a route of waypoints (`X`, `Y`, `Heading`), omnidirectionally, and carries a belt on its top. At waypoint 1 it stands docked at belt A's end, its belt's top as high as belt A's; at waypoint 2 at belt B's start. The source lets a cube go onto belt A every 8 s; a light barrier at belt A's end holds the belt while the robot is not there to take the cube. Docked at A, the robot's belt runs (`Run`) and takes the cube on; once it has been on for 1.5 s (`loaded`, an on-delay of its `Present`), `Target` goes to 2 and the robot drives across, its belt carrying the cube along. Docked at B, its belt gives the cube off onto belt B, which carries it into the bin; with the cube off, `Target` goes back to 1.
+
+**Try it.** Run it with the 3D view open and watch the cube ride across on the robot. Plot `robot.PosX`, `robot.PosY` and `robot.Present`. Give the robot a waypoint between the two (`X = {1205, 2000, 1395}`, `Y = {0, 300, 1500}`, `Heading = {0, 90, 0}`, `target`'s 2 to 3): it drives round it, turning as it goes, and back the same way. Make it faster (`Speed = 800`): it waits longer at belt A, the source being slower than it.
+
+**What you should see.** In 40 s the source lets 5 cubes go; the robot takes the first at about 6 s, is at belt B at about 10 s, and the bin has it by 18 s; 2 in the bin by the end, none falls.
+
+[Download MobileRobotTransfer.mo](MobileRobotTransfer.mo){ download="MobileRobotTransfer.mo" }

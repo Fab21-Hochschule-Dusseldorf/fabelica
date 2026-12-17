@@ -46,6 +46,8 @@ pub(super) enum FlowKind {
     Gripper,
     /// a Fixture: a body of an STL file's shape (a CAD part), on its frame_a
     Fixture,
+    /// a MobileRobot: a kinematic body where the model has it, a belt on its top that drives with it
+    MobileRobot,
 }
 
 /// A part of the diagram the material flow takes (prepare.rs: top-level parts by their class).
@@ -262,7 +264,7 @@ pub struct WorkpieceClass {
 }
 
 /// The classes the material flow takes, and what each is.
-pub(super) const FLOW_CLASSES: [(&str, FlowKind); 21] = [
+pub(super) const FLOW_CLASSES: [(&str, FlowKind); 22] = [
     ("Fabelica.Handling.Conveyor", FlowKind::Conveyor),
     ("Fabelica.Handling.WorkpieceSource", FlowKind::Source),
     ("Fabelica.Handling.WorkpieceSink", FlowKind::Sink),
@@ -284,6 +286,7 @@ pub(super) const FLOW_CLASSES: [(&str, FlowKind); 21] = [
     ("Fabelica.Handling.Rfid", FlowKind::Rfid),
     ("Fabelica.Handling.Gripper", FlowKind::Gripper),
     ("Fabelica.Handling.Fixture", FlowKind::Fixture),
+    ("Fabelica.Handling.MobileRobot", FlowKind::MobileRobot),
 ];
 
 /// The run's input a part's output comes from: `flow__<inst>__<x>`, a source's and a sink's
@@ -322,6 +325,7 @@ pub(super) fn flow_outputs(part: &FlowPart) -> Vec<(&'static str, String)> {
         FlowKind::Camera => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowKind", flow_signal(&part.inst, "kind")), ("FlowContent", flow_signal(&part.inst, "content")), ("FlowClosed", flow_signal(&part.inst, "closed"))],
         FlowKind::Rfid => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowUid", flow_signal(&part.inst, "uid")), ("FlowData", flow_signal(&part.inst, "data"))],
         FlowKind::RotaryTable => vec![("FlowBlocked", flow_signal(&part.inst, "blocked"))],
+        FlowKind::MobileRobot => vec![("FlowPresent", flow_signal(&part.inst, "present"))],
         FlowKind::Conveyor | FlowKind::Pusher | FlowKind::LinearAxis | FlowKind::Swivel | FlowKind::StarWheel | FlowKind::Guide | FlowKind::LeadIn | FlowKind::Channel | FlowKind::GuideRing | FlowKind::Plate | FlowKind::Gripper | FlowKind::Fixture => vec![],
     }
 }
@@ -478,6 +482,17 @@ impl PhysicsHooks for Belts {
             }
         }
     }
+}
+
+/// A mobile robot: its body where the model has it (a mover), its belt on top a collider of that body.
+struct Robot {
+    inst: String,
+    body: RigidBodyHandle,
+    deck: ColliderHandle,
+    /// its belt's speed (m/s) while it runs
+    speed: f64,
+    /// its belt's length, width and top above the floor (m)
+    size: [f32; 3],
 }
 
 struct Belt {
@@ -687,6 +702,7 @@ pub(super) struct FlowSide {
     deep: std::collections::BTreeMap<String, (f32, f64, u64)>,
     world: PhysicsWorld,
     belts: Vec<Belt>,
+    robots: Vec<Robot>,
     hooks: Belts,
     sources: Vec<Source>,
     sinks: Vec<Counter>,
@@ -824,7 +840,7 @@ impl FlowSide {
         let (force_send, _) = std::sync::mpsc::channel();
         let (tear_send, _) = std::sync::mpsc::channel();
         let events = ChannelEventCollector::new(collision_send, force_send, tear_send);
-        let mut side = FlowSide { asked: vec![], deep: Default::default(), drives: vec![], record_from: None, recorded: 0, world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], movers: vec![], fillers: vec![], proximity: vec![], grippers: vec![], joined: Default::default(), tags: Default::default(), classes: vec![], class_of: Default::default(), contents: Default::default(), unmeasured: Default::default(), obstacles: vec![], rod_ends: Default::default(), notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, set_on: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
+        let mut side = FlowSide { asked: vec![], deep: Default::default(), drives: vec![], record_from: None, recorded: 0, world, belts: vec![], robots: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], movers: vec![], fillers: vec![], proximity: vec![], grippers: vec![], joined: Default::default(), tags: Default::default(), classes: vec![], class_of: Default::default(), contents: Default::default(), unmeasured: Default::default(), obstacles: vec![], rod_ends: Default::default(), notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, set_on: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
         // (a Distribution's literal, as the run has its looks' values)
         let distribution = |inst: &str, n: &str| match shaped(shapes, inst).and_then(|x| x.values.iter().find(|v| v.0 == n)).and_then(|v| v.1.as_str()) {
             Some("Exponential") => 1,
@@ -869,6 +885,19 @@ impl FlowSide {
                         }
                     }
                     side.belts.push(Belt { inst, colliders, along: f.x, speed: mm(&p.inst, "Speed", 100.0) / 1000.0 });
+                }
+                FlowKind::MobileRobot => {
+                    // (its body a box under its belt, what a workpiece falling off meets; its belt a slab on
+                    // top, the belt's surface moving as it runs; both on platform.frame_a, moving with it)
+                    let (l, w, h) = (mm(&inst, "DeckLength", 400.0) as f32 / 1000.0, mm(&inst, "DeckWidth", 300.0) as f32 / 1000.0, mm(&inst, "DeckHeight", 400.0) as f32 / 1000.0);
+                    let t = 0.01;
+                    let below = (h - t - 0.03).max(0.01);
+                    let chassis = vec![(Pose::from_translation(Vector::new(0.0, 0.0, 0.03 + below / 2.0)), SharedShape::cuboid(l / 2.0, w / 2.0, below / 2.0))];
+                    let c = side.mover(at, &inst, "platform.frame_a", chassis, 0.5, false)?;
+                    let body = side.world.colliders.get(c).and_then(|x| x.parent()).ok_or_else(|| format!("{inst}: its body not made"))?;
+                    let slab = ColliderBuilder::cuboid(l / 2.0, w / 2.0, t / 2.0).translation(Vector::new(0.0, 0.0, h - t / 2.0)).friction(0.8).active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS);
+                    let deck = side.world.colliders.insert_with_parent(slab.build(), body, &mut side.world.bodies);
+                    side.robots.push(Robot { inst, body, deck, speed: mm(&p.inst, "BeltSpeed", 150.0) / 1000.0, size: [l, w, h] });
                 }
                 FlowKind::Source => {
                     // (its class's size and mass, or a cube's of its own Size and Mass)
@@ -1501,10 +1530,25 @@ impl Side for FlowSide {
         };
         let on = |n: String| look(&n).is_some_and(|v| v > 0.5);
         for b in &self.belts {
-            let v = if on(format!("{}.Run", b.inst)) { b.speed } else { 0.0 };
+            // (back along -x with Reverse too)
+            let v = match (on(format!("{}.Run", b.inst)), on(format!("{}.Reverse", b.inst))) {
+                (true, false) => b.speed,
+                (true, true) => -b.speed,
+                _ => 0.0,
+            };
             for c in &b.colliders {
                 self.hooks.speed.insert(*c, b.along * v as f32);
             }
+        }
+        // (a mobile robot's belt along its x as it faces now, forward with Run, back with Reverse too)
+        for r in &self.robots {
+            let v = match (on(format!("{}.Run", r.inst)), on(format!("{}.Reverse", r.inst))) {
+                (true, false) => r.speed,
+                (true, true) => -r.speed,
+                _ => 0.0,
+            };
+            let along = self.world.bodies.get(r.body).map_or(Vector::X, |b| b.rotation() * Vector::X);
+            self.hooks.speed.insert(r.deck, along * v as f32);
         }
         for src in self.sources.iter_mut() {
             let now = on(format!("{}.Release", src.inst));
@@ -1897,6 +1941,15 @@ impl Side for FlowSide {
         }
         for sink in &self.sinks {
             set(s, flow_signal(&sink.inst, "count"), sink.count as f64)?;
+        }
+        // (a mobile robot's Present: a workpiece on its belt, its middle over the belt, its bottom on it)
+        for r in &self.robots {
+            let Some(pose) = self.world.bodies.get(r.body).map(|b| *b.position()) else { continue };
+            let on = self.world.bodies.iter().any(|(_, b)| {
+                let p = pose.inverse_transform_point(b.translation());
+                b.user_data != 0 && p.x.abs() < r.size[0] / 2.0 && p.y.abs() < r.size[1] / 2.0 && p.z > r.size[2] - 0.005 && p.z < r.size[2] + 0.3
+            });
+            set(s, flow_signal(&r.inst, "present"), if on { 1.0 } else { 0.0 })?;
         }
         for d in &self.drives {
             set(s, flow_signal(&d.inst, "blocked"), if d.blocked { 1.0 } else { 0.0 })?;

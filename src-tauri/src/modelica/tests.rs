@@ -9780,3 +9780,22 @@ end Factory;
     let g = super::flow_stats(vid).unwrap();
     assert!(vstopped.is_none() && looks.iter().any(|n| n == "Fabelica.Handling.Bottle") && looks.iter().any(|n| n == "Fabelica.Handling.Cap") && g["sinks"].get("bins[2]").is_some() && g["sources"].get("line[2].source").is_some(), "{looks:?} {g} {vlog:?}");
 }
+
+/// A mobile robot with a belt on top (MobileRobotTransfer): docked at belt A's end its belt takes a cube
+/// on, it drives 1.5 m across with it, its belt carrying it along, and gives it off onto belt B, which
+/// carries it into the bin; it drives back for the next one. Its Present while one is on it.
+#[test]
+fn a_mobile_robot_carries_workpieces_between_belts() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "MobileRobotTransfer").unwrap().1;
+    let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(stopped.is_none() && log.iter().any(|l| l.starts_with("material flow: Rapier, 2 belts, 1 source, 1 machine part")), "{stopped:?} {log:?}");
+    let f = super::flow_stats(id).unwrap();
+    assert!(f["let_go"] == 5 && f["fell_off"] == 0 && f["sinks"]["bin"]["taken"] == 2, "{f}");
+    let series = |n: &str| trace(n, id, None).unwrap().unwrap();
+    let (t, y) = series("robot.PosY");
+    let present = series("robot.Present").1;
+    // (at belt B, 1.5 m across, with a cube on its belt; back at belt A by the end of each round)
+    let at_b: Vec<f64> = (1..t.len()).filter(|&k| y[k] > 1499.5 && y[k - 1] <= 1499.5).map(|k| t[k]).collect();
+    assert!(at_b.len() >= 2 && (at_b[0] - 10.3).abs() < 0.5 && present[t.iter().position(|x| *x >= at_b[0]).unwrap()] > 0.5, "{at_b:?}");
+    assert!(*series("Collected").1.last().unwrap() == 2.0);
+}

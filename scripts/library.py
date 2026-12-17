@@ -5277,8 +5277,10 @@ def moving(ext0, ext1, fill=WHITE):
 # (a servo's way to its target: at its speed, slowing over its last Speed*TSettle; its target held within its travel)
 def servo(x, target, lo, hi):
     return "der(%s) = max(-Speed, min(Speed, (min(%s, max(%s, %s)) - %s)/max(TSettle, 0.001)));\n" % (x, hi, lo, target, x)
+# (a mobile robot's share of route leg k it has gone, 0 to 1: its waypoints' places S, the legs' lengths L)
+ROUTE_LEG = "min(1, max(0, (Way - S[k])/max(L[k], 1e-9)))"
 parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink, a light barrier, a processing station and a filler, a star wheel and a guide rail, a proximity sensor, an inspection camera and an RFID head, a gripper that carries workpieces and sets one on another (a cap on a bottle), a fixture of one\'s own shape (an STL file: a CAD part), a frame\'s aluminium slot profiles, workpiece classes (a bottle, a cap) (the workpieces rigid bodies, run beside the model; the machines\' moving parts, a cylinder\'s rod, a table\'s plate, an axis\'s carriage, a swivel\'s arm, move them where the model has them). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station\'s world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters"', [
-    block("Conveyor", "Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it",
+    block("Conveyor", "Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor), back along -x with Reverse 1 too. frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it",
           par("Real", "Length", "1000", "mm", "Length") + par("Real", "Width", "100", "mm", "Belt width") + par("Real", "Height", "300", "mm", "The belt's top above frame_a")
           + par("Real", "Speed", "100", "mm/s", "Belt speed") + par("Real", "RollerRadius", "20", "mm", "Its rollers' radius, at its start and its end (its look; with BeltClearance and BeltThickness its ends' radius to the workpieces: a workpiece comes onto the belt up a curve, goes off it down one)")
           + par("Real", "BeltThickness", "1", "mm", "Its belt's thickness round them (its look, and its ends' radius)")
@@ -5297,9 +5299,10 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + '      parameter Modelica.Mechanics.MultiBody.Types.Color DriveColor = {70, 130, 180} "Its drive\'s colour";\n'
           + '      parameter Modelica.Mechanics.MultiBody.Types.Color BracketColor = {203, 203, 203} "Its end holders\' colour";\n' + SHOW3D
           + rin("Run", pin_l(0), "", "1: runs (its motor's contactor)", boolean=True)
+          + rin("Reverse", pin_l(-40), "", "1: runs backwards, along -x (its motor's reversing contactor)", boolean=True)
           + frame("frame_a", -60, "The belt's start, on the floor; z up")
           + "      Real Travel(unit = \"mm\", start = 0) \"How far its belt has moved\";\n",
-          "      der(Travel) = if Run then Speed else 0;\n"
+          "      der(Travel) = if Run then (if Reverse then -Speed else Speed) else 0;\n"
           "      // (a look, as Visualizers.FixedShape: no force, no torque)\n"
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(ell("{{-80, 20}, {-40, -20}}"), ell("{{40, 20}, {80, -20}}"), line([(-60, 20), (60, 20)]), line([(-60, -20), (60, -20)]),
@@ -5519,6 +5522,44 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           protected="      %sJoints.Prismatic slide(useAxisFlange = true, n = {1, 0, 0}) \"Its carriage's guide\";\n" % MB
           + "      Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) \"Holds the carriage at Travel\";\n"
           + "      %sParts.FixedTranslation top(r = {0.04, 0, Height/1000}, animation = false) \"Up to the carriage's top, its middle\";\n" % MB),
+    block("MobileRobot", "Mobile robot with a belt on top: it drives over the floor along its route of waypoints (X, Y in frame_a's x-y, Heading about its z: each a place it stands at, a station's belt end) to waypoint Target at up to Speed, turning as it goes (omnidirectional, at up to TurnRate), slowing over its last Speed*TSettle; AtTarget once there. It starts at waypoint 1. Its belt on top, DeckLength along its x, runs forward with Run at BeltSpeed, back with Reverse too: docked at a station's belt end it takes a workpiece on or gives one off. frame_a on the floor where its route's coordinates count from, z up; frame_b on its belt's top, its middle, moving with it. In a material flow its belt carries the workpieces on it as it drives, Present while one is on it. " + KINEMATIC,
+          par("Real", "X[:]", "{0, 1000}", "mm", "Its waypoints' x in frame_a, at least two") + par("Real", "Y[:]", "{0, 0}", "mm", "Its waypoints' y in frame_a")
+          + par("Real", "Heading[:]", "{0, 0}", "deg", "Which way it faces at each waypoint, its belt's x from frame_a's x counterclockwise (as many as X)")
+          + par("Real", "Speed", "300", "mm/s", "Top speed along its route") + par("Real", "TurnRate", "90", "deg/s", "Top turning speed")
+          + par("Real", "TSettle", "0.2", "s", "Its approach: over its last Speed*TSettle it slows to its target")
+          + par("Real", "DeckLength", "400", "mm", "Its belt's length along its x") + par("Real", "DeckWidth", "300", "mm", "Its belt's width")
+          + par("Real", "DeckHeight", "400", "mm", "Its belt's top above the floor (a station's belt's, to dock)") + par("Real", "BeltSpeed", "150", "mm/s", "Its belt's speed")
+          + rin("Target", pin_l(40), "", "The waypoint it drives to, 1 to size(X, 1)", start="1")
+          + rin("Run", pin_l(0), "", "1: its belt runs (its motor's contactor)", boolean=True) + rin("Reverse", pin_l(-40), "", "1: its belt runs backwards, along -x", boolean=True)
+          + rout("AtTarget", pin_r(30), "", "Standing at waypoint Target", boolean=True) + rout("Present", pin_r(-30), "", "A workpiece on its belt (material flow)", boolean=True)
+          + frame("frame_a", -60, "The floor where its route's coordinates count from; z up") + frame("frame_b", 60, "Its belt's top, its middle, moving with it", b=True)
+          + "      Real Way(unit = \"mm\", start = 0, fixed = true) \"How far along its route it is, its turns counted as the way they take\";\n"
+          + "      Real PosX(unit = \"mm\") \"Where it is, x in frame_a\";\n      Real PosY(unit = \"mm\") \"Where it is, y in frame_a\";\n      Real Angle(unit = \"deg\") \"Which way it faces\";\n"
+          + "      Real FlowPresent = 0 \"1 while a workpiece is on its belt (the run sets it)\";\n"
+          + "      %sParts.Body platform(m = 30, r_CM = {0, 0, DeckHeight/2000}) \"Its body, on the floor under its middle: its mass\";\n" % MB,
+          "      der(Way) = max(-Speed, min(Speed, (Goal - Way)/max(TSettle, 0.001)));\n"
+          + "      PosX = X[1] + sum((X[k + 1] - X[k])*%s for k in 1:n - 1);\n" % ROUTE_LEG
+          + "      PosY = Y[1] + sum((Y[k + 1] - Y[k])*%s for k in 1:n - 1);\n" % ROUTE_LEG
+          + "      Angle = Heading[1] + sum((Heading[k + 1] - Heading[k])*%s for k in 1:n - 1);\n" % ROUTE_LEG
+          + "      driveX.s_ref = PosX/1000;\n      driveY.s_ref = PosY/1000;\n      driveTurn.phi_ref = Angle*%s/180;\n" % PI
+          + "      AtTarget = abs(Goal - Way) < 0.5;\n      Present = FlowPresent > 0.5;\n"
+          + "      connect(frame_a, alongX.frame_a);\n      connect(alongX.frame_b, alongY.frame_a);\n      connect(alongY.frame_b, turn.frame_a);\n      connect(turn.frame_b, platform.frame_a);\n"
+          + "      connect(turn.frame_b, deck.frame_a);\n      connect(deck.frame_b, frame_b);\n"
+          + "      connect(driveX.flange, alongX.axis);\n      connect(driveY.flange, alongY.axis);\n      connect(driveTurn.flange, turn.axis);\n",
+          look(block_ic(rect("{{-70, 10}, {70, -30}}", fill=C), ell("{{-60, -22}, {-36, -46}}"), ell("{{36, -22}, {60, -46}}"),
+                        rect("{{-80, 30}, {80, 14}}", fill=state("Present")), line([(-90, 40), (-60, 50), (60, 50), (90, 40)]),
+                        text("{{-90, 56}, {90, 38}}", None, VALUE, '"at " + String(Goal, format = ".0f")')), "MobileRobot", [part("platform.frame_a")]),
+          protected="      final parameter Integer n = size(X, 1) \"How many waypoints\";\n"
+          + "      final parameter Real L[n - 1] = {max(sqrt((X[k + 1] - X[k])^2 + (Y[k + 1] - Y[k])^2), abs(Heading[k + 1] - Heading[k])*Speed/max(TurnRate, 1e-9)) for k in 1:n - 1} \"Each leg's length: its way, or its turn at TurnRate as the way that takes, the longer\";\n"
+          + "      final parameter Real S[n] = {sum(L[j]*(if j < k then 1 else 0) for j in 1:n - 1) for k in 1:n} \"Each waypoint's place along the route\";\n"
+          + "      Real Goal(unit = \"mm\") = sum(S[k]*(if abs(min(n, max(1, Target)) - k) < 0.5 then 1 else 0) for k in 1:n) \"Waypoint Target's place along the route\";\n"
+          + "      %sJoints.Prismatic alongX(useAxisFlange = true, n = {1, 0, 0}) \"Its way along frame_a's x\";\n" % MB
+          + "      %sJoints.Prismatic alongY(useAxisFlange = true, n = {0, 1, 0}) \"Its way along frame_a's y\";\n" % MB
+          + "      %sJoints.Revolute turn(useAxisFlange = true, n = {0, 0, 1}) \"Its turn about z\";\n" % MB
+          + "      Modelica.Mechanics.Translational.Sources.Position driveX(exact = false, f_crit = 50) \"Holds it at PosX\";\n"
+          + "      Modelica.Mechanics.Translational.Sources.Position driveY(exact = false, f_crit = 50) \"Holds it at PosY\";\n"
+          + "      Modelica.Mechanics.Rotational.Sources.Position driveTurn(exact = false, f_crit = 50) \"Holds it at Angle\";\n"
+          + "      %sParts.FixedTranslation deck(r = {0, 0, DeckHeight/1000}, animation = false) \"Up to its belt's top\";\n" % MB),
     block("RotaryTable", "Servo rotary indexing table: its plate turns about frame_a's z to Target at up to Speed, slowing over its last Speed*TSettle; InPosition once within 0.1 deg. frame_a at its foot, z up; frame_b at the plate's top, Height above, turning with it: a fixture, a StarWheel or a station on the plate mounts there. In a material flow the workpieces ride on its plate. " + KINEMATIC,
           par("Real", "Diameter", "300", "mm", "The plate's diameter") + par("Real", "Height", "120", "mm", "The plate's top above frame_a")
           + par("Real", "Speed", "90", "deg/s", "Top speed") + par("Real", "TSettle", "0.05", "s", "Its approach: over its last Speed*TSettle it slows to its target")

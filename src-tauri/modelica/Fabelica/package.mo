@@ -7221,7 +7221,7 @@ of the modeller. Increase nPorts to add an additional port.
   end Automation;
 
   package Handling "A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink, a light barrier, a processing station and a filler, a star wheel and a guide rail, a proximity sensor, an inspection camera and an RFID head, a gripper that carries workpieces and sets one on another (a cap on a bottle), a fixture of one's own shape (an STL file: a CAD part), a frame's aluminium slot profiles, workpiece classes (a bottle, a cap) (the workpieces rigid bodies, run beside the model; the machines' moving parts, a cylinder's rod, a table's plate, an axis's carriage, a swivel's arm, move them where the model has them). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters"
-    model Conveyor "Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it"
+    model Conveyor "Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor), back along -x with Reverse 1 too. frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it"
       parameter Real Length(unit = "mm") = 1000 "Length";
       parameter Real Width(unit = "mm") = 100 "Belt width";
       parameter Real Height(unit = "mm") = 300 "The belt's top above frame_a";
@@ -7244,11 +7244,12 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Modelica.Mechanics.MultiBody.Types.Color BracketColor = {203, 203, 203} "Its end holders' colour";
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
       Interfaces.BooleanInput Run "1: runs (its motor's contactor)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.BooleanInput Reverse "1: runs backwards, along -x (its motor's reversing contactor)" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "The belt's start, on the floor; z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       Real Travel(unit = "mm", start = 0) "How far its belt has moved";
       parameter Boolean ShowState = true "Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread";
     equation
-      der(Travel) = if Run then Speed else 0;
+      der(Travel) = if Run then (if Reverse then -Speed else Speed) else 0;
       // (a look, as Visualizers.FixedShape: no force, no torque)
       frame_a.f = zeros(3);
       frame_a.t = zeros(3);
@@ -7649,6 +7650,65 @@ of the modeller. Increase nPorts to add an additional port.
       connect(drive.flange, slide.axis);
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-90, -10}, {90, -30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-90, 30}, {-50, -10}}, {{-90 + 140*min(1, max(0, Travel/max(Stroke, 1e-9))), 30}, {-50 + 140*min(1, max(0, Travel/max(Stroke, 1e-9))), -10}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if InPosition then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-80, 56}, {-1.3, 34}}, textString = DynamicSelect("", String(Travel, format = ".0f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.3, 56}, {80, 34}}, textString = DynamicSelect("", "mm"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/LinearAxis.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D), Part(name = "carriage.frame_a", frame = "carriage.frame_a", density = 2700, visible = Show3D)}, up = {0, 0, 1})));
     end LinearAxis;
+
+    model MobileRobot "Mobile robot with a belt on top: it drives over the floor along its route of waypoints (X, Y in frame_a's x-y, Heading about its z: each a place it stands at, a station's belt end) to waypoint Target at up to Speed, turning as it goes (omnidirectional, at up to TurnRate), slowing over its last Speed*TSettle; AtTarget once there. It starts at waypoint 1. Its belt on top, DeckLength along its x, runs forward with Run at BeltSpeed, back with Reverse too: docked at a station's belt end it takes a workpiece on or gives one off. frame_a on the floor where its route's coordinates count from, z up; frame_b on its belt's top, its middle, moving with it. In a material flow its belt carries the workpieces on it as it drives, Present while one is on it. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
+      parameter Real X[:](each unit = "mm") = {0, 1000} "Its waypoints' x in frame_a, at least two";
+      parameter Real Y[:](each unit = "mm") = {0, 0} "Its waypoints' y in frame_a";
+      parameter Real Heading[:](each unit = "deg") = {0, 0} "Which way it faces at each waypoint, its belt's x from frame_a's x counterclockwise (as many as X)";
+      parameter Real Speed(unit = "mm/s") = 300 "Top speed along its route";
+      parameter Real TurnRate(unit = "deg/s") = 90 "Top turning speed";
+      parameter Real TSettle(unit = "s") = 0.2 "Its approach: over its last Speed*TSettle it slows to its target";
+      parameter Real DeckLength(unit = "mm") = 400 "Its belt's length along its x";
+      parameter Real DeckWidth(unit = "mm") = 300 "Its belt's width";
+      parameter Real DeckHeight(unit = "mm") = 400 "Its belt's top above the floor (a station's belt's, to dock)";
+      parameter Real BeltSpeed(unit = "mm/s") = 150 "Its belt's speed";
+      Interfaces.RealInput Target(start = 1) "The waypoint it drives to, 1 to size(X, 1)" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+      Interfaces.BooleanInput Run "1: its belt runs (its motor's contactor)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.BooleanInput Reverse "1: its belt runs backwards, along -x" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+      Interfaces.BooleanOutput AtTarget "Standing at waypoint Target" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
+      Interfaces.BooleanOutput Present "A workpiece on its belt (material flow)" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "The floor where its route's coordinates count from; z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_b frame_b "Its belt's top, its middle, moving with it" annotation(Placement(transformation(extent = {{48, -72}, {72, -48}})));
+      Real Way(unit = "mm", start = 0, fixed = true) "How far along its route it is, its turns counted as the way they take";
+      Real PosX(unit = "mm") "Where it is, x in frame_a";
+      Real PosY(unit = "mm") "Where it is, y in frame_a";
+      Real Angle(unit = "deg") "Which way it faces";
+      Real FlowPresent = 0 "1 while a workpiece is on its belt (the run sets it)";
+      Modelica.Mechanics.MultiBody.Parts.Body platform(m = 30, r_CM = {0, 0, DeckHeight/2000}) "Its body, on the floor under its middle: its mass";
+      parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
+    protected
+      final parameter Integer n = size(X, 1) "How many waypoints";
+      final parameter Real L[n - 1] = {max(sqrt((X[k + 1] - X[k])^2 + (Y[k + 1] - Y[k])^2), abs(Heading[k + 1] - Heading[k])*Speed/max(TurnRate, 1e-9)) for k in 1:n - 1} "Each leg's length: its way, or its turn at TurnRate as the way that takes, the longer";
+      final parameter Real S[n] = {sum(L[j]*(if j < k then 1 else 0) for j in 1:n - 1) for k in 1:n} "Each waypoint's place along the route";
+      Real Goal(unit = "mm") = sum(S[k]*(if abs(min(n, max(1, Target)) - k) < 0.5 then 1 else 0) for k in 1:n) "Waypoint Target's place along the route";
+      Modelica.Mechanics.MultiBody.Joints.Prismatic alongX(useAxisFlange = true, n = {1, 0, 0}) "Its way along frame_a's x";
+      Modelica.Mechanics.MultiBody.Joints.Prismatic alongY(useAxisFlange = true, n = {0, 1, 0}) "Its way along frame_a's y";
+      Modelica.Mechanics.MultiBody.Joints.Revolute turn(useAxisFlange = true, n = {0, 0, 1}) "Its turn about z";
+      Modelica.Mechanics.Translational.Sources.Position driveX(exact = false, f_crit = 50) "Holds it at PosX";
+      Modelica.Mechanics.Translational.Sources.Position driveY(exact = false, f_crit = 50) "Holds it at PosY";
+      Modelica.Mechanics.Rotational.Sources.Position driveTurn(exact = false, f_crit = 50) "Holds it at Angle";
+      Modelica.Mechanics.MultiBody.Parts.FixedTranslation deck(r = {0, 0, DeckHeight/1000}, animation = false) "Up to its belt's top";
+    equation
+      der(Way) = max(-Speed, min(Speed, (Goal - Way)/max(TSettle, 0.001)));
+      PosX = X[1] + sum((X[k + 1] - X[k])*min(1, max(0, (Way - S[k])/max(L[k], 1e-9))) for k in 1:n - 1);
+      PosY = Y[1] + sum((Y[k + 1] - Y[k])*min(1, max(0, (Way - S[k])/max(L[k], 1e-9))) for k in 1:n - 1);
+      Angle = Heading[1] + sum((Heading[k + 1] - Heading[k])*min(1, max(0, (Way - S[k])/max(L[k], 1e-9))) for k in 1:n - 1);
+      driveX.s_ref = PosX/1000;
+      driveY.s_ref = PosY/1000;
+      driveTurn.phi_ref = Angle*Modelica.Constants.pi/180;
+      AtTarget = abs(Goal - Way) < 0.5;
+      Present = FlowPresent > 0.5;
+      connect(frame_a, alongX.frame_a);
+      connect(alongX.frame_b, alongY.frame_a);
+      connect(alongY.frame_b, turn.frame_a);
+      connect(turn.frame_b, platform.frame_a);
+      connect(turn.frame_b, deck.frame_a);
+      connect(deck.frame_b, frame_b);
+      connect(driveX.flange, alongX.axis);
+      connect(driveY.flange, alongY.axis);
+      connect(driveTurn.flange, turn.axis);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, 10}, {70, -30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-60, -22}, {-36, -46}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{36, -22}, {60, -46}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-80, 30}, {80, 14}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Present then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Line(points = {{-90, 40}, {-60, 50}, {60, 50}, {90, 40}}, color = {63, 63, 70}), Text(extent = {{-90, 56}, {90, 38}}, textString = DynamicSelect("", "at " + String(Goal, format = ".0f")), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/MobileRobot.scad", parts = {Part(name = "platform.frame_a", frame = "platform.frame_a", visible = Show3D)}, up = {0, 0, 1})));
+    end MobileRobot;
 
     model RotaryTable "Servo rotary indexing table: its plate turns about frame_a's z to Target at up to Speed, slowing over its last Speed*TSettle; InPosition once within 0.1 deg. frame_a at its foot, z up; frame_b at the plate's top, Height above, turning with it: a fixture, a StarWheel or a station on the plate mounts there. In a material flow the workpieces ride on its plate. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
       parameter Real Diameter(unit = "mm") = 300 "The plate's diameter";
