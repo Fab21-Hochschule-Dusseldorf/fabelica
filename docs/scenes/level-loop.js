@@ -8,7 +8,7 @@ export default async function (app) {
   const S = () => app.useS.getState();
   await app.example("LevelControl.mo");
   await app.theme("light");
-  app.useS.setState({ coupling: { mode: "off", port: 4840, url: "", template: "" }, moMode: "design", panel: null, linear: { runs: [], inputs: [], outputs: ["tank.level"] } });
+  app.useS.setState({ coupling: { server: false, client: false, profinet: false, port: 4840, url: "", template: "" }, moMode: "design", panel: null, linear: { runs: [], inputs: [], outputs: ["tank.level"] } });
   await app.settle(800);
   await app.key(" ");
   await app.shot("01-loop");

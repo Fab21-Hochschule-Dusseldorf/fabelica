@@ -6,7 +6,7 @@ export default async function (app) {
   const until = async (f, ms = 60000) => { for (let i = 0; i < ms / 100 && !f(); i++) await app.sleep(100); return !!f(); };
   await app.example("TankWithPlc.mo");
   await app.theme("light");
-  app.useS.setState({ coupling: { mode: "off", port: 4840, url: "", template: "" }, moMode: "design" });
+  app.useS.setState({ coupling: { server: false, client: false, profinet: false, port: 4840, url: "", template: "" }, moMode: "design" });
   await app.settle(800);
   const want = {};
   const chart = (title) => [...document.querySelectorAll("dialog[open] svg[role=img]")].some((s) => s.getAttribute("aria-label")?.startsWith(title));

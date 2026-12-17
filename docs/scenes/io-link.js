@@ -12,7 +12,7 @@ export default async function (app) {
   await app.example("IOLinkTank.mo");
   await app.theme("light");
   const d = (p, ch) => `iolm-1/p${p}:${ch}`;
-  app.useS.setState({ coupling: { mode: "profinet", port: 4840, url: "", template: "", pn,
+  app.useS.setState({ coupling: { server: false, client: false, profinet: true, port: 4840, url: "", template: "", pn,
     channels: { Distance: d(1, "1.in.1"), Temperature: d(1, "1.in.0"), Full: d(1, "1.in.2"), Position: d(2, "2.in.0"), Setpoint: d(2, "2.out.0"), Enable: d(2, "2.out.1") } }, panel: null, sel: [] });
   st.setMoMode("realtime");
   st.setPace(10);

@@ -10,7 +10,7 @@ export default async function (app) {
   const want = {};
   await app.example("LevelControl.mo");
   await app.theme("light");
-  app.useS.setState({ coupling: { mode: "off", port: 4840, url: "", template: "" }, moMode: "design" });
+  app.useS.setState({ coupling: { server: false, client: false, profinet: false, port: 4840, url: "", template: "" }, moMode: "design" });
   await app.settle(800);
   app.useS.setState({ dialog: { k: "mo-libraries" } });
   want.listed = await until(() => /Fabelica \d/.test(text()) && /Modelica 4\.1\.0/.test(text()));

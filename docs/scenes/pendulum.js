@@ -8,7 +8,7 @@ export default async function (app) {
   const log = (m) => app.invoke("scene_log", { message: m });
   await app.load([{ t: "raw", line: "model Pendulum\nend Pendulum;\n" }], "Pendulum.mo");
   await app.theme("light");
-  app.useS.setState({ coupling: { mode: "off", port: 4840, url: "", template: "" }, moMode: "design", panel: null, show3d: false });
+  app.useS.setState({ coupling: { server: false, client: false, profinet: false, port: 4840, url: "", template: "" }, moMode: "design", panel: null, show3d: false });
   await app.settle(800);
   // (each part by the quick search, where it goes; of its options the one of that package)
   const find = "input[aria-label='Find a component']";

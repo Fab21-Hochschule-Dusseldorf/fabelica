@@ -6,7 +6,7 @@ export default async function (app) {
   const want = {};
   await app.example("LevelControl.mo");
   await app.theme("light");
-  app.useS.setState({ coupling: { mode: "off", port: 4840, url: "", template: "" }, moMode: "simulate" });
+  app.useS.setState({ coupling: { server: false, client: false, profinet: false, port: 4840, url: "", template: "" }, moMode: "simulate" });
   await app.settle(800);
   // (as after a start before: the bar has its times to go by; the picture is taken while it compiles)
   localStorage.setItem(`fabelica.start:${app.useS.getState().path}`, JSON.stringify({ read: 300, compile: 2400, build: 500 }));

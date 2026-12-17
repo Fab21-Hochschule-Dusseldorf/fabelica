@@ -14,7 +14,7 @@ export default async function (app) {
   if (!station) throw new Error("no station at " + pn);
   await app.example("LevelMPCPlant.mo");
   await app.theme("light");
-  app.useS.setState({ coupling: { mode: "profinet", port: 4840, url: "", template: "", pn,
+  app.useS.setState({ coupling: { server: false, client: false, profinet: true, port: 4840, url: "", template: "", pn,
     channels: { LT201_MA: station + "/3.1.in.0", SP201_MA: station + "/3.1.in.2", V201_MA: station + "/4.1.out.1" } }, panel: null, sel: [] });
   st.setMoMode("realtime");
   st.setPace(1);

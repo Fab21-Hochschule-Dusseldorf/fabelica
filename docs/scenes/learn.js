@@ -9,7 +9,7 @@ export default async function (app) {
   await app.load(fresh, "InvertedPendulum.mo");
   await app.theme("light");
   app.useS.setState({
-    coupling: { mode: "off", port: 4840, url: "", template: "" }, moMode: "design", sel: [], panel: "learn",
+    coupling: { server: false, client: false, profinet: false, port: 4840, url: "", template: "" }, moMode: "design", sel: [], panel: "learn",
     learn: {
       block: "learned", episode: 12, step: 0.02,
       cost: [{ variable: "BalanceActive", target: 1, weight: 1 }, { variable: "Energy", target: 0, weight: 0.1 }, { variable: "Position", target: 0, weight: 1 }],

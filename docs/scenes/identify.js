@@ -9,7 +9,7 @@ export default async function (app) {
   const log = (m) => app.invoke("scene_log", { message: m });
   await app.example("IdentTankTwin.mo");
   await app.theme("light");
-  app.useS.setState({ coupling: { mode: "off", port: 4840, url: "", template: "" }, panel: null, sel: [] });
+  app.useS.setState({ coupling: { server: false, client: false, profinet: false, port: 4840, url: "", template: "" }, panel: null, sel: [] });
   st.setMoMode("simulate");
   await app.simulate();
   if (!(await until(() => S().mo?.done, 300000))) throw new Error("the twin did not run");

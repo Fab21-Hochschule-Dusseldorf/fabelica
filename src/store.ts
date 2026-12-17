@@ -234,27 +234,45 @@ export const keepCursorTime = () =>
     if (at !== now.at) useS.setState({ at });
   });
 
-/** `nodes`: as a client, the node ids of signals the template does not give (name → node id). */
-/** As a client also: a login (`user`, `password`; none: anonymous) and `secure` (signed and encrypted). */
-/** As a server: `host`, the address its endpoints name (none: the default route's network's). */
-export interface Coupling { mode: "off" | "server" | "client" | "profinet"; port: number; url: string; template: string; nodes?: Record<string, string>; user?: string; password?: string; secure?: boolean; host?: string; pn?: string; channels?: Record<string, string> }
-const COUPLING: Coupling = { mode: "off", port: 4840, url: "opc.tcp://192.168.0.1:4840", template: 'ns=3;s="DB_Sim"."{name}"', pn: "http://127.0.0.1:8099" };
+/** A run's couplings, each on or off, side by side (fabelica#39): fabelica's OPC UA `server` (`port`,
+ *  `host`, the address its endpoints name, none: the default route's network's; its clients' login
+ *  `serverUser`, `serverPassword`, none: anonymous; `serverSecure`), its OPC UA `client` of a PLC (`url`,
+ *  `template`, `nodes`: the node ids of signals the template does not give; its login `user`,
+ *  `password`; `secure`: signed and encrypted), `profinet` (`pn`, the pn-device-sim's address;
+ *  `channels`). Each input one source: a PROFINET channel takes it from the client's template.
+ *  `mode`: a project's one coupling from before, read once ([migrated]). */
+export interface Coupling { server: boolean; client: boolean; profinet: boolean; port: number; url: string; template: string; nodes?: Record<string, string>; user?: string; password?: string; secure?: boolean; host?: string; serverUser?: string; serverPassword?: string; serverSecure?: boolean; pn?: string; channels?: Record<string, string>; mode?: "off" | "server" | "client" | "profinet" }
+const COUPLING: Coupling = { server: false, client: false, profinet: false, port: 4840, url: "opc.tcp://192.168.0.1:4840", template: 'ns=3;s="DB_Sim"."{name}"', pn: "http://127.0.0.1:8099" };
+/** A coupling as written, of today or from before (one `mode`: its switch on, a server's login its own). */
+export function migrated(c: Partial<Coupling>): Coupling {
+  const { mode, ...now } = { ...COUPLING, ...c };
+  if (!mode || c.server !== undefined || c.client !== undefined || c.profinet !== undefined) return now;
+  return { ...now, server: mode === "server", client: mode === "client", profinet: mode === "profinet", ...(mode === "server" && { serverUser: now.user, serverSecure: now.secure, user: undefined, secure: undefined }) };
+}
+/** Where a run's couplings take signal `g`, each that does: the server's node, the client's (its own or
+ *  the template's, where no PROFINET channel takes the signal), its channel. */
+export function couplingTargets(c: Coupling, g: { name: string; node?: string }): string[] {
+  const channel = c.profinet ? c.channels?.[g.name]?.trim() || undefined : undefined, own = c.nodes?.[g.name]?.trim();
+  return [...(c.server ? [`ns=2;s=${g.node ?? g.name}`] : []), ...(c.client && (own || !channel) ? [own || c.template.replace("{name}", g.name)] : []), ...(channel ? [channel] : [])];
+}
 // A project is a folder: its `fabelica.json` holds the coupling and the snapshots of the diagrams
 // there. A diagram in no folder yet: the coupling last used on this machine (localStorage).
 // A login's password is this session's only (by server and user): never in a file, nor in the
 // browser's storage. (One in a project's file from before is used, and not written again.)
 const passwords = new Map<string, string>();
-const withPassword = (c: Coupling): Coupling => ({ ...c, password: passwords.get(`${c.url}|${c.user ?? ""}`) ?? c.password });
-const noPassword = ({ password: _, ...c }: Coupling) => c;
+const clientKey = (c: Coupling) => `${c.url}|${c.user ?? ""}`, serverKey = (c: Coupling) => `server ${c.port}|${c.serverUser ?? ""}`;
+const withPassword = (c: Coupling): Coupling => ({ ...c, password: passwords.get(clientKey(c)) ?? c.password, serverPassword: passwords.get(serverKey(c)) ?? c.serverPassword });
+const noPassword = ({ password: _, serverPassword: __, ...c }: Coupling) => c;
 function savedCoupling(): Coupling {
   try {
-    return withPassword({ ...COUPLING, ...JSON.parse(localStorage.getItem("fabelica.coupling") ?? "{}") });
+    return withPassword(migrated(JSON.parse(localStorage.getItem("fabelica.coupling") ?? "{}")));
   } catch {
     return COUPLING;
   }
 }
 export function setCoupling(c: Coupling) {
-  if (c.password) passwords.set(`${c.url}|${c.user ?? ""}`, c.password);
+  if (c.password) passwords.set(clientKey(c), c.password);
+  if (c.serverPassword) passwords.set(serverKey(c), c.serverPassword);
   localStorage.setItem("fabelica.coupling", JSON.stringify(noPassword(c)));
   useS.setState({ coupling: c });
   saveProject("coupling");
@@ -282,7 +300,7 @@ export async function adoptProject() {
   const same = () => useS.getState().path === path;
   const f = await projectFile(dir);
   if (!same()) return;
-  if (f.coupling) useS.setState({ coupling: f.coupling });
+  if (f.coupling) useS.setState({ coupling: migrated(f.coupling) });
   else saveProject("coupling");
   saveProject("snapshots");
   // (its task: the window's, else the folder's for its file name)
@@ -312,7 +330,7 @@ async function readProject(path: string | null): Promise<Pick<State, "coupling" 
   const dir = isModelicaDoc(path) ? dirOf(path) : null;
   if (!dir) return { coupling: savedCoupling(), snapshots: [], libraries: [], learn: null };
   const f = await projectFile(dir), mine = f.snapshots[fileName(path)], task = f.learn[fileName(path)];
-  return { coupling: f.coupling ?? savedCoupling(), snapshots: Array.isArray(mine) ? mine : [], libraries: f.libraries, learn: learnTask(task) };
+  return { coupling: f.coupling ? migrated(f.coupling) : savedCoupling(), snapshots: Array.isArray(mine) ? mine : [], libraries: f.libraries, learn: learnTask(task) };
 }
 /** A training task as fabelica.json has it, if it is one (written by hand: its lists lists, its
  *  block and episode there; else none, the Learn tab starts a task anew). */
@@ -917,9 +935,10 @@ async function runOnce(): Promise<boolean> {
   moHalted = false;
   if (mo) useStart.setState({ phase: "wait", since: Date.now(), started: Date.now(), took: {}, path });
   let started = false;
-  const couple = get().moMode === "realtime" ? get().coupling.mode : "off"; // (the coupling is Real time's, where it is set)
+  // (the couplings are Real time's, where they are set; each on or off, side by side)
+  const c = get().coupling, rt = get().moMode === "realtime", on = { server: rt && c.server, client: rt && c.client, profinet: rt && c.profinet };
   try {
-    const sim = mo ? await invoke<Sim>("simulate_mo", { items, dir: dirOf(path), libraries: get().libraries, pace: get().pace, endless: get().endless, opcua: couple === "server" ? get().coupling.port : null, client: couple === "client" ? [get().coupling.url, get().coupling.template] : null, profinet: couple === "profinet" ? get().coupling.pn?.trim() ?? "" : null, nodes: (couple === "profinet" ? get().coupling.channels : get().coupling.nodes) ?? null, login: couple !== "profinet" && get().coupling.user ? [get().coupling.user, get().coupling.password ?? ""] : null, secure: !!get().coupling.secure, from: get().snapshots[get().from ?? -1]?.snap ?? null, host: get().coupling.host?.trim() || null }) : await invoke<Sim>("simulate", { items: deck, dir: dirOf(path) });
+    const sim = mo ? await invoke<Sim>("simulate_mo", { items, dir: dirOf(path), libraries: get().libraries, pace: get().pace, endless: get().endless, opcua: on.server ? c.port : null, client: on.client ? [c.url, c.template] : null, profinet: on.profinet ? c.pn?.trim() ?? "" : null, nodes: c.nodes ?? null, channels: c.channels ?? null, login: c.user ? [c.user, c.password ?? ""] : null, secure: !!c.secure, serverLogin: c.serverUser ? [c.serverUser, c.serverPassword ?? ""] : null, serverSecure: !!c.serverSecure, from: get().snapshots[get().from ?? -1]?.snap ?? null, host: get().coupling.host?.trim() || null }) : await invoke<Sim>("simulate", { items: deck, dir: dirOf(path) });
     started = mo && !!sim.run;
     if (gen !== docGen) {
       if (mo && sim.run) void invoke("mo_stop", { run: sim.run.id }).catch(() => {}); // (its document is gone: its run too)

@@ -74,7 +74,7 @@ fn value(sig: &Signal, v: f64) -> DataValue {
 ///
 /// `host`: the address its endpoints name, which clients connect to (a PLC on another network
 /// than the default route's; None: the default route's interface).
-pub fn serve(port: u16, host: Option<&str>, login: Option<(String, String)>, secure: bool, signals: &[Signal], texts: &[(String, String, bool)], write: impl Fn(&str, f64) + Send + Sync + Clone + 'static) -> Result<String, String> {
+pub fn serve(port: u16, host: Option<&str>, login: Option<(String, String)>, secure: bool, signals: &[Signal], fed: &[bool], texts: &[(String, String, bool)], write: impl Fn(&str, f64) + Send + Sync + Clone + 'static) -> Result<String, String> {
     let mut srv = SRV.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(old) = srv.take() {
         old.handle.cancel();
@@ -120,7 +120,7 @@ pub fn serve(port: u16, host: Option<&str>, login: Option<(String, String)>, sec
             let mut space = address_space.write();
             let folder = NodeId::new(ns, "Signals");
             space.add_folder(&folder, "Signals", "Signals", &NodeId::objects_folder_id());
-            for (sig, id) in signals.iter().zip(&ids) {
+            for (k, (sig, id)) in signals.iter().zip(&ids).enumerate() {
                 let shown = sig.mtp.as_ref().map_or(sig.name.as_str(), |m| m.node.as_str());
                 let (ty, zero) = match sig.mtp.as_ref().map(|m| m.ty) {
                     Some("BOOL") => (DataTypeId::Boolean, Variant::from(false)),
@@ -134,7 +134,8 @@ pub fn serve(port: u16, host: Option<&str>, login: Option<(String, String)>, sec
                     None => (DataTypeId::Double, Variant::from(0f64)),
                 };
                 let v = VariableBuilder::new(id, shown, shown).data_type(ty).value(zero).organized_by(folder.clone());
-                let v = if sig.input { v.writable() } else { v };
+                // (an input a client coupling feeds, fed[k]: shown, not written by the server's clients)
+                let v = if sig.input && !fed.get(k).copied().unwrap_or(false) { v.writable() } else { v };
                 v.insert(&mut *space);
             }
             // (a virtual PEA's texts: constants, the POL's own where it may write them (kept, the run not told))
@@ -144,7 +145,7 @@ pub fn serve(port: u16, host: Option<&str>, login: Option<(String, String)>, sec
                 v.insert(&mut *space);
             }
         }
-        for (k, (sig, id)) in signals.iter().zip(&ids).enumerate().filter(|(_, (s, _))| s.input) {
+        for (k, (sig, id)) in signals.iter().zip(&ids).enumerate().filter(|(k, (s, _))| s.input && !fed.get(*k).copied().unwrap_or(false)) {
             let (name, write, pending) = (sig.name.clone(), write.clone(), pending.clone());
             // (a pulse the POL writes, acknowledged once a cycle has taken it; a procedure chosen, as its service starts)
             let pulse = sig.mtp.as_ref().is_some_and(|m| matches!(m.kind, crate::modelica::mtp::AttrKind::Pulse | crate::modelica::mtp::AttrKind::AckAtStart));
@@ -411,9 +412,15 @@ pub fn browse_end() {
 ///
 /// `login`: a user name and password (None: anonymous). `secure`: signed and encrypted
 /// (Basic256Sha256, with a certificate of fabelica's own; the server's is trusted as it comes).
-pub fn connect(url: &str, template: &str, nodes: &std::collections::HashMap<String, String>, login: Option<(String, String)>, secure: bool, signals: &[Signal], run: u64, cycle_ms: u64, write: impl Fn(&str, f64) + Send + 'static, say: impl Fn(String) + Send + 'static) -> Result<(), String> {
+pub fn connect(url: &str, template: &str, nodes: &std::collections::HashMap<String, String>, coupled: &[bool], login: Option<(String, String)>, secure: bool, signals: &[Signal], run: u64, cycle_ms: u64, write: impl Fn(&str, f64) + Send + 'static, say: impl Fn(String) + Send + 'static) -> Result<(), String> {
+    // (the signals it couples, `coupled` (none given: all): another coupling's beside it keep theirs; the
+    // run's values published for all of them, each read at its place there)
+    let all = signals.len();
+    let at: Vec<usize> = (0..all).filter(|&k| coupled.get(k).copied().unwrap_or(true)).collect();
+    let mine: Vec<Signal> = at.iter().map(|&k| signals[k].clone()).collect();
+    let signals = &mine[..];
     if signals.is_empty() {
-        return Err("OPC UA client: the diagram has no signals to couple (top-level inputs and outputs)".into());
+        return Err("OPC UA client: the diagram has no signals to couple (top-level inputs and outputs), or another coupling takes them all".into());
     }
     let ids = signals.iter().map(|s| match nodes.get(&s.name).filter(|n| !n.trim().is_empty()) {
         Some(id) => node(id.trim(), &s.name),
@@ -504,7 +511,7 @@ pub fn connect(url: &str, template: &str, nodes: &std::collections::HashMap<Stri
                 Err(e) => errors.push(e.to_string()),
             }
             let latest = crate::coupling::latest(run);
-            let latest = if latest.len() == signals.len() { latest } else { vec![] }; // (not yet this run's)
+            let latest: Vec<f64> = if latest.len() == all { at.iter().map(|&k| latest[k]).collect() } else { vec![] }; // (not yet this run's)
             let out: Vec<usize> = (0..signals.len()).filter(|&k| !signals[k].input && latest.get(k).is_some_and(|v| v.is_finite() && sent[k] != Some(*v))).collect();
             // (a value that is no number, the model's NaN: its variable left as it is, said)
             for k in (0..signals.len()).filter(|&k| !signals[k].input && latest.get(k).is_some_and(|v| !v.is_finite())) {
@@ -553,7 +560,7 @@ pub(crate) mod tests {
         let got = Arc::new(Mutex::new(vec![]));
         let g = got.clone();
         let t = std::time::Instant::now();
-        let r = connect("opc.tcp://127.0.0.1:48420/", &format!("ns={};s={{name}}", std::env::var("PLC_NS").unwrap_or("2".into())), &Default::default(), std::env::var("PLC_USER").ok().map(|u| (u, std::env::var("PLC_PASS").unwrap_or_default())), std::env::var("PLC_SECURE").is_ok(), &model, 0, 50, move |n, v| g.lock().unwrap().push((n.to_string(), v)), |t| eprintln!("said: {t}"));
+        let r = connect("opc.tcp://127.0.0.1:48420/", &format!("ns={};s={{name}}", std::env::var("PLC_NS").unwrap_or("2".into())), &Default::default(), &[], std::env::var("PLC_USER").ok().map(|u| (u, std::env::var("PLC_PASS").unwrap_or_default())), std::env::var("PLC_SECURE").is_ok(), &model, 0, 50, move |n, v| g.lock().unwrap().push((n.to_string(), v)), |t| eprintln!("said: {t}"));
         eprintln!("connect: {r:?} after {:?}", t.elapsed());
         crate::coupling::publish(0, &[1.0, 33.25, 1.0]);
         std::thread::sleep(std::time::Duration::from_millis(1000));
@@ -567,15 +574,15 @@ pub(crate) mod tests {
     fn a_secured_server() {
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let sig = Signal { name: "LT101_PV".into(), ..Default::default() };
-        serve(48421, None, Some(("hmi".into(), "geheim".into())), true, &[sig.clone()], &[], |_, _| {}).unwrap();
+        serve(48421, None, Some(("hmi".into(), "geheim".into())), true, &[sig.clone()], &[], &[], |_, _| {}).unwrap();
         publish(&[42.0]);
         let model = [Signal { input: true, ..sig }];
         let got = Arc::new(Mutex::new(vec![]));
         let g = got.clone();
         let url = "opc.tcp://127.0.0.1:48421/";
-        assert!(connect(url, "ns=2;s={name}", &Default::default(), None, false, &model, 0, 20, |_, _| {}, |_| {}).is_err(), "anonymous, unencrypted: refused");
-        assert!(connect(url, "ns=2;s={name}", &Default::default(), Some(("hmi".into(), "falsch".into())), true, &model, 0, 20, |_, _| {}, |_| {}).is_err(), "a wrong password: refused");
-        connect(url, "ns=2;s={name}", &Default::default(), Some(("hmi".into(), "geheim".into())), true, &model, 0, 20, move |n, v| g.lock().unwrap().push((n.to_string(), v)), |_| {}).unwrap();
+        assert!(connect(url, "ns=2;s={name}", &Default::default(), &[], None, false, &model, 0, 20, |_, _| {}, |_| {}).is_err(), "anonymous, unencrypted: refused");
+        assert!(connect(url, "ns=2;s={name}", &Default::default(), &[], Some(("hmi".into(), "falsch".into())), true, &model, 0, 20, |_, _| {}, |_| {}).is_err(), "a wrong password: refused");
+        connect(url, "ns=2;s={name}", &Default::default(), &[], Some(("hmi".into(), "geheim".into())), true, &model, 0, 20, move |n, v| g.lock().unwrap().push((n.to_string(), v)), |_| {}).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(300));
         crate::coupling::end();
         stop();
@@ -594,14 +601,17 @@ pub(crate) mod tests {
         // the PLC: P101_ON is its output (read-only here), LT101_PV its input (written to)
         let plc = Arc::new(Mutex::new(vec![]));
         let p = plc.clone();
-        let url = serve(48419, Some("127.0.0.1"), None, false, &[sig("P101_ON", false, true), sig("LT101_PV", true, false)], &[], move |n, v| p.lock().unwrap().push((n.to_string(), v))).unwrap();
+        let url = serve(48419, Some("127.0.0.1"), None, false, &[sig("P101_ON", false, true), sig("LT101_PV", true, false)], &[], &[], move |n, v| p.lock().unwrap().push((n.to_string(), v))).unwrap();
         assert!(url.starts_with("opc.tcp://127.0.0.1:48419"), "{url}"); // (the address given: the one its endpoints name)
         publish(&[1.0, 0.0]);
         let model = [sig("P101_ON", true, true), sig("LT101_PV", false, false)];
         let (to_model, said) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
         let (m, s) = (to_model.clone(), said.clone());
-        assert!(connect("opc.tcp://127.0.0.1:48419/", "ns=2;s=Nope_{name}", &Default::default(), None, false, &model, 0, 20, |_, _| {}, |_| {}).unwrap_err().contains("no such variables"));
-        connect("opc.tcp://127.0.0.1:48419/", "ns=2;s=Nope_{name}", &[("P101_ON".to_string(), "ns=2;s=P101_ON".to_string()), ("LT101_PV".to_string(), " ns=2;s=LT101_PV ".to_string())].into(), None, false, &model, 0, 20, move |n, v| m.lock().unwrap().push((n.to_string(), v)), move |t| s.lock().unwrap().push(t)).unwrap();
+        assert!(connect("opc.tcp://127.0.0.1:48419/", "ns=2;s=Nope_{name}", &Default::default(), &[], None, false, &model, 0, 20, |_, _| {}, |_| {}).unwrap_err().contains("no such variables"));
+        // (coupling only P101_ON, beside another coupling that takes LT101_PV: the template's node for it not asked for)
+        connect("opc.tcp://127.0.0.1:48419/", "ns=2;s=Nope_{name}", &[("P101_ON".to_string(), "ns=2;s=P101_ON".to_string())].into(), &[true, false], None, false, &model, 0, 20, |_, _| {}, |_| {}).unwrap();
+        crate::coupling::end();
+        connect("opc.tcp://127.0.0.1:48419/", "ns=2;s=Nope_{name}", &[("P101_ON".to_string(), "ns=2;s=P101_ON".to_string()), ("LT101_PV".to_string(), " ns=2;s=LT101_PV ".to_string())].into(), &[], None, false, &model, 0, 20, move |n, v| m.lock().unwrap().push((n.to_string(), v)), move |t| s.lock().unwrap().push(t)).unwrap();
         crate::coupling::publish(0, &[1.0, 52.5]); // (the model's values: the client's, not the server's, which is the PLC's here)
         std::thread::sleep(std::time::Duration::from_millis(400));
         crate::coupling::end();
@@ -624,12 +634,13 @@ pub(crate) mod tests {
     fn a_client_reads_and_writes() {
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let sig = |name: &str, input, boolean| Signal { name: name.into(), input, boolean, ..Default::default() };
-        let signals = [sig("LT101_PV", false, false), sig("P101_ON", true, true), sig("V101_Y", true, false)];
+        // (FIC101_SP an input a client coupling beside the server feeds: shown, not written by the server's clients)
+        let signals = [sig("LT101_PV", false, false), sig("P101_ON", true, true), sig("V101_Y", true, false), sig("FIC101_SP", true, false)];
         let written = Arc::new(Mutex::new(vec![]));
         let w = written.clone();
         let texts = [("Feed.VState0".to_string(), "closed".to_string(), false), ("Info.AssetId".to_string(), "A-1".to_string(), true)];
-        serve(48417, None, None, false, &signals, &texts, move |n, v| w.lock().unwrap().push((n.to_string(), v))).unwrap();
-        publish(&[52.5, 1.0, 0.25]);
+        serve(48417, None, None, false, &signals, &[false, false, false, true], &texts, move |n, v| w.lock().unwrap().push((n.to_string(), v))).unwrap();
+        publish(&[52.5, 1.0, 0.25, 3.0]);
         tauri::async_runtime::block_on(async {
             let mut client = ClientBuilder::new().application_name("test").application_uri("urn:test").pki_dir(std::env::temp_dir().join("fabelica-pki-client"))
                 .trust_server_certs(true).create_sample_keypair(false).session_retry_limit(1).client().unwrap();
@@ -645,8 +656,9 @@ pub(crate) mod tests {
             assert_eq!(got[1].value, Some(Variant::Boolean(true)));
             let write = |n: &str, v: Variant| WriteValue { node_id: node(n), attribute_id: AttributeId::Value as u32, index_range: Default::default(), value: DataValue::value_only(v) };
             // (a PLC's REAL is a Float; an output is read-only)
-            let res = session.write(&[write("P101_ON", Variant::Boolean(false)), write("V101_Y", Variant::Float(0.5)), write("LT101_PV", Variant::Double(1.0))]).await.unwrap();
-            assert!(res[0].is_good() && res[1].is_good() && !res[2].is_good(), "{res:?}");
+            let res = session.write(&[write("P101_ON", Variant::Boolean(false)), write("V101_Y", Variant::Float(0.5)), write("LT101_PV", Variant::Double(1.0)), write("FIC101_SP", Variant::Double(9.0))]).await.unwrap();
+            assert!(res[0].is_good() && res[1].is_good() && !res[2].is_good() && !res[3].is_good(), "{res:?}");
+            assert_eq!(session.read(&[read("FIC101_SP")], TimestampsToReturn::Neither, 0.0).await.unwrap()[0].value, Some(Variant::Double(3.0)), "shown as the model has it");
             let text = |v: &str| Variant::String(UAString::from(v));
             let res = session.write(&[write("Info.AssetId", text("B-2")), write("Feed.VState0", text("shut"))]).await.unwrap();
             assert!(res[0].is_good() && !res[1].is_good(), "{res:?}");

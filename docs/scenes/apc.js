@@ -11,7 +11,7 @@ export default async function (app) {
   await app.example("ApcTank.mo");
   const apc = S().path.replace(/[^/]*$/, "ApcTank.apc");
   await app.theme("light");
-  app.useS.setState({ coupling: { mode: "server", port: 4840, url: "", template: "" }, panel: null, sel: [] });
+  app.useS.setState({ coupling: { server: true, client: false, profinet: false, port: 4840, url: "", template: "" }, panel: null, sel: [] });
   st.setMoMode("realtime");
   st.setPace(1);
   await app.simulate();

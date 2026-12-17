@@ -27,7 +27,7 @@ A run under way goes on when the mode changes, at its own pace; the next run is 
 | **Halt** | while it compiles: stops it |
 | **Stop**, **Pause** / **Continue** | while it runs |
 | Pacing | simulated seconds per second: off (as fast as it computes), 0.1, 0.5, 1, 2, 5, 10, 60, 600 ×; changes a run under way too |
-| Coupling | (Real time) the coupling dialog: [OPC UA](opc-ua.md) or [PROFINET](../how-to/profinet.md); reads *Server :port*, *Client* or *PROFINET* while one is set; not while a run goes |
+| Coupling | (Real time) the coupling dialog: [OPC UA](opc-ua.md) server and client, [PROFINET](../how-to/profinet.md), each on or off, side by side; reads the couplings on, *Server :port · Client · PROFINET*; not while a run goes |
 | Snapshot (camera) | (Real time) keeps the run's state now, named by its time |
 | plot window | (Real time) the plot in a window of its own; closed, it is back above the diagram |
 | Start a run from | (Simulate, Real time, when there are snapshots) *from the start*, or a snapshot |
@@ -108,7 +108,7 @@ A field takes its edit on ++enter++ or when left; ++esc++ restores it. The media
 |---|---|---|
 | Log | always | what the last model check found (when, how long it took, the model's equations, unknowns and states, rumoca's warnings, also those about the libraries' insides) and the run's messages: the compiler's, the run's, the coupling's; errors red, warnings amber. A failed run opens it |
 | Problems | a Modelica diagram | the diagram's errors and warnings, errors first: rumoca's (checked by itself after each edit, in the diagram and in the text: a quick check of names and types at once, about a second; the full check, as a run compiles the model, a moment after the last edit, a few seconds), fabelica's own (media of a net, open fluid ports) and a run's errors; each with who says so, rumoca's code, the part and the line and column, rumoca's notes. A click goes there: the part selected in the diagram, the place in the text. The tab counts them, and so does the status bar (✗ errors, ⚠ warnings, a click opens the tab) |
-| Signals | a run with signals | the diagram's own input and output connectors (the [coupling signals](opc-ua.md#signals)): name, direction, type (Real, Bool), OPC UA node (with PROFINET: channel), value; while the run goes, a field (a checkbox for a Bool) to set an input and *By hand* to force a signal |
+| Signals | a run with signals | the diagram's own input and output connectors (the [coupling signals](opc-ua.md#signals)): name, direction, type (Real, Bool), where the couplings take it (the server's node, the client's, the PROFINET channel), value; while the run goes, a field (a checkbox for a Bool) to set an input and *By hand* to force a signal |
 | Variables | after a Modelica run | its variables, those of the selected part or connection (else all), narrowed by a filter; a tick plots one; at most 400 listed |
 | Linear analysis | a Modelica diagram | analysis points, operating points and results: [Linear analysis](linear-analysis.md) |
 | Identification | a Modelica diagram | the parameters marked ≈ fitted to measured data: the data (**Load CSV…**, **This run**, **Save this run as CSV…**), each input and output connector's column, the parameters to estimate and their bounds, **Fit**; then the estimates with their 95 % intervals, the fit of each output before and after, its measured and model curves, **Apply to the diagram** ([Estimate a diagram's parameters from measured data](../how-to/estimate-parameters.md)) |

@@ -4,7 +4,7 @@ export default async function (app) {
   const st = await import("/src/store.ts");
   await app.example("TankWithPlc.mo");
   await app.theme("dark");
-  app.useS.setState({ coupling: { mode: "off", port: 4840, url: "", template: "" }, moMode: "design" });
+  app.useS.setState({ coupling: { server: false, client: false, profinet: false, port: 4840, url: "", template: "" }, moMode: "design" });
   await app.settle(800);
   const labels = () => [...document.querySelectorAll("svg g[data-world] text")].map((t) => t.textContent.trim());
   const want = { run: labels().includes("Run"), speed: labels().includes("Speed"), y: labels().includes("Y"), position: labels().includes("Position") };

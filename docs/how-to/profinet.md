@@ -14,7 +14,7 @@ In **Real time** a run can be the plant behind a PLC's PROFINET IO devices: pn-d
 
 The diagram's signals are its top-level input and output connectors, as for [OPC UA](opc-ua.md#give-the-diagram-its-signals).
 
-1. In **Real time**, click **Coupling** (the network icon) and choose **PROFINET: stations of a pn-device-sim**.
+1. In **Real time**, click **Coupling** (the network icon) and turn on **PROFINET** (the OPC UA server or client may stay on beside it).
 2. **pn-device-sim address**: its page's address, `http://127.0.0.1:8099`.
 3. Click **Browse**, open a station and give each signal its channel: click a signal, then a channel. A model's input (←) takes an output channel, which the PLC writes; a model's output (→) takes an input channel, which the PLC reads. Or type `station/channel id` beside the signal: `rio-1/3.1.in.0`. A signal without a channel is not coupled.
 4. Click **OK** and run. Every 50 ms fabelica reads the output channels into the model's inputs and sets the input channels the model's outputs changed. The **Log** says `PROFINET: coupled to the stations at … every 50 ms`.

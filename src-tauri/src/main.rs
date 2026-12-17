@@ -525,11 +525,13 @@ async fn simulate(window: tauri::Window, items: Vec<Item>, dir: Option<String>, 
 /// `profinet`: a pn-device-sim's address, its stations coupled instead (crate::profinet), `nodes`
 /// the signals' channels there (`station/channel id`). What a coupling says later: `mo:log` events.
 #[tauri::command]
-async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String>, pace: f64, endless: bool, opcua: Option<u16>, client: Option<(String, String)>, nodes: Option<std::collections::HashMap<String, String>>, login: Option<(String, String)>, secure: Option<bool>, from: Option<modelica::Snapshot>, libraries: Option<Vec<String>>, host: Option<String>, profinet: Option<String>) -> Result<Sim, String> {
+async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String>, pace: f64, endless: bool, opcua: Option<u16>, client: Option<(String, String)>, nodes: Option<std::collections::HashMap<String, String>>, login: Option<(String, String)>, secure: Option<bool>, from: Option<modelica::Snapshot>, libraries: Option<Vec<String>>, host: Option<String>, profinet: Option<String>, channels: Option<std::collections::HashMap<String, String>>, server_login: Option<(String, String)>, server_secure: Option<bool>) -> Result<Sim, String> {
     use tauri::Emitter;
-    let login_given = login.as_ref().is_some_and(|l| !l.0.is_empty());
+    // (the server's login, its clients': its own; the OPC UA client's, the PLC's: `login`)
+    let login_given = server_login.as_ref().is_some_and(|l| !l.0.is_empty());
     // (a login without its password, after a restart say: refused, not served with an empty one)
-    if (opcua.is_some() || client.is_some()) && login.as_ref().is_some_and(|l| !l.0.is_empty() && l.1.is_empty()) {
+    let no_password = |l: &Option<(String, String)>| l.as_ref().is_some_and(|l| !l.0.is_empty() && l.1.is_empty());
+    if opcua.is_some() && no_password(&server_login) || client.is_some() && no_password(&login) {
         return Err("the coupling's login has no password: type it in the coupling dialog (it is kept until fabelica quits, in no file)".into());
     }
     let st = blocking(move || {
@@ -619,16 +621,31 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
         let w2 = window.clone();
         let run = st.id; // (its inputs: this run's only)
         let (set, say) = (move |n: &str, v| modelica::set_input(run, n, v), move |text| _ = w2.emit_to(to2.clone(), "mo:log", text));
-        let client = match (client, profinet) {
-            (_, Some(url)) => Some(crate::profinet::connect(&url, &nodes.unwrap_or_default(), &st.signals, run, 50, set, say).map(|()| format!("PROFINET: coupled to the stations at {url} every 50 ms"))),
-            (Some((url, template)), None) => Some(crate::opcua::connect(&url, &template, &nodes.unwrap_or_default(), login.clone().filter(|l| !l.0.is_empty()), secure.unwrap_or(false), &st.signals, run, 100, set, say).map(|()| format!("OPC UA client: coupled to {url} every 100 ms"))),
-            (None, None) => None,
+        // (its couplings side by side, fabelica#39: each input one source, the PROFINET stations' by their
+        // channels, the OPC UA client's the rest; two on one input: neither client coupling, said)
+        let (nodes, channels) = (nodes.unwrap_or_default(), channels.unwrap_or_default());
+        let (by_client, fed, clash) = match crate::coupling::feeds(&st.signals, &channels, &nodes, profinet.is_some(), client.is_some()) {
+            Ok((c, f)) => (c, f, None),
+            Err(e) => (vec![], vec![false; st.signals.len()], Some(e)),
         };
+        let mut client_said: Vec<Result<String, String>> = vec![];
+        match clash {
+            Some(e) => client_said.push(Err(format!("coupling: {e}"))),
+            None => {
+                if let Some(url) = &profinet {
+                    client_said.push(crate::profinet::connect(url, &channels, &st.signals, run, 50, set, say.clone()).map(|()| format!("PROFINET: coupled to the stations at {url} every 50 ms")));
+                }
+                if let Some((url, template)) = &client {
+                    client_said.push(crate::opcua::connect(url, template, &nodes, &by_client, login.clone().filter(|l| !l.0.is_empty()), secure.unwrap_or(false), &st.signals, run, 100, set, say).map(|()| format!("OPC UA client: coupled to {url} every 100 ms")));
+                }
+            }
+        }
+        let client = client_said;
         // (served once the model runs: a client's write finds it)
         let served = match opcua {
             _ if !coupled && coupling.0 != 0 => None, // (another run's: not stopped)
             Some(port) => {
-                Some(crate::opcua::serve(port, host.as_deref(), login.clone().filter(|l| !l.0.is_empty()), secure.unwrap_or(false), &st.signals, &texts, set))
+                Some(crate::opcua::serve(port, host.as_deref(), server_login.clone().filter(|l| !l.0.is_empty()), server_secure.unwrap_or(false), &st.signals, &fed, &texts, set))
             }
             None => {
                 crate::opcua::stop();
@@ -656,13 +673,15 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
     let (st, served, client, notice) = st;
     let login_set = login_given;
     let mut log = st.log;
-    match client {
-        Some(Ok(text)) => log.push(text),
-        Some(Err(e)) => log.push(format!("error: {e}")),
-        None => {}
+    for c in client {
+        match c {
+            Ok(text) => log.push(text),
+            Err(e) => log.push(format!("error: {e}")),
+        }
     }
+    let server_secure = server_secure.unwrap_or(false);
     match served {
-        Some(Ok(url)) => log.push(format!("OPC UA server: {url} ({}, {}); signals at ns=2;s=<name>", if login_set && !secure.unwrap_or(false) { "with a login, unencrypted: its password readable on the network" } else if login_set { "with a login" } else { "anonymous" }, if secure.unwrap_or(false) { "signed and encrypted only" } else { "no security" })),
+        Some(Ok(url)) => log.push(format!("OPC UA server: {url} ({}, {}); signals at ns=2;s=<name>", if login_set && !server_secure { "with a login, unencrypted: its password readable on the network" } else if login_set { "with a login" } else { "anonymous" }, if server_secure { "signed and encrypted only" } else { "no security" })),
         Some(Err(e)) => log.push(format!("error: {e}")),
         None => {}
     }
@@ -3285,7 +3304,7 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             }
             let run = st.id;
             let texts = pea.as_ref().map_or_else(Vec::new, |p| modelica::mtp::texts(&p.1));
-            let url = crate::opcua::serve(port, None, None, false, &st.signals, &texts, move |n, v| modelica::set_input(run, n, v))?;
+            let url = crate::opcua::serve(port, None, None, false, &st.signals, &[], &texts, move |n, v| modelica::set_input(run, n, v))?;
             println!("{}", serde_json::json!({ "endpoint": url, "namespace": crate::opcua::NAMESPACE, "signals": st.signals.iter().map(|s| s.mtp.as_ref().map_or_else(|| s.name.clone(), |m| m.node.clone())).collect::<Vec<_>>() }));
             use std::io::Write;
             _ = std::io::stdout().flush();

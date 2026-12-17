@@ -7,7 +7,7 @@ export default async function (app) {
   const NEW = "Fabelica.Electronics.Pico 2 (new MCU block)";
   await app.example("TankWithPlc.mo");
   await app.theme("light");
-  app.useS.setState({ coupling: { mode: "off", port: 4840, url: "", template: "" }, moMode: "design" });
+  app.useS.setState({ coupling: { server: false, client: false, profinet: false, port: 4840, url: "", template: "" }, moMode: "design" });
   await app.settle(800);
   const want = {};
   const dialogTitle = () => document.querySelector("dialog[open] h2, dialog[open] [class*=title]")?.textContent ?? document.querySelector("dialog[open]")?.textContent?.slice(0, 40) ?? "";

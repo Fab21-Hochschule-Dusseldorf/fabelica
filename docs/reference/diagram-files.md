@@ -134,7 +134,7 @@ A project is a folder: its diagrams share the `fabelica.json` beside them. fabel
 
 ```json
 {
-  "coupling": { "mode": "server", "port": 4840, "url": "opc.tcp://192.168.0.1:4840", "template": "ns=3;s=\"DB_Sim\".\"{name}\"" },
+  "coupling": { "server": true, "client": false, "profinet": false, "port": 4840, "url": "opc.tcp://192.168.0.1:4840", "template": "ns=3;s=\"DB_Sim\".\"{name}\"" },
   "libraries": ["/Users/me/Modelica/MyPlant", "github:owner/repository@v1.2.0"],
   "snapshots": {
     "TankWithPlc.mo": [{ "name": "Snapshot 0:01:00.0", "snap": { "t": 60, "values": [["tank.level", 0.52]] } }]
@@ -144,7 +144,7 @@ A project is a folder: its diagrams share the `fabelica.json` beside them. fabel
 
 | Key | Holds |
 |---|---|
-| `coupling` | the coupling of the folder's diagrams: `mode` (`off`, `server`, `client`, `profinet`), `port`, `host`, `url`, `template`, `nodes`, `user`, `secure` (see [OPC UA coupling](opc-ua.md#the-project-file)); `pn`, the pn-device-sim's address, and `channels`, a signal's `station/channel id` (see [Couple to a PLC over PROFINET](../how-to/profinet.md)); never a password |
+| `coupling` | the couplings of the folder's diagrams, each on or off: `server`, `client`, `profinet`; `port`, `host`, `serverUser`, `serverSecure`, `url`, `template`, `nodes`, `user`, `secure` (see [OPC UA coupling](opc-ua.md#the-project-file); an older file's `mode` is read as one of them on); `pn`, the pn-device-sim's address, and `channels`, a signal's `station/channel id` (see [Couple to a PLC over PROFINET](../how-to/profinet.md)); never a password |
 | `libraries` | the project's libraries in lookup order, set in **Modelica Libraries…** ([Use Modelica libraries](../how-to/modelica-libraries.md)): a folder of Modelica packages as its absolute path (each package a folder with a `package.mo`, or a `.mo` file), or a library of GitHub's as `github:owner/repository@version` (a tag, branch or commit), installed once on the computer |
 | `snapshots` | by diagram file name: its snapshots, each a `name` (`Snapshot` and the run's time as h:mm:ss.s) and `snap`: `t`, the time in s, and `values`, every recorded variable's value then as name and value (a run started from it takes the states' values as its start values). A diagram with none has no entry |
 

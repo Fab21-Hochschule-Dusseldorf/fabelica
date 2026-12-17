@@ -22,7 +22,7 @@ import { Activity, Spinner, useActivity } from "./activity";
 import { StartProgress } from "./StartProgress";
 import { MO_KEYWORDS } from "./geom";
 import { Boundary } from "./Boundary";
-import { analysesOf, closeTab, exportBatchml, currentTab, dirOf, fileName, docId, isModelicaDoc, isSymbolDoc, viewOf, loadDoc, loadSymbols, placeSymbol, plotKind, probeMode, redo, refreshGit, refreshLibrarySymbols, refreshNets, relToDoc, selectTab, simulate, undo, useS, useStatus, adoptProject, withIcon, clock, moHalt, moPause, moRunning, moSet, moSnapshot, moStop, setMoMode, setView, applyView, setPace, addTrace, removeTrace, runState, sendPlotState, setTimeA, timeA, watchRun } from "./store";
+import { analysesOf, closeTab, couplingTargets, exportBatchml, currentTab, dirOf, fileName, docId, isModelicaDoc, isSymbolDoc, viewOf, loadDoc, loadSymbols, placeSymbol, plotKind, probeMode, redo, refreshGit, refreshLibrarySymbols, refreshNets, relToDoc, selectTab, simulate, undo, useS, useStatus, adoptProject, withIcon, clock, moHalt, moPause, moRunning, moSet, moSnapshot, moStop, setMoMode, setView, applyView, setPace, addTrace, removeTrace, runState, sendPlotState, setTimeA, timeA, watchRun } from "./store";
 import { saveRaw } from "./svgExport";
 import { History } from "./History";
 import { Faceplates, IconInspector, Manual, MoBrowser, MoInspector } from "./MoPanels";
@@ -880,8 +880,8 @@ export function App() {
             </select>
           </label>
           {s.moMode === "realtime" && (<>
-          <ToolbarButton label="Coupling of a run: off, OPC UA (as a server, or as a client of a PLC), or PROFINET (stations of a pn-device-sim)" icon={<Network />} pressable active={s.coupling.mode !== "off"} disabled={s.moLive}
-            onClick={() => useS.setState({ dialog: { k: "coupling" } })}>{s.coupling.mode === "server" ? `Server :${s.coupling.port}` : s.coupling.mode === "client" ? "Client" : s.coupling.mode === "profinet" ? "PROFINET" : undefined}</ToolbarButton>
+          <ToolbarButton label="Couplings of a run, each on or off, side by side: fabelica's OPC UA server, its OPC UA client of a PLC, PROFINET (stations of a pn-device-sim)" icon={<Network />} pressable active={s.coupling.server || s.coupling.client || s.coupling.profinet} disabled={s.moLive}
+            onClick={() => useS.setState({ dialog: { k: "coupling" } })}>{[s.coupling.server && `Server :${s.coupling.port}`, s.coupling.client && "Client", s.coupling.profinet && "PROFINET"].filter(Boolean).join(" · ") || undefined}</ToolbarButton>
           <ToolbarButton label="Snapshot: keep the run's state now, to start a run from it" icon={<Camera />} disabled={!s.moOn} onClick={() => void moSnapshot()} />
           </>)}
           {/* (Simulate and Real time: the plot in a window of its own, the diagram where it was) */}
@@ -1239,7 +1239,7 @@ function Signals() {
   if (!sim?.signals?.length) return <div className="text-text-tertiary">No coupling signals: run a Modelica diagram that has input or output connectors.</div>;
   return (
     <table className="border-separate border-spacing-x-4">
-      <thead><tr className="text-left text-text-tertiary"><th className="font-normal">Signal</th><th className="font-normal">Direction</th><th className="font-normal">Type</th><th className="font-normal">{coupling.mode === "profinet" ? "PROFINET channel" : coupling.mode === "off" ? "Coupled to" : "OPC UA node"}</th><th className="w-28 text-right font-normal" title={atValues == null ? undefined : "At the playback's time (the plot's cursor A)"}>{atValues == null ? "Value" : `Value at ${runTime(atPick.at!, mo?.t ?? atPick.at!)}`}</th><th className="font-normal">Set</th><th className="font-normal" title="Forced by hand while the run goes (manual mode): the model's or the PLC's value does not count">By hand</th></tr></thead>
+      <thead><tr className="text-left text-text-tertiary"><th className="font-normal">Signal</th><th className="font-normal">Direction</th><th className="font-normal">Type</th><th className="font-normal">Coupled to</th><th className="w-28 text-right font-normal" title={atValues == null ? undefined : "At the playback's time (the plot's cursor A)"}>{atValues == null ? "Value" : `Value at ${runTime(atPick.at!, mo?.t ?? atPick.at!)}`}</th><th className="font-normal">Set</th><th className="font-normal" title="Forced by hand while the run goes (manual mode): the model's or the PLC's value does not count">By hand</th></tr></thead>
       <tbody>
         {(() => {
           const groups = new Map<string, number[]>(), own: number[] = [];
@@ -1267,7 +1267,7 @@ function Signals() {
         <td className="text-text-strong" title={attribute ? g.name : undefined}>{attribute ? <span className="pl-4">{attribute}</span> : g.name}</td>
         <td className="text-text-secondary">{g.input ? "in" : "out"}</td>
         <td className="text-text-secondary">{signalKind(g)}</td>
-        <td className="text-text-tertiary">{coupling.mode === "server" ? `ns=2;s=${g.node ?? g.name}` : coupling.mode === "client" ? coupling.nodes?.[g.name] || coupling.template.replace("{name}", g.name) : coupling.mode === "profinet" ? coupling.channels?.[g.name] || "–" : "–"}</td>
+        <td className="text-text-tertiary">{couplingTargets(coupling, g).join(" · ") || "–"}</td>
         {/* (its digits kept, in a column of its own width: the table does not jump as a value changes) */}
         <td className={cn("w-28 text-right tabular-nums", f != null ? "text-status-warning" : "text-text-strong")} title={f != null ? (atValues ? `by hand now: ${cell(f)}` : "by hand") : undefined}>{cell(atValues ? v : f ?? v)}</td>
         <td>

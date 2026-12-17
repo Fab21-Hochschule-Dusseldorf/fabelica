@@ -6,7 +6,7 @@ export default async function (app) {
   const S = () => app.useS.getState();
   await app.example("BatchAbort.mo");
   await app.theme("light");
-  app.useS.setState({ coupling: { mode: "off", port: 4840, url: "", template: "" }, panel: null });
+  app.useS.setState({ coupling: { server: false, client: false, profinet: false, port: 4840, url: "", template: "" }, panel: null });
   st.setMoMode("realtime");
   st.setPace(20);
   await app.simulate();

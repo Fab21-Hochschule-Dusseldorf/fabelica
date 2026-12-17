@@ -713,7 +713,7 @@ const misfit = (pn: boolean, g: CouplingSignal, n: UaNode) => pn
 
 /** The model's signals beside the server's address space (PROFINET: the stations' channels): a
  *  click on a variable gives it to the selected signal; a folder's variables are matched by name. */
-function CouplingSignals({ c, nodes, setNodes }: { c: Coupling; nodes: Record<string, string>; setNodes: (n: Record<string, string>) => void }) {
+function CouplingSignals({ c, pn, nodes, setNodes }: { c: Coupling; pn: boolean; nodes: Record<string, string>; setNodes: (n: Record<string, string>) => void }) {
   const signals: CouplingSignal[] = useMemo(() => useS.getState().items.flatMap((it) => ((g) => (g && it.t === "sym" && it.attrs.InstName ? [{ name: it.attrs.InstName, input: g.input, kind: signalKind(g) }] : []))(it.t === "sym" ? signalOf(it.sym) : null)), []);
   const [sel, setSel] = useState(signals[0]?.name ?? "");
   // (the server's nodes by the node they are below; "": below Objects)
@@ -723,7 +723,7 @@ function CouplingSignals({ c, nodes, setNodes }: { c: Coupling; nodes: Record<st
   const [note, setNote] = useState("");
   // (what is being dragged: a signal onto a variable, or a variable onto a signal)
   const [drag, setDrag] = useState<{ signal?: string; node?: UaNode } | null>(null);
-  const pn = c.mode === "profinet", where = pn ? "stations" : "server";
+  const where = pn ? "stations" : "server";
   const signal = (name?: string) => signals.find((g) => g.name === name);
   // (the nodes the browsing has found, by their ids: to check a typed one)
   const byId = useMemo(() => new Map(Object.values(tree).flat().map((n) => [n.id, n])), [tree]);
@@ -870,55 +870,65 @@ function CouplingSignals({ c, nodes, setNodes }: { c: Coupling; nodes: Record<st
   );
 }
 
-/** A Modelica run's coupling: off, fabelica as an OPC UA server, as a client of a PLC, or PROFINET
- *  (the stations of a pn-device-sim). */
+/** A Modelica run's couplings, each on or off, side by side (fabelica#39): fabelica as an OPC UA server,
+ *  as an OPC UA client of a PLC, PROFINET (the stations of a pn-device-sim). */
 function CouplingDialog() {
   const [c, setC] = useState(useS.getState().coupling);
   const [nodes, setNodes] = useState<Record<string, string>>(c.nodes ?? {});
   const [channels, setChannels] = useState<Record<string, string>>(c.channels ?? {});
   const trimmed = (m: Record<string, string>) => Object.fromEntries(Object.entries(m).flatMap(([n, id]) => (id.trim() ? [[n, id.trim()]] : [])));
-  const port = Number(c.port), bad = c.mode === "server" && !(Number.isInteger(port) && port > 0 && port < 65536) ? "a port from 1 to 65535"
-    : c.mode === "client" && !/^opc\.tcp:\/\/\S+$/.test(c.url.trim()) ? "an address like opc.tcp://192.168.0.1:4840"
-    : c.mode === "client" && !c.template.includes("{name}") ? "{name} stands for the signal's name"
-    : c.mode === "profinet" && !pnAddress(c.pn?.trim() ?? "") ? "an address like http://127.0.0.1:8099" : undefined;
+  const port = Number(c.port), bad = c.server && !(Number.isInteger(port) && port > 0 && port < 65536) ? "a port from 1 to 65535"
+    : c.client && !/^opc\.tcp:\/\/\S+$/.test(c.url.trim()) ? "an address like opc.tcp://192.168.0.1:4840"
+    : c.client && !c.template.includes("{name}") ? "{name} stands for the signal's name"
+    : c.profinet && !pnAddress(c.pn?.trim() ?? "") ? "an address like http://127.0.0.1:8099" : undefined;
+  // (an input a channel and a node of its own both feed: the run couples neither client then; said here first)
+  const both = c.client && c.profinet ? Object.keys(trimmed(channels)).filter((n) => trimmed(nodes)[n] && useS.getState().items.some((it) => it.t === "sym" && it.attrs.InstName === n && signalOf(it.sym)?.input)) : [];
+  const section = (on: boolean, set: (on: boolean) => void, title: string, hint: string) => (
+    <label className="flex items-start gap-2 border-t border-border pt-3 text-xs text-text first:border-t-0 first:pt-0">
+      <input type="checkbox" className="mt-0.5" checked={on} onChange={(e) => set(e.target.checked)} />
+      <span><span className="font-medium text-text-strong">{title}</span> <span className="text-2xs text-text-tertiary">{hint}</span></span>
+    </label>
+  );
+  // (a login and its encryption: the server's, its clients'; the client's, the PLC's)
+  const login = (user: string | undefined, password: string | undefined, secure: boolean | undefined, set: (u: string, p: string, s: boolean) => void, server: boolean) => <>
+    <div className="grid grid-cols-2 gap-2">
+      <Field label="User" hint={server ? "a client must log in as this user; empty: anonymous" : "empty: anonymous"}>
+        <input className={FIELD} value={user ?? ""} onChange={(e) => set(e.target.value, password ?? "", !!secure)} spellCheck={false} autoComplete="off" />
+      </Field>
+      <Field label="Password" hint="kept until fabelica quits: in no file">
+        <input type="password" disabled={!user} className={FIELD} value={password ?? ""} onChange={(e) => set(user ?? "", e.target.value, !!secure)} autoComplete="off" />
+      </Field>
+    </div>
+    <label className="flex items-center gap-2 text-xs text-text"><input type="checkbox" checked={!!secure} onChange={(e) => set(user ?? "", password ?? "", e.target.checked)} />{server ? "Signed and encrypted connections only (Basic256Sha256, fabelica's own certificate)" : "Signed and encrypted (Basic256Sha256)"}; the login's password then crosses the network encrypted</label>
+    {!!user && !secure && <p className="text-2xs text-status-danger">Without encryption the password crosses the network readable: turn it on where the {server ? "clients" : "PLC"} can.</p>}
+  </>;
   return (
     <Modal title="Coupling" wide="xl" onSubmit={() => !bad && (setCoupling({ ...c, port, url: c.url.trim(), template: c.template.trim(), nodes: trimmed(nodes), pn: c.pn?.trim(), channels: trimmed(channels) }), close())}>
-      <Field label="Mode" hint={c.mode === "server" ? "a PLC, a PLC simulator or an HMI connects to fabelica; the signals are ns=2;s=<name>" : c.mode === "client" ? "fabelica connects to the PLC's server: reads the model's inputs from it and writes the model's outputs to it, every 100 ms" : c.mode === "profinet" ? "the PLC's IO devices are stations of a pn-device-sim (run on its own); fabelica reads their outputs into the model's inputs and sets their inputs to the model's outputs, every 50 ms" : "a run is not coupled"}>
-        <select className={FIELD} value={c.mode} onChange={(e) => setC({ ...c, mode: e.target.value as typeof c.mode })}>
-          <option value="off">Off</option>
-          <option value="server">Server: clients connect to fabelica</option>
-          <option value="client">Client: fabelica connects to a PLC</option>
-          <option value="profinet">PROFINET: stations of a pn-device-sim</option>
-        </select>
-      </Field>
-      {c.mode === "server" && <div className="grid grid-cols-2 gap-2">
-        <Field label="Port" hint={bad}><input className={FIELD} value={c.port} onChange={(e) => setC({ ...c, port: e.target.value as unknown as number })} /></Field>
-        <Field label="Address" hint="where the PLC reaches this computer (its network's IP); empty: the default route's">
-          <input className={FIELD} value={c.host ?? ""} placeholder="automatic" onChange={(e) => setC({ ...c, host: e.target.value })} spellCheck={false} autoComplete="off" />
-        </Field>
-      </div>}
-      {(c.mode === "server" || c.mode === "client") && <>
+      <p className="text-2xs text-text-secondary">Each coupling on or off, side by side. An input has one source: a PROFINET channel takes it from the OPC UA client&apos;s template, and the server&apos;s clients write only the inputs neither feeds (shown to them, read-only).</p>
+      {section(c.server, (server) => setC({ ...c, server }), "OPC UA server", "a PLC, a PLC simulator or an HMI connects to fabelica; the signals are ns=2;s=<name>")}
+      {c.server && <>
         <div className="grid grid-cols-2 gap-2">
-          <Field label="User" hint={c.mode === "server" ? "a client must log in as this user; empty: anonymous" : "empty: anonymous"}>
-            <input className={FIELD} value={c.user ?? ""} onChange={(e) => setC({ ...c, user: e.target.value })} spellCheck={false} autoComplete="off" />
-          </Field>
-          <Field label="Password" hint="kept until fabelica quits: in no file">
-            <input type="password" disabled={!c.user} className={FIELD} value={c.password ?? ""} onChange={(e) => setC({ ...c, password: e.target.value })} autoComplete="off" />
+          <Field label="Port" hint={bad?.startsWith("a port") ? bad : undefined}><input className={FIELD} value={c.port} onChange={(e) => setC({ ...c, port: e.target.value as unknown as number })} /></Field>
+          <Field label="Address" hint="where the PLC reaches this computer (its network's IP); empty: the default route's">
+            <input className={FIELD} value={c.host ?? ""} placeholder="automatic" onChange={(e) => setC({ ...c, host: e.target.value })} spellCheck={false} autoComplete="off" />
           </Field>
         </div>
-        <label className="flex items-center gap-2 text-xs text-text"><input type="checkbox" checked={!!c.secure} onChange={(e) => setC({ ...c, secure: e.target.checked })} />{c.mode === "server" ? "Signed and encrypted connections only (Basic256Sha256, fabelica's own certificate)" : "Signed and encrypted (Basic256Sha256)"}; the other side's certificate is trusted as it comes</label>
-        {!!c.user && !c.secure && <p className="text-2xs text-status-danger">Without encryption the password crosses the network readable: turn it on where the PLC can.</p>}
+        {login(c.serverUser, c.serverPassword, c.serverSecure, (serverUser, serverPassword, serverSecure) => setC({ ...c, serverUser, serverPassword, serverSecure }), true)}
       </>}
-      {c.mode === "client" && <>
-        <Field label="Server address" hint={bad?.startsWith("an address") ? bad : undefined}><input className={FIELD} value={c.url} onChange={(e) => setC({ ...c, url: e.target.value })} spellCheck={false} /></Field>
+      {section(c.client, (client) => setC({ ...c, client }), "OPC UA client", "fabelica connects to the PLC's server: reads the model's inputs from it and writes the model's outputs to it, every 100 ms")}
+      {c.client && <>
+        <Field label="Server address" hint={bad?.startsWith("an address like opc") ? bad : undefined}><input className={FIELD} value={c.url} onChange={(e) => setC({ ...c, url: e.target.value })} spellCheck={false} /></Field>
         <Field label="Node id of a signal without a variable of its own" hint={bad?.startsWith("{name}") ? bad : 'with {name} for the signal\'s name; a PLC\'s data block: ns=3;s="DB_Sim"."{name}"'}><input className={FIELD} value={c.template} onChange={(e) => setC({ ...c, template: e.target.value })} spellCheck={false} /></Field>
-        <CouplingSignals c={c} nodes={nodes} setNodes={setNodes} />
+        {login(c.user, c.password, c.secure, (user, password, secure) => setC({ ...c, user, password, secure }), false)}
+        <CouplingSignals c={c} pn={false} nodes={nodes} setNodes={setNodes} />
       </>}
-      {c.mode === "profinet" && <>
-        <Field label="pn-device-sim address" hint={bad?.startsWith("an address") ? bad : "its page's address; the PLC connects to its stations as to IO devices"}><input className={FIELD} value={c.pn ?? ""} onChange={(e) => setC({ ...c, pn: e.target.value })} spellCheck={false} /></Field>
-        <CouplingSignals c={c} nodes={channels} setNodes={setChannels} />
+      {section(c.profinet, (profinet) => setC({ ...c, profinet }), "PROFINET", "the PLC's IO: the stations of a pn-device-sim, each signal on its channel")}
+      {c.profinet && <>
+        <Field label="pn-device-sim address" hint={bad?.startsWith("an address like http") ? bad : "its page's address; the PLC connects to its stations as to IO devices"}><input className={FIELD} value={c.pn ?? ""} onChange={(e) => setC({ ...c, pn: e.target.value })} spellCheck={false} /></Field>
+        <CouplingSignals c={c} pn nodes={channels} setNodes={setChannels} />
       </>}
-      <p className="text-2xs text-text-tertiary">For a simulation on a lab network: certificates are not checked. The coupling starts with the next run; it is kept in the diagram's folder (fabelica.json).</p>
+      {both.length > 0 && <p className="text-2xs text-status-warning">⚠ {both.join(", ")}: fed by a PROFINET channel and by a node of {both.length === 1 ? "its" : "their"} own on the OPC UA client; an input has one source, so the run couples neither client: clear one.</p>}
+      <p className="text-2xs text-text-tertiary">For a simulation on a lab network: certificates are not checked. The couplings start with the next run in Real time; they are kept in the diagram&apos;s folder (fabelica.json).</p>
     </Modal>
   );
 }
@@ -1092,7 +1102,8 @@ function ExportCodeDialog({ target }: { target: "c" | "st" | "plcopen" | "mpy" }
  *  folder. At first as the project's coupling has it: fabelica's own server, or the PLC it is a client of. */
 function ExportMtpDialog() {
   const c = useS((s) => s.coupling);
-  const plc = c.mode === "client";
+  // (fabelica's own server where it serves, else the PLC it is a client of)
+  const plc = c.client && !c.server;
   const [endpoint, setEndpoint] = useState(() => (plc ? c.url : `opc.tcp://localhost:${c.port}`));
   const [namespace, setNamespace] = useState("urn:fabelica:signals");
   const [ids, setIds] = useState("{instance}.{attribute}");

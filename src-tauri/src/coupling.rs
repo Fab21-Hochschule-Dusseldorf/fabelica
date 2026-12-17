@@ -1,12 +1,13 @@
-//! What a run's client coupling shares, whichever its protocol (the OPC UA client of crate::opcua,
-//! the PROFINET stations of crate::profinet): the one under way (one at a time, ended by [`end`]),
-//! the model's values as last published (what it writes), and the nodes a coupling dialog lists.
+//! What a run's client couplings share, whichever their protocol (the OPC UA client of crate::opcua,
+//! the PROFINET stations of crate::profinet): those under way (one run's, side by side, ended by
+//! [`end`]), the model's values as last published (what they write), which of them feeds each input
+//! ([`feeds`]), and the nodes a coupling dialog lists.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// The client coupling under way: ended when its flag goes false.
-static CLIENT: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
+/// The client couplings under way, each by its run: ended when its flag goes false.
+static CLIENTS: Mutex<Vec<(u64, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
 /// The client couplings' writes under way (to a PLC's server, a station): the next coupling's start
 /// waits for them (a run's last value never lands after the next run's first, whatever address
 /// either names the PLC by).
@@ -32,25 +33,54 @@ impl Drop for Writing {
 /// and that run.
 static LATEST: Mutex<(u64, Vec<f64>)> = Mutex::new((0, Vec::new()));
 
-/// A client coupling of run `run` under way till `on` goes false: the one before it ended, the
-/// values before it, and another run's, not its.
+/// A client coupling of run `run` under way till `on` goes false, beside that run's others (its
+/// PROFINET stations and its OPC UA client both): another run's ended, the values before this run's
+/// with them.
 pub fn hold(on: Arc<AtomicBool>, run: u64) {
-    end();
-    // (the one before writes no more: its writes under way landed or given up, each within its own timeout,
-    // 5 s for OPC UA's, 2 s for PROFINET's; 10 s waited at most)
+    let others: Vec<Arc<AtomicBool>> = {
+        let mut c = CLIENTS.lock().unwrap_or_else(|e| e.into_inner());
+        let (mine, others): (Vec<_>, Vec<_>) = c.drain(..).partition(|(r, _)| *r == run);
+        *c = mine;
+        others.into_iter().map(|(_, o)| o).collect()
+    };
+    others.iter().for_each(|o| o.store(false, Ordering::SeqCst));
+    // (those before write no more: their writes under way landed or given up, each within its own
+    // timeout, 5 s for OPC UA's, 2 s for PROFINET's; 10 s waited at most)
     let t = std::time::Instant::now();
-    while WRITES.load(Ordering::SeqCst) > 0 && t.elapsed() < std::time::Duration::from_secs(10) {
+    while !others.is_empty() && WRITES.load(Ordering::SeqCst) > 0 && t.elapsed() < std::time::Duration::from_secs(10) {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    *LATEST.lock().unwrap_or_else(|e| e.into_inner()) = (run, Vec::new());
-    *CLIENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(on);
+    {
+        let mut l = LATEST.lock().unwrap_or_else(|e| e.into_inner());
+        if l.0 != run || !others.is_empty() {
+            *l = (run, Vec::new());
+        }
+    }
+    CLIENTS.lock().unwrap_or_else(|e| e.into_inner()).push((run, on));
 }
 
-/// End the client coupling under way, if one is.
+/// End the client couplings under way, if any are.
 pub fn end() {
-    if let Some(on) = CLIENT.lock().unwrap_or_else(|e| e.into_inner()).take() {
+    for (_, on) in CLIENTS.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
         on.store(false, Ordering::SeqCst);
     }
+}
+
+/// Which of a run's couplings feeds each input, its couplings side by side (fabelica#39): the PROFINET
+/// stations the signals with a channel (`channels`), the OPC UA client those with a node of their own
+/// (`nodes`) and, by its template, every other signal no channel takes; the server shows every
+/// signal, and lets its own clients write an input none of these feeds. `pn`, `client`: whether
+/// those couplings are on. (Signal k coupled by the OPC UA client, input k fed by a client coupling);
+/// an input with a channel and a node of its own both: refused, naming it.
+pub fn feeds(signals: &[crate::modelica::Signal], channels: &std::collections::HashMap<String, String>, nodes: &std::collections::HashMap<String, String>, pn: bool, client: bool) -> Result<(Vec<bool>, Vec<bool>), String> {
+    let given = |m: &std::collections::HashMap<String, String>, n: &str| m.get(n).is_some_and(|v| !v.trim().is_empty());
+    let both: Vec<&str> = signals.iter().filter(|s| s.input && pn && client && given(channels, &s.name) && given(nodes, &s.name)).map(|s| s.name.as_str()).collect();
+    if !both.is_empty() {
+        return Err(format!("{}: a PROFINET channel and an OPC UA client's node both feed {}; an input has one source: clear one of them in the coupling dialog", both.join(", "), if both.len() == 1 { "it" } else { "each" }));
+    }
+    let by_client: Vec<bool> = signals.iter().map(|s| client && (given(nodes, &s.name) || !(pn && given(channels, &s.name)))).collect();
+    let fed: Vec<bool> = signals.iter().zip(&by_client).map(|(s, c)| s.input && (*c || pn && given(channels, &s.name))).collect();
+    Ok((by_client, fed))
 }
 
 /// Two of the model's outputs on one target (`targets[k]`: signal k's variable or channel): refused,
@@ -137,6 +167,35 @@ impl Cycles {
 
 #[cfg(test)]
 mod tests {
+    /// Couplings side by side (fabelica#39): one run's PROFINET stations and OPC UA client both under
+    /// way; the next run's ends both. Each input one source: a channel takes it from the client's
+    /// template, a channel and a node of its own both refuse; the server's clients write only the rest.
+    #[test]
+    fn couplings_side_by_side() {
+        let _one = crate::opcua::tests::ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let (a, b) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(true)));
+        hold(a.clone(), 7);
+        hold(b.clone(), 7);
+        assert!(a.load(Ordering::SeqCst) && b.load(Ordering::SeqCst), "one run's two couplings both on");
+        let c = Arc::new(AtomicBool::new(true));
+        hold(c.clone(), 8);
+        assert!(!a.load(Ordering::SeqCst) && !b.load(Ordering::SeqCst) && c.load(Ordering::SeqCst), "the next run's ends them");
+        end();
+        assert!(!c.load(Ordering::SeqCst));
+        let sig = |name: &str, input| crate::modelica::Signal { name: name.into(), input, ..Default::default() };
+        let signals = [sig("start", true), sig("level", true), sig("speed", true), sig("pump", false)];
+        let map = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<std::collections::HashMap<_, _>>();
+        let (channels, nodes) = (map(&[("level", "rio-1/1.in.0"), ("pump", "rio-1/1.out.0")]), map(&[("speed", "ns=3;s=SPD"), ("pump", "ns=3;s=PUMP")]));
+        let (client, fed) = feeds(&signals, &channels, &nodes, true, true).unwrap();
+        assert_eq!(client, [true, false, true, true], "the template covers what no channel takes; an output may go to both");
+        assert_eq!(fed, [true, true, true, false]);
+        assert_eq!(feeds(&signals, &channels, &nodes, false, true).unwrap(), (vec![true; 4], vec![true, true, true, false]), "the client alone: every signal");
+        assert_eq!(feeds(&signals, &channels, &nodes, true, false).unwrap(), (vec![false; 4], vec![false, true, false, false]), "PROFINET alone: its channels");
+        assert_eq!(feeds(&signals, &channels, &nodes, false, false).unwrap().1, vec![false; 4], "the server alone: its clients write every input");
+        let err = feeds(&signals, &map(&[("speed", "rio-1/2.in.0")]), &nodes, true, true).unwrap_err();
+        assert!(err.starts_with("speed: a PROFINET channel and an OPC UA client's node both"), "{err}");
+    }
+
     use super::*;
 
     /// A coupling's start waits for the writes of the one before under way; one ended writes nothing.

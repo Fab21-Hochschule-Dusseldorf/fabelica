@@ -6,7 +6,7 @@ export default async function (app) {
   for (const name of list) {
     await app.example(name);
     await app.theme("light");
-    app.useS.setState({ coupling: { mode: "off", port: 4840, url: "", template: "" }, moMode: "design", panel: null, sel: [] });
+    app.useS.setState({ coupling: { server: false, client: false, profinet: false, port: 4840, url: "", template: "" }, moMode: "design", panel: null, sel: [] });
     await app.settle(800);
     await app.key(" ");
     await app.shot(name.replace(/\.mo$/, ""));

@@ -3,7 +3,7 @@
 export default async function (app) {
   await app.example("DosingPEA.mo");
   await app.theme("light");
-  app.useS.setState({ coupling: { mode: "off", port: 4840, url: "", template: "" }, moMode: "design", panel: null, sel: [] });
+  app.useS.setState({ coupling: { server: false, client: false, profinet: false, port: 4840, url: "", template: "" }, moMode: "design", panel: null, sel: [] });
   await app.settle(1500);
   app.useS.setState({ dialog: { k: "export-mtp" } });
   await app.settle(800);
@@ -20,7 +20,7 @@ export default async function (app) {
 export async function virtual(app) {
   const st = await import("/src/store.ts");
   const S = () => app.useS.getState();
-  app.useS.setState({ coupling: { mode: "server", port: 48470, url: "", template: "" }, panel: null, sel: [] });
+  app.useS.setState({ coupling: { server: true, client: false, profinet: false, port: 48470, url: "", template: "" }, panel: null, sel: [] });
   st.setMoMode("realtime");
   st.setPace(1);
   await app.simulate();

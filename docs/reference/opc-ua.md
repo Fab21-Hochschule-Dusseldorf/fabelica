@@ -1,13 +1,13 @@
 # OPC UA coupling
 
-A Modelica run in **Real time** can be coupled to a PLC, a PLC simulator or an HMI over OPC UA: fabelica either serves the model's signals or connects to the PLC's server. One coupling at a time; it is kept in the project.
+A Modelica run in **Real time** can be coupled to a PLC, a PLC simulator or an HMI over OPC UA: fabelica serves the model's signals, connects to the PLC's server, or both, beside a coupling over [PROFINET](../how-to/profinet.md): each coupling is on or off by itself, and they run side by side. They are kept in the project.
 
 ## Where it is set
 
 | What | Where |
 |---|---|
-| the coupling dialog | the toolbar's **Coupling** button (Real time only; it reads *Server :port*, *Client* or *PROFINET* while one is set). Not while a run goes: the coupling starts with the next run |
-| the signals and their values | the bottom panel's **Signals**: name, direction, type, OPC UA node (with PROFINET: channel), value, a field to set an input, *By hand* to force it |
+| the coupling dialog | the toolbar's **Coupling** button (Real time only; it reads the couplings on, *Server :port · Client · PROFINET*). Not while a run goes: the couplings start with the next run |
+| the signals and their values | the bottom panel's **Signals**: name, direction, type, where the couplings take it (the server's node, the client's, the PROFINET channel), value, a field to set an input, *By hand* to force it |
 | what the coupling says | the bottom panel's **Log**; an error there opens it |
 
 A run in Design or Simulate is never coupled, whatever the dialog says.
@@ -30,13 +30,22 @@ The coupling signals are the diagram's own connectors: every component drawn in 
 - A signal forced by hand (Signals panel, *By hand*): the value forced counts, not the model's (an output) nor the PLC's (an input).
 - A run with no signals cannot be coupled as a client; the dialog asks for Input and Output connectors.
 
-## Modes
+## Couplings
 
-| Mode | fabelica | Each cycle |
+Each is switched on in the dialog by itself; none on: the run is not coupled.
+
+| Coupling | fabelica | Each cycle |
 |---|---|---|
-| Off | not coupled | |
 | Server | an OPC UA server; a PLC, a PLC simulator or an HMI connects to it | the signals' values published with every report of the run (at most every 50 ms), subscribers told of changes; a client's write to an input goes to the model before its next step |
 | Client | connects to the PLC's OPC UA server | every 100 ms: the inputs' variables read, those that changed given to the model; the outputs that changed written to the PLC |
+| PROFINET | the stations of a pn-device-sim | every 50 ms ([Couple to a PLC over PROFINET](../how-to/profinet.md)) |
+
+Side by side, an output goes to every coupling that takes it; an input has one source:
+
+- PROFINET takes the signals with a channel;
+- the client takes the signals with a node id of their own, and by its template every other signal no channel takes;
+- the server shows every signal; its clients write only the inputs neither of these feeds (the others are read-only there, showing the model's value);
+- an input with a channel and a node id of its own both: neither client coupling starts, the Log says which (the dialog warns before).
 
 The coupling starts once the model is compiled and running, and ends with the run: a PLC never sees a frozen plant. Closing the window stops the run and its coupling. A coupled run started in another window takes the coupling over.
 
@@ -46,7 +55,7 @@ The coupling starts once the model is compiled and running, and ends with the ru
 |---|---|---|
 | Port | 4840 | the TCP port, 1 to 65535, on every network interface |
 | Address | automatic | the address its endpoint names, which clients connect to: the computer's IP on the PLC's network. Empty: the interface of the default route (127.0.0.1 without a network) |
-| User, Password | empty | a client must log in as this user; empty: anonymous |
+| User, Password | empty | a client must log in as this user; empty: anonymous (the server's own, not the client's) |
 | Signed and encrypted connections only | off | the endpoint offers Basic256Sha256 Sign & Encrypt and nothing else; off: security None only |
 
 The endpoint is `opc.tcp://<address>:<port>/`. Its address space:
@@ -54,7 +63,7 @@ The endpoint is `opc.tcp://<address>:<port>/`. Its address space:
 | Node | Node id | Browse and display name | Access |
 |---|---|---|---|
 | folder *Signals*, under Objects | `ns=2;s=Signals` | `Signals` | |
-| an input signal | `ns=2;s=<name>` | `<name>` | read, write |
+| an input signal | `ns=2;s=<name>` | `<name>` | read, write; read where the client or PROFINET feeds it |
 | an output signal | `ns=2;s=<name>` | `<name>` | read |
 
 Namespace 2 is `urn:fabelica:signals`; application name `fabelica`, application and product URI `urn:fabelica`. A variable starts at 0 or false and takes the model's value with the run's first report; values that are not finite are not published. A write to an input takes Boolean, Double, Float, SByte, Byte, Int16, UInt16, Int32, UInt32, Int64 and UInt64 (a Boolean as 1 or 0); any other type is answered `BadTypeMismatch`. A port just freed by the run before is waited for up to 1 s.
@@ -65,9 +74,9 @@ Namespace 2 is `urn:fabelica:signals`; application name `fabelica`, application 
 |---|---|---|
 | Server address | `opc.tcp://192.168.0.1:4840` | the PLC's endpoint, `opc.tcp://…` |
 | Node id of a signal without a variable of its own | `ns=3;s="DB_Sim"."{name}"` | the template: `{name}` stands for the signal's name (a PLC's data block `DB_Sim`); it must contain `{name}` |
-| User, Password | empty | the login at the server; empty: anonymous |
+| User, Password | empty | the login at the PLC's server; empty: anonymous (the client's own, not the server's) |
 | Signed and encrypted | off | Basic256Sha256, Sign & Encrypt; off: security None |
-| the signals' list | | each signal (← read from the server into the model, → written to it) with a node id of its own; empty: the template's |
+| the signals' list | | each signal (← read from the server into the model, → written to it) with a node id of its own; empty: the template's (not for a signal with a PROFINET channel, while PROFINET is on) |
 
 **Browse** lists the server's Objects folder; a click on a folder or object opens it (a variable opens too: a structure's members). Each level lists objects and variables, sorted by name, at most 5000 nodes in all; a variable shows its value's type (Boolean, Float, Double, Int16 …; none for a value that is no number).
 
@@ -102,18 +111,20 @@ The coupling is the `coupling` entry of `fabelica.json` in the diagram's folder 
 
 | Key | Value |
 |---|---|
-| `mode` | `"off"`, `"server"`, `"client"` or `"profinet"` ([PROFINET](../how-to/profinet.md)) |
+| `server`, `client`, `profinet` | each coupling on (`true`) or off ([PROFINET](../how-to/profinet.md)) |
 | `port` | the server's port, a number |
 | `host` | the server's address; missing or empty: automatic |
+| `serverUser` | the server's login, its clients': missing or empty: anonymous |
+| `serverSecure` | `true`: the server signed and encrypted only |
 | `url` | the client's server address |
 | `template` | the client's node id template, with `{name}` |
 | `nodes` | the client's node ids of their own, signal name → node id |
-| `user` | the login's user name; missing or empty: anonymous |
-| `secure` | `true`: signed and encrypted |
+| `user` | the client's login at the PLC; missing or empty: anonymous |
+| `secure` | `true`: the client signed and encrypted |
 | `pn` | PROFINET: the pn-device-sim's address, `http://127.0.0.1:8099` |
 | `channels` | PROFINET: each signal's channel, signal name → `station/channel id` |
 
-`password` is never written; one in an older file is used and removed with the next write. A diagram not saved in a folder yet, or in a folder without a `coupling` entry, uses the coupling last set on this computer; saving a diagram into a folder without one writes it there.
+No password is written (`password`, the server's neither); one in an older file is used and removed with the next write. A file from before with one `mode` (`"off"`, `"server"`, `"client"`, `"profinet"`) is read as that coupling on, a server's `user` and `secure` as its own; the next write has the switches. A diagram not saved in a folder yet, or in a folder without a `coupling` entry, uses the coupling last set on this computer; saving a diagram into a folder without one writes it there.
 
 ## Messages
 

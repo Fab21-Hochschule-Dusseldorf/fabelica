@@ -28,7 +28,7 @@ export default async function (app) {
   // (the example as a file of the scene's folder: Create subsystem writes its model beside it)
   await app.load(await app.invoke("example", { name: "LevelControl.mo" }), "LevelControl.mo");
   await app.theme("light");
-  app.useS.setState({ coupling: { mode: "off", port: 4840, url: "", template: "" }, moMode: "design", panel: null, linear: { runs: [], inputs: [], outputs: ["tank.level"] } });
+  app.useS.setState({ coupling: { server: false, client: false, profinet: false, port: 4840, url: "", template: "" }, moMode: "design", panel: null, linear: { runs: [], inputs: [], outputs: ["tank.level"] } });
   await app.settle(800);
   await app.key(" ");
   await app.shot("01-loop");
