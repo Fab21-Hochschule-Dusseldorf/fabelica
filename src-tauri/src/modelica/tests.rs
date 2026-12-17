@@ -9864,3 +9864,33 @@ end Loop;"#
     assert!(said(&net("(Z2 + 0.235 - Z1)", "Z1 + 0.15 - Z2")).is_empty(), "closing by its parameters");
     assert!(said(&net("0", "0")).is_empty(), "a net that gives no heights is not said to");
 }
+
+/// A source's release rising at a sample instant of the model lets go one workpiece (fabelica#38): the
+/// material flow writes its counts at that instant, an input event the model's `when` reads, which
+/// re-read `time > 0.5` at 0.5 itself before rumoca a6c12d933: the release fell back to false until the
+/// next sample made a second rising edge, a second workpiece.
+#[test]
+fn a_release_at_a_sample_instant_lets_go_one() {
+    let text = r#"model RelTwice "A source's Release rising at a sample instant of the model"
+  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});
+  Fabelica.Handling.WorkpieceSource source(Period = 0, Release = time > 0.5);
+  Fabelica.Handling.Conveyor belt(Length = 1000, Width = 100, Height = 300, Speed = 100, Run = true, Reverse = false);
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toSource(r = {0.1, 0, 0.301}, animation = false);
+  discrete Integer k(start = 0, fixed = true);
+equation
+  when sample(0, 0.1) then
+    k = pre(k) + 1;
+  end when;
+  connect(world.frame_b, belt.frame_a);
+  connect(world.frame_b, toSource.frame_a);
+  connect(toSource.frame_b, source.frame_a);
+  annotation(experiment(StopTime = 1.5, Interval = 0.02));
+end RelTwice;
+"#;
+    let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(stopped.is_none(), "{stopped:?} {log:?}");
+    let f = super::flow_stats(id).unwrap();
+    assert_eq!(f["let_go"].as_f64(), Some(1.0), "{f}");
+    let (t, v) = trace("source.Release", id, None).unwrap().unwrap();
+    assert!(t.iter().zip(&v).all(|(t, v)| (*v > 0.5) == (*t >= 0.5 - 1e-9)), "{:?}", t.iter().zip(&v).filter(|(t, _)| **t > 0.4 && **t < 0.7).collect::<Vec<_>>());
+}
