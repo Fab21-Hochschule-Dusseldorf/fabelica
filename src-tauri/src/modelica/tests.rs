@@ -9828,3 +9828,39 @@ end Hall;"#;
     assert!(got.iter().any(|(p, _, m)| p == "st.funnel" && m.starts_with(r#"extra = 0.3, shapeType = "cone""#)), "the outermost extra first: {got:?}");
     assert_eq!(got.len(), 2, "not the diagram's own, nor the station's block: {got:?}");
 }
+
+/// A fluid net's heights close round each loop (fabelica#37): a pump up into a tank above, back down
+/// by a hand valve into the tank below; its pipes' Rise and its tanks' PortHeights, by hand 85 mm off,
+/// said at the port where the loop does not close; given by the model's parameters so that it closes,
+/// or not given at all (a net that leaves heights out), nothing said.
+#[test]
+fn a_loops_heights_close() {
+    let net = |up: &str, back: &str| {
+        format!(
+            r#"model Loop "Up into a tank above, back down by a hand valve"
+  parameter Real Z1 = 0.872 "The low tank's bottom";
+  parameter Real Z2 = 1.23 "The high tank's bottom";
+  Fabelica.Process.Net.NetMedium water annotation(Placement(transformation(origin = {{0, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})));
+  Fabelica.Process.Vessels.StorageTank low(Volume = 0.01, ShellLength = 0.277, NumberOfPorts = 2, PortHeights = {{0, 0.15}}) annotation(Placement(transformation(origin = {{30, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})));
+  Fabelica.Process.Pumps.Pump pump annotation(Placement(transformation(origin = {{45, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})));
+  Fabelica.Process.Fittings.Pipe up(Diameter = 12, Length = 1.5, Rise = {up}) annotation(Placement(transformation(origin = {{60, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})));
+  Fabelica.Process.Vessels.StorageTank high(Volume = 0.003, ShellLength = 0.235, NumberOfPorts = 2, PortHeights = {{0, 0.235}}) annotation(Placement(transformation(origin = {{90, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})));
+  Fabelica.Process.Fittings.Pipe back(Diameter = 12, Length = 0.6, Rise = {back}) annotation(Placement(transformation(origin = {{120, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})));
+  Fabelica.Process.Valves.Valve hand(Kvs = 2) annotation(Placement(transformation(origin = {{150, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})));
+equation
+  connect(low.N[1], pump.A);
+  connect(pump.B, up.A);
+  connect(up.B, high.N[2]);
+  connect(high.N[1], back.A);
+  connect(back.B, hand.A);
+  connect(hand.B, low.N[2]);
+  connect(water.A, pump.A);
+end Loop;"#
+        )
+    };
+    let said = |t: &str| lint_items(&load(t), None, &[]).into_iter().filter(|f| f.message.contains("do not close")).collect::<Vec<_>>();
+    let off = said(&net("0.73", "-0.26"));
+    assert!(off.len() == 1 && off[0].message.contains("by 0.085 m") && !off[0].error, "{off:?}");
+    assert!(said(&net("(Z2 + 0.235 - Z1)", "Z1 + 0.15 - Z2")).is_empty(), "closing by its parameters");
+    assert!(said(&net("0", "0")).is_empty(), "a net that gives no heights is not said to");
+}

@@ -358,11 +358,195 @@ pub(super) fn mod_parts(m: &str) -> (&str, &str, Option<&str>) {
     (head.split('(').next().and_then(|l| l.split_whitespace().last()).unwrap_or(""), head.trim(), eq.map(|t| m[t.e..].trim()))
 }
 
+/// The parts whose fluid ports are all at one height (a valve's, a pump's, an orifice's): a loop through
+/// them rises and falls by its pipes and tanks alone.
+const LEVEL: [&str; 8] = ["Fabelica.Process.Pumps.Pump", "Fabelica.Process.Pumps.DisplacementPump", "Fabelica.Process.Fittings.Orifice", "Fabelica.Process.Fittings.Nozzle", "Fabelica.Process.Fittings.Filter", "Fabelica.Process.Fittings.Joint", "Fabelica.Process.Fittings.LongPipe", "Fabelica.Process.Measurements.MeasuringPoint"];
+
+/// Where a fluid net's heights do not close round a loop (fabelica#37): each pipe's `Rise` between its
+/// ends, a StorageTank's ports at their `PortHeights` over its bottom, a valve's, a pump's, an orifice's
+/// ports level; where these give a port two heights, a loop's rises do not add up to 0 (a pump that
+/// lifts nothing, water that runs uphill by itself). Only in a net that gives heights, a pipe of a Rise
+/// not 0: one that leaves them out altogether is not said to. A value it cannot work out (more than
+/// numbers and the diagram's parameters) breaks the loop there: nothing said of it.
+fn heights(items: &[Item], lib: &MoLib, scope: &str) -> Vec<Finding> {
+    let num = |e: &str| numbers(e, &|n| param_number(lib, scope, n, 0));
+    let mut edges: Vec<(String, String, f64)> = vec![];
+    let mut rising: Vec<String> = vec![]; // (a pipe of a Rise not 0: its port A)
+    for it in items {
+        let Item::Sym { sym, attrs, .. } = it else { continue };
+        let Some(inst) = attrs.get("InstName").filter(|n| !n.is_empty()) else { continue };
+        let (Some(q), Some(def)) = (lib.resolve(scope, sym), lib.symbol_in(scope, sym)) else { continue };
+        let given = attrs.get("Modifiers").cloned().unwrap_or_default();
+        let mods: Vec<String> = top_level(&given).into_iter().map(|(a, b)| given[a..b].trim().to_string()).collect();
+        let value = |p: &str| own_mod(&mods, p).and_then(|k| mod_parts(&mods[k]).2.map(str::to_string));
+        let port = |p: &str| format!("{inst}.{p}");
+        if q == "Fabelica.Process.Fittings.Pipe" {
+            let rise = match value("Rise") {
+                Some(e) => match num(&e).filter(|v| v.len() == 1) {
+                    Some(v) => v[0],
+                    None => continue,
+                },
+                None => 0.0,
+            };
+            if rise.abs() > 1e-9 {
+                rising.push(port("A"));
+            }
+            edges.push((port("A"), port("B"), rise));
+        } else if q == "Fabelica.Process.Vessels.StorageTank" {
+            // (its ports' heights as given; its class's default, spread over its height, not worked out)
+            let Some(h) = value("PortHeights").and_then(|e| num(&e)) else { continue };
+            for (i, hi) in h.iter().enumerate().skip(1) {
+                edges.push((port("N[1]"), port(&format!("N[{}]", i + 1)), hi - h[0]));
+            }
+        } else if q.starts_with("Fabelica.Process.Valves.") || LEVEL.contains(&q.as_str()) {
+            let fluid: Vec<&str> = def.pins.iter().filter(|p| p.domain == "fluid" && p.dim.is_empty()).map(|p| p.name.as_str()).collect();
+            for p in fluid.iter().skip(1) {
+                edges.push((port(fluid[0]), port(p), 0.0));
+            }
+        }
+    }
+    if rising.is_empty() {
+        return vec![];
+    }
+    for it in items {
+        if let Item::Conn { a, b, .. } = it {
+            edges.push((a.clone(), b.clone(), 0.0));
+        }
+    }
+    let mut next: std::collections::HashMap<&str, Vec<(&str, f64)>> = Default::default();
+    for (a, b, d) in &edges {
+        next.entry(a).or_default().push((b, *d));
+        next.entry(b).or_default().push((a, -*d));
+    }
+    // (each net from a rising pipe's end, its ports' heights over that end; the largest miss said, at its port)
+    let (mut height, mut out) = (std::collections::HashMap::<&str, f64>::new(), vec![]);
+    for start in &rising {
+        if height.contains_key(start.as_str()) {
+            continue;
+        }
+        height.insert(start.as_str(), 0.0);
+        let (mut todo, mut worst) = (std::collections::VecDeque::from([start.as_str()]), None::<(&str, f64)>);
+        while let Some(n) = todo.pop_front() {
+            let h = height[n];
+            for &(m, d) in next.get(n).into_iter().flatten() {
+                match height.get(m) {
+                    None => {
+                        height.insert(m, h + d);
+                        todo.push_back(m);
+                    }
+                    Some(&was) if (h + d - was).abs() > 5e-4 && worst.is_none_or(|w| (h + d - was).abs() > w.1.abs()) => worst = Some((m, h + d - was)),
+                    _ => {}
+                }
+            }
+        }
+        if let Some((at, miss)) = worst {
+            out.push(Finding { inst: at.split('.').next().unwrap_or(at).to_string(), pin: String::new(), error: false, message: format!("{at}: the heights round a loop of its fluid net do not close, by {:.3} m: its pipes' Rise and its tanks' PortHeights add up to 0 round a loop (else a pump lifts nothing, or water runs uphill by itself)", miss.abs()) });
+        }
+    }
+    out
+}
+
+/// A parameter's number as class `q` binds it, worked out ([`numbers`]); none for more than numbers and
+/// its other parameters.
+fn param_number(lib: &MoLib, q: &str, name: &str, depth: usize) -> Option<f64> {
+    let v = lib.param_value(q, name, 0).filter(|_| depth < 8)?;
+    numbers(&v, &|n| param_number(lib, q, n, depth + 1)).filter(|v| v.len() == 1).map(|v| v[0])
+}
+
+/// The number, or an array's numbers, an expression gives (`0.6`, `(Z402 + H402 - Z401)/1000`, `{0,
+/// R/1000}`): numbers, names `name` looks up, + - * / ^ and brackets; none for anything else (a function,
+/// a condition, a dotted name).
+fn numbers(expr: &str, name: &dyn Fn(&str) -> Option<f64>) -> Option<Vec<f64>> {
+    let src = expr.trim();
+    let tx: Vec<&str> = lex(src).iter().map(|t| &src[t.s..t.e]).collect();
+    let body = match (tx.first(), tx.last()) {
+        (Some(&"{"), Some(&"}")) if tx.len() >= 2 => &tx[1..tx.len() - 1],
+        _ => &tx[..],
+    };
+    // (its elements, at the commas outside brackets)
+    let (mut parts, mut depth, mut from) = (vec![], 0, 0);
+    for (k, t) in body.iter().enumerate() {
+        match *t {
+            "(" | "{" | "[" => depth += 1,
+            ")" | "}" | "]" => depth -= 1,
+            "," if depth == 0 => {
+                parts.push(&body[from..k]);
+                from = k + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&body[from..]);
+    fn sum(t: &[&str], at: &mut usize, name: &dyn Fn(&str) -> Option<f64>) -> Option<f64> {
+        let mut v = product(t, at, name)?;
+        while let Some(&op) = t.get(*at).filter(|o| matches!(**o, "+" | "-")) {
+            *at += 1;
+            let r = product(t, at, name)?;
+            v = if op == "+" { v + r } else { v - r };
+        }
+        Some(v)
+    }
+    fn product(t: &[&str], at: &mut usize, name: &dyn Fn(&str) -> Option<f64>) -> Option<f64> {
+        let mut v = power(t, at, name)?;
+        while let Some(&op) = t.get(*at).filter(|o| matches!(**o, "*" | "/")) {
+            *at += 1;
+            let r = power(t, at, name)?;
+            v = if op == "*" { v * r } else { v / r };
+        }
+        Some(v)
+    }
+    fn power(t: &[&str], at: &mut usize, name: &dyn Fn(&str) -> Option<f64>) -> Option<f64> {
+        let b = unary(t, at, name)?;
+        if t.get(*at) == Some(&"^") {
+            *at += 1;
+            return Some(b.powf(unary(t, at, name)?));
+        }
+        Some(b)
+    }
+    fn unary(t: &[&str], at: &mut usize, name: &dyn Fn(&str) -> Option<f64>) -> Option<f64> {
+        match t.get(*at) {
+            Some(&"-") => {
+                *at += 1;
+                Some(-unary(t, at, name)?)
+            }
+            Some(&"+") => {
+                *at += 1;
+                unary(t, at, name)
+            }
+            _ => atom(t, at, name),
+        }
+    }
+    fn atom(t: &[&str], at: &mut usize, name: &dyn Fn(&str) -> Option<f64>) -> Option<f64> {
+        let x = *t.get(*at)?;
+        *at += 1;
+        if x == "(" {
+            let v = sum(t, at, name)?;
+            (t.get(*at) == Some(&")")).then(|| *at += 1)?;
+            return Some(v);
+        }
+        if let Ok(v) = x.parse::<f64>() {
+            return Some(v);
+        }
+        let named = x.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && !matches!(t.get(*at), Some(&".") | Some(&"(") | Some(&"["));
+        named.then(|| name(x)).flatten()
+    }
+    parts
+        .into_iter()
+        .map(|p| {
+            let mut at = 0;
+            let v = sum(p, &mut at, name)?;
+            (at == p.len()).then_some(v)
+        })
+        .collect()
+}
+
 /// A diagram's findings (see [`lint`]), for the parts it marks.
 pub fn lint_items(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Vec<Finding> {
     let Ok(text) = write(items) else { return vec![] };
     let all = MoLib::for_dir(dir, libs);
     let mut found = lint(items, &all, &scope_of(&text));
+    // (the heights round a fluid net's loops, its parameters as the diagram has them now: fabelica#37)
+    found.extend(heights(items, &all.with_diagram(&text).0, &scope_of(&text)));
     // (its `uses` against the libraries loaded: another version, a library not there; a package
     // of the diagram's own folder is there)
     found.extend(version_findings(&text, libs, &|name| all.find(name).is_some()));
