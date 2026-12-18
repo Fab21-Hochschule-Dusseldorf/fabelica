@@ -15,7 +15,7 @@ The blocks are in **Automation → MQTT**. They may stand anywhere in the model,
 | **Connection** | Connected: while the run is connected to the broker |
 
 - **Topic**: a Subscribe's may be a filter: `+` one level, `#` all levels below (`line/+/order`).
-- **Field**: the messages are JSON objects, the value at this field (`state`, `order.id` for one inside another). Empty: the message itself, `4.5` or `true`.
+- **Field**: the messages are JSON objects, the value at this field (`state`, `order.id` for one inside another; a Publish sends `{"order": {"id": 7}}` for it). Empty: the message itself, `4.5` or `true`.
 - **QoS**: 0, at most once; 1, at least once (the broker confirms it).
 - **Retain** (Publish): the broker keeps the last message for those who subscribe later.
 
@@ -35,6 +35,8 @@ A value that changes at every step is sent at every step, one message each Inter
 6. Click **OK** and run.
 
 The **Log** says `MQTT: broker …, subscribed to …; publishing …`, then `MQTT: connected to … at … s`. The run starts at once and does not wait for the broker: until the connection is up a Subscribe's Y is 0 and Connected false. A lost connection is tried again each second. At the end the Log counts the messages received and sent.
+
+A subscription the broker refuses (its access rules) is said in the Log, once. A Publish's NaN or infinity is not sent; one the broker cannot take yet (no connection, its queue full) is sent once the connection is back.
 
 With MQTT off, a model with MQTT blocks still runs: nothing is sent, and the Log says so.
 

@@ -37,17 +37,20 @@ static LATEST: Mutex<(u64, Vec<f64>)> = Mutex::new((0, Vec::new()));
 /// PROFINET stations and its OPC UA client both): another run's ended, the values before this run's
 /// with them.
 pub fn hold(on: Arc<AtomicBool>, run: u64) {
-    let others: Vec<Arc<AtomicBool>> = {
+    let (first, others): (bool, Vec<Arc<AtomicBool>>) = {
         let mut c = CLIENTS.lock().unwrap_or_else(|e| e.into_inner());
         let (mine, others): (Vec<_>, Vec<_>) = c.drain(..).partition(|(r, _)| *r == run);
+        let first = mine.is_empty();
         *c = mine;
-        others.into_iter().map(|(_, o)| o).collect()
+        (first, others.into_iter().map(|(_, o)| o).collect())
     };
     others.iter().for_each(|o| o.store(false, Ordering::SeqCst));
     // (those before write no more: their writes under way landed or given up, each within its own
-    // timeout, 5 s for OPC UA's, 2 s for PROFINET's; 10 s waited at most)
+    // timeout, 5 s for OPC UA's, 2 s for PROFINET's; 10 s waited at most. Waited for by the run's first
+    // coupling, those before ended here or by [`end`] already; not by its second, whose writes under
+    // way are its first's)
     let t = std::time::Instant::now();
-    while !others.is_empty() && WRITES.load(Ordering::SeqCst) > 0 && t.elapsed() < std::time::Duration::from_secs(10) {
+    while first && WRITES.load(Ordering::SeqCst) > 0 && t.elapsed() < std::time::Duration::from_secs(10) {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     {
@@ -205,6 +208,8 @@ mod tests {
         let old = Arc::new(AtomicBool::new(true));
         hold(old.clone(), 1);
         let w = writing(&old).expect("one under way writes");
+        // (ended first, as a run's start ends the couplings before it)
+        end();
         let next = std::thread::spawn(|| hold(Arc::new(AtomicBool::new(true)), 2));
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert!(!next.is_finished(), "the next start waits");

@@ -771,6 +771,41 @@ pub(super) fn with_decl_modifiers(src: &str, inst: &str, set: &[(String, String)
     Some(format!("{}{out}{}", &src[..st.s], &src[st.e..]))
 }
 
+/// Model `src` with its inherited component `inst` given the modifiers `set` in its extends clause,
+/// `extends Base(inst(…))`: a material flow's part or MQTT block of a base class the model extends.
+/// ponytail: a model of one extends clause only; of several, which base declares `inst` would tell
+pub(super) fn with_extends_modifiers(src: &str, inst: &str, set: &[(String, String)]) -> Option<String> {
+    let sc = scan(src)?;
+    let mut ext = sc.stmts.iter().filter(|st| lex(&src[st.s..st.e]).first().is_some_and(|t| &src[st.s + t.s..st.s + t.e] == "extends"));
+    let st = ext.next().filter(|_| ext.next().is_none())?;
+    let text = &src[st.s..st.e];
+    let t = lex(text);
+    let tx = |k: usize| t.get(k).map_or("", |t| &text[t.s..t.e]);
+    let mut at = 1;
+    while tx(at + 1) == "." {
+        at += 2;
+    }
+    // (nested, `extends B(rx(MqttValue = …))`: rumoca takes no dotted name there; merged into a modifier
+    // of `inst` the clause has already)
+    let merged = |mods: &str| {
+        let mut out: Vec<String> = top_level(mods).into_iter().map(|(a, b)| mods[a..b].trim().to_string()).collect();
+        let mine = |m: &str| super::prepare::mod_parts(m).0 == inst && super::prepare::mod_parts(m).2.is_none() && m.ends_with(')');
+        match out.iter().position(|m| mine(m)) {
+            Some(k) => {
+                let (a, b) = (out[k].find('(').unwrap_or(0) + 1, out[k].len() - 1);
+                out[k] = format!("{}{})", &out[k][..a], super::linearize::with_modifiers(&out[k][a..b], set));
+            }
+            None => out.push(format!("{inst}({})", super::linearize::with_modifiers("", set))),
+        }
+        out.join(", ")
+    };
+    let out = match call_at(text, &t, at) {
+        Some(j) => format!("{}{}{}", &text[..t[at + 1].e], merged(&text[t[at + 1].e..t[j].s]), &text[t[j].s..]),
+        None => format!("{}({}){}", &text[..t.get(at)?.e], merged(""), &text[t[at].e..]),
+    };
+    Some(format!("{}{out}{}", &src[..st.s], &src[st.e..]))
+}
+
 /// A `connect(a, b)` and its line.
 #[derive(Debug)]
 pub(super) struct ConnInfo {

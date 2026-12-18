@@ -927,6 +927,10 @@ fn mqtt_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str, bind: boo
         if publish && topic.contains(['+', '#']) {
             return Err(format!("MQTT: {}: Topic {topic}: a filter's + and # are for a Subscribe; a message goes to one topic", f.path));
         }
+        // (+ a level of its own, # the last one: `a/+/c`, `a/#`; not `a+`, `a/#/c`)
+        if matches!(kind, MqttKind::Subscribe | MqttKind::SubscribeBoolean) && !rumqttc::valid_filter(&topic) {
+            return Err(format!("MQTT: {}: Topic {topic}: no filter: + stands for a whole level, # for the last ones (a/+/c, a/#)", f.path));
+        }
         Ok(MqttPart { inst: f.path.clone(), kind, topic, field: quoted("Field")?, qos: param("QoS").and_then(|v| v.parse().ok()).unwrap_or(0), retain: param("Retain").is_some_and(|v| v == "true") })
     }).collect::<Result<Vec<_>, String>>()?;
     if !bind || parts.is_empty() {
@@ -999,8 +1003,9 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     let mut src = write(&kept)?.trim_start_matches('\u{feff}').to_string();
     // (the material flow's parts whose top-level component is no part of the diagram, an array of stations
     // or one of no place: their outputs bound in the text, as the diagram's are by their modifiers)
+    // (one the model inherits: in its extends clause)
     for (top, set) in &flow_binds {
-        src = super::syntax::with_decl_modifiers(&src, top, set).ok_or_else(|| format!("material flow: {top}'s declaration not found to bind its parts' outputs"))?;
+        src = super::syntax::with_decl_modifiers(&src, top, set).or_else(|| super::syntax::with_extends_modifiers(&src, top, set)).ok_or_else(|| format!("{top}: its declaration not found to bind its outputs (a material flow's part, an MQTT block): in the model, or a base of its one extends clause"))?;
     }
     let mut name = model_name(&src).ok_or("no model in this file")?;
     // a diagram of a package (`within P.Q;`): its package's root folder a source root. In its own

@@ -616,11 +616,17 @@ useS.subscribe((s) => {
     set({ inherited });
     if (inherited.length) void loadSymbols(inherited).then(() => {
       // (parts of no placement, a tool's model with no diagram: laid out, their connections routed, to be drawn)
-      if (inheritedKey !== key || !inherited.some((it) => it.t === "sym" && it.attrs.Unplaced)) return;
+      const free = new Set(inherited.flatMap((it) => (it.t === "sym" && it.attrs.Unplaced ? [it.attrs.InstName ?? ""] : [])));
+      if (inheritedKey !== key || !free.size) return;
       const lib = get().lib;
+      // (a base drawn but for a few: those few spread, their lines routed; the base's drawing left as it is)
+      if (inherited.some((it) => it.t === "sym" && !it.attrs.Unplaced)) {
+        const loose = (end: string) => free.has(end.split(".")[0].replace(/\[.*$/, ""));
+        return void set({ inherited: autoRoute(spread(inherited), lib, (c) => loose(c.a) || loose(c.b)) });
+      }
       set({ inherited: autoRoute(autoPlace(spread(inherited), lib), lib) });
     });
-  }).catch(() => {});
+  }).catch(() => void (inheritedKey === key && set({ inherited: [] })));
 });
 
 /** Bumped on every document load; in-flight simulations of an older document are discarded. */

@@ -5,7 +5,7 @@
 
 use super::cosim::Side;
 use super::*;
-use rumqttc::{Client, Connection, Event, LastWill, MqttOptions, Outgoing, Packet, QoS, TlsConfiguration, Transport};
+use rumqttc::{Client, Connection, Event, LastWill, MqttOptions, Outgoing, Packet, QoS, SubscribeReasonCode, TlsConfiguration, Transport};
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -130,20 +130,22 @@ fn value(payload: &[u8], field: &str) -> Option<f64> {
 }
 
 /// A value as a message: `true`/`false` of a Boolean, else the number as short as it is (`3`, `0.25`);
-/// in a JSON object `{"field": …}` where the block names a field.
+/// in a JSON object `{"field": …}` where the block names a field, `{"a": {"b": …}}` of `a.b`.
 fn payload(v: f64, boolean: bool, field: &str) -> String {
     let x = if boolean { (v > 0.5).to_string() } else { format!("{v}") };
     if field.is_empty() {
-        x
-    } else {
-        format!("{{{}: {x}}}", serde_json::Value::from(field))
+        return x;
     }
+    // (`a.b`: b inside a, as a Subscribe's Field reads it)
+    field.rsplit('.').fold(x, |inner, k| format!("{{{}: {inner}}}", serde_json::Value::from(k)))
 }
 
 enum Msg {
     Up,
     Down(String),
     Got(String, Vec<u8>),
+    /// a subscription the broker refused (its access rules), or not sent
+    Refused(String),
 }
 
 struct Sub {
@@ -180,6 +182,8 @@ pub(super) struct MqttSide {
     up: bool,
     /// the reason of the last lost connection, said once until it is up again
     down: Option<String>,
+    /// the subscriptions refused, each said once
+    refused: Vec<String>,
     got: u64,
     sent: u64,
     unsent: u64,
@@ -245,6 +249,7 @@ impl MqttSide {
             connections: parts.iter().filter(|p| p.kind == MqttKind::Connection).map(|p| mqtt_signal(&p.inst, "connected")).collect(),
             up: false,
             down: None,
+            refused: vec![],
             got: 0,
             sent: 0,
             unsent: 0,
@@ -257,18 +262,34 @@ impl MqttSide {
 /// and hands on what comes; at the run's end (`ended`) it goes once its disconnect is out, or the
 /// connection is not there: never connected again (a retained `online` after the run's `offline`).
 fn listen(mut connection: Connection, client: Client, filters: Vec<(String, QoS)>, status: String, ended: Arc<AtomicBool>, tx: Sender<Msg>) {
+    // (the subscriptions asked for, in order, till each goes out with its packet id; those out, by it, till acknowledged)
+    let (mut asked, mut out) = (std::collections::VecDeque::<String>::new(), Vec::<(u16, String)>::new());
     for ev in connection.iter() {
         let over = ended.load(Ordering::SeqCst);
         let sent = match ev {
             Ok(Event::Outgoing(Outgoing::Disconnect)) | Err(_) if over => break,
             Ok(Event::Incoming(Packet::ConnAck(_))) if !over => {
-                filters.iter().for_each(|(f, q)| _ = client.try_subscribe(f.clone(), *q));
+                (asked.clear(), out.clear());
+                for (f, q) in &filters {
+                    match client.try_subscribe(f.clone(), *q) {
+                        Ok(()) => asked.push_back(f.clone()),
+                        Err(_) => _ = tx.send(Msg::Refused(f.clone())),
+                    }
+                }
                 if !status.is_empty() {
                     _ = client.try_publish(status.clone(), QoS::AtLeastOnce, true, "online");
                 }
                 tx.send(Msg::Up)
             }
             Ok(Event::Incoming(Packet::Publish(p))) => tx.send(Msg::Got(p.topic, p.payload.to_vec())),
+            Ok(Event::Outgoing(Outgoing::Subscribe(id))) => {
+                out.extend(asked.pop_front().map(|f| (id, f)));
+                Ok(())
+            }
+            Ok(Event::Incoming(Packet::SubAck(a))) => match out.iter().position(|x| x.0 == a.pkid).map(|k| out.remove(k).1) {
+                Some(f) if a.return_codes.contains(&SubscribeReasonCode::Failure) => tx.send(Msg::Refused(f)),
+                _ => Ok(()),
+            },
             Ok(_) => Ok(()),
             Err(rumqttc::ConnectionError::RequestsDone) => break,
             Err(e) => {
@@ -299,6 +320,14 @@ impl Side for MqttSide {
                         self.said.push(format!("MQTT: no connection to {} at {} s ({e}): tried again each second", self.url, num(s.time())));
                     }
                     self.down = Some(e);
+                }
+                // (once each: after a reconnect it is refused again)
+                Msg::Refused(f) => {
+                    let text = format!("MQTT: the broker refused the subscription to {f} (its access rules?): the Subscribe blocks of it get nothing");
+                    if !self.refused.contains(&f) {
+                        self.said.push(text);
+                        self.refused.push(f);
+                    }
                 }
                 Msg::Got(topic, p) => {
                     self.got += 1;
@@ -416,11 +445,30 @@ mod tests {
         assert_eq!(payload(3.0, false, ""), "3");
         assert_eq!(payload(0.25, false, "level"), r#"{"level": 0.25}"#);
         assert_eq!(payload(1.0, true, ""), "true");
+        assert_eq!(payload(2.0, false, "pv.level"), r#"{"pv": {"level": 2}}"#);
+        assert_eq!(value(payload(2.0, false, "pv.level").as_bytes(), "pv.level"), Some(2.0));
         assert_eq!(address("mqtts://broker.lab").unwrap(), ("broker.lab".into(), 8883, true));
         assert_eq!(address("10.0.0.2:1884").unwrap(), ("10.0.0.2".into(), 1884, false));
         assert_eq!(address("mqtt://[fd00::5]:1884").unwrap(), ("fd00::5".into(), 1884, false));
         assert_eq!(address("mqtts://[::1]").unwrap(), ("::1".into(), 8883, true));
         assert!(address("http://x").is_err());
+    }
+
+    /// A model that inherits its MQTT blocks (`extends Base`): their inputs bound in its extends clause, it runs.
+    #[test]
+    fn inherited_blocks_are_bound_in_the_extends_clause() {
+        let dir = std::env::temp_dir().join(format!("fabelica-mqtt-base-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("MqttBase.mo"), "model MqttBase\n  Fabelica.Automation.MQTT.Subscribe rx(Topic = \"fab/b/in\");\nend MqttBase;\n").unwrap();
+        let text = "model MqttLine\n  extends MqttBase;\n  annotation(experiment(StopTime = 0.1, Interval = 0.05));\nend MqttLine;\n";
+        let (_, log, said, error) = run_to_end_given(&load(text), Some(&dir), &[], &Given::default()).unwrap_or_else(|e| panic!("{e}"));
+        _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(error, None);
+        assert!(log.iter().chain(&said).any(|l| l.starts_with("MQTT: 1 MQTT block of the model's, MQTT is off")), "{log:?} {said:?}");
+        let src = "model L\n  extends B(k = 2) annotation(x);\nend L;\n";
+        assert_eq!(super::super::syntax::with_extends_modifiers(src, "rx", &[("MqttValue".into(), "v".into())]).unwrap(), "model L\n  extends B(k = 2, rx(MqttValue = v)) annotation(x);\nend L;\n");
+        assert_eq!(super::super::syntax::with_extends_modifiers("model L\n  extends B(rx(Topic = \"a\"));\nend L;\n", "rx", &[("MqttValue".into(), "v".into())]).unwrap(), "model L\n  extends B(rx(Topic = \"a\", MqttValue = v));\nend L;\n");
+        assert_eq!(super::super::syntax::with_extends_modifiers("model L\n  extends P.B;\nend L;\n", "rx", &[("MqttValue".into(), "v".into())]).unwrap(), "model L\n  extends P.B(rx(MqttValue = v));\nend L;\n");
     }
 
     /// A run at a broker (mosquitto, where the computer has one: else said and passed): a message it
