@@ -952,7 +952,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       // (one not answered, a request the webview lost under a long run's load (WebView2): given up after
       // twice as long as the last answer took, 3 s to 10 s, and asked anew, the view not standing still for
       // good, a slow model's requests not piling up; a late answer drawn where none after it has been)
-      const mine = ++asks, began = performance.now(), limit = wait, lost = setTimeout(() => void (mine === asks && (asking = false)), limit);
+      const mine = ++asks, began = performance.now(), lost = setTimeout(() => void (mine === asks && (asking = false)), wait);
       asking = true;
       // (what is drawn as it is asked: sticks added meanwhile are asked for next time)
       const end = ended.current || paused.current, these = shown.slice(), when = at === undefined ? atRef.current : at;
@@ -960,9 +960,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       askedWhen = when;
       return Promise.all([pick(these.flatMap((s) => s.names), when), invoke<Wp[]>("mo_workpieces", { run: id, at: when ?? null }).catch(() => [] as Wp[])]).then(([v, wps]) => {
         clearTimeout(lost);
-        // (learnt from one that came in time: one given up already, a lost one's late answer, not)
-        const took = performance.now() - began;
-        if (took <= limit) wait = Math.min(10000, Math.max(3000, 2 * took));
+        // (learnt from each answer, a late one's too: 10 s at most, a lost one's answer minutes later no harm)
+        wait = Math.min(10000, Math.max(3000, 2 * (performance.now() - began)));
         if (mine === asks) asking = false;
         if (mine < drawn) return;
         drawn = mine;

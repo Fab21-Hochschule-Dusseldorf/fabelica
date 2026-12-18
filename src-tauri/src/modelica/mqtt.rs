@@ -61,7 +61,7 @@ pub struct Broker {
     pub url: String,
     pub user: String,
     pub password: String,
-    /// empty: `fabelica-<process>-<time>`
+    /// empty: `fabelica<process><time>`, 23 characters at most
     pub client_id: String,
     /// a topic for `online` (retained, once connected) and `offline` (its last will, and at the run's end)
     pub status: String,
@@ -217,7 +217,10 @@ impl MqttSide {
     pub(super) fn start(parts: &[MqttPart], b: &Broker) -> Result<Self, String> {
         let (host, port, tls) = address(&b.url)?;
         let id = if b.client_id.trim().is_empty() {
-            format!("fabelica-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos()))
+            // (23 characters at most, of 0-9a-zA-Z: what MQTT 3.1.1 has every broker take)
+            let mut id = format!("fabelica{:x}{:x}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos()));
+            id.truncate(23);
+            id
         } else {
             b.client_id.trim().to_string()
         };
