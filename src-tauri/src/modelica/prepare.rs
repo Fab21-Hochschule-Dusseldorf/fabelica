@@ -1026,7 +1026,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     }
     let top_of = |inst: &str| inst.split(['.', '[']).next().unwrap_or(inst).to_string();
     flows.retain(|f| !unbound.contains(&top_of(&f.inst)));
-    for m in mqtts.iter_mut().filter(|m| unbound.contains(&top_of(&m.inst))) {
+    for m in mqtts.iter_mut().filter(|m| unbound.contains(&top_of(&m.inst)) && !mqtt_outputs(m).is_empty()) {
         m.bad = Some(format!("MQTT: {}: not bound to the run: its component's declaration not read, one component a declaration (`Station {}[2];`, not a list `Station a, b;`)", m.inst, top_of(&m.inst)));
     }
     let mut name = model_name(&src).ok_or("no model in this file")?;

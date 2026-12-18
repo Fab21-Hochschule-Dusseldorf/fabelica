@@ -172,6 +172,9 @@ struct Sub {
     field: String,
     value: f64,
     count: f64,
+    /// the last value of each topic its filter took (`plant/+/level`: each tank's), what a retained one
+    /// sent again on a reconnect is compared with
+    seen: std::collections::HashMap<String, f64>,
     /// a message it could not read: said once
     misread: bool,
 }
@@ -226,6 +229,8 @@ impl MqttSide {
         };
         let mut o = MqttOptions::new(id, host, port);
         o.set_keep_alive(std::time::Duration::from_secs(5));
+        // (a message up to 1 MB, a JSON order list: rumqttc's 10 KB would drop the connection at a larger one)
+        o.set_max_packet_size(1 << 20, 1 << 20);
         if !b.user.is_empty() {
             o.set_credentials(b.user.clone(), b.password.clone());
         }
@@ -268,7 +273,7 @@ impl MqttSide {
             rx,
             url: b.url.trim().to_string(),
             status,
-            subs: parts.iter().filter(|p| matches!(p.kind, MqttKind::Subscribe | MqttKind::SubscribeBoolean)).map(|p| Sub { inst: p.inst.clone(), filter: p.topic.clone(), field: p.field.clone(), value: 0.0, count: 0.0, misread: false }).collect(),
+            subs: parts.iter().filter(|p| matches!(p.kind, MqttKind::Subscribe | MqttKind::SubscribeBoolean)).map(|p| Sub { inst: p.inst.clone(), filter: p.topic.clone(), field: p.field.clone(), value: 0.0, count: 0.0, seen: Default::default(), misread: false }).collect(),
             pubs: parts.iter().filter(|p| matches!(p.kind, MqttKind::Publish | MqttKind::PublishBoolean)).map(|p| Pub { inst: p.inst.clone(), topic: p.topic.clone(), field: p.field.clone(), qos: qos(p.qos), retain: p.retain, boolean: p.kind == MqttKind::PublishBoolean, last: None }).collect(),
             connections: parts.iter().filter(|p| p.kind == MqttKind::Connection).map(|p| mqtt_signal(&p.inst, "connected")).collect(),
             up: false,
@@ -364,12 +369,13 @@ impl Side for MqttSide {
                     self.got += 1;
                     for sub in self.subs.iter_mut().filter(|x| matches(&x.filter, &topic)) {
                         match value(&p, &sub.field) {
-                            // (a retained one sent again as the connection came back, the same as it had: no
-                            // new message, not counted)
-                            Some(v) if retained && sub.count > 0.0 && v == sub.value => {}
+                            // (a retained one sent again as the connection came back, the same as that topic
+                            // had: no new message, not counted)
+                            Some(v) if retained && sub.seen.get(&topic) == Some(&v) => {}
                             Some(v) => {
                                 sub.value = v;
                                 sub.count += 1.0;
+                                sub.seen.insert(topic.clone(), v);
                             }
                             None if !sub.misread => {
                                 sub.misread = true;
@@ -510,6 +516,7 @@ mod tests {
         assert_eq!(super::super::syntax::with_decl_modifiers("model L\n  Station a5(filler(Volume = 2));\nend L;\n", "a5", &[("filler.FlowCount".into(), "c".into())]).unwrap(), "model L\n  Station a5(filler(Volume = 2, FlowCount = c));\nend L;\n");
         assert_eq!(super::super::syntax::with_decl_modifiers("model L\n  Station a5(filler.Volume = 2);\nend L;\n", "a5", &[("filler.FlowCount".into(), "c".into())]).unwrap(), "model L\n  Station a5(filler(Volume = 2, FlowCount = c));\nend L;\n");
         assert_eq!(super::super::syntax::with_decl_modifiers("model L\n  Station st[2](each filler(Volume = 2));\nend L;\n", "st", &[("filler.FlowCount".into(), "{a, b}".into())]).unwrap(), "model L\n  Station st[2](filler(each Volume = 2, FlowCount = {a, b}));\nend L;\n");
+        assert_eq!(super::super::syntax::with_decl_modifiers("model L\n  Station st[2](each filler.Volume = 2);\nend L;\n", "st", &[("filler.FlowCount".into(), "{a, b}".into())]).unwrap(), "model L\n  Station st[2](filler(each Volume = 2, FlowCount = {a, b}));\nend L;\n");
         assert_eq!(super::super::syntax::with_extends_modifiers("model L\n  extends P.B;\nend L;\n", "rx", &[("MqttValue".into(), "v".into())], &|_| true).unwrap(), "model L\n  extends P.B(rx(MqttValue = v));\nend L;\n");
     }
 

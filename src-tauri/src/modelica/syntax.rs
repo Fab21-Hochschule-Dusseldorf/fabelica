@@ -817,8 +817,13 @@ fn nested_into(mods: &str, inst: &str, set: &[(String, String)]) -> String {
     let mut folded: Vec<(String, String)> = vec![];
     out.retain(|m| {
         let (name, head, v) = super::prepare::mod_parts(m);
-        let (Some(rest), Some(v)) = (name.strip_prefix(inst).and_then(|r| r.strip_prefix('.')).filter(|_| head == name), v) else { return true };
-        folded.push((rest.to_string(), v.to_string()));
+        // (its prefix, `each filler.Volume = 2`, `final rx.Topic = "a"`, kept with its argument: `filler(each Volume = 2)`)
+        let prefix = head.strip_suffix(name).map(str::trim).filter(|p| matches!(*p, "" | "each" | "final" | "each final" | "final each"));
+        let (Some(rest), Some(prefix), Some(v)) = (name.strip_prefix(inst).and_then(|r| r.strip_prefix('.')), prefix, v) else { return true };
+        if !prefix.is_empty() && rest.contains('.') {
+            return true; // ponytail: `each a.b.c = 1` kept as written, its prefix two levels down not placed
+        }
+        folded.push((if prefix.is_empty() { rest.to_string() } else { format!("{prefix} {rest}") }, v.to_string()));
         false
     });
     folded.extend(set.iter().cloned());

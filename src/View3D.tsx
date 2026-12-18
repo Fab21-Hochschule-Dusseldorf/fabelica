@@ -780,7 +780,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     // (the poses asked for once a frame while the run goes, one question at a time; once more at its end.
     // The camera takes in all the bodies and parts have been anywhere, until it is moved by hand; the
     // first pose sets how thick a link is drawn and the floor's grid)
-    let thick = 0, asking = false, asks = 0, drawn = 0, wait = 3000, asked = false, byHand = false, last = "", askedAt: unknown = null, askedWhen: number | null | undefined, shownWhen: number | null | undefined, grid: THREE.GridHelper | null = null;
+    let thick = 0, asking = false, asks = 0, drawn = 0, wait = 3000, pending = 0, asked = false, byHand = false, last = "", askedAt: unknown = null, askedWhen: number | null | undefined, shownWhen: number | null | undefined, grid: THREE.GridHelper | null = null;
     const seen = new THREE.Box3();
     // (away from its target from the start: moved by hand before the first pose, it has a distance to zoom)
     camera.position.set(...(VIEWS.iso(zUp) as [number, number, number])).normalize();
@@ -952,15 +952,21 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       // (one not answered, a request the webview lost under a long run's load (WebView2): given up after
       // twice as long as the last answer took, 3 s to 10 s, and asked anew, the view not standing still for
       // good, a slow model's requests not piling up; a late answer drawn where none after it has been)
-      // (given up: not taken for asked either, a paused run's or a cursor's time asked again)
-      const mine = ++asks, began = performance.now(), lost = setTimeout(() => void (mine === asks && ((asking = false), (askedAt = {}), (askedWhen = undefined))), wait);
+      // (given up: not taken for asked either, a paused run's or a cursor's time asked again; two at most
+      // under way, one a minute old counted out as lost: a backend slower than the wait not piled up)
+      const mine = ++asks, began = performance.now();
+      const giveUp = () => void (mine === asks && ((asking = false), (askedAt = {}), (askedWhen = undefined)));
+      const lost = setTimeout(() => void (pending < 2 && giveUp()), wait), dead = setTimeout(() => void (settle(), giveUp()), 60000);
+      let settled = false;
+      const settle = () => void (!settled && ((settled = true), pending--, clearTimeout(lost), clearTimeout(dead)));
+      pending++;
       asking = true;
       // (what is drawn as it is asked: sticks added meanwhile are asked for next time)
       const end = ended.current || paused.current, these = shown.slice(), when = at === undefined ? atRef.current : at;
       askedAt = tick.current;
       askedWhen = when;
       return Promise.all([pick(these.flatMap((s) => s.names), when), invoke<Wp[]>("mo_workpieces", { run: id, at: when ?? null }).catch(() => [] as Wp[])]).then(([v, wps]) => {
-        clearTimeout(lost);
+        settle();
         // (learnt from each answer, a late one's too: 10 s at most, a lost one's answer minutes later no harm)
         wait = Math.min(10000, Math.max(3000, 2 * (performance.now() - began)));
         if (mine === asks) asking = false;
@@ -1047,7 +1053,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         nudged();
         frame();
       }).catch((e) => {
-        clearTimeout(lost);
+        settle();
         if (mine === asks) asking = false;
         if (mine < drawn) return;
         // (an export's failed: stopped, not a frame of the poses before written)

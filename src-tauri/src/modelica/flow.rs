@@ -696,6 +696,9 @@ struct Proximity {
 pub(super) struct FlowSide {
     /// the model's values it reads each step (rumoca's selected_values), as it found it needs them
     asked: Vec<String>,
+    /// those the model has not (a Conveyor's `back` of a library copied before it had one): not looked
+    /// for each step, rumoca's `get` working out every value for each
+    absent: std::collections::HashSet<String>,
     /// the rotary tables a workpiece can hold
     drives: Vec<Drive>,
     /// each part a workpiece went into: the deepest (m), when, in how many steps deeper than DEEP
@@ -840,7 +843,7 @@ impl FlowSide {
         let (force_send, _) = std::sync::mpsc::channel();
         let (tear_send, _) = std::sync::mpsc::channel();
         let events = ChannelEventCollector::new(collision_send, force_send, tear_send);
-        let mut side = FlowSide { asked: vec![], deep: Default::default(), drives: vec![], record_from: None, recorded: 0, world, belts: vec![], robots: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], movers: vec![], fillers: vec![], proximity: vec![], grippers: vec![], joined: Default::default(), tags: Default::default(), classes: vec![], class_of: Default::default(), contents: Default::default(), unmeasured: Default::default(), obstacles: vec![], rod_ends: Default::default(), notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, set_on: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
+        let mut side = FlowSide { asked: vec![], absent: Default::default(), deep: Default::default(), drives: vec![], record_from: None, recorded: 0, world, belts: vec![], robots: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], movers: vec![], fillers: vec![], proximity: vec![], grippers: vec![], joined: Default::default(), tags: Default::default(), classes: vec![], class_of: Default::default(), contents: Default::default(), unmeasured: Default::default(), obstacles: vec![], rod_ends: Default::default(), notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, set_on: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
         // (a Distribution's literal, as the run has its looks' values)
         let distribution = |inst: &str, n: &str| match shaped(shapes, inst).and_then(|x| x.values.iter().find(|v| v.0 == n)).and_then(|v| v.1.as_str()) {
             Some("Exponential") => 1,
@@ -1519,13 +1522,25 @@ impl Side for FlowSide {
         let asked = std::mem::take(&mut self.asked);
         let known = s.selected_values(&asked).unwrap_or_default();
         let all: std::collections::HashMap<&str, Option<f64>> = asked.iter().map(String::as_str).zip(known.into_iter().chain(std::iter::repeat(None))).collect();
-        let missed = std::cell::RefCell::new(Vec::<String>::new());
-        let look = |n: &str| match all.get(n) {
-            Some(Some(v)) => Some(*v),
-            Some(None) => s.get(n).ok().flatten(),
-            None => {
-                missed.borrow_mut().push(n.to_string());
-                s.get(n).ok().flatten()
+        let (missed, gone) = (std::cell::RefCell::new(Vec::<String>::new()), std::cell::RefCell::new(Vec::<String>::new()));
+        // (taken for the step, the closure's own, put back after it)
+        let absent = std::mem::take(&mut self.absent);
+        let look = |n: &str| {
+            let got = |n: &str| {
+                let v = s.get(n).ok().flatten();
+                if v.is_none() {
+                    gone.borrow_mut().push(n.to_string());
+                }
+                v
+            };
+            match all.get(n) {
+                _ if absent.contains(n) => None,
+                Some(Some(v)) => Some(*v),
+                Some(None) => got(n),
+                None => {
+                    missed.borrow_mut().push(n.to_string());
+                    got(n)
+                }
             }
         };
         let on = |n: String| look(&n).is_some_and(|v| v > 0.5);
@@ -1643,6 +1658,8 @@ impl Side for FlowSide {
                 _ => {}
             }
         }
+        self.absent = absent;
+        self.absent.extend(gone.into_inner());
         let (missed, mut asked) = (missed.into_inner(), asked);
         if !missed.is_empty() {
             asked.extend(missed);
