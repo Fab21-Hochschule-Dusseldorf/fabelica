@@ -7280,7 +7280,7 @@ of the modeller. Increase nPorts to add an additional port.
   end Automation;
 
   package Handling "A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink, a light barrier, a processing station and a filler, a star wheel and a guide rail, a proximity sensor, an inspection camera and an RFID head, a gripper that carries workpieces and sets one on another (a cap on a bottle), a fixture of one's own shape (an STL file: a CAD part), a frame's aluminium slot profiles, workpiece classes (a bottle, a cap) (the workpieces rigid bodies, run beside the model; the machines' moving parts, a cylinder's rod, a table's plate, an axis's carriage, a swivel's arm, move them where the model has them). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters"
-    model Conveyor "Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor), back along -x with Reverse 1 too. frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it"
+    model Conveyor "Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor), back along -x with Reverse 1 too (UseReverse: that input there). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it"
       parameter Real Length(unit = "mm") = 1000 "Length";
       parameter Real Width(unit = "mm") = 100 "Belt width";
       parameter Real Height(unit = "mm") = 300 "The belt's top above frame_a";
@@ -7303,12 +7303,19 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Modelica.Mechanics.MultiBody.Types.Color BracketColor = {203, 203, 203} "Its end holders' colour";
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
       Interfaces.BooleanInput Run "1: runs (its motor's contactor)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
-      Interfaces.BooleanInput Reverse "1: runs backwards, along -x (its motor's reversing contactor)" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+      parameter Boolean UseReverse = false "Reverse as an input: its motor's reversing contactor" annotation(Evaluate = true);
+      Interfaces.BooleanInput Reverse if UseReverse "1: runs backwards, along -x (its motor's reversing contactor)" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "The belt's start, on the floor; z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       Real Travel(unit = "mm", start = 0) "How far its belt has moved";
       parameter Boolean ShowState = true "Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread";
+    protected
+      Interfaces.BooleanInput back "Reverse where it is used, else false (what the run reads)";
     equation
-      der(Travel) = if Run then (if Reverse then -Speed else Speed) else 0;
+      der(Travel) = if Run then (if back then -Speed else Speed) else 0;
+      connect(Reverse, back);
+      if not UseReverse then
+        back = false;
+      end if;
       // (a look, as Visualizers.FixedShape: no force, no torque)
       frame_a.f = zeros(3);
       frame_a.t = zeros(3);
@@ -7739,7 +7746,7 @@ of the modeller. Increase nPorts to add an additional port.
       final parameter Integer n = size(X, 1) "How many waypoints";
       final parameter Real L[n - 1] = {max(sqrt((X[k + 1] - X[k])^2 + (Y[k + 1] - Y[k])^2), abs(Heading[k + 1] - Heading[k])*Speed/max(TurnRate, 1e-9)) for k in 1:n - 1} "Each leg's length: its way, or its turn at TurnRate as the way that takes, the longer";
       final parameter Real S[n] = {sum(L[j]*(if j < k then 1 else 0) for j in 1:n - 1) for k in 1:n} "Each waypoint's place along the route";
-      Real Goal(unit = "mm") = sum(S[k]*(if abs(min(n, max(1, Target)) - k) < 0.5 then 1 else 0) for k in 1:n) "Waypoint Target's place along the route";
+      Real Goal(unit = "mm") = sum(S[k]*(if min(n, max(1, Target)) - k >= -0.5 and min(n, max(1, Target)) - k < 0.5 then 1 else 0) for k in 1:n) "Waypoint Target's place along the route (Target rounded: 1.5 is waypoint 2)";
       Modelica.Mechanics.MultiBody.Joints.Prismatic alongX(useAxisFlange = true, n = {1, 0, 0}) "Its way along frame_a's x";
       Modelica.Mechanics.MultiBody.Joints.Prismatic alongY(useAxisFlange = true, n = {0, 1, 0}) "Its way along frame_a's y";
       Modelica.Mechanics.MultiBody.Joints.Revolute turn(useAxisFlange = true, n = {0, 0, 1}) "Its turn about z";

@@ -745,7 +745,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 warned.push(match library {
                     // (a library class's copy runs as the library has it, without the run's inputs)
                     true => format!("material flow: none in a copy of a library's class, which runs as the library has it: {} read 0", left.join(", ")),
-                    false => format!("material flow: {} left out, their outputs 0: it takes the parts at any depth of the model (inside its stations, in arrays, inherited), not one in an array whose size is an expression to work out, a conditional or an outer one, and only where a WorkpieceSource is among them", left.join(", ")),
+                    false => format!("material flow: {} left out, their outputs 0: it takes the parts at any depth of the model (inside its stations, in arrays, inherited), not one in an array whose size is an expression to work out, a conditional or an outer one, a protected one inside a part, and only where a WorkpieceSource is among them", left.join(", ")),
                 });
             }
             match super::flow::FlowSide::start(&flows, &get, &shapes, up, t0, id, owner, given.seed, given.warmup) {
@@ -763,7 +763,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             // run under way at once)
             if !mqtts.is_empty() {
                 match &given.mqtt {
-                    Some(b) => match super::mqtt::MqttSide::start(&mqtts, b) {
+                    Some(b) => match mqtts.iter().find_map(|p| p.bad.clone()).map_or_else(|| super::mqtt::MqttSide::start(&mqtts, b), Err) {
                         Ok(side) => sides.push(Box::new(side)),
                         Err(e) => {
                             sides.iter_mut().for_each(|x| _ = x.finish());

@@ -5320,7 +5320,7 @@ def servo(x, target, lo, hi):
 # (a mobile robot's share of route leg k it has gone, 0 to 1: its waypoints' places S, the legs' lengths L)
 ROUTE_LEG = "min(1, max(0, (Way - S[k])/max(L[k], 1e-9)))"
 parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink, a light barrier, a processing station and a filler, a star wheel and a guide rail, a proximity sensor, an inspection camera and an RFID head, a gripper that carries workpieces and sets one on another (a cap on a bottle), a fixture of one\'s own shape (an STL file: a CAD part), a frame\'s aluminium slot profiles, workpiece classes (a bottle, a cap) (the workpieces rigid bodies, run beside the model; the machines\' moving parts, a cylinder\'s rod, a table\'s plate, an axis\'s carriage, a swivel\'s arm, move them where the model has them). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station\'s world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters"', [
-    block("Conveyor", "Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor), back along -x with Reverse 1 too. frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it",
+    block("Conveyor", "Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor), back along -x with Reverse 1 too (UseReverse: that input there). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it",
           par("Real", "Length", "1000", "mm", "Length") + par("Real", "Width", "100", "mm", "Belt width") + par("Real", "Height", "300", "mm", "The belt's top above frame_a")
           + par("Real", "Speed", "100", "mm/s", "Belt speed") + par("Real", "RollerRadius", "20", "mm", "Its rollers' radius, at its start and its end (its look; with BeltClearance and BeltThickness its ends' radius to the workpieces: a workpiece comes onto the belt up a curve, goes off it down one)")
           + par("Real", "BeltThickness", "1", "mm", "Its belt's thickness round them (its look, and its ends' radius)")
@@ -5339,14 +5339,20 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + '      parameter Modelica.Mechanics.MultiBody.Types.Color DriveColor = {70, 130, 180} "Its drive\'s colour";\n'
           + '      parameter Modelica.Mechanics.MultiBody.Types.Color BracketColor = {203, 203, 203} "Its end holders\' colour";\n' + SHOW3D
           + rin("Run", pin_l(0), "", "1: runs (its motor's contactor)", boolean=True)
-          + rin("Reverse", pin_l(-40), "", "1: runs backwards, along -x (its motor's reversing contactor)", boolean=True)
+          # (an input of its own only where it is used: a Conveyor of a diagram from before it, or of
+          # another tool, leaves none open)
+          + '      parameter Boolean UseReverse = false "Reverse as an input: its motor\'s reversing contactor" annotation(Evaluate = true);\n'
+          + rin("Reverse", pin_l(-40), "", "1: runs backwards, along -x (its motor's reversing contactor)", boolean=True).replace(' Reverse "', ' Reverse if UseReverse "')
           + frame("frame_a", -60, "The belt's start, on the floor; z up")
           + "      Real Travel(unit = \"mm\", start = 0) \"How far its belt has moved\";\n",
-          "      der(Travel) = if Run then (if Reverse then -Speed else Speed) else 0;\n"
+          "      der(Travel) = if Run then (if back then -Speed else Speed) else 0;\n"
+          "      connect(Reverse, back);\n"
+          "      if not UseReverse then\n        back = false;\n      end if;\n"
           "      // (a look, as Visualizers.FixedShape: no force, no torque)\n"
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(ell("{{-80, 20}, {-40, -20}}"), ell("{{40, 20}, {80, -20}}"), line([(-60, 20), (60, 20)]), line([(-60, -20), (60, -20)]),
-                        poly([(-30, 42), (20, 42), (20, 50), (40, 36), (20, 22), (20, 30), (-30, 30), (-30, 42)], fill=state("Run"))), "Conveyor")),
+                        poly([(-30, 42), (20, 42), (20, 50), (40, 36), (20, 22), (20, 30), (-30, 30), (-30, 42)], fill=state("Run"))), "Conveyor"),
+          protected='      Interfaces.BooleanInput back "Reverse where it is used, else false (what the run reads)";\n'),
     # (material flow, fabelica#29: workpieces as rigid bodies of Rapier, run beside the model; these
     # parts set where they come and go and see them, Conveyors carry them; a part's outputs the run
     # sets through its Flow… variable, which prepare.rs binds to the run's input `flow__<inst>__…`)
@@ -5592,7 +5598,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           protected="      final parameter Integer n = size(X, 1) \"How many waypoints\";\n"
           + "      final parameter Real L[n - 1] = {max(sqrt((X[k + 1] - X[k])^2 + (Y[k + 1] - Y[k])^2), abs(Heading[k + 1] - Heading[k])*Speed/max(TurnRate, 1e-9)) for k in 1:n - 1} \"Each leg's length: its way, or its turn at TurnRate as the way that takes, the longer\";\n"
           + "      final parameter Real S[n] = {sum(L[j]*(if j < k then 1 else 0) for j in 1:n - 1) for k in 1:n} \"Each waypoint's place along the route\";\n"
-          + "      Real Goal(unit = \"mm\") = sum(S[k]*(if abs(min(n, max(1, Target)) - k) < 0.5 then 1 else 0) for k in 1:n) \"Waypoint Target's place along the route\";\n"
+          + "      Real Goal(unit = \"mm\") = sum(S[k]*(if min(n, max(1, Target)) - k >= -0.5 and min(n, max(1, Target)) - k < 0.5 then 1 else 0) for k in 1:n) \"Waypoint Target's place along the route (Target rounded: 1.5 is waypoint 2)\";\n"
           + "      %sJoints.Prismatic alongX(useAxisFlange = true, n = {1, 0, 0}) \"Its way along frame_a's x\";\n" % MB
           + "      %sJoints.Prismatic alongY(useAxisFlange = true, n = {0, 1, 0}) \"Its way along frame_a's y\";\n" % MB
           + "      %sJoints.Revolute turn(useAxisFlange = true, n = {0, 0, 1}) \"Its turn about z\";\n" % MB

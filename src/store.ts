@@ -595,6 +595,8 @@ async function loadSymbolsNow(items: Item[], dir: string | null, { force = false
 // (what a Modelica diagram's model inherits: asked again as the text outside its parts and connections
 // changes, `extends Base` written or taken out, or the file or its libraries do; its classes' symbols with it)
 let inheritedKey = "";
+// (its base edited and saved in another window: asked again as this one comes to the front)
+window.addEventListener("focus", () => void ((inheritedKey = ""), useS.setState({})));
 useS.subscribe((s) => {
   const raw = isModelicaDoc(s.path) ? s.items.flatMap((it) => (it.t === "raw" ? [it.line] : [])).join("") : "";
   const key = `${s.path}\n${JSON.stringify(s.libraries)}\n${raw}`;

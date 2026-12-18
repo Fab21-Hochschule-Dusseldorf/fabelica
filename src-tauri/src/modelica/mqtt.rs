@@ -35,6 +35,8 @@ pub(super) struct MqttPart {
     pub field: String,
     pub qos: u8,
     pub retain: bool,
+    /// its Topic or Field not read, why: a run at a broker refuses it
+    pub bad: Option<String>,
 }
 
 /// The run's input a block's variable comes from: `mqtt__<inst>__<x>`.
@@ -264,8 +266,14 @@ impl MqttSide {
 fn listen(mut connection: Connection, client: Client, filters: Vec<(String, QoS)>, status: String, ended: Arc<AtomicBool>, tx: Sender<Msg>) {
     // (the subscriptions asked for, in order, till each goes out with its packet id; those out, by it, till acknowledged)
     let (mut asked, mut out) = (std::collections::VecDeque::<String>::new(), Vec::<(u16, String)>::new());
+    // (since when the run is over: its disconnect not queued, the queue full, the connection dropped a
+    // few seconds later all the same, the broker's last will saying `offline`)
+    let mut over_at: Option<std::time::Instant> = None;
     for ev in connection.iter() {
         let over = ended.load(Ordering::SeqCst);
+        if over && over_at.get_or_insert_with(std::time::Instant::now).elapsed() > std::time::Duration::from_secs(3) {
+            break;
+        }
         let sent = match ev {
             Ok(Event::Outgoing(Outgoing::Disconnect)) | Err(_) if over => break,
             Ok(Event::Incoming(Packet::ConnAck(_))) if !over => {

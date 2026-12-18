@@ -630,17 +630,22 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
             Err(e) => (vec![], vec![false; st.signals.len()], Some(e)),
         };
         let mut client_said: Vec<Result<String, String>> = vec![];
+        let (mut pn_ok, mut client_ok, clashed) = (false, false, clash.is_some());
         match clash {
             Some(e) => client_said.push(Err(format!("coupling: {e}"))),
             None => {
                 if let Some(url) = &profinet {
                     client_said.push(crate::profinet::connect(url, &channels, &st.signals, run, 50, set, say.clone()).map(|()| format!("PROFINET: coupled to the stations at {url} every 50 ms")));
+                    pn_ok = client_said.last().is_some_and(|r| r.is_ok());
                 }
                 if let Some((url, template)) = &client {
                     client_said.push(crate::opcua::connect(url, template, &nodes, &by_client, login.clone().filter(|l| !l.0.is_empty()), secure.unwrap_or(false), &st.signals, run, 100, set, say).map(|()| format!("OPC UA client: coupled to {url} every 100 ms")));
+                    client_ok = client_said.last().is_some_and(|r| r.is_ok());
                 }
             }
         }
+        // (a client coupling that did not connect feeds nothing: the server's own clients write those inputs)
+        let fed = if clashed { fed } else { crate::coupling::feeds(&st.signals, &channels, &nodes, pn_ok, client_ok).map_or(fed, |f| f.1) };
         let client = client_said;
         // (served once the model runs: a client's write finds it)
         let served = match opcua {

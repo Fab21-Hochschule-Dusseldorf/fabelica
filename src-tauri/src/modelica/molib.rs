@@ -949,7 +949,8 @@ impl MoLib {
     /// (the modifiers of `q`'s instance by their paths from it, `source.Workpiece`: the outermost one
     /// counts, MLS 7.2.4); into the others' classes, inherited ones too, not into the MSL's. An array's size
     /// a parameter gives, `robot[n]`, as `outer` or its class's default sets it. Not a conditional part (it
-    /// may not be there), not an outer one (it is elsewhere), not an array of a size worked out otherwise.
+    /// may not be there), not an outer one (it is elsewhere), not a protected one inside a part (bound from
+    /// outside, as Modelica does not let it be), not an array of a size worked out otherwise.
     pub(super) fn flow_in(&self, q: &str, at: &str, depth: usize, outer: &[(String, String)], is_part: &dyn Fn(&str) -> bool, out: &mut Vec<FlowFound>) {
         let Some(c) = self.find(q).filter(|_| depth < 8) else { return };
         for e in &c.extends {
@@ -963,7 +964,9 @@ impl MoLib {
         for (name, comp) in &c.components {
             let v = format!("{:?}", comp.variability);
             let t = comp.type_name.to_string();
-            if v.contains("Parameter") || v.contains("Constant") || comp.outer || comp.condition.is_some() || matches!(t.as_str(), "Real" | "Integer" | "Boolean" | "String") {
+            // (nor a protected one inside a part: its outputs bound from outside, `a5(filler.FlowCount = …)`,
+            // Modelica refuses; the model's own, and those of its bases, are its own to bind)
+            if v.contains("Parameter") || v.contains("Constant") || comp.outer || comp.condition.is_some() || comp.is_protected && !at.is_empty() || matches!(t.as_str(), "Real" | "Integer" | "Boolean" | "String") {
                 continue;
             }
             // (an MSL class only as a part asked for, a MultiBody shape; not looked into)

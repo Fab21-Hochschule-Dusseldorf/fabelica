@@ -906,7 +906,7 @@ fn bind_parts(kept: &mut [Item], outs: Vec<(String, &'static str, String)>) -> V
 /// its class gives them (a String in quotes: a parameter's name is not looked up, said). `bind` (a
 /// run's text): the variables the run sets bound to its inputs.
 #[allow(clippy::type_complexity)]
-fn mqtt_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str, bind: bool) -> Result<(Vec<MqttPart>, Vec<(String, Vec<(String, String)>)>), String> {
+fn mqtt_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str, bind: bool) -> (Vec<MqttPart>, Vec<(String, Vec<(String, String)>)>) {
     let (doc, _) = lib.with_diagram(text);
     let kind_of = |ty: &str| MQTT_CLASSES.iter().find(|(c, _)| ty == *c || doc.is_a(ty, c, 0)).map(|x| x.1);
     let mut found = vec![];
@@ -919,26 +919,32 @@ fn mqtt_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str, bind: boo
             Some(v) if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') => Ok(v[1..v.len() - 1].to_string()),
             Some(v) => Err(format!("MQTT: {}.{name} = {v}: a String in quotes (a parameter's name is not looked up)", f.path)),
         };
-        let topic = quoted("Topic")?;
-        let publish = matches!(kind, MqttKind::Publish | MqttKind::PublishBoolean);
-        if kind != MqttKind::Connection && topic.is_empty() {
-            return Err(format!("MQTT: {}: its Topic is empty", f.path));
-        }
-        if publish && topic.contains(['+', '#']) {
-            return Err(format!("MQTT: {}: Topic {topic}: a filter's + and # are for a Subscribe; a message goes to one topic", f.path));
-        }
-        // (+ a level of its own, # the last one: `a/+/c`, `a/#`; not `a+`, `a/#/c`)
-        if matches!(kind, MqttKind::Subscribe | MqttKind::SubscribeBoolean) && !rumqttc::valid_filter(&topic) {
-            return Err(format!("MQTT: {}: Topic {topic}: no filter: + stands for a whole level, # for the last ones (a/+/c, a/#)", f.path));
-        }
-        Ok(MqttPart { inst: f.path.clone(), kind, topic, field: quoted("Field")?, qos: param("QoS").and_then(|v| v.parse().ok()).unwrap_or(0), retain: param("Retain").is_some_and(|v| v == "true") })
-    }).collect::<Result<Vec<_>, String>>()?;
+        // (a Topic or Field not read, `Prefix + "/cmd"`: kept with the block, a run at a broker refuses
+        // it; a Check, a linearization, a run with MQTT off do not need it)
+        let read = || -> Result<(String, String), String> {
+            let topic = quoted("Topic")?;
+            let publish = matches!(kind, MqttKind::Publish | MqttKind::PublishBoolean);
+            if kind != MqttKind::Connection && topic.is_empty() {
+                return Err(format!("MQTT: {}: its Topic is empty", f.path));
+            }
+            if publish && topic.contains(['+', '#']) {
+                return Err(format!("MQTT: {}: Topic {topic}: a filter's + and # are for a Subscribe; a message goes to one topic", f.path));
+            }
+            // (+ a level of its own, # the last one: `a/+/c`, `a/#`; not `a+`, `a/#/c`)
+            if matches!(kind, MqttKind::Subscribe | MqttKind::SubscribeBoolean) && !rumqttc::valid_filter(&topic) {
+                return Err(format!("MQTT: {}: Topic {topic}: no filter: + stands for a whole level, # for the last ones (a/+/c, a/#)", f.path));
+            }
+            Ok((topic, quoted("Field")?))
+        };
+        let ((topic, field), bad) = read().map_or_else(|e| (Default::default(), Some(e)), |x| (x, None));
+        MqttPart { inst: f.path.clone(), kind, topic, field, qos: param("QoS").and_then(|v| v.parse().ok()).unwrap_or(0), retain: param("Retain").is_some_and(|v| v == "true"), bad }
+    }).collect::<Vec<_>>();
     if !bind || parts.is_empty() {
-        return Ok((parts, vec![]));
+        return (parts, vec![]);
     }
     let outs = parts.iter().flat_map(|p| mqtt_outputs(p).into_iter().map(|(v, i)| (p.inst.clone(), v, i))).collect();
     let raw = bind_parts(kept, outs);
-    Ok((parts, raw))
+    (parts, raw)
 }
 
 /// The class of workpieces `name` (Fabelica.Handling.Bottle, one of the folder's): its shape (a
@@ -993,7 +999,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     // (the pull resistor an MCU block's program sets on an input pin, to the part at that pin)
     chip_pulls(&mut kept, items, dir, &all, &scope0);
     let (flows, mut flow_binds) = flow_parts(&mut kept, &all, &text0, &scope0, force, dir, libs);
-    let (mqtts, mqtt_binds) = mqtt_parts(&mut kept, &all, &text0, &scope0, force)?;
+    let (mqtts, mqtt_binds) = mqtt_parts(&mut kept, &all, &text0, &scope0, force);
     flow_binds.extend(mqtt_binds);
     let (forced_classes, value_decls, value_forces) = match lib {
         Some(lib) => forceable_values(&mut kept, items, lib, &scope0),
@@ -1003,9 +1009,14 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     let mut src = write(&kept)?.trim_start_matches('\u{feff}').to_string();
     // (the material flow's parts whose top-level component is no part of the diagram, an array of stations
     // or one of no place: their outputs bound in the text, as the diagram's are by their modifiers)
-    // (one the model inherits: in its extends clause)
+    // (one the model inherits: in its extends clause; one of its own it is not, `Station a4, a5;` not read)
+    let own: Vec<String> = if flow_binds.is_empty() { vec![] } else { all.with_diagram(&text0).0.find(&scope0).map_or(vec![], |c| c.components.keys().cloned().collect()) };
     for (top, set) in &flow_binds {
-        src = super::syntax::with_decl_modifiers(&src, top, set).or_else(|| super::syntax::with_extends_modifiers(&src, top, set)).ok_or_else(|| format!("{top}: its declaration not found to bind its outputs (a material flow's part, an MQTT block): in the model, or a base of its one extends clause"))?;
+        let inherited = || (!own.contains(top)).then(|| super::syntax::with_extends_modifiers(&src, top, set)).flatten();
+        src = super::syntax::with_decl_modifiers(&src, top, set).or_else(inherited).ok_or_else(|| match own.contains(top) {
+            true => format!("{top}: its declaration not read to bind its outputs (a material flow's part, an MQTT block): one component a declaration, `Station {top}[2];`, not a list `Station a, b;`"),
+            false => format!("{top}: its declaration not found to bind its outputs (a material flow's part, an MQTT block): in the model, or a base of its one extends clause"),
+        })?;
     }
     let mut name = model_name(&src).ok_or("no model in this file")?;
     // a diagram of a package (`within P.Q;`): its package's root folder a source root. In its own

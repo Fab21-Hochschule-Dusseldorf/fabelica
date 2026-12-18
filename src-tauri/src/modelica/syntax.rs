@@ -727,6 +727,17 @@ fn decl(st: &str) -> Option<Decl> {
         return None;
     }
     let ty = p.name()?;
+    // (the type's dimensions, `Station[2] a5`: the name after them)
+    if tx(p.i) == "[" {
+        let mut depth = 0;
+        while p.i < t.len() {
+            depth += match tx(p.i) { "[" => 1, "]" => -1, _ => 0 };
+            p.i += 1;
+            if depth == 0 {
+                break;
+            }
+        }
+    }
     // (a keyword, `model` of a class defined inside, `Real` a built-in type's: none)
     if KEYWORDS.contains(&ty.as_str()) || t.get(p.i)?.k != Kind::Ident || tx(p.i) == "annotation" {
         return None;

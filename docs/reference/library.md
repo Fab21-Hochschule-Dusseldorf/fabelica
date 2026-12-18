@@ -140,7 +140,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Net.NetMedium`: Net parametrization: the medium of its fluid net; fabelica writes it into every component of the net.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 44 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), 45 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -160,7 +160,7 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 
 `Fabelica.Process.Net.PressureBoundary`: Boundary of the net at a fixed pressure and temperature: a source or a sink; its arrow, running, the way the fluid goes.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 40 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), 41 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -444,7 +444,7 @@ Preview (`Fabelica.Previews.Valve`): Opening characteristic: Kv over the positio
 
 `Fabelica.Process.Valves.ControlValve`: Control valve with diaphragm actuator: flow by its Kvs, characteristic and position; Kv0 when closed.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), [A tank for a controller on a PLC](../examples/tanks-and-levels.md#levelmpcplant), 27 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 28 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.ControlValve`): Opening characteristic: Kv over the position at 1 bar, each characteristic.
 
@@ -877,7 +877,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Vessels.StorageTank`: Storage tank, standing or lying (Position), open or closed over a gas cushion (Closed): ports N[i] at their heights (above the level a port only takes in, at the gas pressure: two such at one node with a valve's outlet share its flow whatever the height of their lines, so give each line a port of its own), measuring points M[i]; heat Q in kW; empty: no outflow, open and full: it spills.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 30 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), 31 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.StorageTank`): Draining: the level of a standing and of a lying tank of 1 m3, through a valve of Kvs 20.
 
@@ -910,7 +910,7 @@ Preview (`Fabelica.Previews.StorageTank`): Draining: the level of a standing and
 | `FreeboardPercent` | Real | `5` | % | Part of the volume it does not fill: above, it spills |
 | `HeelPercent` | Real | `0.5` | % | Part of the volume that stays when it runs empty: no outflow below |
 | `PortDiameter` | Real | `0` | mm | Inner diameter of its ports, their loss the velocity head; 0: sized for its volume in 3 min at 2.5 m/s (a small tank emptied faster wants wider ones) |
-| `Height` | final Real | `if Position == TankPosition.Horizontally then 2*sqrt(Volume/(3.14159265358979*ShellLength)) else ShellLength` | m | Its inner height: a lying one's diameter |
+| `Height` | final Real |  | m | Its inner height: a lying one's diameter |
 
 **Variables**
 
@@ -1082,7 +1082,7 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 
 `Fabelica.Process.Measurements.LevelIndicator`: Level indicator: the level of its measuring point (Measure) as PV in its unit Unit, switches above and below.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 26 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), 27 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -5583,6 +5583,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.MQTT.Subscribe`: A topic's messages, as a number: Y the last one's value (0 until one came), Count how many came; each one counts, two equal in a row too (when change(Count) then: a message). Topic may be a filter (+ one level, # all levels below). Field: a field of a JSON object (a.b: b inside a), a number, a Boolean or a string of a number. The run takes the messages at the start of each of its steps; its broker is the Coupling's (MQTT), off there: Y stays 0.
 
+See example [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt).
+
 **Connectors**
 
 | Connector | Kind | Unit | Description |
@@ -5610,6 +5612,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 ### SubscribeBoolean
 
 `Fabelica.Automation.MQTT.SubscribeBoolean`: A topic's messages, as true or false (true, on, or a number above 0.5): Y the last one's value (false until one came), Count how many came; each one counts, two equal in a row too (when change(Count) then: a message). Topic may be a filter (+ one level, # all levels below). Field: a field of a JSON object (a.b: b inside a), a number, a Boolean or a string of a number. The run takes the messages at the start of each of its steps; its broker is the Coupling's (MQTT), off there: Y stays false.
+
+See example [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt).
 
 **Connectors**
 
@@ -5639,6 +5643,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.MQTT.Publish`: U as a message on Topic (a number, as short as it is: 3, 0.25) at the start of the run's step after the one it changed in, and once at the start: a counter published (a TriggeredAdd's) sends one message each time it counts. Field: sent as a JSON object of that field. Retain: the broker keeps the last one for those who subscribe later. A value that changes each step is sent each step (a Sampler before it sends less). Its broker is the Coupling's (MQTT).
 
+See example [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt).
+
 **Connectors**
 
 | Connector | Kind | Unit | Description |
@@ -5660,6 +5666,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.MQTT.PublishBoolean`: U as a message on Topic (true or false) at the start of the run's step after the one it changed in, and once at the start: a counter published (a TriggeredAdd's) sends one message each time it counts. Field: sent as a JSON object of that field. Retain: the broker keeps the last one for those who subscribe later. A value that changes each step is sent each step (a Sampler before it sends less). Its broker is the Coupling's (MQTT).
 
+See example [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt).
+
 **Connectors**
 
 | Connector | Kind | Unit | Description |
@@ -5680,6 +5688,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 ### Connection
 
 `Fabelica.Automation.MQTT.Connection`: The broker's connection: Connected while the run is connected to the Coupling's broker (MQTT); false before it is up, after it is lost (tried again each second), and with MQTT off.
+
+See example [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt).
 
 **Connectors**
 
@@ -5716,7 +5726,7 @@ A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic c
 
 ### Conveyor
 
-`Fabelica.Handling.Conveyor`: Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor), back along -x with Reverse 1 too. frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it.
+`Fabelica.Handling.Conveyor`: Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor), back along -x with Reverse 1 too (UseReverse: that input there). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it.
 
 See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [Bottles from a belt off the wheel's axis: a lead-in](../examples/stations-in-3d.md#starwheelentry), 4 more of the [examples](../examples/index.md).
 
@@ -5753,6 +5763,7 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 | `DriveColor` | Modelica.Mechanics.MultiBody.Types.Color | `{70, 130, 180}` |  | Its drive's colour |
 | `BracketColor` | Modelica.Mechanics.MultiBody.Types.Color | `{203, 203, 203}` |  | Its end holders' colour |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
+| `UseReverse` | Boolean | `false` |  | Reverse as an input: its motor's reversing contactor |
 | `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
@@ -7260,7 +7271,7 @@ Preview (`Fabelica.Previews.LED`): A red LED with 330 Ohm, its pin's duty from 0
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `Colour` | LEDColour | `LEDColour.Red` |  | Its colour: its symbol's, and its forward voltage's |
-| `Vf` | Real | `if Colour == LEDColour.Blue or Colour == LEDColour.White then 3.0 elseif Colour == LEDColour.Red then 2.0 else 2.1` | V | Forward voltage: by its colour (red 2.0, green and yellow 2.1, blue and white 3.0), or its datasheet's |
+| `Vf` | Real |  | V | Forward voltage: by its colour (red 2.0, green and yellow 2.1, blue and white 3.0), or its datasheet's |
 | `R` | Real | `330.0` | Ohm | Series resistor |
 | `ROut` | Real | `50.0` | Ohm | Source resistance of the pin's driver (RP2350: some 50 Ohm at 4 mA's drive strength) |
 | `NominalCurrent` | Real | `5.0` | mA | Current at full brightness (100 %) |

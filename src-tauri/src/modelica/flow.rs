@@ -1530,8 +1530,8 @@ impl Side for FlowSide {
         };
         let on = |n: String| look(&n).is_some_and(|v| v > 0.5);
         for b in &self.belts {
-            // (back along -x with Reverse too)
-            let v = match (on(format!("{}.Run", b.inst)), on(format!("{}.Reverse", b.inst))) {
+            // (back along -x with Reverse too: its `back`, there where Reverse is not, UseReverse false)
+            let v = match (on(format!("{}.Run", b.inst)), on(format!("{}.back", b.inst))) {
                 (true, false) => b.speed,
                 (true, true) => -b.speed,
                 _ => 0.0,
