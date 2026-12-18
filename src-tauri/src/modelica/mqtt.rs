@@ -200,7 +200,7 @@ type Overflow = Arc<Mutex<Vec<(String, Vec<u8>, u64, bool)>>>;
 /// The run whose MQTT is under way: its client and whether another run took it over. One run at a time
 /// is coupled, as with OPC UA and PROFINET: the next one's start lets this one go, a clean disconnect (no
 /// last will, no `offline` over the new run's `online`).
-static LIVE: Mutex<Option<(Client, Arc<AtomicBool>, Arc<AtomicBool>)>> = Mutex::new(None);
+static LIVE: Mutex<Option<(Client, Arc<AtomicBool>, Arc<AtomicBool>, String)>> = Mutex::new(None);
 
 pub(super) struct MqttSide {
     client: Option<Client>,
@@ -287,10 +287,14 @@ impl MqttSide {
         let (c, st, ended) = (client.clone(), status.clone(), Arc::new(AtomicBool::new(false)));
         let taken = Arc::new(AtomicBool::new(false));
         // (the run's before let go: taken over, its thread ending once its disconnect is out)
-        let before = LIVE.lock().unwrap_or_else(|e| e.into_inner()).replace((client.clone(), ended.clone(), taken.clone()));
-        if let Some((c, ended, taken)) = before {
+        let before = LIVE.lock().unwrap_or_else(|e| e.into_inner()).replace((client.clone(), ended.clone(), taken.clone(), status.clone()));
+        if let Some((c, ended, taken, was)) = before {
             taken.store(true, Ordering::SeqCst);
             ended.store(true, Ordering::SeqCst);
+            // (its status topic `offline` where the new run's is another one: not left `online`)
+            if !was.is_empty() && was != status {
+                _ = c.try_publish(was, QoS::AtLeastOnce, true, "offline");
+            }
             _ = c.try_disconnect();
         }
         let (backlog, overflow): (Arc<std::sync::atomic::AtomicUsize>, Overflow) = Default::default();
@@ -376,8 +380,12 @@ fn listen(mut connection: Connection, client: Client, filters: Vec<(String, QoS)
             Ok(Event::Incoming(Packet::SubAck(a))) => match out.iter().position(|x| x.0 == a.pkid).map(|k| out.remove(k).1) {
                 Some(f) if a.return_codes.contains(&SubscribeReasonCode::Failure) => {
                     refused.push(f.clone());
-                    let alone = covered.iter().filter(|(g, _)| covers(&f, g) && !filters.iter().chain(&retry).any(|(h, _)| !refused.contains(h) && covers(h, g)) && !asked.contains(g) && !out.iter().any(|x| x.1 == *g));
-                    retry.extend(alone.cloned().collect::<Vec<_>>());
+                    // (those it covered that nothing else under way covers, none refused already; of them the
+                    // widest only, `a/b/#` not beside `a/b/c`)
+                    let live = |h: &String| !refused.contains(h);
+                    let alone: Vec<(String, QoS)> = covered.iter().filter(|(g, _)| covers(&f, g) && live(g) && !filters.iter().chain(&retry).any(|(h, _)| live(h) && covers(h, g)) && !asked.contains(g) && !out.iter().any(|x| x.1 == *g)).cloned().collect();
+                    let widest: Vec<(String, QoS)> = alone.iter().filter(|(g, _)| !alone.iter().any(|(h, _)| h != g && covers(h, g))).cloned().collect();
+                    retry.extend(widest);
                     tx.send(Msg::Refused(f))
                 }
                 _ => Ok(()),
