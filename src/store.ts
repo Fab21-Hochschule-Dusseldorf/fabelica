@@ -607,6 +607,8 @@ useS.subscribe((s, was) => {
   if (key === inheritedKey) return;
   inheritedKey = key;
   if (!/\bextends\b/.test(raw)) return void (s.inherited.length && set({ inherited: [] }));
+  // (another document: the one before's not drawn under it while its own are asked for)
+  if (s.path !== was.path && s.inherited.length) set({ inherited: [] });
   void invoke<[string, Item[]][]>("mo_inherited", { items: s.items, dir: dirOf(s.path), libraries: s.libraries }).then((bases) => {
     if (inheritedKey !== key) return;
     // (a base's connector of no placement that the model's own connection draws a line to, a superstate's

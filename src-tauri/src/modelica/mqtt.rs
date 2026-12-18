@@ -160,7 +160,8 @@ fn payload(v: f64, boolean: bool, field: &str) -> String {
 enum Msg {
     Up,
     Down(String),
-    Got(String, Vec<u8>),
+    /// a message: its topic, payload, whether the broker sent it retained (on a subscription, a reconnect's too)
+    Got(String, Vec<u8>, bool),
     /// a subscription the broker refused (its access rules), or not sent
     Refused(String),
 }
@@ -284,6 +285,9 @@ impl MqttSide {
 fn listen(mut connection: Connection, client: Client, filters: Vec<(String, QoS)>, status: String, ended: Arc<AtomicBool>, tx: Sender<Msg>) {
     // (the subscriptions asked for, in order, till each goes out with its packet id; those out, by it, till acknowledged)
     let (mut asked, mut out) = (std::collections::VecDeque::<String>::new(), Vec::<(u16, String)>::new());
+    // (those not queued yet, the queue full as the connection came back, and the status's `online`: tried
+    // again with each event, not taken for refused)
+    let (mut retry, mut online): (Vec<(String, QoS)>, bool) = (vec![], false);
     // (since when the run is over: its disconnect not queued, the queue full, the connection dropped a
     // few seconds later all the same, the broker's last will saying `offline`)
     let mut over_at: Option<std::time::Instant> = None;
@@ -292,22 +296,20 @@ fn listen(mut connection: Connection, client: Client, filters: Vec<(String, QoS)
         if over && over_at.get_or_insert_with(std::time::Instant::now).elapsed() > std::time::Duration::from_secs(3) {
             break;
         }
+        if !over {
+            retry.retain(|(f, q)| client.try_subscribe(f.clone(), *q).map(|()| asked.push_back(f.clone())).is_err());
+            online = online && client.try_publish(status.clone(), QoS::AtLeastOnce, true, "online").is_err();
+        }
         let sent = match ev {
             Ok(Event::Outgoing(Outgoing::Disconnect)) | Err(_) if over => break,
             Ok(Event::Incoming(Packet::ConnAck(_))) if !over => {
                 (asked.clear(), out.clear());
-                for (f, q) in &filters {
-                    match client.try_subscribe(f.clone(), *q) {
-                        Ok(()) => asked.push_back(f.clone()),
-                        Err(_) => _ = tx.send(Msg::Refused(f.clone())),
-                    }
-                }
-                if !status.is_empty() {
-                    _ = client.try_publish(status.clone(), QoS::AtLeastOnce, true, "online");
-                }
+                retry = filters.clone();
+                retry.retain(|(f, q)| client.try_subscribe(f.clone(), *q).map(|()| asked.push_back(f.clone())).is_err());
+                online = !status.is_empty() && client.try_publish(status.clone(), QoS::AtLeastOnce, true, "online").is_err();
                 tx.send(Msg::Up)
             }
-            Ok(Event::Incoming(Packet::Publish(p))) => tx.send(Msg::Got(p.topic, p.payload.to_vec())),
+            Ok(Event::Incoming(Packet::Publish(p))) => tx.send(Msg::Got(p.topic, p.payload.to_vec(), p.retain)),
             Ok(Event::Outgoing(Outgoing::Subscribe(id))) => {
                 out.extend(asked.pop_front().map(|f| (id, f)));
                 Ok(())
@@ -355,10 +357,13 @@ impl Side for MqttSide {
                         self.refused.push(f);
                     }
                 }
-                Msg::Got(topic, p) => {
+                Msg::Got(topic, p, retained) => {
                     self.got += 1;
                     for sub in self.subs.iter_mut().filter(|x| matches(&x.filter, &topic)) {
                         match value(&p, &sub.field) {
+                            // (a retained one sent again as the connection came back, the same as it had: no
+                            // new message, not counted)
+                            Some(v) if retained && sub.count > 0.0 && v == sub.value => {}
                             Some(v) => {
                                 sub.value = v;
                                 sub.count += 1.0;
@@ -380,8 +385,9 @@ impl Side for MqttSide {
             let batch: Vec<(&str, f64)> = set.iter().map(|(n, v)| (n.as_str(), *v)).collect();
             s.set_inputs(&batch).map_err(|e| format!("MQTT: {e}"))?;
         }
-        // (what the Publish blocks have now, the step before's end: sent where it changed)
-        if !self.pubs.is_empty() {
+        // (what the Publish blocks have now, the step before's end: sent where it changed; none queued while
+        // the connection is down, the queue not filled with what is old by then: the latest sent once it is up)
+        if !self.pubs.is_empty() && self.up {
             let names: Vec<String> = self.pubs.iter().map(|p| format!("{}.U", p.inst)).collect();
             // (none at all: each by its name)
             let values = s.selected_values(&names).unwrap_or_else(|_| vec![None; names.len()]);
@@ -499,6 +505,7 @@ mod tests {
         assert_eq!(super::super::syntax::with_extends_modifiers("model L\n  extends B(rx(Topic = \"a\"));\nend L;\n", "rx", &[("MqttValue".into(), "v".into())], &|_| true).unwrap(), "model L\n  extends B(rx(Topic = \"a\", MqttValue = v));\nend L;\n");
         assert_eq!(super::super::syntax::with_extends_modifiers("model L\n  extends B(a5(k = 1));\nend L;\n", "a5", &[("filler.FlowCount".into(), "c".into()), ("filler.FlowBlocked".into(), "b".into())], &|_| true).unwrap(), "model L\n  extends B(a5(k = 1, filler(FlowCount = c, FlowBlocked = b)));\nend L;\n");
         assert_eq!(super::super::syntax::with_decl_modifiers("model L\n  Station a5(filler(Volume = 2));\nend L;\n", "a5", &[("filler.FlowCount".into(), "c".into())]).unwrap(), "model L\n  Station a5(filler(Volume = 2, FlowCount = c));\nend L;\n");
+        assert_eq!(super::super::syntax::with_decl_modifiers("model L\n  Station a5(filler.Volume = 2);\nend L;\n", "a5", &[("filler.FlowCount".into(), "c".into())]).unwrap(), "model L\n  Station a5(filler(Volume = 2, FlowCount = c));\nend L;\n");
         assert_eq!(super::super::syntax::with_extends_modifiers("model L\n  extends P.B;\nend L;\n", "rx", &[("MqttValue".into(), "v".into())], &|_| true).unwrap(), "model L\n  extends P.B(rx(MqttValue = v));\nend L;\n");
     }
 

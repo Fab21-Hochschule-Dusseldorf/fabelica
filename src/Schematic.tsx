@@ -945,7 +945,8 @@ export const Schematic = memo(function Schematic() {
   // refit on document load, and on layout changes (waveform pane opening) while still auto-fitted
   useEffect(fit, [fitToken, size.w === 0]);
   // (what the model inherits, answered after its own parts: fitted to them all while still auto-fitted)
-  useEffect(() => void (autoFit.current && inh.length && fit()), [inh]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (cleared too, another document's let go: fitted to its own parts again)
+  useEffect(() => void (autoFit.current && fit()), [inh]); // eslint-disable-line react-hooks/exhaustive-deps
   // (the operator picture switched on or off, another document: fitted to it once it is answered (the last
   // one's dropped; its data unclear, to all), to all when off; not as it is edited)
   const refit = useRef(false);

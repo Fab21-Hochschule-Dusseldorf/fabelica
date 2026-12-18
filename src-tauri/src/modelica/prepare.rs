@@ -550,7 +550,7 @@ pub fn lint_items(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     let all = MoLib::for_dir(dir, libs);
     let mut found = lint(items, &all, &scope_of(&text));
     // (the heights round a fluid net's loops, its parameters as the diagram has them now: fabelica#37)
-    found.extend(heights(items, &all.with_diagram(&text).0, &scope_of(&text)));
+    found.extend(heights(items, &all.with_diagram(text.trim_start_matches('\u{feff}')).0, &scope_of(&text)));
     // (its `uses` against the libraries loaded: another version, a library not there; a package
     // of the diagram's own folder is there)
     found.extend(version_findings(&text, libs, &|name| all.find(name).is_some()));
@@ -984,7 +984,8 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     // (its signal connections forceable by hand: an equation of their own, not a connect)
     let all = MoLib::for_dir(dir, libs);
     let lib = force.then_some(&all);
-    let text0 = write(items)?;
+    // (a byte order mark of its file off: the diagram's text read as it is now, its parts found in it)
+    let text0 = write(items)?.trim_start_matches('\u{feff}').to_string();
     let scope0 = scope_of(&text0);
     // (what fabelica can say in its own words before rumoca says it in its own: it stops here)
     let errors: Vec<String> = lint(items, &all, &scope0).into_iter().filter(|f| f.error).map(|f| f.message).collect();

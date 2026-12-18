@@ -813,8 +813,17 @@ pub(super) fn with_extends_modifiers(src: &str, inst: &str, set: &[(String, Stri
 fn nested_into(mods: &str, inst: &str, set: &[(String, String)]) -> String {
     let mut out: Vec<String> = top_level(mods).into_iter().map(|(a, b)| mods[a..b].trim().to_string()).collect();
     let mine = |m: &str| super::prepare::mod_parts(m).0 == inst && super::prepare::mod_parts(m).2.is_none() && m.ends_with(')');
+    // (one written dotted, `filler.Volume = 2`, folded in: `filler(Volume = 2, FlowCount = …)`)
+    let mut folded: Vec<(String, String)> = vec![];
+    out.retain(|m| {
+        let (name, head, v) = super::prepare::mod_parts(m);
+        let (Some(rest), Some(v)) = (name.strip_prefix(inst).and_then(|r| r.strip_prefix('.')).filter(|_| head == name), v) else { return true };
+        folded.push((rest.to_string(), v.to_string()));
+        false
+    });
+    folded.extend(set.iter().cloned());
     let at = out.iter().position(|m| mine(m));
-    let inner = with_nested(&at.map_or(String::new(), |k| out[k][out[k].find('(').map_or(0, |i| i + 1)..out[k].len() - 1].to_string()), set);
+    let inner = with_nested(&at.map_or(String::new(), |k| out[k][out[k].find('(').map_or(0, |i| i + 1)..out[k].len() - 1].to_string()), &folded);
     match at {
         Some(k) => out[k] = format!("{}({inner})", &out[k][..out[k].find('(').unwrap_or(out[k].len())]),
         None => out.push(format!("{inst}({inner})")),
