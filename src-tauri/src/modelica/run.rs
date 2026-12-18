@@ -759,6 +759,15 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     return void(ready.send(Err(format!("material flow: {e}"))));
                 }
             }
+            // (a Subscribe or Connection left out, by its variable: said, as the material flow's parts are)
+            // ponytail: a Publish left out is not (no variable of its own to find it by)
+            let mqtt_left: Vec<&str> = names.iter().filter_map(|n| n.strip_suffix(".MqttValue").or_else(|| n.strip_suffix(".MqttConnected"))).filter(|i| !mqtts.iter().any(|m| m.inst == *i)).collect();
+            if !mqtt_left.is_empty() {
+                warned.push(match library {
+                    true => format!("MQTT: none in a copy of a library's class, which runs as the library has it: {} read 0", mqtt_left.join(", ")),
+                    false => format!("MQTT: {} left out, their outputs 0: it takes the blocks at any depth of the model, not a conditional one, an outer one, a protected one inside a part, one in an array whose size is an expression to work out", mqtt_left.join(", ")),
+                });
+            }
             // (its MQTT blocks over the Coupling's broker, fabelica#40: connected in the background, the
             // run under way at once)
             if !mqtts.is_empty() {

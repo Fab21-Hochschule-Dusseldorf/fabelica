@@ -350,7 +350,8 @@ async function projectFile(dir: string) {
     if (p && typeof p === "object" && !Array.isArray(p)) raw = p;
   } catch { /* (as none: written anew when something is saved) */ }
   return {
-    coupling: raw.coupling && typeof raw.coupling === "object" ? withPassword({ ...COUPLING, ...(raw.coupling as Partial<Coupling>) }) : null,
+    // (migrated as written: the defaults' server, client and profinet would hide an old `mode`)
+    coupling: raw.coupling && typeof raw.coupling === "object" ? withPassword(migrated(raw.coupling as Partial<Coupling>)) : null,
     libraries: Array.isArray(raw.libraries) ? raw.libraries.filter((l): l is string => typeof l === "string") : [],
     snapshots: raw.snapshots && typeof raw.snapshots === "object" && !Array.isArray(raw.snapshots) ? (raw.snapshots as Record<string, unknown>) : {},
     learn: raw.learn && typeof raw.learn === "object" && !Array.isArray(raw.learn) ? (raw.learn as Record<string, unknown>) : {},

@@ -799,25 +799,35 @@ pub(super) fn with_extends_modifiers(src: &str, inst: &str, set: &[(String, Stri
     };
     let (st, (_, t, at)) = sc.stmts.iter().filter(|st| lex(&src[st.s..st.e]).first().is_some_and(|t| &src[st.s + t.s..st.s + t.e] == "extends")).find_map(|st| base(&src[st.s..st.e]).filter(|b| declares(&b.0)).map(|b| (st, b)))?;
     let text = &src[st.s..st.e];
-    // (nested, `extends B(rx(MqttValue = …))`: rumoca takes no dotted name there; merged into a modifier
-    // of `inst` the clause has already)
-    let merged = |mods: &str| {
-        let mut out: Vec<String> = top_level(mods).into_iter().map(|(a, b)| mods[a..b].trim().to_string()).collect();
-        let mine = |m: &str| super::prepare::mod_parts(m).0 == inst && super::prepare::mod_parts(m).2.is_none() && m.ends_with(')');
-        match out.iter().position(|m| mine(m)) {
-            Some(k) => {
-                let (a, b) = (out[k].find('(').unwrap_or(0) + 1, out[k].len() - 1);
-                out[k] = format!("{}{})", &out[k][..a], super::linearize::with_modifiers(&out[k][a..b], set));
-            }
-            None => out.push(format!("{inst}({})", super::linearize::with_modifiers("", set))),
-        }
-        out.join(", ")
-    };
+    let merged = |mods: &str| nested_into(mods, inst, set);
     let out = match call_at(text, &t, at) {
         Some(j) => format!("{}{}{}", &text[..t[at + 1].e], merged(&text[t[at + 1].e..t[j].s]), &text[t[j].s..]),
         None => format!("{}({}){}", &text[..t.get(at)?.e], merged(""), &text[t[at].e..]),
     };
     Some(format!("{}{out}{}", &src[..st.s], &src[st.e..]))
+}
+
+/// Modifiers `mods` with `set` given inside `inst`'s own modifier, merged into one it has already, each
+/// dotted key nested too (`filler.FlowCount` → `filler(FlowCount = …)`): rumoca takes no dotted name in
+/// an extends clause.
+fn nested_into(mods: &str, inst: &str, set: &[(String, String)]) -> String {
+    let mut out: Vec<String> = top_level(mods).into_iter().map(|(a, b)| mods[a..b].trim().to_string()).collect();
+    let mine = |m: &str| super::prepare::mod_parts(m).0 == inst && super::prepare::mod_parts(m).2.is_none() && m.ends_with(')');
+    let at = out.iter().position(|m| mine(m));
+    let mut inner = at.map_or(String::new(), |k| out[k][out[k].find('(').map_or(0, |i| i + 1)..out[k].len() - 1].to_string());
+    let plain: Vec<(String, String)> = set.iter().filter(|(k, _)| !k.contains('.')).cloned().collect();
+    inner = super::linearize::with_modifiers(&inner, &plain);
+    let mut heads: Vec<&str> = set.iter().filter_map(|(k, _)| k.split_once('.').map(|x| x.0)).collect();
+    heads.dedup();
+    for h in heads {
+        let sub: Vec<(String, String)> = set.iter().filter_map(|(k, v)| Some((k.strip_prefix(h)?.strip_prefix('.')?.to_string(), v.clone()))).collect();
+        inner = nested_into(&inner, h, &sub);
+    }
+    match at {
+        Some(k) => out[k] = format!("{}({inner})", &out[k][..out[k].find('(').unwrap_or(out[k].len())]),
+        None => out.push(format!("{inst}({inner})")),
+    }
+    out.join(", ")
 }
 
 /// A `connect(a, b)` and its line.

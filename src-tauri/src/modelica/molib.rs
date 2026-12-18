@@ -957,7 +957,9 @@ impl MoLib {
             if let Some(b) = self.resolve(parent(q), &e.base_name.to_string()).filter(|b| !b.starts_with("Modelica.")) {
                 // (what the extends clause modifies of the base's, those from outside over it)
                 let mut mods = outer.to_vec();
+                let from = mods.len();
                 e.modifications.iter().for_each(|m| flat_arg("", &m.expr.to_string(), &mut mods));
+                self.absolute_workpieces(q, &mut mods[from..]);
                 self.flow_in(&b, at, depth + 1, &mods, is_part, out);
             }
         }
@@ -977,7 +979,9 @@ impl MoLib {
             }
             // (its modifiers: those from outside over its declaration's, each by its path from it)
             let mut mods: Vec<(String, String)> = outer.iter().filter_map(|(k, v)| Some((k.strip_prefix(name.as_str())?.strip_prefix('.')?.to_string(), v.clone()))).collect();
+            let from = mods.len();
             comp.modifications.iter().for_each(|(k, e)| flat_mod(&k.to_string(), &e.to_string(), &mut mods));
+            self.absolute_workpieces(q, &mut mods[from..]);
             // (an array's elements, each by its subscripts: `[2]`, `[1,2]`; its size a number or a parameter
             // of `q` as set from outside or by its default; one worked out otherwise, none)
             let size = |e: &str| e.trim().parse::<usize>().ok().or_else(|| {
@@ -997,6 +1001,17 @@ impl MoLib {
                 } else {
                     self.flow_in(&ty, &format!("{path}."), depth + 1, &mods, is_part, out);
                 }
+            }
+        }
+    }
+
+    /// Modifiers written in class `q`: a source's Workpiece class, `"Bottle"`, by its full name as seen
+    /// from `q`, `"P.Bottle"`, where it is one: the same class wherever the part is that it reaches.
+    fn absolute_workpieces(&self, q: &str, mods: &mut [(String, String)]) {
+        for (_, v) in mods.iter_mut().filter(|(k, _)| k == "Workpiece" || k.ends_with(".Workpiece")) {
+            let name = v.trim().trim_matches('"');
+            if let Some(full) = self.resolve(q, name).filter(|_| v.trim().starts_with('"') && !name.is_empty()) {
+                *v = format!("\"{full}\"");
             }
         }
     }
@@ -1230,7 +1245,9 @@ impl MoLib {
             }).collect();
             // (its parts of no placement, a tool's model with no diagram: on a grid 50 apart, `Unplaced`, the
             // diagram lays them out to draw them)
-            let free = unplaced(&src[from..to]);
+            // (parts only: a model, block or connector, not a variable of a type, `SI.Pressure dp`, nor a record)
+            let part = |ty: &str| self.resolve(&b, ty).and_then(|q| self.find(&q)).is_some_and(|k| matches!(k.class_type.as_str(), "model" | "block" | "connector" | "class"));
+            let free: Vec<_> = unplaced(&src[from..to]).into_iter().filter(|(ty, ..)| part(ty)).collect();
             let cols = (free.len() as f64).sqrt().ceil().max(1.0) as usize;
             items.extend(free.into_iter().enumerate().map(|(k, (ty, inst, mods))| {
                 let mut attrs = std::collections::BTreeMap::from([("InstName".to_string(), inst), ("Unplaced".to_string(), "1".to_string())]);
