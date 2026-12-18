@@ -4,7 +4,7 @@
 
 **fabelica simulates process plants for virtual commissioning, and circuits.** You draw a plant from
 tanks, valves, pumps, drives, heat exchangers, reactors and columns, run it in real time, operate it
-by hand or couple it to a PLC over OPC UA or PROFINET, analyze its control loops, and export its
+by hand or couple it to a PLC over OPC UA or PROFINET and to other systems over MQTT, analyze its control loops, and export its
 controllers as code for a PLC. A plant is a Modelica model, compiled and run by
 [rumoca](https://github.com/CogniPilot/rumoca); a circuit is a schematic in the `.asc` format, run
 by ngspice. The app is a Rust core with a React frontend (Tauri 2).
@@ -27,7 +27,8 @@ models come from. It ships no files of other simulation or automation products.
 - **Diagrams of plants.** Parts are placed from the Component Library, by a quick search where you
   double-click, or by dragging them from the library panel; each shows its connectors and, for many,
   what it does (a valve's characteristic, a pump's curve). Connections take their color from what
-  they carry: fluid, analog or binary signals. A diagram is a `.mo` file any Modelica tool reads.
+  they carry: fluid, analog or binary signals. A diagram is a `.mo` file any Modelica tool reads; one
+  that extends a base shows the base's parts and connections greyed, its own drawn to them.
 - **The Fabelica library**, bundled: process parts on `Modelica.Fluid` (vessels, valves, pumps,
   pipes, heat exchangers, separators, reactors, a column, combustion, refrigeration), heat (walls,
   radiators, rooms), drives, controllers, interlocks, step chains, sequences with branches (drawn as
@@ -36,8 +37,10 @@ models come from. It ships no files of other simulation or automation products.
 - **Three modes.** *Design* to draw, *Simulate* to run the experiment and plot it, *Real time* to
   run it paced, with live values and faceplates on the diagram and its inputs at hand; snapshots to
   start a run from.
-- **A PLC in the loop.** fabelica is an OPC UA server for a PLC, or a client of one, each coupling
-  signal a node; or it is the plant behind a PLC's PROFINET IO devices, simulated by pn-device-sim.
+- **A PLC in the loop.** fabelica is an OPC UA server for a PLC, a client of one, each coupling
+  signal a node, and the plant behind a PLC's PROFINET IO devices (simulated by pn-device-sim), each
+  coupling on or off beside the others, an input fed by one of them. The model's MQTT blocks
+  (Subscribe, Publish, Connection) exchange messages over a broker: a fleet manager, a robot.
 - **Controllers as code.** A diagram of controllers and logic exports as C for a microcontroller or
   as IEC 61131-3 Structured Text for a PLC, as text or as PLCopen XML.
 - **A microcontroller in the loop** (in the making): a Raspberry Pi Pico 2's firmware, a
@@ -68,8 +71,10 @@ models come from. It ships no files of other simulation or automation products.
   cameras and RFID heads, fixtures of an OpenSCAD or STL file's shape. The model sees and steers them
   as a PLC would; a run's statistics give throughput, lead time, work in progress, each station's
   busy, blocked, starved and down shares, from a warm-up on and over replications with 95 % intervals,
-  and how deep the physics let a workpiece into a part. The example *B1Station* is the Fab21 model
-  factory's bottling station, its parts the library's (*Fabelica › Handling › Fab21*).
+  and how deep the physics let a workpiece into a part. The parts may be at any depth of the model:
+  a factory of stations, each a model of its parts, arrays of them, mobile robots carrying workpieces
+  between them, is one world. The example *B1Station* is the Fab21 model factory's bottling station,
+  its parts the library's (*Fabelica › Handling › Fab21*).
 - **Process equipment assemblies (MTP)**: a diagram with the library's MTP blocks (services, procedures,
   parameters, indicators after VDI/VDE/NAMUR 2658) is a PEA; its MTP is exported for a process
   orchestration layer. Its logic runs on a PLC (Structured Text or PLCopen XML with the PEA's frame), or
