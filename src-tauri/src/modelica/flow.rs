@@ -1526,12 +1526,14 @@ impl Side for FlowSide {
         // (taken for the step, the closure's own, put back after it)
         let absent = std::mem::take(&mut self.absent);
         let look = |n: &str| {
-            let got = |n: &str| {
-                let v = s.get(n).ok().flatten();
-                if v.is_none() {
+            // (no such variable: not looked for again; one that failed to be worked out this once, asked again)
+            let got = |n: &str| match s.get(n) {
+                Ok(Some(v)) => Some(v),
+                Ok(None) => {
                     gone.borrow_mut().push(n.to_string());
+                    None
                 }
-                v
+                Err(_) => None,
             };
             match all.get(n) {
                 _ if absent.contains(n) => None,

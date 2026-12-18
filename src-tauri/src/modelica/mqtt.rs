@@ -273,12 +273,14 @@ impl MqttSide {
         // (one a wider one covers, `fab/a/cmd` beside `fab/+/cmd`, not subscribed: the broker would send
         // each message once for each, counted twice; the run hands it to every block whose filter takes it)
         // ponytail: two that overlap without one covering the other (`a/+/c`, `a/b/+`) still may
-        let filters: Vec<(String, QoS)> = filters.iter().filter(|(f, _)| !filters.iter().any(|(g, _)| g != f && covers(g, f))).map(|(f, _)| (f.clone(), qos(filters.iter().filter(|(g, _)| covers(f, g)).map(|x| x.1).max().unwrap_or(0)))).collect();
+        let (wide, covered): (Vec<&(String, u8)>, Vec<&(String, u8)>) = filters.iter().partition(|(f, _)| !filters.iter().any(|(g, _)| g != f && covers(g, f)));
+        let covered: Vec<(String, QoS)> = covered.into_iter().map(|(f, q)| (f.clone(), qos(*q))).collect();
+        let filters: Vec<(String, QoS)> = wide.into_iter().map(|(f, _)| (f.clone(), qos(filters.iter().filter(|(g, _)| covers(f, g)).map(|x| x.1).max().unwrap_or(0)))).collect();
         let (tx, rx) = channel();
         let (c, st, ended) = (client.clone(), status.clone(), Arc::new(AtomicBool::new(false)));
         let (backlog, overflow): (Arc<std::sync::atomic::AtomicUsize>, Overflow) = Default::default();
         let (end, waiting, over) = (ended.clone(), backlog.clone(), overflow.clone());
-        std::thread::spawn(move || listen(connection, c, filters, st, end, tx, waiting, over));
+        std::thread::spawn(move || listen(connection, c, filters, covered, st, end, tx, waiting, over));
         Ok(MqttSide {
             client: Some(client),
             backlog,
@@ -305,12 +307,15 @@ impl MqttSide {
 /// and hands on what comes; at the run's end (`ended`) it goes once its disconnect is out, or the
 /// connection is not there: never connected again (a retained `online` after the run's `offline`).
 #[allow(clippy::too_many_arguments)]
-fn listen(mut connection: Connection, client: Client, filters: Vec<(String, QoS)>, status: String, ended: Arc<AtomicBool>, tx: Sender<Msg>, backlog: Arc<std::sync::atomic::AtomicUsize>, overflow: Overflow) {
+fn listen(mut connection: Connection, client: Client, filters: Vec<(String, QoS)>, covered: Vec<(String, QoS)>, status: String, ended: Arc<AtomicBool>, tx: Sender<Msg>, backlog: Arc<std::sync::atomic::AtomicUsize>, overflow: Overflow) {
     // (the subscriptions asked for, in order, till each goes out with its packet id; those out, by it, till acknowledged)
     let (mut asked, mut out) = (std::collections::VecDeque::<String>::new(), Vec::<(u16, String)>::new());
     // (those not queued yet, the queue full as the connection came back, and the status's `online`: tried
     // again with each event, not taken for refused)
     let (mut retry, mut online): (Vec<(String, QoS)>, bool) = (vec![], false);
+    // (those the broker refused: a filter one of them covered subscribed on its own, `fab/a/cmd` where
+    // `fab/+/cmd` is not allowed)
+    let mut refused: Vec<String> = vec![];
     // (since when the run is over: its disconnect not queued, the queue full, the connection dropped a
     // few seconds later all the same, the broker's last will saying `offline`)
     let mut over_at: Option<std::time::Instant> = None;
@@ -353,7 +358,12 @@ fn listen(mut connection: Connection, client: Client, filters: Vec<(String, QoS)
                 Ok(())
             }
             Ok(Event::Incoming(Packet::SubAck(a))) => match out.iter().position(|x| x.0 == a.pkid).map(|k| out.remove(k).1) {
-                Some(f) if a.return_codes.contains(&SubscribeReasonCode::Failure) => tx.send(Msg::Refused(f)),
+                Some(f) if a.return_codes.contains(&SubscribeReasonCode::Failure) => {
+                    refused.push(f.clone());
+                    let alone = covered.iter().filter(|(g, _)| covers(&f, g) && !filters.iter().chain(&retry).any(|(h, _)| !refused.contains(h) && covers(h, g)) && !asked.contains(g) && !out.iter().any(|x| x.1 == *g));
+                    retry.extend(alone.cloned().collect::<Vec<_>>());
+                    tx.send(Msg::Refused(f))
+                }
                 _ => Ok(()),
             },
             Ok(_) => Ok(()),
