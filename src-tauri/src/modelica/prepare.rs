@@ -809,7 +809,7 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str, bind: boo
     let (doc, _) = lib.with_diagram(text);
     let kind_of = |ty: &str| FLOW_CLASSES.iter().find(|(c, _)| ty == *c || doc.is_a(ty, c, 0)).map(|x| x.1);
     let mut found = vec![];
-    doc.flow_in(scope, "", 0, &[], &|ty| kind_of(ty).is_some(), &mut found);
+    doc.flow_in(scope, "", 0, &[], &|ty| kind_of(ty).is_some(), true, &mut found);
     let (mut parts, files): (Vec<FlowPart>, Vec<Option<(Result<String, String>, Option<String>)>>) = found.iter().filter_map(|f| {
         let kind = kind_of(&f.ty)?;
         // (a parameter as its declaration gives it, else its class's default: a String or a number,
@@ -893,7 +893,7 @@ fn bind_parts(kept: &mut [Item], outs: Vec<(String, &'static str, String)>) -> V
         match kept.iter_mut().find(|it| matches!(it, Item::Sym { attrs, .. } if attrs.get("InstName") == Some(&top))) {
             Some(Item::Sym { attrs, .. }) => {
                 let mods = attrs.get("Modifiers").cloned().unwrap_or_default();
-                attrs.insert("Modifiers".into(), linearize::with_modifiers(&mods, &set));
+                attrs.insert("Modifiers".into(), super::syntax::with_nested(&mods, &set));
             }
             _ => raw.push((top, set)),
         }
@@ -910,14 +910,15 @@ fn mqtt_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str, bind: boo
     let (doc, _) = lib.with_diagram(text);
     let kind_of = |ty: &str| MQTT_CLASSES.iter().find(|(c, _)| ty == *c || doc.is_a(ty, c, 0)).map(|x| x.1);
     let mut found = vec![];
-    doc.flow_in(scope, "", 0, &[], &|ty| kind_of(ty).is_some(), &mut found);
+    doc.flow_in(scope, "", 0, &[], &|ty| kind_of(ty).is_some(), true, &mut found);
     let parts = found.iter().filter_map(|f| Some((f, kind_of(&f.ty)?))).map(|(f, kind)| {
         let given = |name: &str| f.mods.iter().find(|(k, _)| k == name).map(|(_, v)| v.trim().to_string());
         let param = |name: &str| given(name).or_else(|| doc.symbol_in("", &f.ty).and_then(|d| d.params.iter().find(|p| p.0 == name).map(|p| p.1.trim().to_string())));
         let quoted = |name: &str| match param(name) {
             None => Ok(String::new()),
-            Some(v) if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') => Ok(v[1..v.len() - 1].to_string()),
-            Some(v) => Err(format!("MQTT: {}.{name} = {v}: a String in quotes (a parameter's name is not looked up)", f.path)),
+            // (one string, its escapes read: not `"plant/" + "t101"`, an expression)
+            Some(v) if lex(&v).len() == 1 && lex(&v)[0].k == Kind::Str => Ok(v[1..v.len() - 1].replace("\\\"", "\"").replace("\\\\", "\\")),
+            Some(v) => Err(format!("MQTT: {}.{name} = {v}: a String in quotes (a parameter's name, an expression is not worked out)", f.path)),
         };
         // (a Topic or Field not read, `Prefix + "/cmd"`: kept with the block, a run at a broker refuses
         // it; a Check, a linearization, a run with MQTT off do not need it)

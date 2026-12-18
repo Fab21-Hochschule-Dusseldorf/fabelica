@@ -776,8 +776,8 @@ pub(super) fn with_decl_modifiers(src: &str, inst: &str, set: &[(String, String)
     let text = &src[st.s..st.e];
     let d = decl(text)?;
     let out = match d.mods {
-        Some((a, b)) => format!("{}{}{}", &text[..a], super::linearize::with_modifiers(&text[a..b], set), &text[b..]),
-        None => format!("{}({}){}", &text[..d.after], super::linearize::with_modifiers("", set), &text[d.after..]),
+        Some((a, b)) => format!("{}{}{}", &text[..a], with_nested(&text[a..b], set), &text[b..]),
+        None => format!("{}({}){}", &text[..d.after], with_nested("", set), &text[d.after..]),
     };
     Some(format!("{}{out}{}", &src[..st.s], &src[st.e..]))
 }
@@ -814,20 +814,26 @@ fn nested_into(mods: &str, inst: &str, set: &[(String, String)]) -> String {
     let mut out: Vec<String> = top_level(mods).into_iter().map(|(a, b)| mods[a..b].trim().to_string()).collect();
     let mine = |m: &str| super::prepare::mod_parts(m).0 == inst && super::prepare::mod_parts(m).2.is_none() && m.ends_with(')');
     let at = out.iter().position(|m| mine(m));
-    let mut inner = at.map_or(String::new(), |k| out[k][out[k].find('(').map_or(0, |i| i + 1)..out[k].len() - 1].to_string());
-    let plain: Vec<(String, String)> = set.iter().filter(|(k, _)| !k.contains('.')).cloned().collect();
-    inner = super::linearize::with_modifiers(&inner, &plain);
-    let mut heads: Vec<&str> = set.iter().filter_map(|(k, _)| k.split_once('.').map(|x| x.0)).collect();
-    heads.dedup();
-    for h in heads {
-        let sub: Vec<(String, String)> = set.iter().filter_map(|(k, v)| Some((k.strip_prefix(h)?.strip_prefix('.')?.to_string(), v.clone()))).collect();
-        inner = nested_into(&inner, h, &sub);
-    }
+    let inner = with_nested(&at.map_or(String::new(), |k| out[k][out[k].find('(').map_or(0, |i| i + 1)..out[k].len() - 1].to_string()), set);
     match at {
         Some(k) => out[k] = format!("{}({inner})", &out[k][..out[k].find('(').unwrap_or(out[k].len())]),
         None => out.push(format!("{inst}({inner})")),
     }
     out.join(", ")
+}
+
+/// Modifiers `mods` with `set`, a dotted key nested into its sub-part's modifier (`filler.FlowCount` into
+/// `filler(Volume = 2)`, `filler(Volume = 2, FlowCount = …)`): not the sub-part modified twice.
+pub(super) fn with_nested(mods: &str, set: &[(String, String)]) -> String {
+    let plain: Vec<(String, String)> = set.iter().filter(|(k, _)| !k.contains('.')).cloned().collect();
+    let mut out = super::linearize::with_modifiers(mods, &plain);
+    let mut heads: Vec<&str> = set.iter().filter_map(|(k, _)| k.split_once('.').map(|x| x.0)).collect();
+    heads.dedup();
+    for h in heads {
+        let sub: Vec<(String, String)> = set.iter().filter_map(|(k, v)| Some((k.strip_prefix(h)?.strip_prefix('.')?.to_string(), v.clone()))).collect();
+        out = nested_into(&out, h, &sub);
+    }
+    out
 }
 
 /// A `connect(a, b)` and its line.

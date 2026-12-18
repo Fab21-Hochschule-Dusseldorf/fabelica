@@ -498,6 +498,7 @@ mod tests {
         assert_eq!(super::super::syntax::with_extends_modifiers("model L\n  extends A;\n  extends P.B;\nend L;\n", "rx", &[("MqttValue".into(), "v".into())], &|b| b == "P.B").unwrap(), "model L\n  extends A;\n  extends P.B(rx(MqttValue = v));\nend L;\n");
         assert_eq!(super::super::syntax::with_extends_modifiers("model L\n  extends B(rx(Topic = \"a\"));\nend L;\n", "rx", &[("MqttValue".into(), "v".into())], &|_| true).unwrap(), "model L\n  extends B(rx(Topic = \"a\", MqttValue = v));\nend L;\n");
         assert_eq!(super::super::syntax::with_extends_modifiers("model L\n  extends B(a5(k = 1));\nend L;\n", "a5", &[("filler.FlowCount".into(), "c".into()), ("filler.FlowBlocked".into(), "b".into())], &|_| true).unwrap(), "model L\n  extends B(a5(k = 1, filler(FlowCount = c, FlowBlocked = b)));\nend L;\n");
+        assert_eq!(super::super::syntax::with_decl_modifiers("model L\n  Station a5(filler(Volume = 2));\nend L;\n", "a5", &[("filler.FlowCount".into(), "c".into())]).unwrap(), "model L\n  Station a5(filler(Volume = 2, FlowCount = c));\nend L;\n");
         assert_eq!(super::super::syntax::with_extends_modifiers("model L\n  extends P.B;\nend L;\n", "rx", &[("MqttValue".into(), "v".into())], &|_| true).unwrap(), "model L\n  extends P.B(rx(MqttValue = v));\nend L;\n");
     }
 

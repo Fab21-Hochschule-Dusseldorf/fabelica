@@ -1249,7 +1249,10 @@ fn project_merge(mut p: serde_json::Map<String, serde_json::Value>, key: String,
         None => _ = p.insert(key, value),
     }
     if let Some(c) = p.get_mut("coupling").and_then(|c| c.as_object_mut()) {
-        c.remove("password"); // (one from before goes too)
+        // (one from before goes too; the server's and the MQTT broker's as the client's)
+        for k in ["password", "serverPassword", "mqttPassword"] {
+            c.remove(k);
+        }
     }
     p
 }

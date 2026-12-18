@@ -950,8 +950,9 @@ impl MoLib {
     /// counts, MLS 7.2.4); into the others' classes, inherited ones too, not into the MSL's. An array's size
     /// a parameter gives, `robot[n]`, as `outer` or its class's default sets it. Not a conditional part (it
     /// may not be there), not an outer one (it is elsewhere), not a protected one inside a part (bound from
-    /// outside, as Modelica does not let it be), not an array of a size worked out otherwise.
-    pub(super) fn flow_in(&self, q: &str, at: &str, depth: usize, outer: &[(String, String)], is_part: &dyn Fn(&str) -> bool, out: &mut Vec<FlowFound>) {
+    /// outside, as Modelica does not let it be; `binds`: the parts found are bound so), not an array of a
+    /// size worked out otherwise.
+    pub(super) fn flow_in(&self, q: &str, at: &str, depth: usize, outer: &[(String, String)], is_part: &dyn Fn(&str) -> bool, binds: bool, out: &mut Vec<FlowFound>) {
         let Some(c) = self.find(q).filter(|_| depth < 8) else { return };
         for e in &c.extends {
             if let Some(b) = self.resolve(parent(q), &e.base_name.to_string()).filter(|b| !b.starts_with("Modelica.")) {
@@ -960,7 +961,7 @@ impl MoLib {
                 let from = mods.len();
                 e.modifications.iter().for_each(|m| flat_arg("", &m.expr.to_string(), &mut mods));
                 self.absolute_workpieces(q, &mut mods[from..]);
-                self.flow_in(&b, at, depth + 1, &mods, is_part, out);
+                self.flow_in(&b, at, depth + 1, &mods, is_part, binds, out);
             }
         }
         for (name, comp) in &c.components {
@@ -968,7 +969,7 @@ impl MoLib {
             let t = comp.type_name.to_string();
             // (nor a protected one inside a part: its outputs bound from outside, `a5(filler.FlowCount = …)`,
             // Modelica refuses; the model's own, and those of its bases, are its own to bind)
-            if v.contains("Parameter") || v.contains("Constant") || comp.outer || comp.condition.is_some() || comp.is_protected && !at.is_empty() || matches!(t.as_str(), "Real" | "Integer" | "Boolean" | "String") {
+            if v.contains("Parameter") || v.contains("Constant") || comp.outer || comp.condition.is_some() || comp.is_protected && !at.is_empty() && binds || matches!(t.as_str(), "Real" | "Integer" | "Boolean" | "String") {
                 continue;
             }
             // (an MSL class only as a part asked for, a MultiBody shape; not looked into)
@@ -999,7 +1000,7 @@ impl MoLib {
                 if part {
                     out.push(FlowFound { path, ty: ty.clone(), owner: q.to_string(), mods: mods.clone() });
                 } else {
-                    self.flow_in(&ty, &format!("{path}."), depth + 1, &mods, is_part, out);
+                    self.flow_in(&ty, &format!("{path}."), depth + 1, &mods, is_part, binds, out);
                 }
             }
         }
@@ -1024,7 +1025,8 @@ impl MoLib {
         const SHAPES: [&str; 12] = ["Modelica.Mechanics.MultiBody.Visualizers.FixedShape", "Modelica.Mechanics.MultiBody.Visualizers.FixedShape2", "Modelica.Mechanics.MultiBody.Parts.BodyShape", "Modelica.Mechanics.MultiBody.Parts.FixedTranslation", "Modelica.Mechanics.MultiBody.Parts.FixedRotation", "Modelica.Mechanics.MultiBody.Parts.Fixed", "Modelica.Mechanics.MultiBody.Parts.BodyBox", "Modelica.Mechanics.MultiBody.Parts.BodyCylinder", "Modelica.Mechanics.MultiBody.Forces.Spring", "Modelica.Mechanics.MultiBody.Forces.SpringDamperParallel", "Modelica.Mechanics.MultiBody.Forces.SpringDamperSeries", "Fabelica.Handling.Fixture"];
         let (doc, _) = self.with_diagram(src);
         let mut found = vec![];
-        doc.flow_in(scope, "", 0, &[], &|ty| SHAPES.contains(&ty), &mut found);
+        // (a protected one too: its look read, nothing bound)
+        doc.flow_in(scope, "", 0, &[], &|ty| SHAPES.contains(&ty), false, &mut found);
         // (the model's own components the diagram draws; one it inherits, `panel` of a base, not)
         let own: Vec<String> = doc.find(scope).map_or(vec![], |c| c.components.keys().cloned().collect());
         found.into_iter().filter(|f| f.path.contains('.') || !own.contains(&f.path.split('[').next().unwrap_or(&f.path).to_string())).map(|f| {
