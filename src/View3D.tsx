@@ -780,7 +780,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     // (the poses asked for once a frame while the run goes, one question at a time; once more at its end.
     // The camera takes in all the bodies and parts have been anywhere, until it is moved by hand; the
     // first pose sets how thick a link is drawn and the floor's grid)
-    let thick = 0, asking = false, asks = 0, drawn = 0, wait = 3000, asked = false, byHand = false, last = "", askedAt: unknown = null, askedWhen: number | null | undefined, grid: THREE.GridHelper | null = null;
+    let thick = 0, asking = false, asks = 0, drawn = 0, wait = 3000, asked = false, byHand = false, last = "", askedAt: unknown = null, askedWhen: number | null | undefined, shownWhen: number | null | undefined, grid: THREE.GridHelper | null = null;
     const seen = new THREE.Box3();
     // (away from its target from the start: moved by hand before the first pose, it has a distance to zoom)
     camera.position.set(...(VIEWS.iso(zUp) as [number, number, number])).normalize();
@@ -952,7 +952,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       // (one not answered, a request the webview lost under a long run's load (WebView2): given up after
       // twice as long as the last answer took, 3 s to 10 s, and asked anew, the view not standing still for
       // good, a slow model's requests not piling up; a late answer drawn where none after it has been)
-      const mine = ++asks, began = performance.now(), lost = setTimeout(() => void (mine === asks && (asking = false)), wait);
+      // (given up: not taken for asked either, a paused run's or a cursor's time asked again)
+      const mine = ++asks, began = performance.now(), lost = setTimeout(() => void (mine === asks && ((asking = false), (askedAt = {}), (askedWhen = undefined))), wait);
       asking = true;
       // (what is drawn as it is asked: sticks added meanwhile are asked for next time)
       const end = ended.current || paused.current, these = shown.slice(), when = at === undefined ? atRef.current : at;
@@ -965,6 +966,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         if (mine === asks) asking = false;
         if (mine < drawn) return;
         drawn = mine;
+        shownWhen = when;
         if (!on) return;
         if (!preview && id != null && wps.some((w) => w[5] > 0)) loadLooks(id);
         workpieces(preview ? [] : wps);
@@ -1166,7 +1168,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         // (its camera as it was asked: not turned by hand meanwhile, a video's view changing in it)
         if (!lent) (lent = { byHand, seen: seen.clone() }), (byHand = true), (controls.enabled = false);
         while (asking) await new Promise((r) => setTimeout(r, 5));
-        if (askedWhen !== t) await ask(t);
+        if (shownWhen !== t) await ask(t);
         still();
       },
       draw(w, h) {

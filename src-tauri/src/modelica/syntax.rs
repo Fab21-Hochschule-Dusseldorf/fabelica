@@ -823,9 +823,20 @@ fn nested_into(mods: &str, inst: &str, set: &[(String, String)]) -> String {
     });
     folded.extend(set.iter().cloned());
     let at = out.iter().position(|m| mine(m));
-    let inner = with_nested(&at.map_or(String::new(), |k| out[k][out[k].find('(').map_or(0, |i| i + 1)..out[k].len() - 1].to_string()), &folded);
+    // (its modifier as written, before its brackets and in them; one for each element of an array, `each
+    // filler(Volume = 2)`, its `each` taken into its arguments, `filler(each Volume = 2, …)`: the run's
+    // binding an array, one value for each element, not given to each whole)
+    let (mut head, mut was) = at.map_or((inst.to_string(), String::new()), |k| {
+        let open = out[k].find('(').unwrap_or(out[k].len());
+        (out[k][..open].trim().to_string(), out[k][open + 1..out[k].len() - 1].to_string())
+    });
+    if let Some(bare) = head.strip_prefix("each ") {
+        was = top_level(&was).into_iter().map(|(a, b)| was[a..b].trim()).map(|x| if x.starts_with("each ") { x.to_string() } else { format!("each {x}") }).collect::<Vec<_>>().join(", ");
+        head = bare.trim_start().to_string();
+    }
+    let inner = with_nested(&was, &folded);
     match at {
-        Some(k) => out[k] = format!("{}({inner})", &out[k][..out[k].find('(').unwrap_or(out[k].len())]),
+        Some(k) => out[k] = format!("{head}({inner})"),
         None => out.push(format!("{inst}({inner})")),
     }
     out.join(", ")
