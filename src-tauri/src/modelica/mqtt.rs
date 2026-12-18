@@ -97,6 +97,10 @@ fn address(url: &str) -> Result<(String, u16, bool), String> {
 
 /// Whether `filter` (`a/+/c`, `a/#`) takes `topic`.
 fn matches(filter: &str, topic: &str) -> bool {
+    // (a `$` topic, `$SYS/broker/uptime`, not taken by a wildcard first level: MQTT 3.1.1 4.7.2)
+    if topic.starts_with('$') && filter.starts_with(['#', '+']) {
+        return false;
+    }
     let mut t = topic.split('/');
     for f in filter.split('/') {
         match (f, t.next()) {
@@ -111,6 +115,9 @@ fn matches(filter: &str, topic: &str) -> bool {
 
 /// Whether filter `a` takes every topic filter `b` takes: `fab/+/cmd` takes `fab/a/cmd`, `a/#` takes `a/+/c` and `a`.
 fn covers(a: &str, b: &str) -> bool {
+    if b.starts_with('$') && a.starts_with(['#', '+']) {
+        return false;
+    }
     let mut bs = b.split('/');
     for x in a.split('/') {
         match (x, bs.next()) {
@@ -292,10 +299,15 @@ impl MqttSide {
             taken.store(true, Ordering::SeqCst);
             ended.store(true, Ordering::SeqCst);
             // (its status topic `offline` where the new run's is another one: not left `online`)
-            if !was.is_empty() && was != status {
-                _ = c.try_publish(was, QoS::AtLeastOnce, true, "offline");
-            }
-            _ = c.try_disconnect();
+            // (sent as there is room in its queue, a slow broker's full one too, by a thread of its own: a clean
+            // disconnect, no last will `offline` after the new run's `online`)
+            let now = status.clone();
+            std::thread::spawn(move || {
+                if !was.is_empty() && was != now {
+                    _ = c.publish(was, QoS::AtLeastOnce, true, "offline");
+                }
+                _ = c.disconnect();
+            });
         }
         let (backlog, overflow): (Arc<std::sync::atomic::AtomicUsize>, Overflow) = Default::default();
         let (end, waiting, over) = (ended.clone(), backlog.clone(), overflow.clone());
@@ -341,7 +353,8 @@ fn listen(mut connection: Connection, client: Client, filters: Vec<(String, QoS)
     let mut over_at: Option<std::time::Instant> = None;
     for ev in connection.iter() {
         let over = ended.load(Ordering::SeqCst);
-        if over && over_at.get_or_insert_with(std::time::Instant::now).elapsed() > std::time::Duration::from_secs(3) {
+        // (10 s: a disconnect queued behind a slow broker's messages has time to go out, no last will after it)
+        if over && over_at.get_or_insert_with(std::time::Instant::now).elapsed() > std::time::Duration::from_secs(10) {
             break;
         }
         if !over {
@@ -413,8 +426,11 @@ impl Side for MqttSide {
             self.up = false;
             self.said.push(format!("MQTT: let go at {} s: a run started after it couples MQTT now (one run at a time, as OPC UA and PROFINET)", num(s.time())));
         }
+        let taken = self.client.is_none() && self.taken.load(Ordering::SeqCst);
         while let Ok(m) = self.rx.try_recv() {
             match m {
+                // (taken over meanwhile: its connection not this run's any more)
+                Msg::Up | Msg::Down(_) if taken => {}
                 Msg::Up => {
                     self.up = true;
                     // (each Publish's value sent again once connected: one lost as the connection went, a
@@ -573,6 +589,7 @@ mod tests {
         assert!(!matches("a/b", "a/b/c") && !matches("a/+", "a/b/c") && !matches("a/b/c", "a/b"));
         assert!(covers("fab/+/cmd", "fab/a/cmd") && covers("a/#", "a/+/c") && covers("a/#", "a") && covers("x", "x"));
         assert!(!covers("fab/a/cmd", "fab/+/cmd") && !covers("a/+", "a/#") && !covers("a/+/c", "a/b/+"));
+        assert!(!matches("#", "$SYS/broker/uptime") && !matches("+/broker/uptime", "$SYS/broker/uptime") && matches("$SYS/#", "$SYS/broker/uptime") && !covers("#", "$SYS/#"));
         assert_eq!(value(b" 2.5 ", ""), Some(2.5));
         assert_eq!(value(b"TRUE", ""), Some(1.0));
         assert_eq!(value(br#"{"a": {"b": false}}"#, "a.b"), Some(0.0));
