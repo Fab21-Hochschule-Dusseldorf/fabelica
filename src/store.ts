@@ -1207,13 +1207,21 @@ export const shownRun = (s: State) => (s.mo ? (s.mo.id === s.sim?.run?.id ? s.mo
 export const shownPrefix = (s: State) => (s.mo ? "" : s.watch?.prefix ?? "");
 export const shownGoing = (s: State) => (s.mo ? !s.mo.done && !s.mo.paused : s.watch?.run != null);
 
+/** A copy's origin (Open class of a class that shares its file, `Stations.A5` of Stations.mo): the file
+ *  it is saved into (none: a library built in), the project it was opened from. None: no copy. */
+const originOf = (path: string | null) => invoke<{ file: string | null; project: string | null } | null>("mo_origin", { path: path ?? "" }).catch(() => null);
+/** The folder a document's classes are looked up in: its own, a copy's the project it was opened from. */
+const classDir = async (path: string | null) => (await originOf(path))?.project ?? dirOf(path);
+
 /** Open instance (Real time): component `inst`'s class `sym` in a window of its own, with the values
  *  inside it of the run shown here (its window's next runs too); open already: that window shows them
- *  from now on. A class not drawn in the diagram's folder (a library's): its faceplate here. */
+ *  from now on. A class not drawn in the diagram's folder (a library's): its faceplate here. A class of
+ *  a file of the folder's that holds others too: its copy, as Open class opens it. */
 export async function openInstance(inst: string, sym: string) {
-  const s = get(), dir = dirOf(s.path);
+  const s = get(), dir = await classDir(s.path);
   const path = await invoke<string | null>("mo_class_file", { name: sym, dir, libraries: s.libraries, scope: moScope(s.items) }).catch(() => null);
-  if (!path || !dir || path === s.path || !isModelicaDoc(path) || !path.startsWith(dir) || !/[\\/]/.test(path[dir.length] ?? "")) return openFaceplate(inst);
+  const home = path && ((await originOf(path))?.file ?? path);
+  if (!path || !home || !dir || path === s.path || !isModelicaDoc(path) || !home.startsWith(dir) || !/[\\/]/.test(home[dir.length] ?? "")) return openFaceplate(inst);
   const own = !s.watch || !!s.mo, watch: NonNullable<State["watch"]> = { run: shownRun(s), prefix: `${shownPrefix(s)}${inst}.`, from: own ? getCurrentWebviewWindow().label : s.watch!.from };
   const there = await invoke<string | null>("doc_window", { path, focus: true, claim: false }).catch(() => null);
   if (there) return void emitTo(there, "mo:watch", watch).catch(() => {});
@@ -1235,7 +1243,7 @@ useS.subscribe((s, was) => void (s.mo && s.mo.id !== was.mo?.id && emit("mo:run-
 /** A class's model in a window of its own: a diagram of the folder to edit,
  *  a library's file as text. Open already: that window comes forward. */
 export async function openClass(name: string) {
-  const path = await invoke<string | null>("mo_class_file", { name, dir: dirOf(get().path), libraries: get().libraries, scope: moScope(get().items) });
+  const path = await invoke<string | null>("mo_class_file", { name, dir: await classDir(get().path), libraries: get().libraries, scope: moScope(get().items) });
   if (!path) return void message(`${name}: no file of it found (a class of the MSL or a library is opened by its package's file)`, { title: "fabelica" });
   // (an MCU block: its program or its .mcu.json, in the editor, VS Code)
   if (/\.(py|mcu\.json)$/i.test(path)) return void invoke("open_source", { path, line: 1 }).catch((e) => void message(String(e), { title: "fabelica" }));

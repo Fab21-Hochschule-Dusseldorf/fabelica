@@ -773,6 +773,34 @@ impl MoLib {
         }).or_else(|| self.defs[end..].iter().find_map(|d| hit(d, q)))
     }
 
+    /// Which way is up in class `q` where it says none (`shape3d(…, up = …)`, its own or a base's):
+    /// the way its parts' looks agree on, at any depth (a station of belts and bottles stands as they
+    /// do); none where they disagree or none says.
+    pub(super) fn parts_up(&self, q: &str) -> Option<[f64; 3]> {
+        fn said(lib: &MoLib, q: &str, depth: usize) -> Option<[f64; 3]> {
+            let c = lib.find(q).filter(|_| depth < 16)?;
+            match annotation(&c.annotation).get("__fabelica").and_then(|n| n.get("shape3d")).and_then(|s| s.get("up").cloned()) {
+                Some(V::Arr(a)) if a.len() == 3 => a.iter().map(|v| if let V::Num(x) = v { Some(*x) } else { None }).collect::<Option<Vec<f64>>>().map(|v| [v[0], v[1], v[2]]),
+                _ => c.extends.iter().find_map(|e| lib.resolve(parent(q), &e.base_name.to_string()).and_then(|b| said(lib, &b, depth + 1))),
+            }
+        }
+        fn walk(lib: &MoLib, q: &str, depth: usize, out: &mut Vec<[f64; 3]>) {
+            for (_, ty, _, prefix) in lib.members("", q).into_iter().filter(|_| depth < 6) {
+                if !prefix.is_empty() || ty.starts_with("Modelica.") || matches!(ty.as_str(), "Real" | "Integer" | "Boolean" | "String") {
+                    continue;
+                }
+                match said(lib, &ty, 0) {
+                    Some(u) => out.push(u),
+                    None => walk(lib, &ty, depth + 1, out),
+                }
+            }
+        }
+        let mut ups = vec![];
+        walk(self, q, 0, &mut ups);
+        let first = *ups.first()?;
+        ups.iter().all(|u| *u == first).then_some(first)
+    }
+
     /// The 3D look of class `q`, its own `shape3d` or a base's (see [Shape3d]; its units not yet).
     fn shape3d(&self, q: &str, depth: usize) -> Option<Shape3d> {
         let c = self.find(q).filter(|_| depth < 16)?;
@@ -1830,5 +1858,17 @@ impl MoLib {
             d.pins = vec![Pin { name: String::new(), domain: self.domain(&q, conn).into(), ..Default::default() }];
         }
         Some(d)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// A station of the library's z-up parts stands as they do; one of no look says none.
+    #[test]
+    fn a_class_stands_as_its_parts_do() {
+        let text = "package P\n  model Plant\n    Fabelica.Handling.Conveyor belt;\n  end Plant;\n  model Station\n    Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a;\n    Plant plant;\n    parameter Real k = 1;\n  end Station;\n  model Plain\n    Modelica.Blocks.Sources.Constant c;\n  end Plain;\nend P;\n";
+        let (lib, _) = super::MoLib::for_dir(None, &[]).with_diagram(text);
+        assert_eq!(lib.parts_up("P.Station"), Some([0.0, 0.0, 1.0]));
+        assert_eq!(lib.parts_up("P.Plain"), None);
     }
 }

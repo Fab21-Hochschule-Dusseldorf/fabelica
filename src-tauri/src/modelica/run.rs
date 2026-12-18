@@ -284,7 +284,8 @@ pub fn look_preview(class: &str, scope: &str, mods: &str, slot: u64, dir: Option
     let d = lib.symbol_in("", &q).ok_or_else(|| format!("{class}: no such class"))?;
     // (its frame_a a component, drawn or not: one of no Placement is no pin)
     let (frame, world) = (lib.members("", &q).iter().any(|m| m.0 == "frame_a"), lib.has_world(&q));
-    let up = d.shape3d.as_ref().and_then(|s| s.up);
+    // (none of its own: its parts', a station of z-up belts standing as they do, not on its side)
+    let up = d.shape3d.as_ref().and_then(|s| s.up).or_else(|| lib.parts_up(&q));
     let pl = |x: i32| format!(" annotation(Placement(transformation(origin = {{{x}, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})))");
     // (in the document's package: a class of a package of files, `within` it, found from its root)
     let within = scope.rsplit_once('.').map(|(p, _)| format!("within {p};\n")).unwrap_or_default();
