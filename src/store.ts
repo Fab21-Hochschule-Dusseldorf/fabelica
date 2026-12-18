@@ -247,7 +247,7 @@ const COUPLING: Coupling = { server: false, client: false, profinet: false, port
 export function migrated(c: Partial<Coupling>): Coupling {
   const { mode, ...now } = { ...COUPLING, ...c };
   if (!mode || c.server !== undefined || c.client !== undefined || c.profinet !== undefined) return now;
-  return { ...now, server: mode === "server", client: mode === "client", profinet: mode === "profinet", ...(mode === "server" && { serverUser: now.user, serverSecure: now.secure, user: undefined, secure: undefined }) };
+  return { ...now, server: mode === "server", client: mode === "client", profinet: mode === "profinet", ...(mode === "server" && { serverUser: now.user, serverPassword: now.password, serverSecure: now.secure, user: undefined, password: undefined, secure: undefined }) };
 }
 /** Where a run's couplings take signal `g`, each that does: the server's node, the client's (its own or
  *  the template's, where no PROFINET channel takes the signal), its channel. */

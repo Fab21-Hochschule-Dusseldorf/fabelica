@@ -882,7 +882,7 @@ function CouplingDialog() {
     : c.client && !/^opc\.tcp:\/\/\S+$/.test(c.url.trim()) ? "an address like opc.tcp://192.168.0.1:4840"
     : c.client && !c.template.includes("{name}") ? "{name} stands for the signal's name"
     : c.profinet && !pnAddress(c.pn?.trim() ?? "") ? "an address like http://127.0.0.1:8099"
-    : c.mqtt && !/^((mqtts?|tcp|ssl):\/\/)?[^\s/:]+(:\d{1,5})?\/?$/.test(c.broker?.trim() ?? "") ? "mqtt: an address like mqtt://127.0.0.1:1883" : undefined;
+    : c.mqtt && !/^((mqtts?|tcp|ssl):\/\/)?([^\s/:[\]]+|\[[\da-fA-F:.]+\])(:\d{1,5})?\/?$/.test(c.broker?.trim() ?? "") ? "mqtt: an address like mqtt://127.0.0.1:1883" : undefined;
   // (an input a channel and a node of its own both feed: the run couples neither client then; said here first)
   const both = c.client && c.profinet ? Object.keys(trimmed(channels)).filter((n) => trimmed(nodes)[n] && useS.getState().items.some((it) => it.t === "sym" && it.attrs.InstName === n && signalOf(it.sym)?.input)) : [];
   const section = (on: boolean, set: (on: boolean) => void, title: string, hint: string) => (

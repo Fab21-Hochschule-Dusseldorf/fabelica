@@ -260,8 +260,15 @@ pub type Phase = Arc<dyn Fn(&'static str) + Send + Sync>;
 /// [`start`], telling its phases.
 #[allow(clippy::too_many_arguments)]
 pub fn start_telling(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static, phase: Phase) -> Result<Started, String> {
+    start_coupled(items, dir, libs, pace, endless, from, tick, phase, None)
+}
+
+/// [`start_telling`], its MQTT blocks over `mqtt` (the Coupling's broker; none, MQTT off).
+#[allow(clippy::too_many_arguments)]
+pub fn start_coupled(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static, phase: Phase, mqtt: Option<super::mqtt::Broker>) -> Result<Started, String> {
     // (the app's run; in the tests each test's own, so that they run beside each other)
-    start_of(if cfg!(test) { this_thread() } else { APP }, items, dir, libs, pace, endless, from, tick, phase)
+    let owner = if cfg!(test) { this_thread() } else { APP };
+    start_as(owner, items, dir, libs, pace, endless, from, tick, phase, false, &Given { mqtt, ..Default::default() })
 }
 
 /// A class's look at its start, alone: a run of no time (its MultiBody frames where its start puts
@@ -363,13 +370,8 @@ fn said_3d(note: &str, log: &[String]) -> String {
     std::iter::once(note).chain(log.iter().filter(|l| l.starts_with("3D view")).map(|l| l.as_str())).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("; ")
 }
 
-/// [`start`], the run `owner`'s: it ends that owner's run before it and takes its results' place.
-#[allow(clippy::too_many_arguments)]
-fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static, phase: Phase) -> Result<Started, String> {
-    start_as(owner, items, dir, libs, pace, endless, from, tick, phase, false, &Given::default())
-}
-
-/// [`start_of`]; `preview`: a look's at its start, which takes no SPICE block (ngspice holds one
+/// [`start`], the run `owner`'s: it ends that owner's run before it and takes its results' place;
+/// `preview`: a look's at its start, which takes no SPICE block (ngspice holds one
 /// circuit: a preview would take it from a run's co-simulation, unasked).
 #[allow(clippy::too_many_arguments)]
 fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static, phase: Phase, preview: bool, given: &Given) -> Result<Started, String> {
@@ -759,8 +761,8 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             // (its MQTT blocks over the Coupling's broker, fabelica#40: connected in the background, the
             // run under way at once)
             if !mqtts.is_empty() {
-                match super::mqtt::broker() {
-                    Some(b) => match super::mqtt::MqttSide::start(&mqtts, &b) {
+                match &given.mqtt {
+                    Some(b) => match super::mqtt::MqttSide::start(&mqtts, b) {
                         Ok(side) => sides.push(Box::new(side)),
                         Err(e) => {
                             sides.iter_mut().for_each(|x| _ = x.finish());
@@ -1272,6 +1274,8 @@ pub struct Given {
     pub seed: Option<u64>,
     /// the time from the start its statistics leave out (`--warmup`)
     pub warmup: f64,
+    /// the broker of its MQTT blocks (fabelica#40; none: MQTT off, said)
+    pub mqtt: Option<super::mqtt::Broker>,
 }
 
 /// [`run_to_end_said`] with what a command line gives ([`Given`]).

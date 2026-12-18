@@ -28,7 +28,7 @@ mod cases;
 mod cosim;
 mod flow;
 mod mqtt;
-pub use mqtt::{set_broker, Broker};
+pub use mqtt::Broker;
 mod convex;
 mod shape;
 mod scad;

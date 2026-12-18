@@ -65,17 +65,6 @@ pub struct Broker {
     pub status: String,
 }
 
-/// The app's broker for its runs: set by its run's start, none with MQTT off.
-static BROKER: Mutex<Option<Broker>> = Mutex::new(None);
-
-pub fn set_broker(b: Option<Broker>) {
-    *BROKER.lock().unwrap_or_else(|e| e.into_inner()) = b;
-}
-
-pub(super) fn broker() -> Option<Broker> {
-    BROKER.lock().unwrap_or_else(|e| e.into_inner()).clone()
-}
-
 /// Host, port and TLS of a broker's address.
 fn address(url: &str) -> Result<(String, u16, bool), String> {
     let url = url.trim();
@@ -86,9 +75,17 @@ fn address(url: &str) -> Result<(String, u16, bool), String> {
         None => (false, url),
     };
     let rest = rest.trim_end_matches('/');
-    let (host, port) = match rest.rsplit_once(':') {
-        Some((h, p)) => (h, p.parse::<u16>().map_err(|_| format!("{url}: its port, a number"))?),
-        None => (rest, if tls { 8883 } else { 1883 }),
+    // (an IPv6 address in brackets, `[fd00::5]:1883`: its colons not the port's)
+    let (host, port) = match rest.strip_prefix('[').and_then(|r| r.split_once(']')) {
+        Some((h, p)) => (h, p.strip_prefix(':')),
+        None => match rest.rsplit_once(':') {
+            Some((h, p)) => (h, Some(p)),
+            None => (rest, None),
+        },
+    };
+    let port = match port {
+        Some(p) => p.parse::<u16>().map_err(|_| format!("{url}: its port, a number"))?,
+        None => if tls { 8883 } else { 1883 },
     };
     if host.is_empty() {
         return Err(format!("{url}: no host"));
@@ -224,12 +221,15 @@ impl MqttSide {
             o.set_transport(Transport::tls_with_config(TlsConfiguration::Rustls(Arc::new(cfg))));
         }
         let (client, connection) = Client::new(o, 256);
-        let filters: Vec<(String, QoS)> = parts.iter().filter(|p| matches!(p.kind, MqttKind::Subscribe | MqttKind::SubscribeBoolean)).fold(vec![], |mut f, p| {
-            if !f.iter().any(|x: &(String, QoS)| x.0 == p.topic) {
-                f.push((p.topic.clone(), qos(p.qos)));
+        // (each filter once, at the highest QoS of the blocks that take it)
+        let mut filters: Vec<(String, u8)> = vec![];
+        for p in parts.iter().filter(|p| matches!(p.kind, MqttKind::Subscribe | MqttKind::SubscribeBoolean)) {
+            match filters.iter_mut().find(|x| x.0 == p.topic) {
+                Some(x) => x.1 = x.1.max(p.qos),
+                None => filters.push((p.topic.clone(), p.qos)),
             }
-            f
-        });
+        }
+        let filters: Vec<(String, QoS)> = filters.into_iter().map(|(f, q)| (f, qos(q))).collect();
         let (tx, rx) = channel();
         let (c, st, ended) = (client.clone(), status.clone(), Arc::new(AtomicBool::new(false)));
         let end = ended.clone();
@@ -328,16 +328,21 @@ impl Side for MqttSide {
         // (what the Publish blocks have now, the step before's end: sent where it changed)
         if !self.pubs.is_empty() {
             let names: Vec<String> = self.pubs.iter().map(|p| format!("{}.U", p.inst)).collect();
-            let values = s.selected_values(&names).unwrap_or_default();
+            // (none at all: each by its name)
+            let values = s.selected_values(&names).unwrap_or_else(|_| vec![None; names.len()]);
             let client = self.client.as_ref();
             for (p, v) in self.pubs.iter_mut().zip(values) {
-                let Some(v) = v.or_else(|| s.get(&format!("{}.U", p.inst)).ok().flatten()) else { continue };
+                // (NaN, inf: no number of JSON's, not sent)
+                let Some(v) = v.or_else(|| s.get(&format!("{}.U", p.inst)).ok().flatten()).filter(|v| v.is_finite()) else { continue };
                 if p.last == Some(v) {
                     continue;
                 }
-                p.last = Some(v);
+                // (one not queued, the queue full: tried again the next step, not taken for sent)
                 match client.map(|c| c.try_publish(p.topic.clone(), p.qos, p.retain, payload(v, p.boolean, &p.field))) {
-                    Some(Ok(())) => self.sent += 1,
+                    Some(Ok(())) => {
+                        p.last = Some(v);
+                        self.sent += 1;
+                    }
                     _ => self.unsent += 1,
                 }
             }
@@ -352,11 +357,23 @@ impl Side for MqttSide {
     fn started(&self, _from_snapshot: bool) -> Vec<String> {
         let list = |v: Vec<&str>| if v.is_empty() { "none".to_string() } else { v.join(", ") };
         let mut subs: Vec<&str> = self.subs.iter().map(|x| x.filter.as_str()).collect();
+        subs.sort_unstable();
         subs.dedup();
         vec![format!("MQTT: broker {}, subscribed to {}; publishing {}", self.url, list(subs), list(self.pubs.iter().map(|p| p.topic.as_str()).collect()))]
     }
 
     fn finish(&mut self) -> Vec<String> {
+        self.end();
+        let mut said = self.said();
+        let lost = if self.unsent > 0 { format!(", {} not sent (its queue full: no connection)", self.unsent) } else { String::new() };
+        said.push(format!("MQTT: {} message{} received, {} sent{lost}", self.got, if self.got == 1 { "" } else { "s" }, self.sent));
+        said
+    }
+}
+
+impl MqttSide {
+    /// The connection let go: `offline` and a disconnect sent, its thread ending once they are out.
+    fn end(&mut self) {
         self.ended.store(true, Ordering::SeqCst);
         if let Some(c) = self.client.take() {
             if !self.status.is_empty() {
@@ -364,10 +381,14 @@ impl Side for MqttSide {
             }
             _ = c.try_disconnect();
         }
-        let mut said = self.said();
-        let lost = if self.unsent > 0 { format!(", {} not sent (its queue full: no connection)", self.unsent) } else { String::new() };
-        said.push(format!("MQTT: {} message{} received, {} sent{lost}", self.got, if self.got == 1 { "" } else { "s" }, self.sent));
-        said
+    }
+}
+
+/// (a run abandoned or panicked never finishes its sides: its connection let go all the same, not
+/// kept with its subscriptions and a retained `online` for as long as the app runs)
+impl Drop for MqttSide {
+    fn drop(&mut self) {
+        self.end();
     }
 }
 
@@ -397,6 +418,8 @@ mod tests {
         assert_eq!(payload(1.0, true, ""), "true");
         assert_eq!(address("mqtts://broker.lab").unwrap(), ("broker.lab".into(), 8883, true));
         assert_eq!(address("10.0.0.2:1884").unwrap(), ("10.0.0.2".into(), 1884, false));
+        assert_eq!(address("mqtt://[fd00::5]:1884").unwrap(), ("fd00::5".into(), 1884, false));
+        assert_eq!(address("mqtts://[::1]").unwrap(), ("::1".into(), 8883, true));
         assert!(address("http://x").is_err());
     }
 
@@ -413,7 +436,6 @@ mod tests {
         let mut broker = std::process::Command::new("mosquitto").args(["-p", &port.to_string()]).stderr(std::process::Stdio::null()).spawn().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(300));
         let url = format!("mqtt://127.0.0.1:{port}");
-        set_broker(Some(Broker { url: url.clone(), status: "fab/t/status".into(), ..Default::default() }));
         // (the other side: a client of its own, what comes on out and status kept)
         let (c, mut conn) = Client::new(MqttOptions::new("test-peer", "127.0.0.1", port), 16);
         c.subscribe("fab/t/#", QoS::AtLeastOnce).unwrap();
@@ -430,12 +452,13 @@ mod tests {
         let (end, ended) = channel();
         let log = Arc::new(Mutex::new(vec![]));
         let lg = log.clone();
-        let st = start_telling(&load(text), None, &[], 1.0, false, None, move |t| {
+        let broker_of_run = Broker { url: url.clone(), status: "fab/t/status".into(), ..Default::default() };
+        let st = start_coupled(&load(text), None, &[], 1.0, false, None, move |t| {
             lg.lock().unwrap().extend(t.log);
             if t.done {
                 void(end.send(t.error));
             }
-        }, Arc::new(|_| {})).unwrap_or_else(|e| panic!("{e}"));
+        }, Arc::new(|_| {}), Some(broker_of_run)).unwrap_or_else(|e| panic!("{e}"));
         std::thread::sleep(std::time::Duration::from_millis(1000));
         // (the same message twice: two)
         for _ in 0..2 {
@@ -443,7 +466,6 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(300));
         }
         let error = ended.recv().unwrap();
-        set_broker(None);
         // (longer than a reconnect's second: no `online` again after the run's `offline`)
         std::thread::sleep(std::time::Duration::from_millis(1500));
         _ = broker.kill();

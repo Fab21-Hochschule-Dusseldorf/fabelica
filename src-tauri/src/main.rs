@@ -560,9 +560,8 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
         let (w3, to3) = (w.clone(), to.clone());
         let phase: modelica::Phase = std::sync::Arc::new(move |p| _ = w3.emit_to(to3.clone(), "mo:phase", p));
         let told = phase.clone();
-        // (its MQTT blocks' broker, fabelica#40: the run's MqttSide takes it as it starts; none, MQTT off)
-        modelica::set_broker(mqtt);
-        let st = modelica::start_telling(&items, dir.as_deref().map(std::path::Path::new), &libs, pace, endless, from, move |t| {
+        // (its MQTT blocks over `mqtt`, the Coupling's broker, fabelica#40; none, MQTT off)
+        let st = modelica::start_coupled(&items, dir.as_deref().map(std::path::Path::new), &libs, pace, endless, from, move |t| {
             // (while its coupling is being made: not yet)
             let c = match COUPLED.try_lock() {
                 Ok(c) => Some(c.0),
@@ -590,7 +589,7 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
                 _ = w.emit_to(format!("plot-{label}").as_str(), "mo:tick", &t);
             }
             _ = w.emit_to(to.clone(), "mo:tick", t);
-        }, phase);
+        }, phase, mqtt);
         let mut st = match st {
             Ok(st) => st,
             Err(e) => {

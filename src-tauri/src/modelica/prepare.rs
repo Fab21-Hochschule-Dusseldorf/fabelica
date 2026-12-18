@@ -490,22 +490,15 @@ fn numbers(expr: &str, name: &dyn Fn(&str) -> Option<f64>) -> Option<Vec<f64>> {
         Some(v)
     }
     fn product(t: &[&str], at: &mut usize, name: &dyn Fn(&str) -> Option<f64>) -> Option<f64> {
-        let mut v = power(t, at, name)?;
+        let mut v = unary(t, at, name)?;
         while let Some(&op) = t.get(*at).filter(|o| matches!(**o, "*" | "/")) {
             *at += 1;
-            let r = power(t, at, name)?;
+            let r = unary(t, at, name)?;
             v = if op == "*" { v * r } else { v / r };
         }
         Some(v)
     }
-    fn power(t: &[&str], at: &mut usize, name: &dyn Fn(&str) -> Option<f64>) -> Option<f64> {
-        let b = unary(t, at, name)?;
-        if t.get(*at) == Some(&"^") {
-            *at += 1;
-            return Some(b.powf(unary(t, at, name)?));
-        }
-        Some(b)
-    }
+    // (a sign outside the power, as Modelica binds them: -2^2 is -4)
     fn unary(t: &[&str], at: &mut usize, name: &dyn Fn(&str) -> Option<f64>) -> Option<f64> {
         match t.get(*at) {
             Some(&"-") => {
@@ -516,8 +509,16 @@ fn numbers(expr: &str, name: &dyn Fn(&str) -> Option<f64>) -> Option<Vec<f64>> {
                 *at += 1;
                 unary(t, at, name)
             }
-            _ => atom(t, at, name),
+            _ => power(t, at, name),
         }
+    }
+    fn power(t: &[&str], at: &mut usize, name: &dyn Fn(&str) -> Option<f64>) -> Option<f64> {
+        let b = atom(t, at, name)?;
+        if t.get(*at) == Some(&"^") {
+            *at += 1;
+            return Some(b.powf(unary(t, at, name)?));
+        }
+        Some(b)
     }
     fn atom(t: &[&str], at: &mut usize, name: &dyn Fn(&str) -> Option<f64>) -> Option<f64> {
         let x = *t.get(*at)?;
@@ -1240,5 +1241,16 @@ pub(super) fn said(message: &str) -> String {
     match message.contains("package.mo") {
         true => message.replace(&format!("{}{}", fabelica_root().display(), std::path::MAIN_SEPARATOR), ""),
         false => message.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn numbers_bind_as_modelica_does() {
+        let h = |n: &str| (n == "H").then_some(2.0);
+        assert_eq!(super::numbers("-H^2", &h), Some(vec![-4.0]));
+        assert_eq!(super::numbers("{0, (1 + H)*2/3, 2^-1}", &h), Some(vec![0.0, 2.0, 0.5]));
+        assert_eq!(super::numbers("f(H)", &h), None);
     }
 }
