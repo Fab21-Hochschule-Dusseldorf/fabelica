@@ -109,6 +109,21 @@ fn matches(filter: &str, topic: &str) -> bool {
     t.next().is_none()
 }
 
+/// Whether filter `a` takes every topic filter `b` takes: `fab/+/cmd` takes `fab/a/cmd`, `a/#` takes `a/+/c` and `a`.
+fn covers(a: &str, b: &str) -> bool {
+    let mut bs = b.split('/');
+    for x in a.split('/') {
+        match (x, bs.next()) {
+            ("#", _) => return true,
+            (_, Some("#")) => return false,
+            ("+", Some(_)) => {}
+            (x, Some(y)) if x == y && y != "+" => {}
+            _ => return false,
+        }
+    }
+    bs.next().is_none()
+}
+
 /// A message's value: the payload itself (a number, true/false, on/off), or `field` of a JSON object
 /// (`a.b`: b inside a), a number, a Boolean or a string of a number.
 fn value(payload: &[u8], field: &str) -> Option<f64> {
@@ -235,7 +250,10 @@ impl MqttSide {
                 None => filters.push((p.topic.clone(), p.qos)),
             }
         }
-        let filters: Vec<(String, QoS)> = filters.into_iter().map(|(f, q)| (f, qos(q))).collect();
+        // (one a wider one covers, `fab/a/cmd` beside `fab/+/cmd`, not subscribed: the broker would send
+        // each message once for each, counted twice; the run hands it to every block whose filter takes it)
+        // ponytail: two that overlap without one covering the other (`a/+/c`, `a/b/+`) still may
+        let filters: Vec<(String, QoS)> = filters.iter().filter(|(f, _)| !filters.iter().any(|(g, _)| g != f && covers(g, f))).map(|(f, _)| (f.clone(), qos(filters.iter().filter(|(g, _)| covers(f, g)).map(|x| x.1).max().unwrap_or(0)))).collect();
         let (tx, rx) = channel();
         let (c, st, ended) = (client.clone(), status.clone(), Arc::new(AtomicBool::new(false)));
         let end = ended.clone();
@@ -444,6 +462,8 @@ mod tests {
     fn filters_values_and_payloads() {
         assert!(matches("a/b", "a/b") && matches("a/+/c", "a/x/c") && matches("a/#", "a/b/c") && matches("#", "x"));
         assert!(!matches("a/b", "a/b/c") && !matches("a/+", "a/b/c") && !matches("a/b/c", "a/b"));
+        assert!(covers("fab/+/cmd", "fab/a/cmd") && covers("a/#", "a/+/c") && covers("a/#", "a") && covers("x", "x"));
+        assert!(!covers("fab/a/cmd", "fab/+/cmd") && !covers("a/+", "a/#") && !covers("a/+/c", "a/b/+"));
         assert_eq!(value(b" 2.5 ", ""), Some(2.5));
         assert_eq!(value(b"TRUE", ""), Some(1.0));
         assert_eq!(value(br#"{"a": {"b": false}}"#, "a.b"), Some(0.0));

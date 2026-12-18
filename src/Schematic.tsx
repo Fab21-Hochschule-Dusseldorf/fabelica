@@ -660,7 +660,8 @@ export const Schematic = memo(function Schematic() {
   const moFile = isModelicaDoc(useS((s) => s.path)), moDoc = moFile && !icon; // (a diagram: not while its icon is drawn)
   // (what its model inherits, `extends Base`: drawn greyed under its own parts, not to edit; its own
   // connections to them routed to their connectors)
-  const inheritedAll = useS((s) => s.inherited), inh = moDoc ? inheritedAll : NO_ITEMS;
+  // (none in the operator picture: its own layout, hmi.rs's, without the diagram's greyed base)
+  const inheritedAll = useS((s) => s.inherited), pictured = useS((s) => s.picture), inh = moDoc && !pictured ? inheritedAll : NO_ITEMS;
   const realtime = useS((s) => s.moMode === "realtime") && moDoc; // (a click on a component: its faceplate)
   const design = useS((s) => s.moMode === "design") && moDoc; // (its parts' connectors named)
   // (the operator picture: its parts and lines as the backend finds them (hmi.rs), asked anew as the

@@ -780,7 +780,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     // (the poses asked for once a frame while the run goes, one question at a time; once more at its end.
     // The camera takes in all the bodies and parts have been anywhere, until it is moved by hand; the
     // first pose sets how thick a link is drawn and the floor's grid)
-    let thick = 0, asking = false, asks = 0, asked = false, byHand = false, last = "", askedAt: unknown = null, askedWhen: number | null | undefined, grid: THREE.GridHelper | null = null;
+    let thick = 0, asking = false, asks = 0, drawn = 0, asked = false, byHand = false, last = "", askedAt: unknown = null, askedWhen: number | null | undefined, grid: THREE.GridHelper | null = null;
     const seen = new THREE.Box3();
     // (away from its target from the start: moved by hand before the first pose, it has a distance to zoom)
     camera.position.set(...(VIEWS.iso(zUp) as [number, number, number])).normalize();
@@ -950,7 +950,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     // (`at`: a time of its own, an export's, not the cursor's, which a playback moves meanwhile)
     const ask = (at?: number) => {
       // (one not answered, a request the webview lost under a long run's load (WebView2): given up after
-      // 3 s and asked anew, the view not standing still for good; a late answer to it not drawn)
+      // 3 s and asked anew, the view not standing still for good; a late answer drawn all the same where
+      // none after it has been, a slow model's that takes longer than that each time)
       const mine = ++asks, lost = setTimeout(() => void (mine === asks && (asking = false)), 3000);
       asking = true;
       // (what is drawn as it is asked: sticks added meanwhile are asked for next time)
@@ -959,8 +960,9 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       askedWhen = when;
       return Promise.all([pick(these.flatMap((s) => s.names), when), invoke<Wp[]>("mo_workpieces", { run: id, at: when ?? null }).catch(() => [] as Wp[])]).then(([v, wps]) => {
         clearTimeout(lost);
-        if (mine !== asks) return;
-        asking = false;
+        if (mine === asks) asking = false;
+        if (mine < drawn) return;
+        drawn = mine;
         if (!on) return;
         if (!preview && id != null && wps.some((w) => w[5] > 0)) loadLooks(id);
         workpieces(preview ? [] : wps);
@@ -1042,8 +1044,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         frame();
       }).catch((e) => {
         clearTimeout(lost);
-        if (mine !== asks) return;
-        asking = false;
+        if (mine === asks) asking = false;
+        if (mine < drawn) return;
         // (an export's failed: stopped, not a frame of the poses before written)
         if (at !== undefined) throw e;
       });

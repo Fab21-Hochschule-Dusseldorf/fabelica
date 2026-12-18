@@ -1025,7 +1025,9 @@ impl MoLib {
         let (doc, _) = self.with_diagram(src);
         let mut found = vec![];
         doc.flow_in(scope, "", 0, &[], &|ty| SHAPES.contains(&ty), &mut found);
-        found.into_iter().filter(|f| f.path.contains('.')).map(|f| {
+        // (the model's own components the diagram draws; one it inherits, `panel` of a base, not)
+        let own: Vec<String> = doc.find(scope).map_or(vec![], |c| c.components.keys().cloned().collect());
+        found.into_iter().filter(|f| f.path.contains('.') || !own.contains(&f.path.split('[').next().unwrap_or(&f.path).to_string())).map(|f| {
             let mods: Vec<String> = f.mods.iter().filter(|(k, _)| matches!(k.as_str(), "shapeType" | "extra" | "innerDiameter" | "numberOfWindings" | "File")).map(|(k, v)| format!("{k} = {v}")).collect();
             (f.path, f.ty, mods.join(", "))
         }).collect()
