@@ -305,6 +305,8 @@ pub fn check_json(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::
         "equations": counts.as_ref().map(|c| c.1),
         "unknowns": counts.as_ref().map(|c| c.2),
         "states": counts.as_ref().map(|c| c.3),
+        // (each sequence's reachability graph, as the Check builds it: fabelica#29, V7)
+        "reachability": super::sequence::graphs(text, dir, libs),
         "errors": errors,
         "warnings": problems.len() - errors,
         "problems": list,

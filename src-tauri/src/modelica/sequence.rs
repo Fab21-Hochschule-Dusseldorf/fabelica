@@ -91,6 +91,21 @@ pub(super) fn superstate_inside(text: &str, lib: &MoLib) -> bool {
 }
 
 pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Vec<Problem> {
+    analyze(text, dir, libs, None)
+}
+
+/// The reachability graph of each of the diagram's sequences the Check builds (fabelica#29, MuS V7: a
+/// Petri net explained by it): its steps; its markings, the first its initial one, each the steps active
+/// in it; its edges, each a transition firing from one marking to another; the markings it comes to a
+/// stop in (deadlocks: a step active that is no end step, no transition able to fire); whether it is
+/// whole (not cut off at its most markings).
+pub(super) fn graphs(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Vec<serde_json::Value> {
+    let mut g = vec![];
+    analyze(text, dir, libs, Some(&mut g));
+    g
+}
+
+fn analyze(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], mut graphs: Option<&mut Vec<serde_json::Value>>) -> Vec<Problem> {
     let items = load(text);
     let lib = MoLib::for_dir(dir, libs);
     let scope = scope_of(text);
@@ -377,7 +392,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         let start: Vec<bool> = steps.iter().map(|&i| blocks[i].initial || entry.contains(&i)).collect();
         let (mut index, mut marks, mut todo, mut edges) = (HashMap::from([(start.clone(), 0)]), vec![start], vec![0], vec![]);
         let (mut active, mut fired, mut together) = (vec![false; steps.len()], BTreeSet::new(), BTreeSet::new());
-        let (mut twice, mut stuck) = (std::collections::BTreeMap::new(), None);
+        let (mut twice, mut stuck, mut dead) = (std::collections::BTreeMap::new(), None, vec![]);
         while let Some(mi) = todo.pop() {
             let m = marks[mi].clone();
             m.iter().enumerate().filter(|(_, on)| **on).for_each(|(k, _)| active[k] = true);
@@ -410,11 +425,22 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
                     }
                     None => continue,
                 };
-                edges.push((mi, ni));
+                edges.push((mi, ni, t));
             }
-            if !any && stuck.is_none() && m.iter().enumerate().any(|(k, on)| *on && !end(steps[k])) {
-                stuck = Some(m);
+            if !any && m.iter().enumerate().any(|(k, on)| *on && !end(steps[k])) {
+                dead.push(mi);
+                stuck.get_or_insert(m);
             }
+        }
+        if let Some(g) = graphs.as_deref_mut() {
+            let names = |m: &[bool]| m.iter().enumerate().filter(|(_, on)| **on).map(|(k, _)| blocks[steps[k]].inst.clone()).collect::<Vec<_>>();
+            g.push(serde_json::json!({
+                "steps": steps.iter().map(|&s| blocks[s].inst.clone()).collect::<Vec<_>>(),
+                "markings": marks.iter().map(|m| names(m)).collect::<Vec<_>>(),
+                "edges": edges.iter().map(|&(a, b, t)| serde_json::json!({ "from": a, "to": b, "transition": blocks[t].inst })).collect::<Vec<_>>(),
+                "deadlocks": dead.clone(),
+                "complete": marks.len() < MARKINGS,
+            }));
         }
         if marks.len() >= MARKINGS {
             continue;
@@ -449,7 +475,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         // (back to its start: from each marking, the initial one or an end step's reached)
         let mut back: Vec<bool> = marks.iter().enumerate().map(|(i, m)| i == 0 || m.iter().enumerate().any(|(k, on)| *on && end(steps[k]))).collect();
         let mut before: Vec<Vec<usize>> = vec![vec![]; marks.len()];
-        edges.iter().for_each(|&(a, b)| before[b].push(a));
+        edges.iter().for_each(|&(a, b, _)| before[b].push(a));
         let mut todo: Vec<usize> = (0..marks.len()).filter(|&i| back[i]).collect();
         while let Some(i) = todo.pop() {
             for &a in &before[i] {
@@ -474,4 +500,45 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn net(decls: &[&str], conns: &[&str]) -> String {
+        let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+        let d: String = decls.iter().map(|d| format!("  Fabelica.Automation.Sequence.{d} {pl};\n")).collect();
+        let c: String = conns.iter().map(|c| format!("  connect({c});\n")).collect();
+        format!("model Net\n{d}equation\n{c}end Net;\n")
+    }
+
+    /// The reachability graph the Check builds, for `--mo-check` (fabelica#29, V7): a loop of two steps,
+    /// two markings and back; two chains taking two resources (steps they share, as places of a Petri
+    /// net) in opposite order, the classic deadlock: A holding R1 and B holding R2, each waiting for
+    /// the other's.
+    #[test]
+    fn a_sequence_s_reachability_graph() {
+        let lp = net(&["InitialStep a1", "Transition ta", "Step a2", "Transition tb"], &["a1.outPort[1], ta.inPort[1]", "ta.outPort[1], a2.inPort[1]", "a2.outPort[1], tb.inPort[1]", "tb.outPort[1], a1.inPort[1]"]);
+        let g = graphs(&lp, None, &[]);
+        assert_eq!(g.len(), 1, "{g:?}");
+        assert_eq!(g[0]["markings"], serde_json::json!([["a1"], ["a2"]]), "{g:?}");
+        assert_eq!(g[0]["edges"], serde_json::json!([{ "from": 0, "to": 1, "transition": "ta" }, { "from": 1, "to": 0, "transition": "tb" }]), "{g:?}");
+        assert_eq!((g[0]["deadlocks"].clone(), g[0]["complete"].clone()), (serde_json::json!([]), serde_json::json!(true)), "{g:?}");
+        let two = net(
+            &["InitialStep A0", "InitialStep B0", "InitialStep R1(nIn = 2, nOut = 2)", "InitialStep R2(nIn = 2, nOut = 2)", "Transition tA1(nIn = 2)", "Step A1", "Transition tA2(nIn = 2)", "Step A2", "Transition tA3(nOut = 3)", "Transition tB1(nIn = 2)", "Step B1", "Transition tB2(nIn = 2)", "Step B2", "Transition tB3(nOut = 3)"],
+            &[
+                "A0.outPort[1], tA1.inPort[1]", "R1.outPort[1], tA1.inPort[2]", "tA1.outPort[1], A1.inPort[1]", "A1.outPort[1], tA2.inPort[1]", "R2.outPort[1], tA2.inPort[2]", "tA2.outPort[1], A2.inPort[1]", "A2.outPort[1], tA3.inPort[1]", "tA3.outPort[1], A0.inPort[1]", "tA3.outPort[2], R1.inPort[1]", "tA3.outPort[3], R2.inPort[1]",
+                "B0.outPort[1], tB1.inPort[1]", "R2.outPort[2], tB1.inPort[2]", "tB1.outPort[1], B1.inPort[1]", "B1.outPort[1], tB2.inPort[1]", "R1.outPort[2], tB2.inPort[2]", "tB2.outPort[1], B2.inPort[1]", "B2.outPort[1], tB3.inPort[1]", "tB3.outPort[1], B0.inPort[1]", "tB3.outPort[2], R2.inPort[2]", "tB3.outPort[3], R1.inPort[2]",
+            ],
+        );
+        let g = graphs(&two, None, &[]);
+        assert_eq!(g.len(), 1, "one net: the chains share their resources {g:?}");
+        let markings = g[0]["markings"].as_array().unwrap();
+        let stuck: Vec<&serde_json::Value> = g[0]["deadlocks"].as_array().unwrap().iter().map(|i| &markings[i.as_u64().unwrap() as usize]).collect();
+        assert_eq!(stuck, [&serde_json::json!(["A1", "B1"])], "{g:?}");
+        // (A2 and B2, each needing both resources, never active together: mutual exclusion)
+        assert!(!markings.iter().any(|m| m.as_array().unwrap().contains(&"A2".into()) && m.as_array().unwrap().contains(&"B2".into())), "{g:?}");
+        assert!(problems(&two, None, &[]).iter().any(|p| p.message.contains("can come to a stop with A1, B1 active")), "{:?}", problems(&two, None, &[]).iter().map(|p| &p.message).collect::<Vec<_>>());
+    }
 }
