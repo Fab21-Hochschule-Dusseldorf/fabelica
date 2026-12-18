@@ -38,6 +38,8 @@ The **Log** says `MQTT: broker …, subscribed to …; publishing …`, then `MQ
 
 A subscription the broker refuses (its access rules) is said in the Log, once. A Publish's NaN or infinity is not sent; one the broker cannot take yet (no connection, its queue full) is sent once the connection is back.
 
+One run at a time is coupled, as with OPC UA and PROFINET: a run started in another window with MQTT on takes it over, and the first one's Log says so.
+
 With MQTT off, a model with MQTT blocks still runs: nothing is sent, and the Log says so.
 
 ## When messages are taken

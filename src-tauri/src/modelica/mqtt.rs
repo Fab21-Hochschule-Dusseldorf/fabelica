@@ -197,8 +197,15 @@ const WAITING: usize = 10_000;
 /// retained; all of them taken after those in the channel, which are older.
 type Overflow = Arc<Mutex<Vec<(String, Vec<u8>, u64, bool)>>>;
 
+/// The run whose MQTT is under way: its client and whether another run took it over. One run at a time
+/// is coupled, as with OPC UA and PROFINET: the next one's start lets this one go, a clean disconnect (no
+/// last will, no `offline` over the new run's `online`).
+static LIVE: Mutex<Option<(Client, Arc<AtomicBool>, Arc<AtomicBool>)>> = Mutex::new(None);
+
 pub(super) struct MqttSide {
     client: Option<Client>,
+    /// another run's start took MQTT over: nothing sent or taken here any more
+    taken: Arc<AtomicBool>,
     /// the messages sent to the run's step and not taken yet
     backlog: Arc<std::sync::atomic::AtomicUsize>,
     overflow: Overflow,
@@ -278,11 +285,20 @@ impl MqttSide {
         let filters: Vec<(String, QoS)> = wide.into_iter().map(|(f, _)| (f.clone(), qos(filters.iter().filter(|(g, _)| covers(f, g)).map(|x| x.1).max().unwrap_or(0)))).collect();
         let (tx, rx) = channel();
         let (c, st, ended) = (client.clone(), status.clone(), Arc::new(AtomicBool::new(false)));
+        let taken = Arc::new(AtomicBool::new(false));
+        // (the run's before let go: taken over, its thread ending once its disconnect is out)
+        let before = LIVE.lock().unwrap_or_else(|e| e.into_inner()).replace((client.clone(), ended.clone(), taken.clone()));
+        if let Some((c, ended, taken)) = before {
+            taken.store(true, Ordering::SeqCst);
+            ended.store(true, Ordering::SeqCst);
+            _ = c.try_disconnect();
+        }
         let (backlog, overflow): (Arc<std::sync::atomic::AtomicUsize>, Overflow) = Default::default();
         let (end, waiting, over) = (ended.clone(), backlog.clone(), overflow.clone());
         std::thread::spawn(move || listen(connection, c, filters, covered, st, end, tx, waiting, over));
         Ok(MqttSide {
             client: Some(client),
+            taken,
             backlog,
             overflow,
             ended,
@@ -383,6 +399,12 @@ fn listen(mut connection: Connection, client: Client, filters: Vec<(String, QoS)
 
 impl Side for MqttSide {
     fn step(&mut self, s: &mut rumoca_sim::SimulationSession, _to: f64, _live: &Live) -> Result<(), String> {
+        // (another run started with MQTT: it couples it now; this one sends nothing more, said once)
+        if self.taken.load(Ordering::SeqCst) && self.client.is_some() {
+            self.client = None;
+            self.up = false;
+            self.said.push(format!("MQTT: let go at {} s: a run started after it couples MQTT now (one run at a time, as OPC UA and PROFINET)", num(s.time())));
+        }
         while let Ok(m) = self.rx.try_recv() {
             match m {
                 Msg::Up => {
@@ -499,6 +521,16 @@ impl MqttSide {
     /// The connection let go: `offline` and a disconnect sent, its thread ending once they are out.
     fn end(&mut self) {
         self.ended.store(true, Ordering::SeqCst);
+        // (the one under way no more: let go)
+        let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+        if live.as_ref().is_some_and(|l| Arc::ptr_eq(&l.1, &self.ended)) {
+            *live = None;
+        }
+        drop(live);
+        // (taken over: its disconnect sent by the run after it, no `offline` over that one's `online`)
+        if self.taken.load(Ordering::SeqCst) {
+            self.client = None;
+        }
         if let Some(c) = self.client.take() {
             if !self.status.is_empty() {
                 _ = c.try_publish(self.status.clone(), QoS::AtLeastOnce, true, "offline");
