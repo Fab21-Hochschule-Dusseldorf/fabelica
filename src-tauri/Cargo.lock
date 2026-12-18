@@ -1929,6 +1929,8 @@ dependencies = [
  "rumoca-ir-ast",
  "rumoca-phase-galec",
  "rumoca-phase-parse",
+ "rumoca-phase-solve",
+ "rumoca-phase-structural",
  "rumoca-sim",
  "rumoca-solver-velimplicit",
  "rumoca-tool-fmt",

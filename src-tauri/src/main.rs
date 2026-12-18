@@ -3111,7 +3111,8 @@ fn shape_cli(started_in: &std::path::Path) -> i32 {
 /// stopped before its end (its values so far in the JSON, with `error`). `--mo-text FILE [--lib DIR]..
 /// [--unforced]`: the Modelica text a run compiles for it and the model's name in it, for another tool.
 /// `--mo-check FILE [--lib DIR]..`: its check as JSON, as the window's (counts, problems with
-/// their lines). `--mo-test TESTS.json [--lib DIR]..`: a test file's cases, each a model run with inputs and
+/// their lines). `--mo-structure FILE [--lib DIR]..`: its structure as rumoca translates it, as JSON
+/// (state candidates, the states integrated and those demoted, BLT blocks, algebraic loops; fabelica#29). `--mo-test TESTS.json [--lib DIR]..`: a test file's cases, each a model run with inputs and
 /// parameters checked against the values it should have (fabelica#29), passed or not, with points.
 /// `--mo-learn FILE [--lib DIR].. [--write]`: trains its learned controller by the task its project's
 /// fabelica.json keeps for it (learn → its file name), each generation said on stderr; --write puts
@@ -3244,6 +3245,9 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
     let dir = file.parent();
     let got: Result<serde_json::Value, String> = (|| {
         // (its check, as the window's: counts and problems; errors make the exit code 1)
+        if mode == "--mo-structure" {
+            return modelica::structure_json(&text, dir, &libs);
+        }
         if mode == "--mo-check" {
             let mut v = modelica::check_json(&text, dir, &libs);
             if let Some(n) = v["errors"].as_u64().filter(|n| *n > 0) {
@@ -3674,7 +3678,7 @@ fn main() {
             if matches!(GetStdHandle(-11i32 as u32), 0 | -1) { AttachConsole(u32::MAX); } // STD_OUTPUT_HANDLE, ATTACH_PARENT_PROCESS
         }
         use std::io::Write as _;
-        const USAGE: &str = "\nusage: fabelica [file] [--run]  open a schematic or diagram (and run it)\n       fabelica --mcp           MCP server on standard input and output\n       fabelica --mo-run MODEL.mo [--lib DIR]... [--set NAME=EXPR]... [--param NAME=VALUE]... [--seed N] [--warmup T] [--replications R] [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       fabelica --mo-test TESTS.json [--lib DIR]...   a test file's cases, each passed or not, with points\n       fabelica --mo-check MODEL.mo [--lib DIR]...    its check as the window's: counts and problems\n       fabelica --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       fabelica --mo-export MODEL.mo --to c|st|plcopen|mpy [--cycle S] [--into DIR] [--cc ARM-GCC] [--lib DIR]...\n       fabelica --mo-export MODEL.mo --to mtp [--endpoint URL] [--namespace URI] [--ids '{instance}.{attribute}'] [--into DIR]\n       fabelica --mo-export MODEL.mo --to batchml [--into DIR]   its recipe (ServiceSteps) as BatchML\n       fabelica --mo-serve MODEL.mo [--port 4840] [--pace 1] [--lib DIR]...\n       fabelica --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       fabelica --mo-learn MODEL.mo [--lib DIR]... [--write]\n       fabelica --shape-export FILE.scad --to OUT.step|OUT.stl [-D NAME=VALUE]...\n       fabelica --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       fabelica --apc PLANT.apc\n       fabelica -V | --version\n       fabelica -h | --help\n(the manual: Reference > Command line and MCP)";
+        const USAGE: &str = "\nusage: fabelica [file] [--run]  open a schematic or diagram (and run it)\n       fabelica --mcp           MCP server on standard input and output\n       fabelica --mo-run MODEL.mo [--lib DIR]... [--set NAME=EXPR]... [--param NAME=VALUE]... [--seed N] [--warmup T] [--replications R] [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       fabelica --mo-test TESTS.json [--lib DIR]...   a test file's cases, each passed or not, with points\n       fabelica --mo-check MODEL.mo [--lib DIR]...    its check as the window's: counts and problems\n       fabelica --mo-structure MODEL.mo [--lib DIR]...   its structure as translated: states, BLT blocks, algebraic loops\n       fabelica --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       fabelica --mo-export MODEL.mo --to c|st|plcopen|mpy [--cycle S] [--into DIR] [--cc ARM-GCC] [--lib DIR]...\n       fabelica --mo-export MODEL.mo --to mtp [--endpoint URL] [--namespace URI] [--ids '{instance}.{attribute}'] [--into DIR]\n       fabelica --mo-export MODEL.mo --to batchml [--into DIR]   its recipe (ServiceSteps) as BatchML\n       fabelica --mo-serve MODEL.mo [--port 4840] [--pace 1] [--lib DIR]...\n       fabelica --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       fabelica --mo-learn MODEL.mo [--lib DIR]... [--write]\n       fabelica --shape-export FILE.scad --to OUT.step|OUT.stl [-D NAME=VALUE]...\n       fabelica --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       fabelica --apc PLANT.apc\n       fabelica -V | --version\n       fabelica -h | --help\n(the manual: Reference > Command line and MCP)";
         // (a reader gone already: nothing to say, no panic)
         let _ = writeln!(std::io::stdout(), "fabelica {}{}", env!("CARGO_PKG_VERSION"), if matches!(a.as_str(), "--help" | "-h") { USAGE } else { "" });
         return;
@@ -3747,7 +3751,7 @@ fn main() {
         }
         return;
     }
-    if let Some(mode) = std::env::args().find(|a| a == "--mo-run" || a == "--mo-lin" || a == "--mo-export" || a == "--mo-text" || a == "--mo-learn" || a == "--mo-serve" || a == "--mo-test" || a == "--mo-check") {
+    if let Some(mode) = std::env::args().find(|a| a == "--mo-run" || a == "--mo-lin" || a == "--mo-export" || a == "--mo-text" || a == "--mo-learn" || a == "--mo-serve" || a == "--mo-test" || a == "--mo-check" || a == "--mo-structure") {
         std::process::exit(mo_cli(&mode, &started_in));
     }
     if std::env::args().any(|a| a == "--shape-export") {
