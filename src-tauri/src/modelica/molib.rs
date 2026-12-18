@@ -173,6 +173,10 @@ pub(super) struct FlowFound {
     pub(super) owner: String,
     /// its declaration's modifiers, each its value as written (`Workpiece` → `"B1.Cap"`)
     pub(super) mods: Vec<(String, String)>,
+    /// for each of `mods`, the subscripts of the arrays on its way from where it is written down to the
+    /// part (`st[2]` holding `rx[2](Topic = {…})`: rx's 2 alone; `st[2](rx(Topic = {…}))`: st's): an
+    /// array's value of one for each element taken by them
+    pub(super) subs: Vec<Vec<usize>>,
 }
 
 /// What a run of a model with parts of a 3D look asks of its compile ([MoLib::shape_asks]): a
@@ -952,16 +956,17 @@ impl MoLib {
     /// may not be there), not an outer one (it is elsewhere), not a protected one inside a part (bound from
     /// outside, as Modelica does not let it be; `binds`: the parts found are bound so), not an array of a
     /// size worked out otherwise.
-    pub(super) fn flow_in(&self, q: &str, at: &str, depth: usize, outer: &[(String, String)], is_part: &dyn Fn(&str) -> bool, binds: bool, out: &mut Vec<FlowFound>) {
+    pub(super) fn flow_in(&self, q: &str, at: &str, depth: usize, outer: &[(String, String)], outer_subs: &[Vec<usize>], is_part: &dyn Fn(&str) -> bool, binds: bool, out: &mut Vec<FlowFound>) {
         let Some(c) = self.find(q).filter(|_| depth < 8) else { return };
         for e in &c.extends {
             if let Some(b) = self.resolve(parent(q), &e.base_name.to_string()).filter(|b| !b.starts_with("Modelica.")) {
                 // (what the extends clause modifies of the base's, those from outside over it)
-                let mut mods = outer.to_vec();
+                let (mut mods, mut ms) = (outer.to_vec(), outer_subs.to_vec());
                 let from = mods.len();
                 e.modifications.iter().for_each(|m| flat_arg("", &m.expr.to_string(), &mut mods));
+                ms.resize(mods.len(), vec![]);
                 self.absolute_workpieces(q, &mut mods[from..]);
-                self.flow_in(&b, at, depth + 1, &mods, is_part, binds, out);
+                self.flow_in(&b, at, depth + 1, &mods, &ms, is_part, binds, out);
             }
         }
         for (name, comp) in &c.components {
@@ -979,9 +984,10 @@ impl MoLib {
                 continue;
             }
             // (its modifiers: those from outside over its declaration's, each by its path from it)
-            let mut mods: Vec<(String, String)> = outer.iter().filter_map(|(k, v)| Some((k.strip_prefix(name.as_str())?.strip_prefix('.')?.to_string(), v.clone()))).collect();
+            let (mut mods, mut ms): (Vec<(String, String)>, Vec<Vec<usize>>) = outer.iter().zip(outer_subs.iter().chain(std::iter::repeat(&vec![]))).filter_map(|((k, v), s)| Some(((k.strip_prefix(name.as_str())?.strip_prefix('.')?.to_string(), v.clone()), s.clone()))).unzip();
             let from = mods.len();
             comp.modifications.iter().for_each(|(k, e)| flat_mod(&k.to_string(), &e.to_string(), &mut mods));
+            ms.resize(mods.len(), vec![]);
             self.absolute_workpieces(q, &mut mods[from..]);
             // (an array's elements, each by its subscripts: `[2]`, `[1,2]`; its size a number or a parameter
             // of `q` as set from outside or by its default; one worked out otherwise, none)
@@ -997,10 +1003,13 @@ impl MoLib {
             }
             for sub in subs {
                 let path = if sub.is_empty() { format!("{at}{name}") } else { format!("{at}{name}[{sub}]") };
+                // (this element's subscripts after those of the levels before, each modifier's)
+                let here: Vec<usize> = sub.split(',').filter_map(|k| k.parse().ok()).collect();
+                let ms_k: Vec<Vec<usize>> = ms.iter().map(|s| [s.as_slice(), &here].concat()).collect();
                 if part {
-                    out.push(FlowFound { path, ty: ty.clone(), owner: q.to_string(), mods: mods.clone() });
+                    out.push(FlowFound { path, ty: ty.clone(), owner: q.to_string(), mods: mods.clone(), subs: ms_k });
                 } else {
-                    self.flow_in(&ty, &format!("{path}."), depth + 1, &mods, is_part, binds, out);
+                    self.flow_in(&ty, &format!("{path}."), depth + 1, &mods, &ms_k, is_part, binds, out);
                 }
             }
         }
@@ -1026,7 +1035,7 @@ impl MoLib {
         let (doc, _) = self.with_diagram(src);
         let mut found = vec![];
         // (a protected one too: its look read, nothing bound)
-        doc.flow_in(scope, "", 0, &[], &|ty| SHAPES.contains(&ty), false, &mut found);
+        doc.flow_in(scope, "", 0, &[], &[], &|ty| SHAPES.contains(&ty), false, &mut found);
         // (the model's own components the diagram draws; one it inherits, `panel` of a base, not)
         let own: Vec<String> = doc.find(scope).map_or(vec![], |c| c.components.keys().cloned().collect());
         found.into_iter().filter(|f| f.path.contains('.') || !own.contains(&f.path.split('[').next().unwrap_or(&f.path).to_string())).map(|f| {
@@ -1894,5 +1903,18 @@ mod tests {
         let (lib, _) = super::MoLib::for_dir(None, &[]).with_diagram(text);
         assert_eq!(lib.parts_up("P.Station"), Some([0.0, 0.0, 1.0]));
         assert_eq!(lib.parts_up("P.Plain"), None);
+    }
+
+    /// An array's value of one for each element taken at the level it is written: a station's own
+    /// `rx[2](Topic = {…})` by rx's subscript, the factory's `st[2](rx(…))` by st's.
+    #[test]
+    fn each_modifier_knows_its_subscripts() {
+        let text = "package P\n  model Station\n    Fabelica.Automation.MQTT.Subscribe rx[2](Topic = {\"a/1\", \"a/2\"});\n    Fabelica.Automation.MQTT.Subscribe one;\n  end Station;\n  model Factory\n    Station st[2](one(Topic = {\"s/1\", \"s/2\"}));\n  end Factory;\nend P;\n";
+        let (lib, _) = super::MoLib::for_dir(None, &[]).with_diagram(text);
+        let mut found = vec![];
+        lib.flow_in("P.Factory", "", 0, &[], &[], &|ty| ty == "Fabelica.Automation.MQTT.Subscribe", true, &mut found);
+        let subs = |path: &str| found.iter().find(|f| f.path == path).map(|f| f.subs[f.mods.iter().position(|m| m.0 == "Topic").unwrap()].clone());
+        assert_eq!(subs("st[1].rx[2]"), Some(vec![2]));
+        assert_eq!(subs("st[2].one"), Some(vec![2]));
     }
 }

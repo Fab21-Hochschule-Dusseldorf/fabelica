@@ -189,8 +189,18 @@ struct Pub {
     last: Option<f64>,
 }
 
+/// The messages waiting for the run's next step at most (a run paused, a broker sending faster than it
+/// steps): beyond them only each topic's latest and how many came, in [`MqttSide::overflow`].
+const WAITING: usize = 10_000;
+
+/// Messages beyond [`WAITING`]: each topic's latest payload and how many came.
+type Overflow = Arc<Mutex<Vec<(String, Vec<u8>, u64)>>>;
+
 pub(super) struct MqttSide {
     client: Option<Client>,
+    /// the messages sent to the run's step and not taken yet
+    backlog: Arc<std::sync::atomic::AtomicUsize>,
+    overflow: Overflow,
     /// the run's end: its thread lets the connection go once its last messages are out, not connected again
     ended: Arc<AtomicBool>,
     rx: Receiver<Msg>,
@@ -265,10 +275,13 @@ impl MqttSide {
         let filters: Vec<(String, QoS)> = filters.iter().filter(|(f, _)| !filters.iter().any(|(g, _)| g != f && covers(g, f))).map(|(f, _)| (f.clone(), qos(filters.iter().filter(|(g, _)| covers(f, g)).map(|x| x.1).max().unwrap_or(0)))).collect();
         let (tx, rx) = channel();
         let (c, st, ended) = (client.clone(), status.clone(), Arc::new(AtomicBool::new(false)));
-        let end = ended.clone();
-        std::thread::spawn(move || listen(connection, c, filters, st, end, tx));
+        let (backlog, overflow): (Arc<std::sync::atomic::AtomicUsize>, Overflow) = Default::default();
+        let (end, waiting, over) = (ended.clone(), backlog.clone(), overflow.clone());
+        std::thread::spawn(move || listen(connection, c, filters, st, end, tx, waiting, over));
         Ok(MqttSide {
             client: Some(client),
+            backlog,
+            overflow,
             ended,
             rx,
             url: b.url.trim().to_string(),
@@ -290,7 +303,8 @@ impl MqttSide {
 /// The connection's thread: it connects, subscribes (again after a reconnect: a clean session forgets),
 /// and hands on what comes; at the run's end (`ended`) it goes once its disconnect is out, or the
 /// connection is not there: never connected again (a retained `online` after the run's `offline`).
-fn listen(mut connection: Connection, client: Client, filters: Vec<(String, QoS)>, status: String, ended: Arc<AtomicBool>, tx: Sender<Msg>) {
+#[allow(clippy::too_many_arguments)]
+fn listen(mut connection: Connection, client: Client, filters: Vec<(String, QoS)>, status: String, ended: Arc<AtomicBool>, tx: Sender<Msg>, backlog: Arc<std::sync::atomic::AtomicUsize>, overflow: Overflow) {
     // (the subscriptions asked for, in order, till each goes out with its packet id; those out, by it, till acknowledged)
     let (mut asked, mut out) = (std::collections::VecDeque::<String>::new(), Vec::<(u16, String)>::new());
     // (those not queued yet, the queue full as the connection came back, and the status's `online`: tried
@@ -317,7 +331,19 @@ fn listen(mut connection: Connection, client: Client, filters: Vec<(String, QoS)
                 online = !status.is_empty() && client.try_publish(status.clone(), QoS::AtLeastOnce, true, "online").is_err();
                 tx.send(Msg::Up)
             }
-            Ok(Event::Incoming(Packet::Publish(p))) => tx.send(Msg::Got(p.topic, p.payload.to_vec(), p.retain)),
+            // (beyond WAITING, the run not stepping: each topic's latest kept and counted, not each one)
+            Ok(Event::Incoming(Packet::Publish(p))) if backlog.load(Ordering::SeqCst) >= WAITING => {
+                let mut o = overflow.lock().unwrap_or_else(|e| e.into_inner());
+                match o.iter_mut().find(|x| x.0 == p.topic) {
+                    Some(x) => (x.1 = p.payload.to_vec(), x.2 += 1).1,
+                    None => o.push((p.topic, p.payload.to_vec(), 1)),
+                }
+                Ok(())
+            }
+            Ok(Event::Incoming(Packet::Publish(p))) => {
+                backlog.fetch_add(1, Ordering::SeqCst);
+                tx.send(Msg::Got(p.topic, p.payload.to_vec(), p.retain))
+            }
             Ok(Event::Outgoing(Outgoing::Subscribe(id))) => {
                 out.extend(asked.pop_front().map(|f| (id, f)));
                 Ok(())
@@ -369,27 +395,14 @@ impl Side for MqttSide {
                     }
                 }
                 Msg::Got(topic, p, retained) => {
-                    self.got += 1;
-                    for sub in self.subs.iter_mut().filter(|x| matches(&x.filter, &topic)) {
-                        match value(&p, &sub.field) {
-                            // (a retained one sent again as the connection came back, the same as that topic
-                            // had: no new message, not counted)
-                            Some(v) if retained && sub.seen.get(&topic) == Some(&v) => {}
-                            Some(v) => {
-                                sub.value = v;
-                                sub.count += 1.0;
-                                sub.seen.insert(topic.clone(), v);
-                            }
-                            None if !sub.misread => {
-                                sub.misread = true;
-                                let text = String::from_utf8_lossy(&p).chars().take(60).collect::<String>();
-                                sub.said_misread(&topic, &text, &mut self.said);
-                            }
-                            None => {}
-                        }
-                    }
+                    self.backlog.fetch_sub(1, Ordering::SeqCst);
+                    self.take(&topic, &p, retained, 1);
                 }
             }
+        }
+        let over = std::mem::take(&mut *self.overflow.lock().unwrap_or_else(|e| e.into_inner()));
+        for (topic, p, n) in over {
+            self.take(&topic, &p, false, n);
         }
         let mut set: Vec<(String, f64)> = self.subs.iter().flat_map(|x| [(mqtt_signal(&x.inst, "value"), x.value), (mqtt_signal(&x.inst, "count"), x.count)]).collect();
         set.extend(self.connections.iter().map(|c| (c.clone(), if self.up { 1.0 } else { 0.0 })));
@@ -445,6 +458,29 @@ impl Side for MqttSide {
 }
 
 impl MqttSide {
+    /// `n` messages on `topic`, the last `p`, taken by the Subscribe blocks whose filter takes it.
+    fn take(&mut self, topic: &str, p: &[u8], retained: bool, n: u64) {
+        self.got += n;
+        for sub in self.subs.iter_mut().filter(|x| matches(&x.filter, topic)) {
+            match value(p, &sub.field) {
+                // (a retained one sent again as the connection came back, the same as that topic had: no
+                // new message, not counted)
+                Some(v) if retained && sub.seen.get(topic) == Some(&v) => {}
+                Some(v) => {
+                    sub.value = v;
+                    sub.count += n as f64;
+                    sub.seen.insert(topic.to_string(), v);
+                }
+                None if !sub.misread => {
+                    sub.misread = true;
+                    let text = String::from_utf8_lossy(p).chars().take(60).collect::<String>();
+                    sub.said_misread(topic, &text, &mut self.said);
+                }
+                None => {}
+            }
+        }
+    }
+
     /// The connection let go: `offline` and a disconnect sent, its thread ending once they are out.
     fn end(&mut self) {
         self.ended.store(true, Ordering::SeqCst);
