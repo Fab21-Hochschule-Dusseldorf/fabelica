@@ -783,19 +783,22 @@ pub(super) fn with_decl_modifiers(src: &str, inst: &str, set: &[(String, String)
 }
 
 /// Model `src` with its inherited component `inst` given the modifiers `set` in its extends clause,
-/// `extends Base(inst(…))`: a material flow's part or MQTT block of a base class the model extends.
-/// ponytail: a model of one extends clause only; of several, which base declares `inst` would tell
-pub(super) fn with_extends_modifiers(src: &str, inst: &str, set: &[(String, String)]) -> Option<String> {
+/// `extends Base(inst(…))`: a material flow's part or MQTT block of a base class the model extends,
+/// the first whose base `declares` it (by the base's name as written).
+pub(super) fn with_extends_modifiers(src: &str, inst: &str, set: &[(String, String)], declares: &dyn Fn(&str) -> bool) -> Option<String> {
     let sc = scan(src)?;
-    let mut ext = sc.stmts.iter().filter(|st| lex(&src[st.s..st.e]).first().is_some_and(|t| &src[st.s + t.s..st.s + t.e] == "extends"));
-    let st = ext.next().filter(|_| ext.next().is_none())?;
+    // (its base's name, `P.Base`: the tokens up to its modifiers, the last one's index)
+    let base = |text: &str| {
+        let t = lex(text);
+        let mut at = 1;
+        while t.get(at + 1).is_some_and(|x| &text[x.s..x.e] == ".") {
+            at += 2;
+        }
+        let name: String = t.get(1..=at)?.iter().map(|x| &text[x.s..x.e]).collect();
+        Some((name, t, at))
+    };
+    let (st, (_, t, at)) = sc.stmts.iter().filter(|st| lex(&src[st.s..st.e]).first().is_some_and(|t| &src[st.s + t.s..st.s + t.e] == "extends")).find_map(|st| base(&src[st.s..st.e]).filter(|b| declares(&b.0)).map(|b| (st, b)))?;
     let text = &src[st.s..st.e];
-    let t = lex(text);
-    let tx = |k: usize| t.get(k).map_or("", |t| &text[t.s..t.e]);
-    let mut at = 1;
-    while tx(at + 1) == "." {
-        at += 2;
-    }
     // (nested, `extends B(rx(MqttValue = …))`: rumoca takes no dotted name there; merged into a modifier
     // of `inst` the clause has already)
     let merged = |mods: &str| {

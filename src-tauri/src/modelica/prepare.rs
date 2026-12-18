@@ -817,7 +817,7 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str, bind: boo
         // of the folder's that extends WorkpieceSource(Workpiece = "…") too)
         let given = |name: &str| f.mods.iter().find(|(k, _)| k == name).map(|(_, v)| v.trim().to_string());
         let param = |name: &str| given(name).or_else(|| doc.symbol_in("", &f.ty).and_then(|d| d.params.iter().find(|p| p.0 == name).map(|p| p.1.trim().to_string()))).map(|v| v.trim_matches('"').to_string());
-        let workpiece = param("Workpiece").filter(|w| kind == FlowKind::Source && !w.is_empty()).map(|w| workpiece_class(&doc, &f.owner, &w));
+        let workpiece = param("Workpiece").filter(|w| kind == FlowKind::Source && !w.is_empty()).map(|w| workpiece_class(&doc, if doc.resolve(&f.owner, &w).is_some() { &f.owner } else { scope }, &w));
         // (a Fixture's File, `modelica://Package/…` or `file:///…`, as the 3D view reads it; read where
         // the parts' signals are bound, a run's and a check's, not a linearization's; a String in quotes:
         // a parameter's name, `File = wheelFile`, is not looked up, said)
@@ -998,8 +998,8 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     super::recipe::give_values(&mut kept, &all, &scope0)?;
     // (the pull resistor an MCU block's program sets on an input pin, to the part at that pin)
     chip_pulls(&mut kept, items, dir, &all, &scope0);
-    let (flows, mut flow_binds) = flow_parts(&mut kept, &all, &text0, &scope0, force, dir, libs);
-    let (mqtts, mqtt_binds) = mqtt_parts(&mut kept, &all, &text0, &scope0, force);
+    let (mut flows, mut flow_binds) = flow_parts(&mut kept, &all, &text0, &scope0, force, dir, libs);
+    let (mut mqtts, mqtt_binds) = mqtt_parts(&mut kept, &all, &text0, &scope0, force);
     flow_binds.extend(mqtt_binds);
     let (forced_classes, value_decls, value_forces) = match lib {
         Some(lib) => forceable_values(&mut kept, items, lib, &scope0),
@@ -1009,14 +1009,23 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     let mut src = write(&kept)?.trim_start_matches('\u{feff}').to_string();
     // (the material flow's parts whose top-level component is no part of the diagram, an array of stations
     // or one of no place: their outputs bound in the text, as the diagram's are by their modifiers)
-    // (one the model inherits: in its extends clause; one of its own it is not, `Station a4, a5;` not read)
-    let own: Vec<String> = if flow_binds.is_empty() { vec![] } else { all.with_diagram(&text0).0.find(&scope0).map_or(vec![], |c| c.components.keys().cloned().collect()) };
+    // (one the model inherits: in the extends clause of the base that declares it; one of its own not
+    // there. Not bound, `Station a4, a5;` not read: its parts left out, said as the run starts)
+    let doc = (!flow_binds.is_empty()).then(|| all.with_diagram(&text0).0);
+    let mut unbound: Vec<String> = vec![];
     for (top, set) in &flow_binds {
-        let inherited = || (!own.contains(top)).then(|| super::syntax::with_extends_modifiers(&src, top, set)).flatten();
-        src = super::syntax::with_decl_modifiers(&src, top, set).or_else(inherited).ok_or_else(|| match own.contains(top) {
-            true => format!("{top}: its declaration not read to bind its outputs (a material flow's part, an MQTT block): one component a declaration, `Station {top}[2];`, not a list `Station a, b;`"),
-            false => format!("{top}: its declaration not found to bind its outputs (a material flow's part, an MQTT block): in the model, or a base of its one extends clause"),
-        })?;
+        let own = doc.as_ref().and_then(|d| d.find(&scope0)).is_some_and(|c| c.components.contains_key(top));
+        let declares = |base: &str| doc.as_ref().and_then(|d| Some((d, d.resolve(&scope0, base)?))).is_some_and(|(d, b)| d.members("", &b).iter().any(|m| m.0 == *top));
+        let inherited = || (!own).then(|| super::syntax::with_extends_modifiers(&src, top, set, &declares)).flatten();
+        match super::syntax::with_decl_modifiers(&src, top, set).or_else(inherited) {
+            Some(bound) => src = bound,
+            None => unbound.push(top.clone()),
+        }
+    }
+    let top_of = |inst: &str| inst.split(['.', '[']).next().unwrap_or(inst).to_string();
+    flows.retain(|f| !unbound.contains(&top_of(&f.inst)));
+    for m in mqtts.iter_mut().filter(|m| unbound.contains(&top_of(&m.inst))) {
+        m.bad = Some(format!("MQTT: {}: not bound to the run: its component's declaration not read, one component a declaration (`Station {}[2];`, not a list `Station a, b;`)", m.inst, top_of(&m.inst)));
     }
     let mut name = model_name(&src).ok_or("no model in this file")?;
     // a diagram of a package (`within P.Q;`): its package's root folder a source root. In its own

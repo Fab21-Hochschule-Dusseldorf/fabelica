@@ -468,15 +468,16 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fabelica-mqtt-base-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("MqttBase.mo"), "model MqttBase\n  Fabelica.Automation.MQTT.Subscribe rx(Topic = \"fab/b/in\");\nend MqttBase;\n").unwrap();
-        let text = "model MqttLine\n  extends MqttBase;\n  annotation(experiment(StopTime = 0.1, Interval = 0.05));\nend MqttLine;\n";
+        let text = "model MqttLine\n  extends Modelica.Icons.Example;\n  extends MqttBase;\n  annotation(experiment(StopTime = 0.1, Interval = 0.05));\nend MqttLine;\n";
         let (_, log, said, error) = run_to_end_given(&load(text), Some(&dir), &[], &Given::default()).unwrap_or_else(|e| panic!("{e}"));
         _ = std::fs::remove_dir_all(&dir);
         assert_eq!(error, None);
         assert!(log.iter().chain(&said).any(|l| l.starts_with("MQTT: 1 MQTT block of the model's, MQTT is off")), "{log:?} {said:?}");
         let src = "model L\n  extends B(k = 2) annotation(x);\nend L;\n";
-        assert_eq!(super::super::syntax::with_extends_modifiers(src, "rx", &[("MqttValue".into(), "v".into())]).unwrap(), "model L\n  extends B(k = 2, rx(MqttValue = v)) annotation(x);\nend L;\n");
-        assert_eq!(super::super::syntax::with_extends_modifiers("model L\n  extends B(rx(Topic = \"a\"));\nend L;\n", "rx", &[("MqttValue".into(), "v".into())]).unwrap(), "model L\n  extends B(rx(Topic = \"a\", MqttValue = v));\nend L;\n");
-        assert_eq!(super::super::syntax::with_extends_modifiers("model L\n  extends P.B;\nend L;\n", "rx", &[("MqttValue".into(), "v".into())]).unwrap(), "model L\n  extends P.B(rx(MqttValue = v));\nend L;\n");
+        assert_eq!(super::super::syntax::with_extends_modifiers(src, "rx", &[("MqttValue".into(), "v".into())], &|_| true).unwrap(), "model L\n  extends B(k = 2, rx(MqttValue = v)) annotation(x);\nend L;\n");
+        assert_eq!(super::super::syntax::with_extends_modifiers("model L\n  extends A;\n  extends P.B;\nend L;\n", "rx", &[("MqttValue".into(), "v".into())], &|b| b == "P.B").unwrap(), "model L\n  extends A;\n  extends P.B(rx(MqttValue = v));\nend L;\n");
+        assert_eq!(super::super::syntax::with_extends_modifiers("model L\n  extends B(rx(Topic = \"a\"));\nend L;\n", "rx", &[("MqttValue".into(), "v".into())], &|_| true).unwrap(), "model L\n  extends B(rx(Topic = \"a\", MqttValue = v));\nend L;\n");
+        assert_eq!(super::super::syntax::with_extends_modifiers("model L\n  extends P.B;\nend L;\n", "rx", &[("MqttValue".into(), "v".into())], &|_| true).unwrap(), "model L\n  extends P.B(rx(MqttValue = v));\nend L;\n");
     }
 
     /// A run at a broker (mosquitto, where the computer has one: else said and passed): a message it

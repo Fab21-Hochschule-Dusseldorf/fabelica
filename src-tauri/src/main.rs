@@ -531,7 +531,7 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
     let login_given = server_login.as_ref().is_some_and(|l| !l.0.is_empty());
     // (a login without its password, after a restart say: refused, not served with an empty one)
     let no_password = |l: &Option<(String, String)>| l.as_ref().is_some_and(|l| !l.0.is_empty() && l.1.is_empty());
-    if opcua.is_some() && no_password(&server_login) || client.is_some() && no_password(&login) {
+    if opcua.is_some() && no_password(&server_login) || client.is_some() && no_password(&login) || mqtt.as_ref().is_some_and(|b| !b.user.trim().is_empty() && b.password.is_empty()) {
         return Err("the coupling's login has no password: type it in the coupling dialog (it is kept until fabelica quits, in no file)".into());
     }
     let st = blocking(move || {
@@ -638,14 +638,19 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
                     client_said.push(crate::profinet::connect(url, &channels, &st.signals, run, 50, set, say.clone()).map(|()| format!("PROFINET: coupled to the stations at {url} every 50 ms")));
                     pn_ok = client_said.last().is_some_and(|r| r.is_ok());
                 }
-                if let Some((url, template)) = &client {
+                // (every signal on a PROFINET channel: nothing for the client, said, no error)
+                if client.is_some() && profinet.is_some() && !st.signals.is_empty() && !by_client.contains(&true) {
+                    client_said.push(Ok("OPC UA client: not coupled, every signal on a PROFINET channel".into()));
+                } else if let Some((url, template)) = &client {
                     client_said.push(crate::opcua::connect(url, template, &nodes, &by_client, login.clone().filter(|l| !l.0.is_empty()), secure.unwrap_or(false), &st.signals, run, 100, set, say).map(|()| format!("OPC UA client: coupled to {url} every 100 ms")));
                     client_ok = client_said.last().is_some_and(|r| r.is_ok());
                 }
             }
         }
-        // (a client coupling that did not connect feeds nothing: the server's own clients write those inputs)
-        let fed = if clashed { fed } else { crate::coupling::feeds(&st.signals, &channels, &nodes, pn_ok, client_ok).map_or(fed, |f| f.1) };
+        // (a client coupling that did not connect feeds nothing: the server's own clients write those inputs;
+        // the client's signals as it was connected with, not worked out anew without PROFINET)
+        let channel = |n: &str| channels.get(n).is_some_and(|v| !v.trim().is_empty());
+        let fed: Vec<bool> = if clashed { fed } else { st.signals.iter().enumerate().map(|(k, s)| s.input && (client_ok && by_client.get(k).copied().unwrap_or(false) || pn_ok && channel(&s.name))).collect() };
         let client = client_said;
         // (served once the model runs: a client's write finds it)
         let served = match opcua {

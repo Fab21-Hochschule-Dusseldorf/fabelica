@@ -30,7 +30,7 @@ A value that changes at every step is sent at every step, one message each Inter
 1. In **Real time**, click **Coupling** and turn on **MQTT** (OPC UA and PROFINET may stay on beside it).
 2. **Broker**: `mqtt://host:1883`, or `mqtts://host:8883` for TLS (the broker's certificate is checked against the computer's).
 3. **Client ID**: empty, fabelica makes one; two clients of one ID push each other out of the broker.
-4. **User** and **Password**, where the broker asks for a login. The password is kept until fabelica quits, in no file.
+4. **User** and **Password**, where the broker asks for a login. The password is kept until fabelica quits, in no file: after a restart a run with a user and no password does not start until you type it again.
 5. **Status topic**, optional: `online` (retained) once connected, `offline` at the run's end and, as the broker's last will, when it loses the connection.
 6. Click **OK** and run.
 
