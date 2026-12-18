@@ -815,7 +815,7 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str, bind: boo
         // (a parameter as its declaration gives it, else its class's default: a String or a number,
         // which the run's values have not; a source's Workpiece, `"Fabelica.Handling.Bottle"`, a class
         // of the folder's that extends WorkpieceSource(Workpiece = "…") too)
-        let given = |name: &str| f.mods.iter().find(|(k, _)| k == name).map(|(_, v)| v.trim().to_string());
+        let given = |name: &str| f.mods.iter().find(|(k, _)| k == name).map(|(_, v)| element(v.trim(), &f.path));
         let param = |name: &str| given(name).or_else(|| doc.symbol_in("", &f.ty).and_then(|d| d.params.iter().find(|p| p.0 == name).map(|p| p.1.trim().to_string()))).map(|v| v.trim_matches('"').to_string());
         let workpiece = param("Workpiece").filter(|w| kind == FlowKind::Source && !w.is_empty()).map(|w| workpiece_class(&doc, if doc.resolve(&f.owner, &w).is_some() { &f.owner } else { scope }, &w));
         // (a Fixture's File, `modelica://Package/…` or `file:///…`, as the 3D view reads it; read where
@@ -912,7 +912,7 @@ fn mqtt_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str, bind: boo
     let mut found = vec![];
     doc.flow_in(scope, "", 0, &[], &|ty| kind_of(ty).is_some(), true, &mut found);
     let parts = found.iter().filter_map(|f| Some((f, kind_of(&f.ty)?))).map(|(f, kind)| {
-        let given = |name: &str| f.mods.iter().find(|(k, _)| k == name).map(|(_, v)| v.trim().to_string());
+        let given = |name: &str| f.mods.iter().find(|(k, _)| k == name).map(|(_, v)| element(v.trim(), &f.path));
         let param = |name: &str| given(name).or_else(|| doc.symbol_in("", &f.ty).and_then(|d| d.params.iter().find(|p| p.0 == name).map(|p| p.1.trim().to_string())));
         let quoted = |name: &str| match param(name) {
             None => Ok(String::new()),
@@ -946,6 +946,22 @@ fn mqtt_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str, bind: boo
     let outs = parts.iter().flat_map(|p| mqtt_outputs(p).into_iter().map(|(v, i)| (p.inst.clone(), v, i))).collect();
     let raw = bind_parts(kept, outs);
     (parts, raw)
+}
+
+/// A scalar parameter's modifier value for the part at `path` (a Topic, a Workpiece; not a vector's): of
+/// an array's modifier with one value for each element,
+/// `rx[2](Topic = {"t/1", "t/2"})`, its element's, by the subscripts on its way (`st[2].rx`: st's
+/// 2nd); any other as it is.
+fn element(value: &str, path: &str) -> String {
+    let subs = path.split('[').skip(1).flat_map(|s| s.split(']').next().unwrap_or("").split(',').filter_map(|k| k.trim().parse::<usize>().ok()).collect::<Vec<_>>());
+    let mut cur = value.trim().to_string();
+    for k in subs {
+        let Some(inner) = cur.strip_prefix('{').and_then(|c| c.strip_suffix('}')) else { break };
+        let parts = super::syntax::top_level(inner);
+        let Some(&(a, b)) = parts.get(k.wrapping_sub(1)) else { break };
+        cur = inner[a..b].trim().to_string();
+    }
+    cur
 }
 
 /// The class of workpieces `name` (Fabelica.Handling.Bottle, one of the folder's): its shape (a
@@ -1285,5 +1301,8 @@ mod tests {
         assert_eq!(super::numbers("-H^2", &h), Some(vec![-4.0]));
         assert_eq!(super::numbers("{0, (1 + H)*2/3, 2^-1}", &h), Some(vec![0.0, 2.0, 0.5]));
         assert_eq!(super::numbers("f(H)", &h), None);
+        assert_eq!(super::element("{\"t/1\", \"t/2\"}", "rx[2]"), "\"t/2\"");
+        assert_eq!(super::element("{{1, 2}, {3, 4}}", "st[2].rx[1]"), "3");
+        assert_eq!(super::element("\"t\"", "rx[2]"), "\"t\"");
     }
 }

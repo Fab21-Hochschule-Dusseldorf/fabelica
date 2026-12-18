@@ -956,7 +956,10 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       // under way, one a minute old counted out as lost: a backend slower than the wait not piled up)
       const mine = ++asks, began = performance.now();
       const giveUp = () => void (mine === asks && ((asking = false), (askedAt = {}), (askedWhen = undefined)));
-      const lost = setTimeout(() => void (pending < 2 && giveUp()), wait), dead = setTimeout(() => void (settle(), giveUp()), 60000);
+      // (two under way: looked at again after the wait, given up once the older one is counted out or answered)
+      const check = () => void (pending < 2 ? giveUp() : (lost = setTimeout(check, wait)));
+      let lost = setTimeout(check, wait);
+      const dead = setTimeout(() => void (settle(), giveUp()), 60000);
       let settled = false;
       const settle = () => void (!settled && ((settled = true), pending--, clearTimeout(lost), clearTimeout(dead)));
       pending++;

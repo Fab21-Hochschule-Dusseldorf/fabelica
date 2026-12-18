@@ -347,6 +347,9 @@ impl Side for MqttSide {
             match m {
                 Msg::Up => {
                     self.up = true;
+                    // (each Publish's value sent again once connected: one lost as the connection went, a
+                    // broker that lost its retained ones)
+                    self.pubs.iter_mut().for_each(|p| p.last = None);
                     self.said.push(format!("MQTT: connected to {} at {} s", self.url, num(s.time())));
                     self.down = None;
                 }
