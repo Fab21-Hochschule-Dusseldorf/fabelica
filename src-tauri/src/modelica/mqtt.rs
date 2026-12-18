@@ -193,8 +193,9 @@ struct Pub {
 /// steps): beyond them only each topic's latest and how many came, in [`MqttSide::overflow`].
 const WAITING: usize = 10_000;
 
-/// Messages beyond [`WAITING`]: each topic's latest payload and how many came.
-type Overflow = Arc<Mutex<Vec<(String, Vec<u8>, u64)>>>;
+/// Messages beyond [`WAITING`]: each topic's latest payload, how many came, whether the latest was
+/// retained; all of them taken after those in the channel, which are older.
+type Overflow = Arc<Mutex<Vec<(String, Vec<u8>, u64, bool)>>>;
 
 pub(super) struct MqttSide {
     client: Option<Client>,
@@ -331,18 +332,21 @@ fn listen(mut connection: Connection, client: Client, filters: Vec<(String, QoS)
                 online = !status.is_empty() && client.try_publish(status.clone(), QoS::AtLeastOnce, true, "online").is_err();
                 tx.send(Msg::Up)
             }
-            // (beyond WAITING, the run not stepping: each topic's latest kept and counted, not each one)
-            Ok(Event::Incoming(Packet::Publish(p))) if backlog.load(Ordering::SeqCst) >= WAITING => {
-                let mut o = overflow.lock().unwrap_or_else(|e| e.into_inner());
-                match o.iter_mut().find(|x| x.0 == p.topic) {
-                    Some(x) => (x.1 = p.payload.to_vec(), x.2 += 1).1,
-                    None => o.push((p.topic, p.payload.to_vec(), 1)),
-                }
-                Ok(())
-            }
+            // (beyond WAITING, the run not stepping: each topic's latest kept and counted, not each one; and
+            // so each after it till the step has taken them, none newer through the channel before them)
             Ok(Event::Incoming(Packet::Publish(p))) => {
-                backlog.fetch_add(1, Ordering::SeqCst);
-                tx.send(Msg::Got(p.topic, p.payload.to_vec(), p.retain))
+                let mut o = overflow.lock().unwrap_or_else(|e| e.into_inner());
+                if o.is_empty() && backlog.load(Ordering::SeqCst) < WAITING {
+                    drop(o);
+                    backlog.fetch_add(1, Ordering::SeqCst);
+                    tx.send(Msg::Got(p.topic, p.payload.to_vec(), p.retain))
+                } else {
+                    match o.iter_mut().find(|x| x.0 == p.topic) {
+                        Some(x) => (x.1 = p.payload.to_vec(), x.2 += 1, x.3 = p.retain).1,
+                        None => o.push((p.topic, p.payload.to_vec(), 1, p.retain)),
+                    }
+                    Ok(())
+                }
             }
             Ok(Event::Outgoing(Outgoing::Subscribe(id))) => {
                 out.extend(asked.pop_front().map(|f| (id, f)));
@@ -400,9 +404,10 @@ impl Side for MqttSide {
                 }
             }
         }
+        // (those held back, newer than the channel's: after them, each topic's latest)
         let over = std::mem::take(&mut *self.overflow.lock().unwrap_or_else(|e| e.into_inner()));
-        for (topic, p, n) in over {
-            self.take(&topic, &p, false, n);
+        for (topic, p, n, retained) in over {
+            self.take(&topic, &p, retained, n);
         }
         let mut set: Vec<(String, f64)> = self.subs.iter().flat_map(|x| [(mqtt_signal(&x.inst, "value"), x.value), (mqtt_signal(&x.inst, "count"), x.count)]).collect();
         set.extend(self.connections.iter().map(|c| (c.clone(), if self.up { 1.0 } else { 0.0 })));

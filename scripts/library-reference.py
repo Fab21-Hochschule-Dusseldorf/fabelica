@@ -55,9 +55,10 @@ def decl(line):
     m = re.search(r'"((?:[^"\\]|\\.)*)"$', s)
     if m and m.start() in top(s, '"'):  # (a string at its end, outside brackets)
         desc, s = m.group(1), s[:m.start()].rstrip()
-    # (a conditional one, `BooleanInput Reverse if UseReverse`: there where its condition holds)
-    cond = [i for i in top(s, " if ")]
-    s = s[:cond[0]].rstrip() if cond else s
+    # (a conditional one, `BooleanInput Reverse if UseReverse`: there where its condition holds; an `if`
+    # with a `then` after it is a binding's if-expression, `Height = if … then … else …`, kept)
+    cond = [i for i in top(s, " if ") if " then " not in s[i:]]
+    s = s[:cond[-1]].rstrip() if cond else s
     eq = top(s, "=")
     left, default = (s[:eq[0]].strip(), s[eq[0] + 1:].strip()) if eq else (s, "")
     words = left.split(" ")

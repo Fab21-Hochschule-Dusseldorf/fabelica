@@ -910,7 +910,7 @@ Preview (`Fabelica.Previews.StorageTank`): Draining: the level of a standing and
 | `FreeboardPercent` | Real | `5` | % | Part of the volume it does not fill: above, it spills |
 | `HeelPercent` | Real | `0.5` | % | Part of the volume that stays when it runs empty: no outflow below |
 | `PortDiameter` | Real | `0` | mm | Inner diameter of its ports, their loss the velocity head; 0: sized for its volume in 3 min at 2.5 m/s (a small tank emptied faster wants wider ones) |
-| `Height` | final Real |  | m | Its inner height: a lying one's diameter |
+| `Height` | final Real | `if Position == TankPosition.Horizontally then 2*sqrt(Volume/(3.14159265358979*ShellLength)) else ShellLength` | m | Its inner height: a lying one's diameter |
 
 **Variables**
 
@@ -7271,7 +7271,7 @@ Preview (`Fabelica.Previews.LED`): A red LED with 330 Ohm, its pin's duty from 0
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `Colour` | LEDColour | `LEDColour.Red` |  | Its colour: its symbol's, and its forward voltage's |
-| `Vf` | Real |  | V | Forward voltage: by its colour (red 2.0, green and yellow 2.1, blue and white 3.0), or its datasheet's |
+| `Vf` | Real | `if Colour == LEDColour.Blue or Colour == LEDColour.White then 3.0 elseif Colour == LEDColour.Red then 2.0 else 2.1` | V | Forward voltage: by its colour (red 2.0, green and yellow 2.1, blue and white 3.0), or its datasheet's |
 | `R` | Real | `330.0` | Ohm | Series resistor |
 | `ROut` | Real | `50.0` | Ohm | Source resistance of the pin's driver (RP2350: some 50 Ohm at 4 mA's drive strength) |
 | `NominalCurrent` | Real | `5.0` | mA | Current at full brightness (100 %) |
