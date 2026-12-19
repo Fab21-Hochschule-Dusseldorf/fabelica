@@ -44,7 +44,7 @@ A run of the FMU follows the run in fabelica: its events, a step chain's steps, 
 
 The FMU's C runs what rumoca's C for an FMU runs. A diagram with one of these is refused, and the export says which:
 
-- a start that sets more than parameters and the states' start values, or alternates with discrete values (`C initialization can only assign parameters and state starts`, `… held discretes`);
+- a start in which a value the start solves for reads a discrete value that in turn follows the solved values, as a controller's start PV that a switch's state feeds (`C initialization cannot alternate the projection with held discretes`);
 - `terminate()`;
 - a function with an external implementation (`external "C"`), as Modelica's noise generators have;
 - Modelica's synchronous clocks (`Clock`, `previous`, `sample(u, clock)`); a sampled block's `when sample(…)` exports.
