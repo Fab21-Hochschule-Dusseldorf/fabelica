@@ -925,6 +925,15 @@ fn export_and_build(text: &str, dir: Option<&std::path::Path>, libs: &[std::path
         Err(e) => Ok((files, Some(format!("{name}.mpy is not built (an earlier one there removed): {e}. {name}.mk beside it builds it elsewhere (make -f {name}.mk MPY_DIR=<MicroPython's source at v1.29.0>).")))),
     }
 }
+/// A diagram as an FMU (FMI `fmi`, 2 or 3) into the folder `out` (see modelica::export_fmu): the
+/// file and a note (the binary built for this computer, or why not).
+#[tauri::command]
+async fn mo_export_fmu(text: String, dir: Option<String>, libraries: Option<Vec<String>>, fmi: String, out: String) -> Result<(Vec<String>, Option<String>), String> {
+    blocking(move || {
+        let (file, note) = modelica::export_fmu(&text, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries), fmi.parse()?, std::path::Path::new(&out), None)?;
+        Ok((vec![file.to_string_lossy().into_owned()], note))
+    }).await?
+}
 /// A diagram's recipe (its sequence of ServiceSteps) as BatchML into the folder `out` (see
 /// modelica::export_batchml); the files.
 #[tauri::command]
@@ -2765,7 +2774,7 @@ fn build_menu(app: &tauri::AppHandle, kind: &str) -> tauri::Result<tauri::menu::
         f.extend([it("export-plot", "Export Plot as SVG…", None)?, it("export-raw", "Export Results as .raw…", None)?]);
     }
     if diagram {
-        f.extend([sep()?, it("export-c", "Export Code as C…", None)?, it("export-st", "Export Code as Structured Text…", None)?, it("export-plcopen", "Export Code as PLCopen XML…", None)?, it("export-mpy", "Export Code as MicroPython Module…", None)?, it("export-mtp", "Export MTP…", None)?, it("export-batchml", "Export BatchML…", None)?]);
+        f.extend([sep()?, it("export-c", "Export Code as C…", None)?, it("export-st", "Export Code as Structured Text…", None)?, it("export-plcopen", "Export Code as PLCopen XML…", None)?, it("export-mpy", "Export Code as MicroPython Module…", None)?, it("export-mtp", "Export MTP…", None)?, it("export-batchml", "Export BatchML…", None)?, it("export-fmu2", "Export FMU (FMI 2.0)…", None)?, it("export-fmu3", "Export FMU (FMI 3.0)…", None)?]);
     }
     if !cfg!(target_os = "macos") {
         f.extend([sep()?, libraries()?, sep()?, it("quit", "Exit", None)?]);
@@ -3127,6 +3136,7 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
     let mut target = modelica::mtp::MtpTarget::default();
     let (mut port, mut pace) = (4840u16, 1.0f64);
     let mut cc: Option<std::path::PathBuf> = None;
+    let mut fmi = "2".to_string();
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().unwrap_or_default();
@@ -3182,13 +3192,14 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             },
             "--out" => outs.push(val()),
             "--to" => to = val(),
+            "--fmi" => fmi = val(),
             "--cycle" => cycle = val().parse::<f64>().unwrap_or(f64::NAN),
             "--into" => into = Some(started_in.join(val())),
             // (a program's bare name looked for on the PATH: modelica::arm_compiler)
             "--cc" => {
                 let v = val();
                 if v.is_empty() {
-                    eprintln!("--cc: name the Arm compiler, or its folder");
+                    eprintln!("--cc: name the C compiler (the Arm one for --to mpy), or its folder");
                     return 2;
                 }
                 // (a folder or program here, `.` or `bin` too; else a program's name for the PATH, `~/…` the home's)
@@ -3261,6 +3272,12 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             let saved = std::fs::metadata(&file).and_then(|m| m.modified()).unwrap_or(std::time::SystemTime::UNIX_EPOCH);
             let files = modelica::mtp::export_mtp(&text, dir, &libs, &target, &modelica::mtp::utc(saved), &into)?;
             return Ok(serde_json::json!({ "files": files, "note": modelica::recipe_note(&text, dir, &libs) }));
+        }
+        if mode == "--mo-export" && to == "fmu" {
+            // (the diagram as it runs, an FMU of FMI 2.0 or 3.0; a binary for this computer where a C compiler is found)
+            let into = into.clone().or_else(|| dir.map(|d| d.to_path_buf())).unwrap_or_default();
+            let (file, note) = modelica::export_fmu(&text, dir, &libs, fmi.parse().map_err(|e| format!("--fmi: {e}"))?, &into, cc.as_deref())?;
+            return Ok(serde_json::json!({ "files": [file], "note": note }));
         }
         if mode == "--mo-export" && to == "batchml" {
             let into = into.clone().or_else(|| dir.map(|d| d.to_path_buf())).unwrap_or_default();
@@ -3771,7 +3788,7 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![symbols, examples, example, example_dir, learn_train, learn_stop, path_exists, open_asc, save_asc, block_symbol, export_svg, export_bytes, export_raw, netlist, simulate, root_locus, cancel_locus, folder_symbols, trace, run_id, halt, cli_args, recovery_save, recovery_take, recovery_count, recovery_resolve, recovery_clear,
-            new_window, plot_window, linear_window, window_count, doc_path, doc_window, quit_answer, quit_waiting, unsaved_windows, scene, scene_shot, scene_log, scene_done, opcua_browse, opcua_browse_end, profinet_browse, mo_experiment, mo_set_experiment, mo_set_solver, mo_rename, mo_text, mo_parse, mo_check, mo_check_model, mo_quick_check, mo_lint, mo_picture, mo_format, mo_names, mo_members, mo_origin, mo_copy_fabelica_lib, mo_force, mo_graphic, mo_icon, mo_set_icon, mo_subsystem, mo_export_code, mo_export_mtp, mo_export_batchml, mo_classes, mo_examples, mo_snapshot, project_read, project_update, mo_values, mo_pick, mo_convert_nomosim, mo_step, mo_range, mo_shape_file, mo_scad_look, mo_shape_export, mo_class_file, mo_inherited, layout_boxes, simulate_mo, mo_set, mo_pace, mo_pause, mo_stop,
+            new_window, plot_window, linear_window, window_count, doc_path, doc_window, quit_answer, quit_waiting, unsaved_windows, scene, scene_shot, scene_log, scene_done, opcua_browse, opcua_browse_end, profinet_browse, mo_experiment, mo_set_experiment, mo_set_solver, mo_rename, mo_text, mo_parse, mo_check, mo_check_model, mo_quick_check, mo_lint, mo_picture, mo_format, mo_names, mo_members, mo_origin, mo_copy_fabelica_lib, mo_force, mo_graphic, mo_icon, mo_set_icon, mo_subsystem, mo_export_code, mo_export_mtp, mo_export_batchml, mo_export_fmu, mo_classes, mo_examples, mo_snapshot, project_read, project_update, mo_values, mo_pick, mo_convert_nomosim, mo_step, mo_range, mo_shape_file, mo_scad_look, mo_shape_export, mo_class_file, mo_inherited, layout_boxes, simulate_mo, mo_set, mo_pace, mo_pause, mo_stop,
             library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, mo_state_feedback, mo_make_look, mo_read_looks, open_look, mo_look_preview, mo_doc_preview, view3d_window, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, mo_test, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, example_page, open_source, mcu_config, mcu_set_config, mcu_new, mcu_setup_vscode, mo_workpieces, mo_workpiece_looks,
             git_status, git_log, git_show, git_commit, git_init, menu_kind, mo_libraries, mo_library_versions, mo_library_install, mo_library_uninstall, mo_user_libraries, mo_project_libraries, mo_set_uses])
         .setup(|app| {

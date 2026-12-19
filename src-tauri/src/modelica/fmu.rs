@@ -1,0 +1,291 @@
+//! The FMU export: a diagram as a Functional Mock-up Unit (FMI 2.0 or 3.0) for co-simulation and
+//! model exchange, from rumoca's C (its fmi2 and fmi3 targets): its sources, and a binary for this
+//! computer when a C compiler is found.
+
+use super::*;
+
+/// The FMI standard an FMU follows.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Fmi {
+    Two,
+    Three,
+}
+
+impl std::str::FromStr for Fmi {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s.trim() {
+            "2" | "2.0" => Ok(Fmi::Two),
+            "3" | "3.0" => Ok(Fmi::Three),
+            _ => Err(format!("FMI {s}: 2 or 3")),
+        }
+    }
+}
+
+impl Fmi {
+    fn target(self) -> &'static str {
+        match self {
+            Fmi::Two => "fmi2",
+            Fmi::Three => "fmi3",
+        }
+    }
+
+    /// The folders under `binaries/` this computer's library goes into: FMI 2's one name per
+    /// system; FMI 3's architecture and system (a macOS library built for both architectures into
+    /// both of its folders).
+    fn platforms(self, universal: bool) -> Vec<String> {
+        let os = std::env::consts::OS;
+        match self {
+            // (Simulink on Apple silicon loads an FMI 2 library from binaries/maca64, MATLAB's name for
+            // the platform, not the standard's darwin64: both there where it has Apple silicon's code)
+            Fmi::Two if os == "macos" && (universal || std::env::consts::ARCH == "aarch64") => vec!["darwin64".into(), "maca64".into()],
+            Fmi::Two => vec![match os {
+                "macos" => "darwin64",
+                "windows" => "win64",
+                _ => "linux64",
+            }
+            .into()],
+            Fmi::Three => {
+                let system = match os {
+                    "macos" => "darwin",
+                    other => other,
+                };
+                let arches: &[&str] = if universal { &["aarch64", "x86_64"] } else { &[std::env::consts::ARCH] };
+                arches.iter().map(|a| format!("{a}-{system}")).collect()
+            }
+        }
+    }
+
+    /// The FMI headers its C includes, as the standard gives them (2-clause BSD, src-tauri/fmi).
+    fn headers(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Fmi::Two => &[
+                ("fmi2Functions.h", include_str!("../../fmi/fmi2/fmi2Functions.h")),
+                ("fmi2FunctionTypes.h", include_str!("../../fmi/fmi2/fmi2FunctionTypes.h")),
+                ("fmi2TypesPlatform.h", include_str!("../../fmi/fmi2/fmi2TypesPlatform.h")),
+            ],
+            Fmi::Three => &[
+                ("fmi3Functions.h", include_str!("../../fmi/fmi3/fmi3Functions.h")),
+                ("fmi3FunctionTypes.h", include_str!("../../fmi/fmi3/fmi3FunctionTypes.h")),
+                ("fmi3PlatformTypes.h", include_str!("../../fmi/fmi3/fmi3PlatformTypes.h")),
+            ],
+        }
+    }
+}
+
+/// A diagram as `<Model>.fmu` in the folder `out`, as it runs (its open inputs the FMU's inputs,
+/// its parameters the FMU's), for co-simulation and model exchange alike; the file and a note: a
+/// binary for this computer built by the C compiler `compiler` names or one found (cc, clang, gcc),
+/// or why the FMU has its sources only. What rumoca's C cannot run yet (a homotopy, a delay) is
+/// refused, said.
+pub fn export_fmu(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], fmi: Fmi, out: &std::path::Path, compiler: Option<&std::path::Path>) -> Result<(std::path::PathBuf, Option<String>), String> {
+    let p = prepare(&load(text), dir, libs, false)?;
+    if p.library {
+        return Err(format!("{} is a class of the Fabelica library: place it in a diagram of your own and export that", p.name));
+    }
+    let (src, model, roots) = p.compiled_with(p.prefix, libs);
+    let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str(&src, &p.source()).map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken.clone()).collect::<Vec<_>>().join("\n"))?;
+    let name = model.rsplit('.').next().unwrap_or(&model).to_string();
+    // (rumoca's reason, its C profile's own words where it gives them)
+    let files = rumoca::render_target_files(&c, &model, fmi.target(), None).map_err(|e| {
+        let e = format!("{e:#}");
+        let why = e.rsplit_once("FMI C profile: ").map_or(e.as_str(), |(_, w)| w);
+        format!("{name} is not exported as an FMU yet: {why} (what rumoca's C for an FMU does not run yet)")
+    })?;
+    let files: Vec<(String, Vec<u8>)> = files.into_iter().map(|f| {
+        let content = if f.path == "modelDescription.xml" { constant_strings(&f.content) } else { f.content };
+        (f.path, content.into_bytes())
+    }).collect();
+    let xml = files.iter().find(|f| f.0 == "modelDescription.xml").map(|f| String::from_utf8_lossy(&f.1).into_owned()).ok_or("rumoca wrote no modelDescription.xml")?;
+    let id = attribute(&xml, "modelIdentifier").ok_or("its modelDescription.xml names no modelIdentifier")?;
+    let (binaries, note) = match built(&files, &id, fmi, compiler) {
+        Ok((library, platforms, how)) => (
+            platforms.iter().map(|p| (format!("binaries/{p}/{id}.{}", library_extension()), library.clone())).collect::<Vec<_>>(),
+            format!("{name}.fmu has its sources and a binary for {how} ({}), for co-simulation and model exchange.", platforms.join(", ")),
+        ),
+        Err(why) => (vec![], format!("{name}.fmu has its sources only: {why}. An importer that builds an FMU's sources builds it, or a C compiler named with --cc.")),
+    };
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let opt = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored).last_modified_time(zip::DateTime::default());
+    use std::io::Write;
+    for (path, bytes) in files.iter().chain(&binaries) {
+        z.start_file(path.as_str(), opt).map_err(|e| e.to_string())?;
+        z.write_all(bytes).map_err(|e| e.to_string())?;
+    }
+    let bytes = z.finish().map_err(|e| e.to_string())?.into_inner();
+    std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let path = out.join(format!("{name}.fmu"));
+    std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok((path, Some(note)))
+}
+
+/// A model description with its String parameters (a measuring point's tag letters, a body's
+/// shape name: names and labels, set in the diagram) declared as constants. Simulink (R2026b)
+/// crashes as it sets an FMU's String parameter, FMI 2's and 3's alike; a constant it does not set.
+fn constant_strings(xml: &str) -> String {
+    let mut out = String::with_capacity(xml.len());
+    let mut rest = xml;
+    // (FMI 3: <String name=… causality="parameter" …>; FMI 2: <ScalarVariable … causality="parameter" …> before its <String start=…/>)
+    while let Some(at) = rest.find('<') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let end = rest.find('>').map_or(rest.len(), |e| e + 1);
+        let tag = &rest[..end];
+        let string = tag.starts_with("<String name=") || (tag.starts_with("<ScalarVariable ") && rest[end..].trim_start().starts_with("<String"));
+        if string && tag.contains("causality=\"parameter\"") {
+            out.push_str(&tag.replace("causality=\"parameter\"", "causality=\"local\"").replace("variability=\"tunable\"", "variability=\"constant\"").replace("variability=\"fixed\"", "variability=\"constant\"").replace(" initial=\"exact\"", ""));
+        } else {
+            out.push_str(tag);
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// An attribute's value, its first in an XML text.
+fn attribute(xml: &str, name: &str) -> Option<String> {
+    let at = xml.find(&format!("{name}=\""))? + name.len() + 2;
+    Some(xml[at..].split('"').next()?.to_string())
+}
+
+fn library_extension() -> &'static str {
+    match std::env::consts::OS {
+        "macos" => "dylib",
+        "windows" => "dll",
+        _ => "so",
+    }
+}
+
+/// The FMU's library for this computer, the folders it goes into and what it was built for: its
+/// sources (those buildDescription.xml lists, with its definitions; else every .c) compiled by
+/// `compiler` or the first of cc, clang, gcc that answers; on macOS for both architectures where
+/// the compiler can.
+fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: Option<&std::path::Path>) -> Result<(Vec<u8>, Vec<String>, String), String> {
+    let cc = match compiler {
+        Some(c) => c.to_path_buf(),
+        None => ["cc", "clang", "gcc"].into_iter().map(std::path::PathBuf::from).find(|c| std::process::Command::new(c).arg("--version").output().is_ok_and(|o| o.status.success())).ok_or("no C compiler is found (cc, clang, gcc)")?,
+    };
+    let work = std::env::temp_dir().join(format!("fabelica-fmu-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
+    let result = (|| {
+        let include = work.join("include");
+        std::fs::create_dir_all(&include).map_err(|e| e.to_string())?;
+        for (n, t) in fmi.headers() {
+            std::fs::write(include.join(n), t).map_err(|e| e.to_string())?;
+        }
+        for (path, bytes) in files.iter().filter(|f| f.0.starts_with("sources/")) {
+            let to = work.join(path);
+            std::fs::create_dir_all(to.parent().unwrap_or(&work)).map_err(|e| e.to_string())?;
+            std::fs::write(to, bytes).map_err(|e| e.to_string())?;
+        }
+        // (the build description: its sources and definitions, FMI 3's prefix override among them)
+        let build = files.iter().find(|f| f.0 == "sources/buildDescription.xml").map(|f| String::from_utf8_lossy(&f.1).into_owned());
+        let mut units: Vec<String> = build.as_deref().map(|b| b.split("<SourceFile name=\"").skip(1).filter_map(|s| s.split('"').next()).map(|s| format!("sources/{s}")).collect()).unwrap_or_default();
+        if units.is_empty() {
+            units = files.iter().filter(|f| f.0.starts_with("sources/") && f.0.ends_with(".c")).map(|f| f.0.clone()).collect();
+        }
+        let defines: Vec<String> = build.as_deref().map(|b| b.split("<PreprocessorDefinition ").skip(1).filter_map(|d| {
+            let n = attribute(d, "name")?;
+            Some(match attribute(d.split('>').next().unwrap_or(""), "value") { Some(v) => format!("-D{n}={v}"), None => format!("-D{n}") })
+        }).collect()).unwrap_or_default();
+        // (FMI 2 has no build description: its sources name their functions with the model's prefix for
+        // a static link; a shared library exports the standard's names)
+        let mut defines = defines;
+        if fmi == Fmi::Two {
+            defines.push("-DFMI2_OVERRIDE_FUNCTION_PREFIX".into());
+        }
+        let library = work.join(format!("{id}.{}", library_extension()));
+        let compile = |arch: &[&str]| {
+            let mut c = std::process::Command::new(&cc);
+            c.current_dir(&work).args(arch).args(["-shared", "-fPIC", "-O2", "-std=c11"]).args(&defines).arg("-Iinclude").arg("-Isources").args(&units).arg("-o").arg(&library);
+            if std::env::consts::OS == "linux" {
+                c.arg("-lm");
+            }
+            c.output()
+        };
+        // (macOS: one library for Apple silicon and Intel alike, where the compiler builds both)
+        let universal = std::env::consts::OS == "macos" && compile(&["-arch", "arm64", "-arch", "x86_64"]).is_ok_and(|o| o.status.success());
+        if !universal {
+            let o = compile(&[]).map_err(|e| format!("{} does not start: {e}", cc.display()))?;
+            if !o.status.success() {
+                let said = String::from_utf8_lossy(&o.stderr);
+                return Err(format!("{} does not build it: {}", cc.display(), said.lines().filter(|l| l.contains("error")).take(3).collect::<Vec<_>>().join("; ")));
+            }
+        }
+        let bytes = std::fs::read(&library).map_err(|e| e.to_string())?;
+        let how = match (std::env::consts::OS, universal) {
+            ("macos", true) => "macOS (Apple silicon and Intel)".to_string(),
+            (os, _) => format!("{os} ({})", std::env::consts::ARCH),
+        };
+        Ok((bytes, fmi.platforms(universal), how))
+    })();
+    _ = std::fs::remove_dir_all(&work);
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DIAGRAM: &str = "model FmuChain\n  Fabelica.Interfaces.BooleanInput Go(start = true);\n  Fabelica.Interfaces.IntegerOutput Step;\n  Fabelica.Automation.Logic.StepChain chain(N = 2, Start = Go, Reset = false, Transition = {time > 1, time > 2});\nequation\n  Step = chain.Step;\nend FmuChain;\n";
+
+    /// A String parameter as a constant, FMI 3's and 2's form; a Float64 parameter as it was.
+    #[test]
+    fn string_parameters_become_constants() {
+        let three = "<Float64 name=\"k\" valueReference=\"1\" causality=\"parameter\" variability=\"tunable\" initial=\"exact\" start=\"2\"/>\n<String name=\"tag\" valueReference=\"2\" causality=\"parameter\" variability=\"tunable\" initial=\"exact\" >\n  <Start value=\"LI\"/>\n</String>";
+        let three = constant_strings(three);
+        assert!(three.contains("<Float64 name=\"k\" valueReference=\"1\" causality=\"parameter\" variability=\"tunable\" initial=\"exact\""), "{three}");
+        assert!(three.contains("<String name=\"tag\" valueReference=\"2\" causality=\"local\" variability=\"constant\" >"), "{three}");
+        let two = "<ScalarVariable name=\"k\" valueReference=\"1\" causality=\"parameter\" variability=\"tunable\" initial=\"exact\">\n  <Real start=\"2\"/>\n</ScalarVariable>\n<ScalarVariable name=\"tag\" valueReference=\"2\" causality=\"parameter\" variability=\"fixed\" initial=\"exact\" >\n  <String start=\"LI\"/>\n</ScalarVariable>";
+        let two = constant_strings(two);
+        assert!(two.contains("name=\"k\" valueReference=\"1\" causality=\"parameter\" variability=\"tunable\" initial=\"exact\""), "{two}");
+        assert!(two.contains("name=\"tag\" valueReference=\"2\" causality=\"local\" variability=\"constant\" >"), "{two}");
+    }
+
+    /// A step chain as an FMU of FMI 2 and 3: its sources, its connectors the FMU's input and output;
+    /// where a C compiler is found, a library of the standard's function names that answers its version.
+    #[test]
+    fn a_diagram_exports_as_an_fmu_of_fmi_2_and_3() {
+        let out = std::env::temp_dir().join(format!("fabelica-fmu-test-{}", std::process::id()));
+        for (fmi, version) in [(Fmi::Two, "2.0"), (Fmi::Three, "3.0")] {
+            let (path, note) = export_fmu(DIAGRAM, None, &[], fmi, &out, None).unwrap_or_else(|e| panic!("FMI {version}: {e}"));
+            let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+            let names: Vec<String> = zip.file_names().filter_map(|n| n.ok().map(|n| n.into_owned())).collect();
+            assert!(names.iter().any(|n| n == "sources/model.c"), "{names:?}");
+            let mut xml = String::new();
+            std::io::Read::read_to_string(&mut zip.by_name("modelDescription.xml").unwrap(), &mut xml).unwrap();
+            assert!(xml.contains(&format!("fmiVersion=\"{version}")), "FMI {version}");
+            for (name, causality) in [("Go", "input"), ("Step", "output")] {
+                let at = xml.find(&format!("name=\"{name}\"")).unwrap_or_else(|| panic!("FMI {version}: no {name}"));
+                assert!(xml[at..].split('>').next().unwrap().contains(&format!("causality=\"{causality}\"")), "FMI {version}: {name} an {causality}");
+            }
+            let note = note.unwrap_or_default();
+            if fmi == Fmi::Two && std::env::consts::OS == "macos" && names.iter().any(|n| n.starts_with("binaries/darwin64/")) {
+                assert!(names.iter().any(|n| n.starts_with("binaries/maca64/")), "Simulink on Apple silicon: {names:?}");
+            }
+            let Some(library) = names.iter().find(|n| n.starts_with("binaries/")) else {
+                assert!(note.contains("sources only"), "{note}");
+                continue;
+            };
+            #[cfg(unix)]
+            {
+                let file = out.join(format!("{}-{}", version, library.rsplit('/').next().unwrap()));
+                let mut bytes = Vec::new();
+                std::io::Read::read_to_end(&mut zip.by_name(library).unwrap(), &mut bytes).unwrap();
+                std::fs::write(&file, bytes).unwrap();
+                let get = if fmi == Fmi::Two { "fmi2GetVersion" } else { "fmi3GetVersion" };
+                // SAFETY: a library this test built, its version function of the standard's signature
+                let answer = unsafe {
+                    let lib = libc::dlopen(std::ffi::CString::new(file.to_string_lossy().as_bytes()).unwrap().as_ptr(), libc::RTLD_NOW);
+                    assert!(!lib.is_null(), "FMI {version}: {library} does not load");
+                    let f = libc::dlsym(lib, std::ffi::CString::new(get).unwrap().as_ptr());
+                    assert!(!f.is_null(), "FMI {version}: {library} has no {get}");
+                    let f: extern "C" fn() -> *const std::ffi::c_char = std::mem::transmute(f);
+                    std::ffi::CStr::from_ptr(f()).to_string_lossy().into_owned()
+                };
+                assert_eq!(answer, version);
+            }
+        }
+        _ = std::fs::remove_dir_all(&out);
+    }
+}

@@ -106,6 +106,7 @@ nav:
           - Build a control loop: how-to/controllers.md
           - Build interlocks and sequences: how-to/interlocks-and-sequences.md
           - Export a controller as code: how-to/export-code.md
+          - Export a diagram as an FMU: how-to/export-fmu.md
           - Make a plant a process equipment assembly (MTP): how-to/mtp.md
           - Run a recipe against a PEA on a PLC: how-to/recipe-on-a-plc.md
           - Use a model predictive controller: how-to/model-predictive-control.md

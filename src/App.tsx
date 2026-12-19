@@ -22,7 +22,7 @@ import { Activity, Spinner, useActivity } from "./activity";
 import { StartProgress } from "./StartProgress";
 import { MO_KEYWORDS } from "./geom";
 import { Boundary } from "./Boundary";
-import { analysesOf, closeTab, couplingTargets, exportBatchml, currentTab, dirOf, fileName, docId, isModelicaDoc, isSymbolDoc, viewOf, loadDoc, loadSymbols, placeSymbol, plotKind, probeMode, redo, refreshGit, refreshLibrarySymbols, refreshNets, relToDoc, selectTab, simulate, undo, useS, useStatus, adoptProject, withIcon, clock, moHalt, moPause, moRunning, moSet, moSnapshot, moStop, setMoMode, setView, applyView, setPace, addTrace, removeTrace, runState, sendPlotState, setTimeA, timeA, watchRun } from "./store";
+import { analysesOf, closeTab, couplingTargets, exportBatchml, exportFmu, currentTab, dirOf, fileName, docId, isModelicaDoc, isSymbolDoc, viewOf, loadDoc, loadSymbols, placeSymbol, plotKind, probeMode, redo, refreshGit, refreshLibrarySymbols, refreshNets, relToDoc, selectTab, simulate, undo, useS, useStatus, adoptProject, withIcon, clock, moHalt, moPause, moRunning, moSet, moSnapshot, moStop, setMoMode, setView, applyView, setPace, addTrace, removeTrace, runState, sendPlotState, setTimeA, timeA, watchRun } from "./store";
 import { saveRaw } from "./svgExport";
 import { History } from "./History";
 import { Faceplates, IconInspector, Manual, MoBrowser, MoInspector } from "./MoPanels";
@@ -477,6 +477,16 @@ async function exportBatchmlAsked() {
     (e) => void message(String(e), { title: "Export BatchML", kind: "warning" }));
 }
 
+/** Export an FMU (FMI 2.0 or 3.0): a Modelica diagram's, into a folder asked. */
+async function exportFmuAsked(fmi: "2" | "3") {
+  const path = useS.getState().path;
+  if (!isModelicaDoc(path)) return void message("An FMU is exported from a Modelica diagram: the diagram as it runs.", { title: "Export FMU" });
+  const out = await open({ directory: true, defaultPath: (path && dirOf(path)) || undefined, title: `Export the FMU (FMI ${fmi}.0) into` });
+  if (typeof out !== "string") return;
+  exportFmu(fmi, out).then(([files, note]) => void message(`${files.map(fileName).join(", ")}: written into ${out}.${note ? `\n\n${note}` : ""}`, { title: "FMU exported" }),
+    (e) => void message(String(e), { title: "Export FMU", kind: "warning" }));
+}
+
 const viewsOffered = () => !isModelicaDoc(useS.getState().path) || useS.getState().moMode === "design";
 /** What the menu bar's items do, by id (see build_menu), as the toolbar, hotkeys and context menus. */
 const C: Record<string, () => unknown> = {
@@ -485,7 +495,7 @@ const C: Record<string, () => unknown> = {
   "export-svg": () => exportSchematic(),
   "export-plot": () => window.dispatchEvent(new Event("nomospice:export-plot")),
   "export-raw": () => useS.getState().sim?.run && saveRaw(),
-  "export-c": () => exportCodeAsked("c"), "export-st": () => exportCodeAsked("st"), "export-plcopen": () => exportCodeAsked("plcopen"), "export-mpy": () => exportCodeAsked("mpy"), "export-mtp": exportMtpAsked, "export-batchml": () => void exportBatchmlAsked(),
+  "export-c": () => exportCodeAsked("c"), "export-st": () => exportCodeAsked("st"), "export-plcopen": () => exportCodeAsked("plcopen"), "export-mpy": () => exportCodeAsked("mpy"), "export-mtp": exportMtpAsked, "export-batchml": () => void exportBatchmlAsked(), "export-fmu2": () => void exportFmuAsked("2"), "export-fmu3": () => void exportFmuAsked("3"),
   libraries: () => openLibraries(), "check-updates": () => checkForUpdate(true),
   about: () => useS.setState({ dialog: { k: "about" } }), help: () => useS.setState({ dialog: { k: "help" } }),
   manual: () => invoke("open_manual").catch((e) => message(String(e), { kind: "error" })),

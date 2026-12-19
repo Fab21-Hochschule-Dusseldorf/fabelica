@@ -1313,6 +1313,14 @@ export async function exportCode(target: "c" | "st" | "plcopen" | "mpy", cycle: 
   const text = await invoke<string>("mo_text", { items: s.items });
   return invoke<[string[], string | null]>("mo_export_code", { text, dir: s.path ? dirOf(s.path) : null, libraries: s.libraries, target, cycle, out, compiler: compiler ?? null });
 }
+/** The diagram as an FMU of FMI `fmi` (2 or 3) into a folder: for co-simulation and model exchange, with a binary
+ *  for this computer where a C compiler is found; the file written and a note (the binary, or why not). */
+export async function exportFmu(fmi: "2" | "3", out: string) {
+  await applyView();
+  const s = get();
+  const text = await invoke<string>("mo_text", { items: s.items });
+  return invoke<[string[], string | null]>("mo_export_fmu", { text, dir: s.path ? dirOf(s.path) : null, libraries: s.libraries, fmi, out });
+}
 /** The diagram's recipe (its sequence of ServiceSteps) as BatchML into a folder; the files written. */
 export async function exportBatchml(out: string) {
   await applyView();
