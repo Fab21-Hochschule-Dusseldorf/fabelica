@@ -1,0 +1,3258 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Process simulation for virtual commissioning: Modelica diagrams of plants (tanks, valves, pumps, drives, reactors, columns) run in real time and coupled to a PLC over OPC UA; linear analysis; and circuit simulation with ngspice.">
+      
+      
+      
+        <link rel="canonical" href="https://fab21-hochschule-dusseldorf.github.io/fabelica/how-to/cad-in-the-material-flow.html">
+      
+      
+        <link rel="prev" href="material-flow.html">
+      
+      
+        <link rel="next" href="open-files.html">
+      
+      
+      <link rel="icon" href="../img/logo.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.5.39">
+    
+    
+      
+        <title>Bring a CAD part into the material flow - fabelica</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.8c3ca2c6.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.06af60db.min.css">
+      
+      
+
+
+    
+    
+      
+        <script src="../assets/external/unpkg.com/iframe-worker/shim.js"></script>
+      
+    
+    
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="deep-orange">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#bring-a-cad-part-into-the-material-flow" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../index.html" title="fabelica" class="md-header__button md-logo" aria-label="fabelica" data-md-component="logo">
+      
+  <img src="../img/logo.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            fabelica
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Bring a CAD part into the material flow
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="deep-orange"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="deep-orange"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      <label class="md-header__button md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+      </label>
+      <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../index.html" title="fabelica" class="md-nav__button md-logo" aria-label="fabelica" data-md-component="logo">
+      
+  <img src="../img/logo.svg" alt="logo">
+
+    </a>
+    fabelica
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../install.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Install
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Tutorials
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            Tutorials
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Process simulation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            Process simulation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/process-first.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Your first process simulation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/process-build.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a tank system
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/level-loop.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Analyze a level control loop
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/mpc.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Control a level with a model predictive controller
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/io-link.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    IO-Link devices on a simulated master
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Circuit simulation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
+            Circuit simulation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/first-circuit.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Your first circuit
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/frequency-response.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Frequency response
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/sweeps.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sweeps and measurements
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/blocks.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Your own block
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    3D
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            3D
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/pendulum.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build an inverted pendulum
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Examples
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            Examples
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/tanks-and-levels.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Tanks and levels
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/flow-and-pressure.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Flow and pressure
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/heat-and-temperature.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Heat and temperature
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/heat-losses-and-buildings.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Heat losses and buildings
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/steam-gas-and-refrigeration.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Steam, gas and refrigeration
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/mixtures-and-reactions.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Mixtures and reactions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/sequences-and-interlocks.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sequences and interlocks
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/measurement-chains.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Measurement chains
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/mechanics.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Mechanics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/stations-in-3d.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Stations in 3D
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/pea.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Process equipment assemblies
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/microcontrollers.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Microcontrollers
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    How-to guides
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            How-to guides
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5_2" id="__nav_5_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Process simulation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5_2">
+            <span class="md-nav__icon md-icon"></span>
+            Process simulation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="place-components.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Place components
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="connect-and-media.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Connect parts and set the medium
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="parameters-and-inputs.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Set parameters and inputs
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="run-and-snapshots.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run, pace and take snapshots
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="operate-by-hand.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Operate a plant by hand
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="opc-ua.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Couple to a PLC over OPC UA
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="profinet.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Couple to a PLC over PROFINET
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="mqtt.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Exchange messages over MQTT
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="controllers.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a control loop
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="interlocks-and-sequences.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build interlocks and sequences
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="export-code.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Export a controller as code
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="mtp.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Make a plant a process equipment assembly (MTP)
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="recipe-on-a-plc.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run a recipe against a PEA on a PLC
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="model-predictive-control.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use a model predictive controller
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="plc-in-the-loop.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Test an exported controller on a PLC
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="advanced-process-control.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run an APC beside a PLC
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="learn-a-controller.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Train a learned controller
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="measurement-chains.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a measurement chain
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="heat-and-buildings.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Model heat losses, walls, radiators and rooms
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="fittings.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use check valves, pressure reducers and filters
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="linear-analysis.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Analyze a loop linearly
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="estimate-parameters.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Estimate a diagram's parameters from measured data
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="mixtures-and-reactions.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Simulate mixtures and reactions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="spice-in-modelica.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use a circuit in a process diagram
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="microcontroller.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run a microcontroller in a diagram
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="modelica-libraries.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use Modelica libraries
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="draw-an-icon.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Draw a diagram's icon
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="machines-in-3d.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a machine in 3D
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="material-flow.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a material flow
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  <span class="md-ellipsis">
+    Bring a CAD part into the material flow
+  </span>
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="cad-in-the-material-flow.html" class="md-nav__link md-nav__link--active">
+        
+  
+  <span class="md-ellipsis">
+    Bring a CAD part into the material flow
+  </span>
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#export-the-shapes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Export the shapes
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#or-write-the-part-in-openscad" class="md-nav__link">
+    <span class="md-ellipsis">
+      Or write the part in OpenSCAD
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Or write the part in OpenSCAD">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#export-a-part-as-step-or-stl" class="md-nav__link">
+    <span class="md-ellipsis">
+      Export a part as STEP or STL
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#place-them-in-the-diagram" class="md-nav__link">
+    <span class="md-ellipsis">
+      Place them in the diagram
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#keep-it-fast-enough-for-real-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      Keep it fast enough for real time
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#check-it-in-a-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      Check it in a run
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_3" id="__nav_5_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Circuit simulation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_3">
+            <span class="md-nav__icon md-icon"></span>
+            Circuit simulation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="open-files.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Open schematics, symbols and netlists
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="model-libraries.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use model libraries
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="symbols.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Draw and edit symbols
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="analyses.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Choose an analysis
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="plot-and-measure.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Plot and measure
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="poles-and-zeros.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Find poles and zeros
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="laplace.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use a transfer function as a source
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_4" id="__nav_5_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Everywhere
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_4">
+            <span class="md-nav__icon md-icon"></span>
+            Everywhere
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="windows.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Work with several windows
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="version-history.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Keep a version history
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="recover-work.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Recover unsaved work
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="export.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Export diagrams, plots and results
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="ai-assistant.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Let an AI assistant use fabelica
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Reference
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            Reference
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/library.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    The Fabelica library
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/diagram-files.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Diagram files and annotations
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/modes-and-panels.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Modes, views and panels
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/opc-ua.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    OPC UA coupling
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/linear-analysis.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Linear analysis
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/keys-and-menus.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Keys and menus
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/analyses-and-directives.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Analyses and directives
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/plot-window.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    The plot window
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/parts.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Parts and symbols
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/files.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Files and folders
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/command-line.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Command line and MCP
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Explanation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            Explanation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/how-a-diagram-runs.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    How a diagram runs
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/library.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    The Fabelica library, an overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/linearization.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Linearization
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/advanced-process-control.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Advanced process control
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/mtp.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    MTP: a PEA, real or virtual
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/rumoca.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    rumoca, the Modelica engine
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/material-flow.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material flow beside Modelica
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/openmodelica.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Checked against OpenModelica
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/how-it-works.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    How a circuit simulation runs
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/hierarchy.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Hierarchy
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/windows-and-engine.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    One ngspice, many windows
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/compatibility.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Compatibility
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Project
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            Project
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../documentation.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    How this documentation is made
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Rechtliches
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            Rechtliches
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../legal/impressum.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Impressum
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../legal/datenschutz.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Datenschutz
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#export-the-shapes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Export the shapes
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#or-write-the-part-in-openscad" class="md-nav__link">
+    <span class="md-ellipsis">
+      Or write the part in OpenSCAD
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Or write the part in OpenSCAD">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#export-a-part-as-step-or-stl" class="md-nav__link">
+    <span class="md-ellipsis">
+      Export a part as STEP or STL
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#place-them-in-the-diagram" class="md-nav__link">
+    <span class="md-ellipsis">
+      Place them in the diagram
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#keep-it-fast-enough-for-real-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      Keep it fast enough for real time
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#check-it-in-a-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      Check it in a run
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+<h1 id="bring-a-cad-part-into-the-material-flow">Bring a CAD part into the material flow<a class="headerlink" href="#bring-a-cad-part-into-the-material-flow" title="Permanent link">&para;</a></h1>
+<p>Use this when the workpieces of a <a href="material-flow.html">material flow</a> meet a shape the library's parts do not have: a star wheel with the pockets of your station, a curved guide, a chute, a dead plate. A <strong>Fixture</strong> (Fabelica › Handling) takes an STL file, or an OpenSCAD file, and makes it both the part's look and the body the workpieces meet, fixed or moving with a frame. The rest of the CAD model, what the workpieces never touch, can stand beside it as a look alone.</p>
+<p>The example <a href="../examples/stations-in-3d.html#sortingline">SortingLine</a> has one: the pushed cubes slide down <code>chute.stl</code> into their bin.</p>
+<h2 id="export-the-shapes">Export the shapes<a class="headerlink" href="#export-the-shapes" title="Permanent link">&para;</a></h2>
+<ol>
+<li>Export each part the workpieces touch as an <strong>STL file in metres</strong>. Its origin and axes are where the Fixture's frame will be: a star wheel's origin on its axis, at its underside, z up. Parts that stand still can as well keep the station's coordinates and be mounted at its origin.</li>
+<li>Make each part a <strong>closed mesh, its faces wound one way</strong> (outward). fabelica takes a body's faces as one-sided and turns a file wound inward as a whole, by its volume; of several parts in one file, each must be wound outward itself. A file that is no body, a surface, a sheet (its volume another from each point it is taken from), it takes as it is wound: a workpiece meets each face from its front, the side its corners go round counterclockwise, so export a surface's faces towards the workpieces.</li>
+<li><strong>Colours</strong> are optional: a binary STL may carry a colour for each face (Materialise Magics's way: the header's <code>COLOR=</code> and four bytes, each face's 15 bits of red, green and blue, red lowest, its top bit clear; VisCAM's and SolidView's way, blue lowest, top bit set, no <code>COLOR=</code>, is not read). Without them the Fixture's <code>Color</code> is its colour.</li>
+<li>Leave out what the workpieces should not meet: sensors' bodies, brackets, cables. Put them, the frame, the panels and all else into a second file, the <strong>look alone</strong>.</li>
+<li>Export it <strong>level</strong>, z up. A model turned by a fraction of a degree puts steps of a millimetre between a belt and a plate, and a turning part tilts against its axis.</li>
+<li>Leave <strong>thin sheets</strong> out of the file where the workpieces touch their edge, a guide ring of 2 mm, a rail's narrow face, and place a <strong>Guide</strong> (Fabelica › Handling) of the same radius, height and arc instead: a mesh's thin edge pushes a workpiece by its faces' ways, up and down, and tips it. Make what the workpieces stand on <strong>one flat face</strong>: not one with patched holes, not one with a second face laid over it.</li>
+</ol>
+<h2 id="or-write-the-part-in-openscad">Or write the part in OpenSCAD<a class="headerlink" href="#or-write-the-part-in-openscad" title="Permanent link">&para;</a></h2>
+<p>A Fixture's <code>File</code> can be an <strong>OpenSCAD file</strong> (<code>.scad</code>), its lengths in mm as OpenSCAD's are. fabelica reads it itself, no OpenSCAD needed, and the physics takes its shapes as they are, not as triangles:</p>
+<ul>
+<li>a <code>cube</code> a box, a <code>cylinder</code> a cylinder (a cone where one radius is 0), a <code>sphere</code> a ball, a <code>hull()</code> one convex body;</li>
+<li>a <code>linear_extrude</code> of an outline (<code>polygon</code>, <code>circle</code>, <code>square</code>, their unions, differences, <code>offset</code>) its convex pieces as prisms;</li>
+<li>a <code>difference</code> or an <code>intersection</code> cut in slabs, in the frame it is written in: a plate's holes and a profile's slots exact where they run along its axes, within 0.2 mm on a slope;</li>
+<li>outlines within 0.05 mm of OpenSCAD's own: a hole of <code>$fn = 96</code> a polygon of some 15 corners to the physics.</li>
+</ul>
+<p>A plate of 80 × 40 × 5 mm with two holes:</p>
+<div class="highlight"><pre><span></span><code><span class="nb">difference</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nb">cube</span><span class="p">([</span><span class="m">80</span><span class="p">,</span><span class="w"> </span><span class="m">40</span><span class="p">,</span><span class="w"> </span><span class="m">5</span><span class="p">]);</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="n">x</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="m">15</span><span class="p">,</span><span class="w"> </span><span class="m">65</span><span class="p">])</span>
+<span class="w">        </span><span class="nb">translate</span><span class="p">([</span><span class="n">x</span><span class="p">,</span><span class="w"> </span><span class="m">20</span><span class="p">,</span><span class="w"> </span><span class="o">-</span><span class="m">1</span><span class="p">])</span>
+<span class="w">            </span><span class="nb">cylinder</span><span class="p">(</span><span class="n">h</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="m">7</span><span class="p">,</span><span class="w"> </span><span class="n">d</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="m">6</span><span class="p">,</span><span class="w"> </span><span class="o">$fn</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="m">64</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+<p><code>include &lt;…&gt;</code> and <code>use &lt;…&gt;</code> find their files beside the one that names them. <code>Collision</code> is not this file's; its <code>Detail</code> is: the narrowest gap a workpiece goes into. Holes, slots and grooves narrower than that are closed for the physics: a profile's groove, a bolt hole, a cross bore. Its outer faces and wider pockets stay exact, and its outlines are kept within a fiftieth of it. Left at -1, it is a third of the narrowest workpiece's width, the same on any computer. 0 keeps all of it exact. The run's log says what it made of them: <code>material flow: wheel: its OpenSCAD file as 556 convex pieces (4 convex hulls, 552 prisms of outlines)</code>, 1289 exact, and the file's <code>echo</code> lines after it. The 3D view draws the file as OpenSCAD does, in its <code>color()</code>s; a colour's alpha (<code>color([0.8, 0.9, 1, 0.4])</code>, <code>color("white", 0.5)</code>) shows what is behind it, a tank's water through its wall.</p>
+<p>Not yet read: <code>linear_extrude</code> with a <code>twist</code> or a <code>scale</code>, <code>text()</code>, <code>surface()</code>, <code>projection()</code>, <code>resize()</code>, an <code>import()</code> of anything but an STL file, a <code>polyhedron</code> or an imported STL inside a <code>difference</code> or an <code>intersection</code>, a <code>minkowski</code> of shapes not convex. The run stops and says the file and its line.</p>
+<h3 id="export-a-part-as-step-or-stl">Export a part as STEP or STL<a class="headerlink" href="#export-a-part-as-step-or-stl" title="Permanent link">&para;</a></h3>
+<p>The same file, as an exact solid for a CAD program: in the 3D view, right-click the part and choose <strong>Export as STEP…</strong> or <strong>Export as STL…</strong>. This works for a Fixture of an OpenSCAD file and for a part whose class has an OpenSCAD look; the file is made with the values the part is drawn with, in millimetres. Or without a window:</p>
+<div class="highlight"><pre><span></span><code>fabelica<span class="w"> </span>--shape-export<span class="w"> </span>wheel.scad<span class="w"> </span>--to<span class="w"> </span>wheel.step
+fabelica<span class="w"> </span>--shape-export<span class="w"> </span>wheel.scad<span class="w"> </span>--to<span class="w"> </span>wheel.stl<span class="w"> </span>-D<span class="w"> </span><span class="nv">Pockets</span><span class="o">=</span><span class="m">12</span>
+</code></pre></div>
+<p>STEP gets its faces exact: a cylinder a cylinder, a hole a cylindrical face, a <code>circle</code> and the hull of circles of one radius (a slot) arcs, an <code>offset(r = …)</code> OpenCascade's own rounding; STL is the solid meshed within 0.01 mm, a union's overlaps one body. What is not exact yet goes as polygons, planes in STEP: an <code>offset</code> of an outline with holes, a 2D hull of other shapes than circles of one radius. Not exported yet: a <code>hull()</code> of solids other than parallel cylinders of one radius and one length (a slot), <code>minkowski()</code>, a <code>polyhedron</code>, an imported STL, a scale that is not the same along each axis.</p>
+<h2 id="place-them-in-the-diagram">Place them in the diagram<a class="headerlink" href="#place-them-in-the-diagram" title="Permanent link">&para;</a></h2>
+<ol>
+<li>Put the files where the diagram finds them:<ul>
+<li>beside the diagram, named as they are: <code>File = "chute.stl"</code>;</li>
+<li>in a package's <code>Resources</code> folder: <code>File = "modelica://MyStation/Resources/wheel.stl"</code>, the package <code>MyStation.mo</code> beside the diagram;</li>
+<li>anywhere, by its path: <code>File = "/Users/me/cad/wheel.stl"</code> or <code>File = "file:///Users/me/cad/wheel.stl"</code>.</li>
+</ul>
+</li>
+<li>Place a <strong>Fixture</strong> for each part the workpieces meet and set its parameters:<ul>
+<li><code>File</code>, as a String written out, not an expression;</li>
+<li><code>Friction</code>: 0.3 for steel, 0.1 for a guide of smooth plastic. Workpieces take the lower of theirs and the Fixture's;</li>
+<li><code>Collision</code>: <code>Mesh</code>, its triangles as they are; <code>Convex</code>, convex pieces of them, fast; or <code>Hulls</code>, each part's convex hull, fastest, what is hollow filled (<a href="#keep-it-fast-enough-for-real-time">Keep it fast enough</a>);</li>
+<li><code>Color</code>, where the file has none of its own.</li>
+</ul>
+</li>
+<li>Mount its <code>frame_a</code>:<ul>
+<li>a part that stands: to the World through a FixedTranslation, <code>r</code> where its file's origin is to be;</li>
+<li>a part that moves: on the frame of what moves it, a star wheel on a RotaryTable's <code>frame_b</code>, a FixedTranslation between for its height.</li>
+</ul>
+</li>
+<li>Show the look alone with a <strong>FixedShape</strong> (MultiBody 3D › Visualizers) on the World: <code>shapeType = "modelica://MyStation/Resources/station.stl"</code>.
+    Where it shows the belts, set <code>Show3D = false</code> on the Conveyors: their own frame, legs and motor would stand beside the CAD's. Sources and sinks too: they show nothing of the station. And on the Fixtures, where the look shows what they are cut from.</li>
+<li>Open the 3D view (the cube in the toolbar): each file stands where its frame puts it, in its own colours or in its <code>Color</code>.</li>
+</ol>
+<h2 id="keep-it-fast-enough-for-real-time">Keep it fast enough for real time<a class="headerlink" href="#keep-it-fast-enough-for-real-time" title="Permanent link">&para;</a></h2>
+<p>A run takes its time from the triangles each workpiece has near it, at every step of the physics: a CAD part brings thousands, a profile's slots, its screws and chamfers. A station of 74 000 triangles took 6 minutes for 120 s of its run as a mesh, 40 s in convex pieces. To drive a real PLC the run must keep ahead of real time.</p>
+<ol>
+<li>Give the Fixtures of what the workpieces meet <code>Collision = Convex</code>. Each part of the file, triangles joined at their corners, becomes convex pieces at the run's start:<ul>
+<li>a convex part (a post, a block) its convex hull;</li>
+<li>any other (a rail with its slots, a channel, a corner plate, a star wheel's pockets) prisms of its sections, cut across the axis that gives the fewest, at each place along it where its outline changes, and split into convex polygons. Exact where its faces stand or lie, within 0.2 mm on a slope.</li>
+</ul>
+</li>
+<li>Read the run's log: <code>material flow: guides: its 73992 triangles as 14740 convex pieces (10 parts convex, 133 cut into prisms, 36 not closed as their hulls)</code>. A part that is not closed, a surface with no inside, has no sections to cut: it becomes its hull, which fills what is hollow. Close it in the CAD program, or give it a Fixture of its own of <code>Collision = Mesh</code>.</li>
+<li>Leave out of the file what the workpieces never meet, or give it a Fixture of its own of <code>Collision = Hulls</code>: each part costs pieces near the workpieces, a slotted profile several where its hull is one.</li>
+<li>Time the run without a window, against its <code>StopTime</code>: <code>time fabelica --mo-run station.mo</code>.</li>
+</ol>
+<h2 id="check-it-in-a-run">Check it in a run<a class="headerlink" href="#check-it-in-a-run" title="Permanent link">&para;</a></h2>
+<p>Run with the 3D view open and follow a workpiece through the parts you added. The run's statistics count what fell off (<code>fell_off</code>, <a href="material-flow.html#read-the-statistics">Read the statistics</a>); a workpiece that tips shows lying in the 3D view.</p>
+<table>
+<thead>
+<tr>
+<th>You see</th>
+<th>Look at</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Workpieces sink into the shape or fall through it</td>
+<td>the mesh: closed, its faces wound one way; walls of a millimetre or less are too thin for a fast workpiece</td>
+</tr>
+<tr>
+<td>Workpieces lean in under a guide that holds them high</td>
+<td>the guide as a thin sheet in the mesh: a Guide for it instead (<a href="#export-the-shapes">step 6</a>)</td>
+</tr>
+<tr>
+<td>Workpieces are shoved aside where they cross a spot of the floor</td>
+<td>a patched hole or a face laid over another there: make the floor one flat face</td>
+</tr>
+<tr>
+<td>Workpieces step or tip where a belt meets a plate of the file</td>
+<td>their heights: the export level, the belts' <code>Height</code> the plate's top</td>
+</tr>
+<tr>
+<td>A workpiece stops at a corner of a curved guide</td>
+<td>the channel's width against the workpiece's: a millimetre of play is too little, the workpiece wedges; a curve made of few facets holds it at a corner</td>
+</tr>
+<tr>
+<td>Workpieces tip as a moving part pushes them</td>
+<td>the gap under the moving part: at least 2 mm above what the workpieces stand on, or their edges catch under it; how fast it moves; a guide that holds them high while the part pushes them low</td>
+</tr>
+<tr>
+<td>Workpieces catch on something that is not in their way at the real station</td>
+<td>a body in the file that the CAD places a little off, a sensor's, a bracket's: move it into the look alone</td>
+</tr>
+<tr>
+<td>Workpieces slip out of a star wheel's pockets</td>
+<td>the guides' <code>Friction</code>: too smooth and nothing holds them back as the wheel starts and stops</td>
+</tr>
+<tr>
+<td>The run is slower than real time</td>
+<td>the Fixtures of <code>Collision = Mesh</code>: <code>Convex</code> instead; the parts near the workpieces that give many pieces (<a href="#keep-it-fast-enough-for-real-time">Keep it fast enough</a>)</td>
+</tr>
+<tr>
+<td>Workpieces stop or tip at a Fixture of <code>Collision = Convex</code></td>
+<td>a part the log counts as not closed, filled by its hull: close it, or into a Fixture of <code>Collision = Mesh</code></td>
+</tr>
+<tr>
+<td>The 3D view draws a pale box</td>
+<td>the file cannot be read: its name, its folder, its format</td>
+</tr>
+<tr>
+<td>The run stops: <em>its File is to name an STL or OpenSCAD file</em></td>
+<td><code>File</code> is empty or an expression: write the name out</td>
+</tr>
+<tr>
+<td>The run stops: <em>wheel.scad:12: …</em></td>
+<td>the OpenSCAD file at that line: what it says is not there, or not read yet (<a href="#or-write-the-part-in-openscad">Or write the part in OpenSCAD</a>)</td>
+</tr>
+</tbody>
+</table>
+<p>The parts' frames, sizes and limits are as in <a href="material-flow.html">Build a material flow</a>; the files' formats are listed in <a href="../reference/files.html#file-types">Files and folders</a>.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    <script id="__config" type="application/json">{"base": "..", "features": ["navigation.sections", "navigation.top", "search.suggest", "content.code.copy"], "search": "../assets/javascripts/workers/search.6ce7567c.min.js", "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.525ec568.min.js"></script>
+      
+    
+  </body>
+</html>

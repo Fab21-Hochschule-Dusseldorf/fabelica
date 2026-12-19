@@ -1,0 +1,38 @@
+model SplitRangeTemperature "Temperature control in split range: tank T702, fed at 30 degC, is tempered by cold water (10 degC) and hot water (90 degC); one PI controller on both valves through a split range, the cold water valve V702C open below 50 % of its output, the hot water valve V702H above"
+  inner Modelica.Fluid.System system "Gravity, ambient: for Modelica.Fluid" annotation(Placement(transformation(origin = {40, 84}, extent = {{-4, -4}, {4, 4}})));
+  Fabelica.Process.Net.PressureBoundary cold(Pressure = 3, Temperature = 10, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Cold water at 3 bar, 10 degC" annotation(Placement(transformation(origin = {-85, 70}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.ControlValve v702c(Kvs = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Cold water valve: the split range's lower half" annotation(Placement(transformation(origin = {-55, 70}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Net.PressureBoundary hot(Pressure = 3, Temperature = 90, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Hot water at 3 bar, 90 degC" annotation(Placement(transformation(origin = {-145, 36.75}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.ControlValve v702h(Kvs = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Hot water valve: the split range's upper half" annotation(Placement(transformation(origin = {-115, 36.75}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Net.PressureBoundary feed(Pressure = 3, Temperature = 30, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Feed at 3 bar, 30 degC" annotation(Placement(transformation(origin = {-110, 5}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.Valve v701(Kvs = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Feed valve" annotation(Placement(transformation(origin = {-80, 5}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Vessels.StorageTank tank(Volume = 0.2, ShellLength = 2, NumberOfPorts = 4, PortHeights = {1.75, 1.375, 1, 0}, LevelStart = 30, TemperatureStart = 30, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Tank of 0.1 m2: its three inlets above the level, the outlet at its bottom" annotation(Placement(transformation(origin = {0, 30}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Process.Fittings.Nozzle outlet(Kvs = 3.5, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet: what flows in runs off under the level's head" annotation(Placement(transformation(origin = {20, -30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Net.PressureBoundary sink(Pressure = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet at the ambient 1 bar" annotation(Placement(transformation(origin = {60, -30}, extent = {{10, -10}, {-10, 10}})));
+  Fabelica.Process.Net.NetMedium water(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "The fluid net's medium: written into each of its components" annotation(Placement(transformation(origin = {40, -18}, extent = {{-6, -6}, {6, 6}})));
+  Fabelica.Process.Measurements.TemperatureIndicator tt702 "The tank's temperature in degC" annotation(Placement(transformation(origin = {32, 22}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Control.PIDController tic702(Kp = 2, Tn = 120, YStart = 50) "Temperature controller: PI, 2 % a K; at 50 % both valves are closed" annotation(Placement(transformation(origin = {-180, 100}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Control.SplitRange split702 "0..50 %: cold water valve from open to closed; 50..100 %: hot water valve from closed to open" annotation(Placement(transformation(origin = {-150, 100}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Interfaces.RealInput TIC702_SP(start = 40, min = 10, max = 90) "Temperature set point in degC" annotation(Placement(transformation(origin = {-198, 104}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealInput V701_Y(start = 50, min = 0, max = 100) "Feed valve position in %" annotation(Placement(transformation(origin = {-80, 22}, extent = {{-2, -2}, {2, 2}}, rotation = -90)));
+  Fabelica.Interfaces.RealOutput TT702_PV "Temperature in degC" annotation(Placement(transformation(origin = {60, 26}, extent = {{-2, -2}, {2, 2}})));
+equation
+  connect(cold.A, v702c.A) annotation(Line(points = {{-75, 70}, {-65, 70}}, color = {168, 123, 0}, thickness = 1));
+  connect(v702c.B, tank.N[1]) annotation(Line(points = {{-45, 70}, {-30, 70}, {-30, 43.5}, {-18, 43.5}}, color = {168, 123, 0}, thickness = 1));
+  connect(hot.A, v702h.A) annotation(Line(points = {{-135, 36.75}, {-125, 36.75}}, color = {168, 123, 0}, thickness = 1));
+  connect(v702h.B, tank.N[2]) annotation(Line(points = {{-105, 36.75}, {-18, 36.75}}, color = {168, 123, 0}, thickness = 1));
+  connect(feed.A, v701.A) annotation(Line(points = {{-100, 5}, {-90, 5}}, color = {168, 123, 0}, thickness = 1));
+  connect(v701.B, tank.N[3]) annotation(Line(points = {{-70, 5}, {-40, 5}, {-40, 30}, {-18, 30}}, color = {168, 123, 0}, thickness = 1));
+  connect(tank.N[4], outlet.A) annotation(Line(points = {{-18, 12}, {-18, -30}, {10, -30}}, color = {168, 123, 0}, thickness = 1));
+  connect(outlet.B, sink.A) annotation(Line(points = {{30, -30}, {50, -30}}, color = {168, 123, 0}, thickness = 1));
+  connect(water.A, sink.A) annotation(Line(points = {{40, -24}, {40, -30}, {50, -30}}, color = {168, 123, 0}, thickness = 1));
+  connect(tank.M[1], tt702.Measure) annotation(Line(points = {{18, 12}, {32, 12}}, color = {37, 99, 235}));
+  connect(tt702.PV, TT702_PV) annotation(Line(points = {{43, 26}, {60, 26}}, color = {37, 99, 235}));
+  connect(TIC702_SP, tic702.SP) annotation(Line(points = {{-198, 104}, {-191, 104}}, color = {37, 99, 235}));
+  connect(tt702.PV, tic702.PV) annotation(Line(points = {{43, 26}, {52, 26}, {52, 118}, {-204, 118}, {-204, 100}, {-191, 100}}, color = {37, 99, 235}));
+  connect(tic702.Y, split702.U) annotation(Line(points = {{-169, 100}, {-161, 100}}, color = {37, 99, 235}));
+  connect(split702.Y1, v702c.Position) annotation(Line(points = {{-139, 104}, {-55, 104}, {-55, 78}}, color = {37, 99, 235}));
+  connect(split702.Y2, v702h.Position) annotation(Line(points = {{-139, 96}, {-115, 96}, {-115, 44.75}}, color = {37, 99, 235}));
+  connect(V701_Y, v701.Position) annotation(Line(points = {{-80, 22}, {-80, 13}}, color = {37, 99, 235}));
+  annotation(experiment(StopTime = 3600, Interval = 1));
+end SplitRangeTemperature;

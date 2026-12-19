@@ -1,0 +1,9 @@
+{
+  "board": "Pico 2",
+  "firmware": "MicroPython",
+  "program": "latency/main.py",
+  "network": "none",
+  "vcd": true,
+  "in": ["GP13", "GP14"],
+  "out": ["GP15", "GP16"]
+}

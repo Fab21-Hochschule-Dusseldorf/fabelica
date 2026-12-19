@@ -1,0 +1,37 @@
+model LevelControlNoisy "Level control on a noisy level: tank T735's level, measured with the surface's waves on it (noise of 10 mm, a correlation time of 1 s), reaches the PLC through the transmitter LT735 (0 to 2 m on 4-20 mA); the PLC filters it (a lag of 10 s) before its PI controller, which opens the outlet valve V736 as the level rises. The filter takes the noise down to about a third, and the valve's restless motion with it"
+  inner Modelica.Fluid.System system "Gravity, ambient: for Modelica.Fluid" annotation(Placement(transformation(origin = {-110, 70}, extent = {{-4, -4}, {4, 4}})));
+  Fabelica.Process.Net.PressureBoundary feed(Pressure = 3, Temperature = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Feed at 3 bar" annotation(Placement(transformation(origin = {-110, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.Valve v735(Kvs = 10, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Feed valve: its position the disturbance" annotation(Placement(transformation(origin = {-80, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Vessels.StorageTank t735(Volume = 2, ShellLength = 2, NumberOfPorts = 2, PortHeights = {1.5, 0}, LevelStart = 50, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Tank T735: 2 m high, 1 m2; the feed at 1.5 m, the outlet at its bottom" annotation(Placement(transformation(origin = {-30, 21}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Process.Valves.ControlValve v736(Kvs = 40, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet valve, positioned by the controller" annotation(Placement(transformation(origin = {0, -30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Net.PressureBoundary sink(Pressure = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet at the ambient 1 bar" annotation(Placement(transformation(origin = {40, -30}, extent = {{10, -10}, {-10, 10}})));
+  Fabelica.Process.Net.NetMedium water(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "The fluid net's medium: written into each of its components" annotation(Placement(transformation(origin = {20, -18}, extent = {{-6, -6}, {6, 6}})));
+  Fabelica.Process.Measurements.LevelIndicator li735 "The tank's level in m" annotation(Placement(transformation(origin = {2, 13}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Instrumentation.Noise n735(Sigma = 0.01, Tc = 1, Seed = 735) "The surface's waves on the level: 10 mm, a correlation time of 1 s, drawn every second" annotation(Placement(transformation(origin = {35, 17}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Instrumentation.Transmitter lt735(RangeLow = 0, RangeHigh = 2) "Transmitter LT735: 0 to 2 m on 4-20 mA" annotation(Placement(transformation(origin = {65, 17}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Instrumentation.SensorLag f735(T1 = 10) "The PLC's filter of the level: a lag of 10 s" annotation(Placement(transformation(origin = {95, 17}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Control.PIDController lic735(Kp = 200, Tn = 200, DirectActing = true, YStart = 45.3) "Level controller: PI, 200 % a m, direct acting (a rising level opens the outlet); at 45.3 % the outlet passes the feed at 1 m" annotation(Placement(transformation(origin = {130, 17}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Interfaces.RealInput V735_Y(start = 40, min = 0, max = 100) "Feed valve position in %" annotation(Placement(transformation(origin = {-80, 48}, extent = {{-2, -2}, {2, 2}}, rotation = -90)));
+  Fabelica.Interfaces.RealInput LIC735_SP(start = 1, min = 0, max = 1.9) "Level set point in m" annotation(Placement(transformation(origin = {112, 32}, extent = {{-2, -2}, {2, 2}}, rotation = -90)));
+  Fabelica.Interfaces.RealOutput LT735_PV "PLC: the level as LT735 reads it, in m" annotation(Placement(transformation(origin = {80, 28}, extent = {{-2, -2}, {2, 2}}, rotation = 90)));
+  Fabelica.Interfaces.RealOutput LIC735_PV "PLC: the level filtered, in m" annotation(Placement(transformation(origin = {108, 28}, extent = {{-2, -2}, {2, 2}}, rotation = 90)));
+  Fabelica.Interfaces.RealOutput LIC735_Y "PLC: controller output in %" annotation(Placement(transformation(origin = {148, 28}, extent = {{-2, -2}, {2, 2}}, rotation = 90)));
+equation
+  connect(feed.A, v735.A) annotation(Line(points = {{-100, 30}, {-90, 30}}, color = {168, 123, 0}, thickness = 1));
+  connect(v735.B, t735.N[1]) annotation(Line(points = {{-70, 30}, {-48, 30}}, color = {168, 123, 0}, thickness = 1));
+  connect(t735.N[2], v736.A) annotation(Line(points = {{-48, 3}, {-48, -30}, {-10, -30}}, color = {168, 123, 0}, thickness = 1));
+  connect(v736.B, sink.A) annotation(Line(points = {{10, -30}, {30, -30}}, color = {168, 123, 0}, thickness = 1));
+  connect(water.A, sink.A) annotation(Line(points = {{20, -24}, {20, -30}, {30, -30}}, color = {168, 123, 0}, thickness = 1));
+  connect(V735_Y, v735.Position) annotation(Line(points = {{-80, 48}, {-80, 38}}, color = {37, 99, 235}));
+  connect(t735.M[1], li735.Measure) annotation(Line(points = {{-12, 3}, {2, 3}}, color = {37, 99, 235}));
+  connect(li735.PV, n735.U) annotation(Line(points = {{13, 17}, {24, 17}}, color = {37, 99, 235}));
+  connect(n735.Y, lt735.U) annotation(Line(points = {{46, 17}, {54, 17}}, color = {37, 99, 235}));
+  connect(lt735.Y, LT735_PV) annotation(Line(points = {{76, 17}, {80, 17}, {80, 28}}, color = {37, 99, 235}));
+  connect(lt735.Y, f735.U) annotation(Line(points = {{76, 17}, {84, 17}}, color = {37, 99, 235}));
+  connect(f735.Y, LIC735_PV) annotation(Line(points = {{106, 17}, {108, 17}, {108, 28}}, color = {37, 99, 235}));
+  connect(f735.Y, lic735.PV) annotation(Line(points = {{106, 17}, {119, 17}}, color = {37, 99, 235}));
+  connect(LIC735_SP, lic735.SP) annotation(Line(points = {{112, 32}, {112, 21}, {119, 21}}, color = {37, 99, 235}));
+  connect(lic735.Y, LIC735_Y) annotation(Line(points = {{141, 17}, {148, 17}, {148, 28}}, color = {37, 99, 235}));
+  connect(lic735.Y, v736.Position) annotation(Line(points = {{141, 17}, {145, 17}, {145, -8}, {0, -8}, {0, -22}}, color = {37, 99, 235}));
+  annotation(experiment(StopTime = 1800, Interval = 0.5));
+end LevelControlNoisy;
