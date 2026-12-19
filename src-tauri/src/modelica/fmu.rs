@@ -89,7 +89,15 @@ pub fn export_fmu(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::
     // (rumoca's reason, its C profile's own words where it gives them)
     let files = rumoca::render_target_files(&c, &model, fmi.target(), None).map_err(|e| {
         let e = format!("{e:#}");
-        let why = e.rsplit_once("FMI C profile: ").map_or(e.as_str(), |(_, w)| w);
+        let why = if e.contains("unsupported-feature:external_functions") {
+            "it calls a function with an external implementation (`external \"C\"`), as Modelica's noise generators do"
+        } else if e.contains("unsupported-feature:external_tables") {
+            "it reads an external table"
+        } else if e.contains("unsupported-feature:random") {
+            "it draws random numbers"
+        } else {
+            e.rsplit_once("FMI C profile: ").map_or(e.as_str(), |(_, w)| w)
+        };
         format!("{name} is not exported as an FMU yet: {why} (what rumoca's C for an FMU does not run yet)")
     })?;
     let files: Vec<(String, Vec<u8>)> = files.into_iter().map(|f| {

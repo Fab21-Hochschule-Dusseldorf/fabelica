@@ -45,8 +45,11 @@ A run of the FMU follows the run in fabelica: its events, a step chain's steps, 
 The FMU's C runs what rumoca's C for an FMU runs. A diagram with one of these is refused, and the export says which:
 
 - a start that sets more than parameters and the states' start values, or alternates with discrete values (`C initialization can only assign parameters and state starts`, `… held discretes`);
-- a **dead time** (`delay`) or `terminate()`;
+- `terminate()`;
+- a function with an external implementation (`external "C"`), as Modelica's noise generators have;
 - Modelica's synchronous clocks (`Clock`, `previous`, `sample(u, clock)`); a sampled block's `when sample(…)` exports.
+
+A **dead time** (`delay`, the DeadTime block) is exported: the FMU keeps what entered it over the dead time and gives it out that much later, a jump as a jump at its very time. Points closer together than a 256th of the dead time are not all kept, which a dead time of a process signal does not notice.
 
 A start the solver finds by **homotopy**, as Modelica.Fluid's vessels and valves ask for, is found in the FMU as in fabelica: it walks from the simplified system to the actual one, so it starts where fabelica's run starts.
 
