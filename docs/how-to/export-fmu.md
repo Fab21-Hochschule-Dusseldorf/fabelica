@@ -44,13 +44,12 @@ A run of the FMU follows the run in fabelica: its events, a step chain's steps, 
 
 The FMU's C runs what rumoca's C for an FMU runs. A diagram with one of these is refused, and the export says which:
 
-- a start in which a value the start solves for reads a discrete value that in turn follows the solved values, as a controller's start PV that a switch's state feeds (`C initialization cannot alternate the projection with held discretes`);
 - `terminate()`;
 - a function with an external implementation (`external "C"`), as Modelica's noise generators have;
 - Modelica's synchronous clocks (`Clock`, `previous`, `sample(u, clock)`); a sampled block's `when sample(…)` exports.
 
 A **dead time** (`delay`, the DeadTime block) is exported: the FMU keeps what entered it over the dead time and gives it out that much later, a jump as a jump at its very time. Points closer together than a 256th of the dead time are not all kept, which a dead time of a process signal does not notice.
 
-A start the solver finds by **homotopy**, as Modelica.Fluid's vessels and valves ask for, is found in the FMU as in fabelica: it walks from the simplified system to the actual one, so it starts where fabelica's run starts.
+A start the solver finds by **homotopy**, as Modelica.Fluid's vessels and valves ask for, is found in the FMU as in fabelica: it walks from the simplified system to the actual one, so it starts where fabelica's run starts. So is a start in which what the start solves for and a switch depend on each other, as a controller's start PV that a switch's state feeds: the FMU alternates the two until neither moves.
 
 Some diagrams export but stop at the start in the importer (`fmi2ExitInitializationMode failed`): the start the C finds for the plant does not converge where fabelica's own solver does. Such a diagram runs in fabelica as before.
