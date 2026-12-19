@@ -44,9 +44,10 @@ A run of the FMU follows the run in fabelica: its events, a step chain's steps, 
 
 The FMU's C runs what rumoca's C for an FMU runs. A diagram with one of these is refused, and the export says which:
 
-- a start the solver finds by **homotopy**, as Modelica.Fluid's vessels and valves often ask for (`C initialization cannot run the homotopy continuation`);
 - a start that sets more than parameters and the states' start values, or alternates with discrete values (`C initialization can only assign parameters and state starts`, `… held discretes`);
 - a **dead time** (`delay`) or `terminate()`;
 - Modelica's synchronous clocks (`Clock`, `previous`, `sample(u, clock)`); a sampled block's `when sample(…)` exports.
+
+A start the solver finds by **homotopy**, as Modelica.Fluid's vessels and valves ask for, is found in the FMU as in fabelica: it walks from the simplified system to the actual one, so it starts where fabelica's run starts.
 
 Some diagrams export but stop at the start in the importer (`fmi2ExitInitializationMode failed`): the start the C finds for the plant does not converge where fabelica's own solver does. Such a diagram runs in fabelica as before.
