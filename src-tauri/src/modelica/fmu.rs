@@ -322,6 +322,10 @@ fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: Option<&std:
             if std::env::consts::OS == "linux" {
                 c.arg("-lm");
             }
+            // (macOS: loadable from 11 on, Apple silicon's first, not from the building Mac's version on)
+            if std::env::consts::OS == "macos" {
+                c.arg("-mmacosx-version-min=11.0");
+            }
             c.output()
         };
         // (macOS: one library for Apple silicon and Intel alike, where the compiler builds both)
@@ -405,6 +409,11 @@ mod tests {
                     std::ffi::CStr::from_ptr(f()).to_string_lossy().into_owned()
                 };
                 assert_eq!(answer, version);
+                // (macOS: loadable from 11 on, whatever this Mac's version)
+                if let Some(o) = std::process::Command::new("otool").arg("-l").arg(&file).output().ok().filter(|_| std::env::consts::OS == "macos") {
+                    let said = String::from_utf8_lossy(&o.stdout);
+                    assert!(said.lines().filter(|l| l.trim_start().starts_with("minos ")).all(|l| l.trim() == "minos 11.0") && said.contains("minos "), "{said}");
+                }
             }
         }
         _ = std::fs::remove_dir_all(&out);
