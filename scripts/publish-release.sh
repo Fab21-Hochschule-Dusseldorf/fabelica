@@ -68,12 +68,13 @@ fi
 
 # The examples as FMUs (FMI 2 and 3, each with its Windows, Linux and macOS binaries): the
 # workflow's, made there on the three platforms; under names without the version, so that
-# releases/latest/download/<name> stays their address
+# releases/latest/download/<name> stays their address. Not the release's condition: without them
+# (no run of the workflow, or its FMU job failed) it is published without, and says so
 FMUS=
 if [ -z "${MAC_ONLY:-}" ]; then
-  ci fabelica-example-fmus "$TMP/fmus"
-  FMUS="$TMP/fmus/fabelica-example-fmus-fmi2.zip $TMP/fmus/fabelica-example-fmus-fmi3.zip"
-  for f in $FMUS; do [ -f "$f" ] || { echo "the workflow's run has no $(basename "$f")" >&2; exit 1; }; done
+  ( ci fabelica-example-fmus "$TMP/fmus" ) || true
+  F2=$TMP/fmus/fabelica-example-fmus-fmi2.zip F3=$TMP/fmus/fabelica-example-fmus-fmi3.zip
+  if [ -f "$F2" ] && [ -f "$F3" ]; then FMUS="$F2 $F3"; else echo "note: published without the examples as FMUs" >&2; fi
 fi
 
 # latest.json: what the updater installs on each platform

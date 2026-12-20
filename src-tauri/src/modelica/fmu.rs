@@ -249,9 +249,25 @@ fn library_extension() -> &'static str {
 /// `compiler` or the first of cc, clang, gcc that answers; on macOS for both architectures where
 /// the compiler can.
 fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: Option<&std::path::Path>) -> Result<(Vec<u8>, Vec<String>, String), String> {
+    // (FMI 2 names platforms for x86 alone, win64 and linux64: an ARM library has no folder there)
+    if fmi == Fmi::Two && std::env::consts::OS != "macos" && std::env::consts::ARCH != "x86_64" {
+        return Err(format!("FMI 2.0 has no platform folder for {} on {}, FMI 3.0 has", std::env::consts::OS, std::env::consts::ARCH));
+    }
     let cc = match compiler {
         Some(c) => c.to_path_buf(),
-        None => ["cc", "clang", "gcc"].into_iter().map(std::path::PathBuf::from).find(|c| std::process::Command::new(c).arg("--version").output().is_ok_and(|o| o.status.success())).ok_or("no C compiler is found (cc, clang, gcc)")?,
+        None => {
+            // (macOS without its developer tools: /usr/bin's cc, clang and gcc are stand-ins that open
+            // the tools' install dialog, so only a compiler from elsewhere on the PATH is asked)
+            let answers = |c: &std::path::PathBuf| crate::git::command(&c.to_string_lossy()).arg("--version").output().is_ok_and(|o| o.status.success());
+            let names = ["cc", "clang", "gcc"].into_iter();
+            let found = if cfg!(target_os = "macos") && !crate::git::command("xcode-select").arg("-p").output().is_ok_and(|o| o.status.success()) {
+                let on_path = |name: &str| std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(name)).find(|f| f.is_file() && !f.starts_with("/usr/bin")));
+                names.filter_map(on_path).find(answers)
+            } else {
+                names.map(std::path::PathBuf::from).find(answers)
+            };
+            found.ok_or("no C compiler is found (cc, clang, gcc)")?
+        }
     };
     let work = std::env::temp_dir().join(format!("fabelica-fmu-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
     let result = (|| {
@@ -283,7 +299,7 @@ fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: Option<&std:
         }
         let library = work.join(format!("{id}.{}", library_extension()));
         let compile = |arch: &[&str]| {
-            let mut c = std::process::Command::new(&cc);
+            let mut c = crate::git::command(&cc.to_string_lossy());
             c.current_dir(&work).args(arch).args(["-shared", "-O2", "-std=c11"]).args(&defines).arg("-Iinclude").arg("-Isources").args(&units).arg("-o").arg(&library);
             // (Windows code is position independent anyway, and clang for MSVC refuses the flag)
             if std::env::consts::OS != "windows" {
