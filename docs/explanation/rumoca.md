@@ -8,7 +8,7 @@ rumoca is young and in active development; its own README warns of bugs and roug
 
 fabelica needs what rumoca does not yet do, now: water and steam after IF97, gases and moist air, volumes that initialize, a linearization with exact derivatives. Each fix that gets a model of the Standard Library running is a change to rumoca's compiler or solver, and fabelica cannot wait for each to be released.
 
-The fork stays close to upstream: it is rumoca's `main` as of 2 December 2026 (commit `e3a4babb`, past upstream's version 0.11.0) with 66 commits of its own. fabelica names rumoca by its release tag and redirects every rumoca crate to the fork's branch with a `[patch]` in `src-tauri/Cargo.toml`. The fork's commits name, as a rule, the Standard Library model or the rule of the Modelica Language Specification they are about, and what failed before; fabelica's own tests (`msl_media_and_solvers_compute`, among others) run models that need them.
+The fork stays close to upstream: it is rumoca's `main` as of 20 December 2026 (commit `a4809945`, upstream's version 0.11.1) with 78 commits of its own. fabelica names rumoca by its release tag and redirects every rumoca crate to the fork's branch with a `[patch]` in `src-tauri/Cargo.toml`. The fork's commits name, as a rule, the Standard Library model or the rule of the Modelica Language Specification they are about, and what failed before; fabelica's own tests (`msl_media_and_solvers_compute`, among others) run models that need them.
 
 ## What it fixed
 
@@ -89,19 +89,19 @@ The fork sends no pull requests. What it found is reported to rumoca as issues, 
 |---|---|---|
 | [#684](https://github.com/CogniPilot/rumoca/issues/684) | A class redeclaration loses its own modification, silently | closed: fixed upstream |
 | [#685](https://github.com/CogniPilot/rumoca/issues/685) | A loop or comprehension iterator that shadows a function local | closed as completed |
-| [#686](https://github.com/CogniPilot/rumoca/issues/686) | IF97 water stops at run time: "`bpro__cv` is used without a value" | open |
+| [#686](https://github.com/CogniPilot/rumoca/issues/686) | IF97 water stops at run time: "`bpro__cv` is used without a value" | closed: fixed upstream |
 | [#687](https://github.com/CogniPilot/rumoca/issues/687) | `Streams.error()` as a statement and an unbounded `while` | closed: fixed upstream in #755 |
 | [#688](https://github.com/CogniPilot/rumoca/issues/688) | `SimulationSession::get(name)` builds every value for each call | closed: fixed upstream in #672 |
 | [#695](https://github.com/CogniPilot/rumoca/issues/695)–[#699](https://github.com/CogniPilot/rumoca/issues/699), [#712](https://github.com/CogniPilot/rumoca/issues/712)–[#716](https://github.com/CogniPilot/rumoca/issues/716), [#745](https://github.com/CogniPilot/rumoca/issues/745) | delay, state selection, media constants and functions, array equations, `fill`, R134a, a Cranelift miscompile on AArch64, a regression of `m*der(h[i])` | closed: fixed upstream, each in its own way |
 | [#719](https://github.com/CogniPilot/rumoca/issues/719) | A preferred state through `smooth` inside a function | closed: fixed upstream in #755 |
 | [#751](https://github.com/CogniPilot/rumoca/issues/751) | Two packages extending one base read one constant record's members for both | closed: fixed upstream in #755 |
-| [#752](https://github.com/CogniPilot/rumoca/issues/752) | A relation of time is switched late when a `sample` tick falls on its instant | open; fixed in the fork |
-| [#753](https://github.com/CogniPilot/rumoca/issues/753) | A function-call equation without outputs is left out | open; `terminate` fixed in the fork |
-| [#772](https://github.com/CogniPilot/rumoca/issues/772) | A modifier of `n` also sets a parameter `N` | open |
-| [#773](https://github.com/CogniPilot/rumoca/issues/773) | A `FirstOrder` started in `SteadyState` beside a tank takes the tank's start temperature away | open; fixed in the fork |
+| [#752](https://github.com/CogniPilot/rumoca/issues/752) | A relation of time is switched late when a `sample` tick falls on its instant | closed: fixed upstream; the fork adds the input event at that instant |
+| [#753](https://github.com/CogniPilot/rumoca/issues/753) | A function-call equation without outputs is left out | closed: fixed upstream |
+| [#772](https://github.com/CogniPilot/rumoca/issues/772) | A modifier of `n` also sets a parameter `N` | closed: fixed upstream |
+| [#773](https://github.com/CogniPilot/rumoca/issues/773) | A `FirstOrder` started in `SteadyState` beside a tank takes the tank's start temperature away | closed: fixed upstream |
 
 A modification inside a class redeclaration, `redeclare model M = Base(a = 4)`, reaches its class now (#684). #688 is why fabelica reads all of a run's values once per step instead of asking for them one by one, which in the fork's base still computes all of them for every name.
 
-Also open, in the fork as upstream: **a function called in an equation for its checks alone**, `check(x);` with no result, is left out without a word, and its assertions with it. The Standard Library's sources call `Modelica.Fluid.Utilities.checkBoundary` so: a boundary whose mass fractions do not sum to 1 runs as if they did. Write a check as an `assert` equation, or give the function a result and use it (`ok = check(x)`): these are evaluated. fabelica's check marks such an equation of a diagram's own text with a warning; one inside a library's class it does not see, which is why the Fabelica library's PressureBoundary checks its mass fractions itself. A `terminate(..)` went the same way and ends the run now ([#753](https://github.com/CogniPilot/rumoca/issues/753)): where the branch of an if-equation it stands in comes to hold, nested if-equations included, and at the run's start where it stands under no condition or its branch holds from the start. Only inside a for-equation it is still left out, and marked. The run's end says so: "ended by the model at 12 s" and the terminate's message; a model that ends at its start does not start, refused by that message.
+A function called in an equation for its checks alone, `check(x);` with no result, is evaluated since upstream's fix of [#753](https://github.com/CogniPilot/rumoca/issues/753), in a for-equation too, and so is a `terminate(..)`: the run's end says so, "ended by the model at 12 s" and the terminate's message; a model that ends at its start does not start, refused by that message. The Standard Library's sources check their mass fractions so (`checkBoundary`), strictly: the Fabelica library's PressureBoundary hands them fractions cleaned of roundings and says itself what is wrong beyond that.
 
-What upstream fixes on its own reaches fabelica when the fork moves to a newer upstream. Until then, the fork is where fabelica's fixes to rumoca live, and its log (`git log e3a4babb..nomosim`) is the full list.
+What upstream fixes on its own reaches fabelica when the fork moves to a newer upstream. Until then, the fork is where fabelica's fixes to rumoca live, and its log (`git log a4809945..nomosim`) is the full list.

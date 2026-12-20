@@ -7915,30 +7915,20 @@ fn fittings_go_on_from_a_snapshot_as_without_one() {
     assert!((on("lp.T").1 - line).abs() < 1e-4 && line < 79.0, "the long pipe on from the snapshot: {} degC, in one run {line}", on("lp.T").1);
 }
 
-/// A function called in an equation for its effect alone is left out by the compiler without a
-/// word: the check says so at its place, in an if too; not for a when's call, an assert, a
-/// terminate outside a for-equation, or a call whose result is used.
+/// A function called in an equation for its effect alone is evaluated, in a for-equation too
+/// (rumoca left such an equation out without a word before its #753): its assertion stops the run.
 #[test]
-fn a_call_the_compiler_leaves_out_is_said() {
-    let text = "model M\n  Real x = time;\n  Real ok = F.f(x);\nequation\n  F.check(x);\n  assert(x < 2, \"x\");\n  if x > 0 then\n    F.check(2*x);\n  end if;\n  when x > 1 then\n    F.check(x);\n  end when;\nend M;\n";
-    let found = calls_left_out(text);
-    let places: Vec<&str> = found.iter().map(|p| &text[p.from.unwrap()..p.to.unwrap()]).collect();
-    assert_eq!(places, ["F.check(x)", "F.check(2*x)"], "{found:?}");
-    assert!(found.iter().all(|p| p.severity == "warning" && p.message.starts_with("F.check(..) is called for its effect alone") && p.notes[0].contains("assert(condition") && p.notes[0].contains("ok = F.check(..)")), "{found:?}");
-    assert!(calls_left_out(include_str!("../../../examples/LevelControl.mo")).is_empty() && calls_left_out("model M\n  Real x\n").is_empty());
-    // (not in a class written inside the model, which may be used nowhere)
-    assert!(calls_left_out("model M\n  model Inner\n    Real x = time;\n  equation\n    F.check(x);\n  end Inner;\n  Real y = time;\nend M;\n").is_empty());
-    // (a terminate ends the run, alone and in an if-equation's branches; in a for-equation it is left out)
-    for ends in ["  if x > 0.5 then\n    terminate(\"over\");\n  end if;", "  terminate(\"over\");", "  if x > 0.2 then\n    if x > 0.5 then\n      terminate(\"over\");\n    end if;\n  end if;"] {
-        assert!(calls_left_out(&format!("model M\n  Real x = time;\nequation\n{ends}\nend M;\n")).is_empty(), "{ends}");
+fn a_call_for_its_effect_alone_is_evaluated() {
+    let text = "model M\n  function check\n    input Real x;\n  algorithm\n    assert(x < 0.5, \"x is big\");\n  end check;\n  Real x[2] = {time, time};\nequation\n  check(x[1]);\n  for i in 1:2 loop\n    check(x[i]);\n  end for;\n  annotation(experiment(StopTime = 1, Interval = 0.1));\nend M;\n";
+    for body in [text.to_string(), text.replace("  check(x[1]);\n", "")] {
+        let (_, _, log) = simulate(&load(&body)).unwrap_or_else(|e| panic!("{e}"));
+        assert!(log.iter().any(|l| l.contains("stopped at 0.5 s") && l.contains("x is big")), "{log:?}");
     }
-    let looped = calls_left_out("model M\n  Real x = time;\nequation\n  for i in 1:2 loop\n    terminate(\"over\");\n  end for;\nend M;\n");
-    assert!(looped.len() == 1 && looped[0].message.starts_with("terminate(..) is called for its effect alone") && looped[0].notes[0].contains("outside a for-equation"), "{looped:?}");
 }
 
-/// A pressure boundary checks its mass fractions itself (the Standard Library's source does it by
-/// a call the compiler leaves out): fractions that sum to 0.7 do not start, said;
-/// right ones run.
+/// A pressure boundary checks its mass fractions itself, in its own words (the Standard Library's
+/// source checks them too, strictly, and gets them cleaned of roundings): fractions that sum to 0.7
+/// do not start, said; right ones run.
 #[test]
 fn a_boundary_s_mass_fractions_are_checked() {
     let m = "redeclare package Medium = Modelica.Media.Air.MoistAir";
@@ -8092,7 +8082,7 @@ fn a_displacement_pump_runs_backwards_and_dry() {
 
 /// A model that ends its own run, a `terminate(..)` in a branch of an if-equation, says so with
 /// its message and records nothing after it: where the branch comes to hold, in an if-equation
-/// nested in another, and from the start (no run then, refused by that).
+/// nested in another, in a for-equation, and from the start (no run then, refused by that).
 #[test]
 fn a_model_s_terminate_ends_the_run_and_is_said() {
     let model = |body: &str| format!("model Ends\n  Real x(start = 0, fixed = true);\nequation\n  der(x) = 1;\n{body}\n  annotation(experiment(StopTime = 1, Interval = 0.1));\nend Ends;\n");
@@ -8100,6 +8090,7 @@ fn a_model_s_terminate_ends_the_run_and_is_said() {
     for (body, at) in [
         ("  if x > 0.55 then\n    terminate(\"x passed 0.55\");\n  end if;", 0.55),
         ("  if x > 0.25 then\n    if x > 0.75 then\n      terminate(\"x passed 0.75\");\n    end if;\n  end if;", 0.75),
+        ("  for i in 1:2 loop\n    if x > 0.35 then\n      terminate(\"x passed 0.35\");\n    end if;\n  end for;", 0.35),
     ] {
         let (x, end) = run(body).unwrap_or_else(|e| panic!("{body}: {e}"));
         let end = end.unwrap_or_else(|| panic!("{body}: ran to its stop time"));

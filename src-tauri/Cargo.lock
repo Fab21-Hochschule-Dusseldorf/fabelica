@@ -5641,8 +5641,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "anyhow",
  "clap",
@@ -5675,8 +5675,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-compile"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "anyhow",
  "bincode",
@@ -5706,8 +5706,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-core"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "indexmap 2.14.2",
  "miette",
@@ -5717,8 +5717,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-eval-ast"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "rumoca-core",
  "rumoca-ir-ast",
@@ -5727,8 +5727,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-eval-dae"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "rumoca-core",
  "rumoca-ir-dae",
@@ -5738,21 +5738,21 @@ dependencies = [
 
 [[package]]
 name = "rumoca-eval-flat"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
- "flate2",
  "indexmap 2.14.2",
  "rumoca-core",
  "rumoca-ir-flat",
+ "rumoca-mat",
  "rustc-hash",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "rumoca-eval-galec"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "rumoca-core",
  "rumoca-ir-galec",
@@ -5761,8 +5761,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-eval-solve"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "faer",
  "indexmap 2.14.2",
@@ -5775,8 +5775,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-exec-cranelift"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "cranelift-codegen",
  "cranelift-frontend",
@@ -5787,18 +5787,20 @@ dependencies = [
  "rumoca-core",
  "rumoca-eval-solve",
  "rumoca-ir-solve",
+ "rumoca-pass-workspace",
  "tracing",
 ]
 
 [[package]]
 name = "rumoca-exec-wasm"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "js-sys",
  "libm",
  "miniz_oxide 0.8.9",
  "rumoca-core",
+ "rumoca-eval-solve",
  "rumoca-ir-solve",
  "wasm-bindgen",
  "wasm-encoder",
@@ -5806,8 +5808,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-ir-ast"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "indexmap 2.14.2",
  "rumoca-core",
@@ -5817,8 +5819,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-ir-dae"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "rumoca-core",
  "rustc-hash",
@@ -5828,8 +5830,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-ir-flat"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "indexmap 2.14.2",
  "rumoca-core",
@@ -5840,8 +5842,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-ir-galec"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "rumoca-core",
  "rustc-hash",
@@ -5851,13 +5853,14 @@ dependencies = [
 
 [[package]]
 name = "rumoca-ir-solve"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "bincode",
  "blake3",
  "indexmap 2.14.2",
  "rumoca-core",
+ "rustc-hash",
  "self_cell",
  "serde",
  "serde_json",
@@ -5865,9 +5868,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "rumoca-mat"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
+dependencies = [
+ "flate2",
+]
+
+[[package]]
+name = "rumoca-pass-workspace"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
+dependencies = [
+ "rumoca-ir-solve",
+]
+
+[[package]]
 name = "rumoca-phase-autodiff"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "rumoca-core",
  "rumoca-ir-ast",
@@ -5876,12 +5895,13 @@ dependencies = [
 
 [[package]]
 name = "rumoca-phase-codegen"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "indexmap 2.14.2",
  "miette",
  "minijinja",
+ "rayon",
  "rumoca-core",
  "rumoca-eval-dae",
  "rumoca-eval-solve",
@@ -5890,6 +5910,9 @@ dependencies = [
  "rumoca-ir-flat",
  "rumoca-ir-galec",
  "rumoca-ir-solve",
+ "rumoca-pass-workspace",
+ "rumoca-phase-solve",
+ "self_cell",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5897,8 +5920,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-phase-dae"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "miette",
  "rumoca-core",
@@ -5911,8 +5934,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-phase-flatten"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "indexmap 2.14.2",
  "miette",
@@ -5927,8 +5950,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-phase-galec"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "rumoca-core",
  "rumoca-eval-dae",
@@ -5940,8 +5963,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-phase-instantiate"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "indexmap 2.14.2",
  "miette",
@@ -5955,8 +5978,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-phase-parse"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "anyhow",
  "indexmap 2.14.2",
@@ -5970,8 +5993,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-phase-resolve"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "indexmap 2.14.2",
  "miette",
@@ -5982,10 +6005,11 @@ dependencies = [
 
 [[package]]
 name = "rumoca-phase-solve"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "indexmap 2.14.2",
+ "rayon",
  "rumoca-core",
  "rumoca-eval-dae",
  "rumoca-eval-galec",
@@ -5995,13 +6019,14 @@ dependencies = [
  "rumoca-ir-solve",
  "rumoca-phase-structural",
  "rustc-hash",
+ "serde",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "rumoca-phase-structural"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "indexmap 2.14.2",
  "rumoca-core",
@@ -6013,8 +6038,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-phase-typecheck"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "rumoca-core",
  "rumoca-eval-ast",
@@ -6026,8 +6051,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-sim"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "indexmap 2.14.2",
  "libc",
@@ -6053,8 +6078,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-solver"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "faer",
  "indexmap 2.14.2",
@@ -6073,8 +6098,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-solver-diffsol"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "diffsol",
  "rumoca-solver",
@@ -6083,29 +6108,29 @@ dependencies = [
 
 [[package]]
 name = "rumoca-solver-rk45"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "rumoca-solver",
 ]
 
 [[package]]
 name = "rumoca-solver-velimplicit"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "rumoca-solver",
 ]
 
 [[package]]
 name = "rumoca-tool-build-info"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 
 [[package]]
 name = "rumoca-tool-fmt"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "rumoca-compile",
  "rumoca-core",
@@ -6115,8 +6140,8 @@ dependencies = [
 
 [[package]]
 name = "rumoca-tool-lint"
-version = "0.11.0"
-source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#ed938d6beb297b1101167a140c06f97084d93c1a"
+version = "0.11.1"
+source = "git+https://github.com/mprotogerakis/rumoca?branch=nomosim#1748b5ef3ca11b856ebf017570d77410c9b064fc"
 dependencies = [
  "rumoca-compile",
  "rumoca-core",

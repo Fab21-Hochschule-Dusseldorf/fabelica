@@ -182,9 +182,10 @@ parts["Net"] = ('"Net parametrization and the net\'s boundaries"', [
 '''    model PressureBoundary "Boundary of the net at a fixed pressure and temperature: a source or a sink; its arrow, running, the way the fluid goes"
 ''' + MEDIUM + par("Real", "Pressure", "1.0", "bar", "Pressure p, absolute (a source feeds only what is below it; an open tank is at its AmbientPressure)") + par("Real", "Temperature", "20.0", "degC", "Temperature T of what flows out") + par("Real", "X[Medium.nX]", "Medium.reference_X", "kg/kg", "Mass fractions of what flows out: a mixture's components (LiquidMixture: A, B, C, D, I)") + port("A", "{{90, -10}, {110, 10}}", b=True) + '''      Real m_flow(unit = "kg/s") = -A.m_flow "Mass flow into the net";
     protected
-      Modelica.Fluid.Sources.Boundary_pT node(redeclare package Medium = Medium, p = Pressure*1e5, T = Temperature + 273.15, X = X, nPorts = 1);
+      // (the MSL's source checks its fractions strictly, none below 0, their sum 1 within 1e-10: it gets
+      // them with a rounding below 0 as a 0 and summing to 1, what is wrong beyond that this assert says)
+      Modelica.Fluid.Sources.Boundary_pT node(redeclare package Medium = Medium, p = Pressure*1e5, T = Temperature + 273.15, X = {max(X[i], 0) for i in 1:Medium.nX}/max(sum({max(X[i], 0) for i in 1:Medium.nX}), 1e-12), nPorts = 1);
     equation
-      // (the MSL's source checks this by a call, checkBoundary, which rumoca leaves out without a word)
       // (a fraction a rounding below 0 is a 0: the media take it so)
       assert(min(X) > -1e-9 and abs(sum(X) - 1) < 1e-6, "PressureBoundary: its mass fractions X must not be negative and must sum to 1; their least is " + String(min(X)) + ", their sum " + String(sum(X)));
       connect(node.ports[1], A);

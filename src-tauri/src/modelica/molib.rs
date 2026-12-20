@@ -563,7 +563,7 @@ pub fn msl_dir() -> &'static std::path::Path {
 /// one are what a virus scanner makes slow.
 pub fn msl() -> &'static [std::sync::Arc<rumoca_ir_ast::StoredDefinition>] {
     MSL.get_or_init(|| match rumoca_compile::source_roots::parse_source_root_with_cache(msl_dir()) {
-        Ok(root) => root.documents.into_iter().map(|d| std::sync::Arc::new(d.1)).collect(),
+        Ok(root) => root.documents.into_iter().map(|d| d.into_definition()).collect(),
         // (a library the compiler does not take as a whole: its files that parse, each by itself)
         Err(_) => {
             let mut files = vec![];

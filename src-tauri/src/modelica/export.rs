@@ -93,6 +93,7 @@ fn export_hint(e: &str, words: &str, timed: &[String]) -> String {
 /// A target directory of rumoca's that renders the GALEC algorithm code as JSON, for st.rs.
 const GALEC_JSON_TARGET: &str = r#"version = 1
 ir = "algorithm-code"
+reads = ["solve"]
 name = "fabelica-galec-json"
 description = "The GALEC algorithm code as JSON (fabelica's Structured Text)"
 execution_mode = "compiled"

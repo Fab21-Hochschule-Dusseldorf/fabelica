@@ -62,58 +62,6 @@ pub struct Problem {
     pub inst: Option<String>,
 }
 
-/// The function calls a text's equations make for their effect alone (`check(x);`, outside a
-/// when): the compiler leaves such an equation out without a word, and its assertions with it
-/// (the Standard Library's `checkBoundary` goes the same way). A `terminate(..)` is evaluated,
-/// alone (it ends the run at its start) and in the branches of if-equations, but not in a
-/// for-equation. Each a warning at its place, with what is evaluated instead.
-/// `Connections.root(..)` and its kin are the compiler's own.
-pub fn calls_left_out(text: &str) -> Vec<Problem> {
-    use rumoca_ir_ast::Equation;
-    let body = text.trim_start_matches('\u{feff}');
-    let lead = text.len() - body.len();
-    let Ok(ast) = rumoca_phase_parse::parse_to_ast(body, "diagram.mo") else { return vec![] };
-    // (`looped`: in a for-equation, where a terminate is left out as any other call)
-    fn walk(eqs: &[Equation], looped: bool, out: &mut Vec<(String, usize, usize)>) {
-        for e in eqs {
-            match e {
-                Equation::FunctionCall { comp, span, .. } => {
-                    let name = comp.parts.iter().map(|p| p.ident.text.as_ref()).collect::<Vec<&str>>().join(".");
-                    // (an assert written as a call is one; the connection graph's are the compiler's)
-                    if name != "assert" && !name.starts_with("Connections.") && !(!looped && name == "terminate") {
-                        out.push((name, span.start.0, span.end.0));
-                    }
-                }
-                Equation::For { equations, .. } => walk(equations, true, out),
-                Equation::If { cond_blocks, else_block } => {
-                    cond_blocks.iter().for_each(|b| walk(&b.eqs, looped, out));
-                    walk(else_block.as_deref().unwrap_or(&[]), looped, out);
-                }
-                _ => {}
-            }
-        }
-    }
-    // (the text's own classes: a class written inside one of them may be used nowhere, and a
-    // warning there would speak of a run it has no part in)
-    let mut found = vec![];
-    for c in ast.classes.values() {
-        walk(&c.equations, false, &mut found);
-        walk(&c.initial_equations, false, &mut found);
-    }
-    found
-        .into_iter()
-        .map(|(name, a, b)| Problem {
-            severity: "warning",
-            notes: vec![if name == "terminate" {
-                "what is evaluated: a terminate outside a for-equation, in a branch of an if-equation (if condition then terminate(\"..\"); end if;) or in a when".to_string()
-            } else {
-                format!("what is evaluated: a check as an equation of its own, assert(condition, \"message\"), or a function with a result that is used (ok = {name}(..))")
-            }],
-            ..Problem::at(text, a + lead, b + lead, format!("{name}(..) is called for its effect alone: the compiler leaves this equation out, and what it would do does not happen"))
-        })
-        .collect()
-}
-
 impl Problem {
     /// Of the bytes `from`..`to` of `text` (past its end: to its end).
     pub(super) fn at(text: &str, from: usize, to: usize, message: String) -> Self {

@@ -207,7 +207,6 @@ pub fn quick_check(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
             let (a, b) = x.labels.first().and_then(&place)?;
             Some(Problem { severity, code: x.code.clone(), notes: x.notes.clone(), ..Problem::at(text, a, b, x.message.clone()) })
         })
-        .chain(calls_left_out(text))
         .collect()
 }
 
@@ -354,7 +353,7 @@ fn check_as(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBu
             let asks: usize = c.flat.variables.values().filter(|v| v.name.to_string().starts_with("shape3d__")).map(|v| v.dims.iter().product::<i64>().max(0) as usize).sum();
             let warnings = c.warnings.iter().map(|w| Problem { severity: "warning", code: w.code.clone(), notes: w.notes.clone(), ..placed(w.labels.first(), &w.message) });
             let (equations, unknowns, states) = (b.equations().saturating_sub(asks), b.unknowns().saturating_sub(asks), b.state_unknowns);
-            Ok(Checked { summary: format!("{}: {equations} equations, {unknowns} unknowns, {states} of them states", p.name), problems: warnings.chain(calls_left_out(text)).chain(super::sequence::problems(text, dir, libs)).chain(shared_upper_ports(text, dir, libs)).collect(), equations, unknowns, states })
+            Ok(Checked { summary: format!("{}: {equations} equations, {unknowns} unknowns, {states} of them states", p.name), problems: warnings.chain(super::sequence::problems(text, dir, libs)).chain(shared_upper_ports(text, dir, libs)).collect(), equations, unknowns, states })
         }
         // (refused, with the variables a run's 3D view reads its parts' parameters by: checked without
         // them, as the run then runs: no error of what the model does not say)

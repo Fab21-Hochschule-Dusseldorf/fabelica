@@ -86,7 +86,10 @@ def check(directory):
             stop = min(float(stop.group(1)) if stop else 1.0, 10.0)
             for interface in ('CoSimulation', 'ModelExchange'):
                 try:
-                    simulate_fmu(os.path.join(directory, fmi, name), fmi_type=interface, stop_time=stop, output_interval=stop / 50)
+                    # FMPy ends a run past its timeout without an error: an end short of the stop is the failure
+                    rows = simulate_fmu(os.path.join(directory, fmi, name), fmi_type=interface, stop_time=stop, output_interval=stop / 50, timeout=120)
+                    if rows['time'][-1] < stop - 1e-6 * stop:
+                        failed.append(f'{fmi}/{name} {interface}: stopped at t = {rows["time"][-1]:.6g} s of {stop:g} s')
                 except Exception as e:
                     failed.append(f'{fmi}/{name} {interface}: {str(e)[:200]}')
     print('\n'.join(failed) or 'every FMU ran')
