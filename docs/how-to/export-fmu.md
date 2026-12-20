@@ -52,6 +52,7 @@ The FMU's C runs what rumoca's C for an FMU runs. A diagram with one of these is
 
 - `terminate()`;
 - a SPICE block or an MCU block: its circuit runs in ngspice, its program in the chip's emulation, beside the model, and an FMU does not take them along;
+- a material flow (a source of workpieces, the conveyors and stations they pass): its workpieces move in fabelica's physics beside the model, so the FMU's sensors would never see one; and an MQTT block, which talks to its broker from fabelica;
 - Modelica's synchronous clocks (`Clock`, `previous`, `sample(u, clock)`); a sampled block's `when sample(…)` exports.
 
 A **dead time** (`delay`, the DeadTime block) is exported: the FMU keeps what entered it over the dead time and gives it out that much later, a jump as a jump at its very time. Points closer together than a 256th of the dead time are not all kept, which a dead time of a process signal does not notice.

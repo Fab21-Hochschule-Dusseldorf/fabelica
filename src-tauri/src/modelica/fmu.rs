@@ -89,6 +89,14 @@ pub fn export_fmu(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::
         let (kind, runs) = if b.mcu.is_some() { ("MCU block", "its chip's emulation") } else { ("SPICE block", "ngspice") };
         return Err(format!("{} is not exported as an FMU: its {kind} {inst} runs in {runs} beside the model, which an FMU does not take along", p.name));
     }
+    // (a material flow's workpieces move in fabelica's physics, an MQTT block talks to its broker from
+    // fabelica: beside the model too, so the FMU's sensors would see no workpiece and no message)
+    if let Some(f) = p.flows.first() {
+        return Err(format!("{} is not exported as an FMU: its material flow ({}) moves in fabelica's physics beside the model, which an FMU does not take along", p.name, f.inst));
+    }
+    if let Some(m) = p.mqtts.first() {
+        return Err(format!("{} is not exported as an FMU: its MQTT block {} talks to its broker from fabelica beside the model, which an FMU does not take along", p.name, m.inst));
+    }
     let (src, model, roots) = p.compiled_with(p.prefix, libs);
     let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str(&src, &p.source()).map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken.clone()).collect::<Vec<_>>().join("\n"))?;
     let name = model.rsplit('.').next().unwrap_or(&model).to_string();
@@ -103,7 +111,7 @@ pub fn export_fmu(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::
         format!("{name} is not exported as an FMU yet: {why} (what rumoca's C for an FMU does not run yet)")
     })?;
     let files: Vec<(String, Vec<u8>)> = files.into_iter().map(|f| {
-        let content = if f.path == "modelDescription.xml" { constant_strings(&f.content) } else { f.content };
+        let content = if f.path == "modelDescription.xml" { full_array_starts(&constant_strings(&f.content)) } else { f.content };
         (f.path, content.into_bytes())
     }).collect();
     let files = reproducible(files);
@@ -154,7 +162,41 @@ fn constant_strings(xml: &str) -> String {
     out
 }
 
-/// An attribute's value, its first in an XML text.
+/// An FMI 3 array's start written out for each of its elements where rumoca gives one value for
+/// all (valid FMI 3.0, 2.4.7: "all values of the multi-dimensional array are equal to this value"):
+/// Simulink reads that single value as the array's only one and then sets the array with too few.
+fn full_array_starts(xml: &str) -> String {
+    let mut out = String::with_capacity(xml.len());
+    let mut rest = xml;
+    while let Some(at) = rest.find(" start=\"") {
+        // (the variable's opening tag holds the start; its <Dimension>s follow before its end tag)
+        let tag_start = rest[..at].rfind('<').unwrap_or(0);
+        let value_end = at + 8 + rest[at + 8..].find('"').unwrap_or(0);
+        let value = &rest[at + 8..value_end];
+        let tag_end = value_end + rest[value_end..].find('>').map_or(0, |e| e + 1);
+        let name = rest[tag_start + 1..].split([' ', '>']).next().unwrap_or("");
+        let body_end = rest[tag_end..].find(&format!("</{name}>")).map_or(tag_end, |e| tag_end + e);
+        let body = &rest[tag_end..body_end];
+        let mut count = 1usize;
+        let mut sized = !rest[tag_start..tag_end].ends_with("/>") && body.contains("<Dimension ");
+        for dimension in body.split("<Dimension ").skip(1) {
+            match attribute(dimension.split('>').next().unwrap_or(""), "start").and_then(|n| n.parse::<usize>().ok()) {
+                Some(n) => count = count.saturating_mul(n),
+                None => sized = false, // (a structural parameter's extent: left as it is)
+            }
+        }
+        out.push_str(&rest[..at + 8]);
+        if sized && count > 1 && !value.trim().contains(' ') && !name.starts_with("Dimension") {
+            out.push_str(&vec![value.trim(); count].join(" "));
+        } else {
+            out.push_str(value);
+        }
+        rest = &rest[value_end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The FMU's identity (its GUID or instantiation token, and the model identifier spelled from it),
 /// which rumoca draws at random, made a hash of what it identifies: an export of the same diagram by
 /// the same fabelica is the same FMU on every computer, so binaries built for other platforms from
@@ -188,6 +230,7 @@ fn reproducible(files: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
     }).collect()
 }
 
+/// An attribute's value, its first in an XML text.
 fn attribute(xml: &str, name: &str) -> Option<String> {
     let at = xml.find(&format!("{name}=\""))? + name.len() + 2;
     Some(xml[at..].split('"').next()?.to_string())
@@ -337,6 +380,18 @@ mod tests {
         _ = std::fs::remove_dir_all(&out);
     }
 
+    /// A one-value start of an FMI 3 array is written for each element; a scalar's, an array's of
+    /// several values, a <Dimension>'s and one of a structural parameter's extent stay as they are.
+    #[test]
+    fn array_starts_are_written_out() {
+        let xml = "<Boolean name=\"g\" valueReference=\"1\" causality=\"local\" variability=\"discrete\" initial=\"exact\" start=\"false\">\n  <Dimension start=\"2\"/>\n  <Dimension start=\"3\"/>\n</Boolean>\n<Float64 name=\"x\" valueReference=\"2\" start=\"1.5\"/>\n<Float64 name=\"v\" valueReference=\"3\" start=\"1 2\">\n  <Dimension start=\"2\"/>\n</Float64>\n<Float64 name=\"w\" valueReference=\"4\" start=\"0\">\n  <Dimension valueReference=\"9\"/>\n</Float64>";
+        let out = full_array_starts(xml);
+        assert!(out.contains("start=\"false false false false false false\">\n  <Dimension start=\"2\"/>\n  <Dimension start=\"3\"/>"), "{out}");
+        assert!(out.contains("<Float64 name=\"x\" valueReference=\"2\" start=\"1.5\"/>"), "{out}");
+        assert!(out.contains("start=\"1 2\">"), "{out}");
+        assert!(out.contains("<Float64 name=\"w\" valueReference=\"4\" start=\"0\">"), "{out}");
+    }
+
     /// Two exports of one diagram are the same FMU, its identity a hash of what it identifies (here
     /// sources only: the compiler is one that does not exist); another diagram gets another one.
     #[test]
@@ -358,6 +413,15 @@ mod tests {
         let other = export(&DIAGRAM.replace("time > 2", "time > 3"), "c");
         assert_ne!(token(&a), token(&other));
         _ = std::fs::remove_dir_all(&out);
+    }
+
+    /// A diagram with a material flow is refused, said: its workpieces do not go into the FMU.
+    #[test]
+    fn a_material_flow_is_refused() {
+        let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples");
+        let text = std::fs::read_to_string(examples.join("SortingLine.mo")).unwrap();
+        let e = export_fmu(&text, Some(&examples), &[], Fmi::Two, &std::env::temp_dir(), None).unwrap_err();
+        assert!(e.contains("material flow") && e.contains("physics"), "{e}");
     }
 
     /// A diagram with a SPICE block is refused, said: ngspice does not go into the FMU.
