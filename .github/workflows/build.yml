@@ -113,6 +113,20 @@ jobs:
       - name: the macOS app, its disk image and the updater's archive
         if: runner.os == 'macOS'
         run: SKIP_CORPUS=1 scripts/macos-release.sh
+      # (the examples as FMUs with this platform's binary, by the fabelica just built: the
+      # example-fmus job puts the three platforms' binaries into one FMU per example)
+      - name: the examples as FMUs
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            python scripts/example-fmus.py export src-tauri/target/release/fabelica.exe fmus --cc gcc
+          else
+            python3 scripts/example-fmus.py export src-tauri/target/release/fabelica fmus
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fmus-${{ matrix.os }}
+          path: fmus
       - uses: actions/upload-artifact@v4
         with:
           name: fabelica-${{ matrix.os }}
@@ -123,3 +137,20 @@ jobs:
             src-tauri/target/release/bundle/release/*.app.tar.gz
             src-tauri/target/**/release/bundle/**/*.AppImage
             src-tauri/target/**/release/bundle/**/*.deb
+
+  # The examples as FMUs, for the release (scripts/publish-release.sh attaches the two archives):
+  # one FMU per example with the Windows, Linux and macOS binaries, each run by FMPy here.
+  example-fmus:
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: fmus-*, path: platforms }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m pip install -q fmpy==0.3.30
+      - run: python scripts/example-fmus.py merge fmus platforms/fmus-*
+      - run: python scripts/example-fmus.py check fmus
+      - uses: actions/upload-artifact@v4
+        with: { name: fabelica-example-fmus, path: "fmus/fabelica-example-fmus-*.zip" }

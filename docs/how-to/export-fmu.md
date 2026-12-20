@@ -26,6 +26,12 @@ fabelica --mo-export LevelPlant.mo --to fmu --fmi 2 --into fmus
 
 The diagram's experiment (its stop time, its interval) is not part of the FMU: set the stop time in the importer.
 
+An export is reproducible: the same diagram exported again by the same fabelica, on any computer, is the same FMU, its GUID included. A changed diagram gets another GUID.
+
+## The examples as FMUs
+
+Each release has fabelica's examples as FMUs to download, each with binaries for Windows (x86-64), Linux (x86-64) and macOS (Apple silicon and Intel): [all of them as FMI 2.0](https://github.com/Fab21-Hochschule-Dusseldorf/fabelica/releases/latest/download/fabelica-example-fmus-fmi2.zip), [all of them as FMI 3.0](https://github.com/Fab21-Hochschule-Dusseldorf/fabelica/releases/latest/download/fabelica-example-fmus-fmi3.zip). Each archive's README lists the examples that are not exported and why.
+
 ## Use it
 
 In Python, with FMPy:

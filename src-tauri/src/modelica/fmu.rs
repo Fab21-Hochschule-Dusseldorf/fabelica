@@ -106,6 +106,7 @@ pub fn export_fmu(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::
         let content = if f.path == "modelDescription.xml" { constant_strings(&f.content) } else { f.content };
         (f.path, content.into_bytes())
     }).collect();
+    let files = reproducible(files);
     let xml = files.iter().find(|f| f.0 == "modelDescription.xml").map(|f| String::from_utf8_lossy(&f.1).into_owned()).ok_or("rumoca wrote no modelDescription.xml")?;
     let id = attribute(&xml, "modelIdentifier").ok_or("its modelDescription.xml names no modelIdentifier")?;
     let (binaries, note) = match built(&files, &id, fmi, compiler) {
@@ -154,6 +155,39 @@ fn constant_strings(xml: &str) -> String {
 }
 
 /// An attribute's value, its first in an XML text.
+/// The FMU's identity (its GUID or instantiation token, and the model identifier spelled from it),
+/// which rumoca draws at random, made a hash of what it identifies: an export of the same diagram by
+/// the same fabelica is the same FMU on every computer, so binaries built for other platforms from
+/// any one export's sources go into it (and a changed model gets another identity, as FMI wants).
+fn reproducible(files: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
+    use sha2::Digest;
+    let Some(xml) = files.iter().find(|f| f.0 == "modelDescription.xml").map(|f| String::from_utf8_lossy(&f.1).into_owned()) else { return files };
+    let Some(drawn) = attribute(&xml, "guid").or_else(|| attribute(&xml, "instantiationToken")).map(|g| g.trim_matches(['{', '}']).to_string()) else { return files };
+    if uuid::Uuid::parse_str(&drawn).is_err() {
+        return files;
+    }
+    let spellings = |id: &str| [id.to_string(), id.replace('-', "_")];
+    let mut hash = sha2::Sha256::new();
+    let mut sorted: Vec<&(String, Vec<u8>)> = files.iter().collect();
+    sorted.sort_by(|a, b| a.0.cmp(&b.0));
+    for (path, bytes) in sorted {
+        let text = spellings(&drawn).iter().fold(String::from_utf8_lossy(bytes).into_owned(), |t, s| t.replace(s.as_str(), ""));
+        hash.update(path.as_bytes());
+        hash.update([0]);
+        hash.update(text.as_bytes());
+        hash.update([0]);
+    }
+    let digest = hash.finalize();
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    let identity = uuid::Builder::from_sha1_bytes(bytes).into_uuid().hyphenated().to_string();
+    let (from, to) = (spellings(&drawn), spellings(&identity));
+    files.into_iter().map(|(path, bytes)| match String::from_utf8(bytes) {
+        Ok(text) => (path, from.iter().zip(&to).fold(text, |t, (f, n)| t.replace(f.as_str(), n)).into_bytes()),
+        Err(e) => (path, e.into_bytes()),
+    }).collect()
+}
+
 fn attribute(xml: &str, name: &str) -> Option<String> {
     let at = xml.find(&format!("{name}=\""))? + name.len() + 2;
     Some(xml[at..].split('"').next()?.to_string())
@@ -207,7 +241,11 @@ fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: Option<&std:
         let library = work.join(format!("{id}.{}", library_extension()));
         let compile = |arch: &[&str]| {
             let mut c = std::process::Command::new(&cc);
-            c.current_dir(&work).args(arch).args(["-shared", "-fPIC", "-O2", "-std=c11"]).args(&defines).arg("-Iinclude").arg("-Isources").args(&units).arg("-o").arg(&library);
+            c.current_dir(&work).args(arch).args(["-shared", "-O2", "-std=c11"]).args(&defines).arg("-Iinclude").arg("-Isources").args(&units).arg("-o").arg(&library);
+            // (Windows code is position independent anyway, and clang for MSVC refuses the flag)
+            if std::env::consts::OS != "windows" {
+                c.arg("-fPIC");
+            }
             if std::env::consts::OS == "linux" {
                 c.arg("-lm");
             }
@@ -296,6 +334,29 @@ mod tests {
                 assert_eq!(answer, version);
             }
         }
+        _ = std::fs::remove_dir_all(&out);
+    }
+
+    /// Two exports of one diagram are the same FMU, its identity a hash of what it identifies (here
+    /// sources only: the compiler is one that does not exist); another diagram gets another one.
+    #[test]
+    fn an_export_is_reproducible() {
+        let out = std::env::temp_dir().join(format!("fabelica-fmu-same-{}", std::process::id()));
+        let none = std::path::Path::new("/nonexistent/cc");
+        let export = |text: &str, dir: &str| {
+            let (path, _) = export_fmu(text, None, &[], Fmi::Three, &out.join(dir), Some(none)).unwrap();
+            std::fs::read(path).unwrap()
+        };
+        let (a, b) = (export(DIAGRAM, "a"), export(DIAGRAM, "b"));
+        assert!(a == b, "two exports of one diagram differ");
+        let token = |bytes: &[u8]| {
+            let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+            let mut xml = String::new();
+            std::io::Read::read_to_string(&mut zip.by_name("modelDescription.xml").unwrap(), &mut xml).unwrap();
+            attribute(&xml, "instantiationToken").unwrap()
+        };
+        let other = export(&DIAGRAM.replace("time > 2", "time > 3"), "c");
+        assert_ne!(token(&a), token(&other));
         _ = std::fs::remove_dir_all(&out);
     }
 

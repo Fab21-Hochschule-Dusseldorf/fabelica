@@ -66,6 +66,16 @@ if [ -z "${MAC_ONLY:-}" ]; then
   WIN_FILES="$EXE $EXE.sig $MSI $MSI.sig"
 fi
 
+# The examples as FMUs (FMI 2 and 3, each with its Windows, Linux and macOS binaries): the
+# workflow's, made there on the three platforms; under names without the version, so that
+# releases/latest/download/<name> stays their address
+FMUS=
+if [ -z "${MAC_ONLY:-}" ]; then
+  ci fabelica-example-fmus "$TMP/fmus"
+  FMUS="$TMP/fmus/fabelica-example-fmus-fmi2.zip $TMP/fmus/fabelica-example-fmus-fmi3.zip"
+  for f in $FMUS; do [ -f "$f" ] || { echo "the workflow's run has no $(basename "$f")" >&2; exit 1; }; done
+fi
+
 # latest.json: what the updater installs on each platform
 URL=https://github.com/$REPO/releases/download/$TAG \
 MAC_NAME=$(basename "$MAC") MAC_SIG=$(cat "$MAC.sig") \
@@ -83,5 +93,5 @@ VERSION=$VERSION NOTES=$(cat "$NOTES_FILE") node -e '
   } }, null, 2));' > "$OUT/latest.json"
 
 gh release create "$TAG" -R $REPO --target "$SHA" --title "fabelica $VERSION" --notes-file "$NOTES_FILE" \
-  "$OUT/fabelica_${VERSION}_aarch64.dmg" "$MAC" "$MAC.sig" $WIN_FILES "$OUT/latest.json"
+  "$OUT/fabelica_${VERSION}_aarch64.dmg" "$MAC" "$MAC.sig" $WIN_FILES $FMUS "$OUT/latest.json"
 echo "published https://github.com/$REPO/releases/tag/$TAG"
