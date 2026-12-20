@@ -25,11 +25,11 @@ def export(fabelica, out, cc=None):
             into = os.path.join(out, 'fmi' + fmi)
             cmd = [fabelica, '--mo-export', os.path.join(EXAMPLES, name + '.mo'), '--to', 'fmu', '--fmi', fmi, '--into', into]
             r = subprocess.run(cmd + (['--cc', cc] if cc else []), capture_output=True, text=True)
+            said = (r.stdout + r.stderr).strip()
+            if 'sources only' in said:
+                sys.exit(f'{name} (FMI {fmi}) has no binary: {said}')
             if r.returncode != 0:
-                said = (r.stdout + r.stderr).strip().splitlines()
-                refused.append(f'{name} (FMI {fmi}): {said[-1] if said else "refused"}')
-            elif 'sources only' in r.stdout:
-                sys.exit(f'{name} (FMI {fmi}) has no binary: {r.stdout.strip()}')
+                refused.append(f'{name} (FMI {fmi}): {said.splitlines()[-1] if said else "refused"}')
     with open(os.path.join(out, 'refused.txt'), 'w') as f:
         f.write('\n'.join(refused) + '\n')
     print(f'exported into {out}; {len(refused)} refused (refused.txt)')

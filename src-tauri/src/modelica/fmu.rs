@@ -254,7 +254,19 @@ fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: Option<&std:
         return Err(format!("FMI 2.0 has no platform folder for {} on {}, FMI 3.0 has", std::env::consts::OS, std::env::consts::ARCH));
     }
     let cc = match compiler {
-        Some(c) => c.to_path_buf(),
+        // (a compiler named: its program, or a folder with cc, clang or gcc in it; `~` the home folder)
+        Some(c) => {
+            let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(std::path::PathBuf::from);
+            let c = match (c.strip_prefix("~"), &home) {
+                (Ok(rest), Some(h)) => h.join(rest),
+                _ => c.to_path_buf(),
+            };
+            if c.is_dir() {
+                ["cc", "clang", "gcc"].into_iter().flat_map(|n| [c.join(n), c.join(format!("{n}.exe"))]).find(|p| p.is_file()).ok_or_else(|| format!("{}: no cc, clang or gcc in this folder", c.display()))?
+            } else {
+                c
+            }
+        }
         None => {
             // (macOS without its developer tools: /usr/bin's cc, clang and gcc are stand-ins that open
             // the tools' install dialog, so only a compiler from elsewhere on the PATH is asked)

@@ -7915,8 +7915,9 @@ fn fittings_go_on_from_a_snapshot_as_without_one() {
     assert!((on("lp.T").1 - line).abs() < 1e-4 && line < 79.0, "the long pipe on from the snapshot: {} degC, in one run {line}", on("lp.T").1);
 }
 
-/// A function called in an equation for its effect alone is evaluated, in a for-equation too
-/// (rumoca left such an equation out without a word before its #753): its assertion stops the run.
+/// A function called in an equation for its effect alone is evaluated, in a for-equation and an
+/// initial equation too (rumoca left such an equation out without a word before its #753): its
+/// assertion stops the run.
 #[test]
 fn a_call_for_its_effect_alone_is_evaluated() {
     let text = "model M\n  function check\n    input Real x;\n  algorithm\n    assert(x < 0.5, \"x is big\");\n  end check;\n  Real x[2] = {time, time};\nequation\n  check(x[1]);\n  for i in 1:2 loop\n    check(x[i]);\n  end for;\n  annotation(experiment(StopTime = 1, Interval = 0.1));\nend M;\n";
@@ -7924,6 +7925,13 @@ fn a_call_for_its_effect_alone_is_evaluated() {
         let (_, _, log) = simulate(&load(&body)).unwrap_or_else(|e| panic!("{e}"));
         assert!(log.iter().any(|l| l.contains("stopped at 0.5 s") && l.contains("x is big")), "{log:?}");
     }
+    // (in an initial equation too: the run does not start)
+    let init = "model M\n  function check\n    input Real x;\n  algorithm\n    assert(x < 0.5, \"x0 is big\");\n  end check;\n  parameter Real x0 = 0.7;\n  Real x(start = x0, fixed = true);\ninitial equation\n  check(x0);\nequation\n  der(x) = -x;\n  annotation(experiment(StopTime = 1, Interval = 0.1));\nend M;\n";
+    let said = match simulate(&load(init)) {
+        Err(e) => e,
+        Ok((_, _, log)) => log.join("\n"),
+    };
+    assert!(said.contains("x0 is big"), "{said}");
 }
 
 /// A pressure boundary checks its mass fractions itself, in its own words (the Standard Library's

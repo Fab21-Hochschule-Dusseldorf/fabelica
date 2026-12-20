@@ -3277,6 +3277,10 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             // (the diagram as it runs, an FMU of FMI 2.0 or 3.0; a binary for this computer where a C compiler is found)
             let into = into.clone().or_else(|| dir.map(|d| d.to_path_buf())).unwrap_or_default();
             let (file, note) = modelica::export_fmu(&text, dir, &libs, fmi.parse().map_err(|e| format!("--fmi: {e}"))?, &into, cc.as_deref())?;
+            // (a compiler named that builds no binary: an error, as asked, the FMU with its sources written)
+            if let Some(n) = note.as_deref().filter(|n| cc.is_some() && n.contains("has its sources only")) {
+                return Err(format!("{n} ({} is written)", file.display()));
+            }
             return Ok(serde_json::json!({ "files": [file], "note": note }));
         }
         if mode == "--mo-export" && to == "batchml" {
