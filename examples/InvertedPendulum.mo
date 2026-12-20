@@ -116,7 +116,7 @@ model InvertedPendulum "An inverted pendulum on a cart, a MultiBody model: swung
       __fabelica(shape3d(file = "InvertedPendulum.scad", frames = {"world.frame_b", "slide.frame_b", "pivot.frame_b"})));
   end CartPendulum;
 
-  block EnergySwingUp "Swings the pendulum up by its energy, E = J w^2/2 + m g l (cos(angle) - 1), toward zero, upright; keeps the cart off the rail's ends"
+  block EnergySwingUp "Swings the pendulum up by its energy, E = J w^2/2 + m g l (cos(angle) - 1), toward zero, upright; keeps the cart off the rail's ends; its command every Ts, held between"
     parameter Modelica.Units.SI.Mass PendulumMass = 0.36;
     parameter Modelica.Units.SI.Length CenterOfMass = 0.420;
     parameter Modelica.Units.SI.Inertia PivotInertia = 0.08433;
@@ -125,6 +125,7 @@ model InvertedPendulum "An inverted pendulum on a cart, a MultiBody model: swung
     parameter Real CartVelocityGain(unit = "V.s/m") = 2;
     parameter Modelica.Units.SI.Voltage SwingLimit = 10;
     parameter Modelica.Units.SI.Position SoftTravelLimit = 0.55 "Where the cart is sent back, its position looked ahead by 0.15 s";
+    parameter Modelica.Units.SI.Time Ts = 0.02 "Its cycle: a command computed continuously would switch on the soft travel limit as often as the cart crosses it, a sliding mode no solver gets past";
     Fabelica.Interfaces.RealInput Position(start = 0)
       annotation(Placement(transformation(origin = {-100, 80}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, 80}, extent = {{-3, -3}, {3, 3}})));
     Fabelica.Interfaces.RealInput Velocity(start = 0)
@@ -142,12 +143,14 @@ model InvertedPendulum "An inverted pendulum on a cart, a MultiBody model: swung
   equation
     Energy = 0.5*PivotInertia*AngularVelocity^2
            + PendulumMass*Modelica.Constants.g_n*CenterOfMass*(cos(Angle) - 1);
-    Voltage = if Position + 0.15*Velocity > SoftTravelLimit then -SwingLimit
-              else if Position + 0.15*Velocity < -SoftTravelLimit then SwingLimit
-              else max(-SwingLimit, min(SwingLimit,
-                SwingGain*Energy*AngularVelocity*cos(Angle)
-                - CartCenteringGain*(Position - TargetPosition)
-                - CartVelocityGain*Velocity));
+    when sample(0, Ts) then
+      Voltage = if Position + 0.15*Velocity > SoftTravelLimit then -SwingLimit
+                else if Position + 0.15*Velocity < -SoftTravelLimit then SwingLimit
+                else max(-SwingLimit, min(SwingLimit,
+                  SwingGain*Energy*AngularVelocity*cos(Angle)
+                  - CartCenteringGain*(Position - TargetPosition)
+                  - CartVelocityGain*Velocity));
+    end when;
     annotation(Icon(graphics = {
       Rectangle(extent = {{-90, 90}, {90, -90}}, lineColor = {25, 135, 130}, fillColor = {235, 250, 247}, fillPattern = FillPattern.Solid),
       Text(extent = {{-75, 40}, {75, 5}}, textString = "ENERGY", textColor = {15, 105, 100}),
