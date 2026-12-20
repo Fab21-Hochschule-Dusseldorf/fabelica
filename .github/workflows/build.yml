@@ -138,6 +138,16 @@ jobs:
         with:
           name: fmus-${{ matrix.os }}
           path: fmus
+      # (each FMU run by FMPy with this platform's binary: the example-fmus job runs Linux's alone)
+      - uses: actions/setup-python@v5
+        if: runner.os != 'Linux'
+        with: { python-version: "3.12" }
+      - name: the examples' FMUs run here (FMPy)
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          python -m pip install -q fmpy==0.3.30
+          python scripts/example-fmus.py check fmus
 
   # The examples as FMUs, for the release (scripts/publish-release.sh attaches the two archives):
   # one FMU per example with the Windows, Linux and macOS binaries, each run by FMPy here.

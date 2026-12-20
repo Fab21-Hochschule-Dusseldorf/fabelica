@@ -282,6 +282,8 @@ fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: Option<&std:
         }
     };
     let work = std::env::temp_dir().join(format!("fabelica-fmu-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
+    // (a folder of its own: one that is there already, made by someone else, is not taken)
+    std::fs::create_dir(&work).map_err(|e| format!("{}: {e}", work.display()))?;
     let result = (|| {
         let include = work.join("include");
         std::fs::create_dir_all(&include).map_err(|e| e.to_string())?;
