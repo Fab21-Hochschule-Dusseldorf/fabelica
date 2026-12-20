@@ -33,25 +33,29 @@ pub fn structure_json(text: &str, dir: Option<&std::path::Path>, libs: &[std::pa
             }
         }
     }
-    let states = rumoca_phase_solve::integrated_state_names(&c.dae).unwrap_or_default();
+    // (a state selection that fails says so: no states and all demoted would be a wrong answer)
+    let states = rumoca_phase_solve::integrated_state_names(&c.dae);
     // (an equation by its text where the source has it, else by where it comes from)
     let text_of = |e: &rumoca_compile::compile::FlatModel, k: usize| -> String {
         let q = &e.equations[k];
         c.dae.source_map().get_source(q.span.source).and_then(|(_, t)| t.get(q.span.start.0..q.span.end.0)).map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|t| !t.is_empty()).unwrap_or_else(|| q.origin.to_string())
     };
     let index = index_of(&c.flat, &|k| text_of(&c.flat, k));
-    let demoted: Vec<&String> = candidates.iter().filter(|n| !states.contains(n)).collect();
+    let demoted = states.as_ref().ok().map(|s| candidates.iter().filter(|n| !s.contains(n)).collect::<Vec<_>>());
     let opts = rumoca_sim::SimOptions::default();
     let mut out = serde_json::json!({
         "model": p.name,
         "equations": b.equations(),
         "unknowns": b.unknowns(),
         "state_candidates": candidates,
-        "states": states,
+        "states": states.as_ref().ok(),
         "demoted": demoted,
         "index": index.as_ref().map(|i| i.0),
         "differentiated": index.as_ref().map(|i| i.1.iter().map(|(e, n)| serde_json::json!({ "equation": e, "times": n })).collect::<Vec<_>>()),
     });
+    if let Err(e) = &states {
+        out["state_selection"] = said(&format!("{e}")).into();
+    }
     match rumoca_sim::structural_report_for_dae(&c.dae, &opts) {
         Ok(r) => {
             use rumoca_phase_structural::BlockReport;
