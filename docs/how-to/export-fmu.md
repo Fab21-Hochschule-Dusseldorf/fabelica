@@ -45,10 +45,12 @@ A run of the FMU follows the run in fabelica: its events, a step chain's steps, 
 The FMU's C runs what rumoca's C for an FMU runs. A diagram with one of these is refused, and the export says which:
 
 - `terminate()`;
-- a function with an external implementation (`external "C"`), as Modelica's noise generators have;
+- a SPICE block or an MCU block: its circuit runs in ngspice, its program in the chip's emulation, beside the model, and an FMU does not take them along;
 - Modelica's synchronous clocks (`Clock`, `previous`, `sample(u, clock)`); a sampled block's `when sample(…)` exports.
 
 A **dead time** (`delay`, the DeadTime block) is exported: the FMU keeps what entered it over the dead time and gives it out that much later, a jump as a jump at its very time. Points closer together than a 256th of the dead time are not all kept, which a dead time of a process signal does not notice.
+
+The **Noise** block is exported: the FMU draws its random numbers with Modelica's generators (Modelica.Math.Random) as fabelica does, so a seed gives the same noise in the FMU as in fabelica's run.
 
 A start the solver finds by **homotopy**, as Modelica.Fluid's vessels and valves ask for, is found in the FMU as in fabelica: it walks from the simplified system to the actual one, so it starts where fabelica's run starts. So is a start in which what the start solves for and a switch depend on each other, as a controller's start PV that a switch's state feeds: the FMU alternates the two until neither moves.
 

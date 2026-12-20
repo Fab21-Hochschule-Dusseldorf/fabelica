@@ -83,18 +83,20 @@ pub fn export_fmu(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::
     if p.library {
         return Err(format!("{} is a class of the Fabelica library: place it in a diagram of your own and export that", p.name));
     }
+    // (a SPICE block's circuit runs in ngspice, an MCU block's program in its chip's emulation, beside
+    // the model: the FMU would hold the block's outputs as inputs of its own, left at 0)
+    if let Some((inst, b)) = p.placed.first() {
+        let (kind, runs) = if b.mcu.is_some() { ("MCU block", "its chip's emulation") } else { ("SPICE block", "ngspice") };
+        return Err(format!("{} is not exported as an FMU: its {kind} {inst} runs in {runs} beside the model, which an FMU does not take along", p.name));
+    }
     let (src, model, roots) = p.compiled_with(p.prefix, libs);
     let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str(&src, &p.source()).map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken.clone()).collect::<Vec<_>>().join("\n"))?;
     let name = model.rsplit('.').next().unwrap_or(&model).to_string();
     // (rumoca's reason, its C profile's own words where it gives them)
     let files = rumoca::render_target_files(&c, &model, fmi.target(), None).map_err(|e| {
         let e = format!("{e:#}");
-        let why = if e.contains("unsupported-feature:external_functions") {
-            "it calls a function with an external implementation (`external \"C\"`), as Modelica's noise generators do"
-        } else if e.contains("unsupported-feature:external_tables") {
+        let why = if e.contains("unsupported-feature:external_tables") {
             "it reads an external table"
-        } else if e.contains("unsupported-feature:random") {
-            "it draws random numbers"
         } else {
             e.rsplit_once("FMI C profile: ").map_or(e.as_str(), |(_, w)| w)
         };
@@ -295,5 +297,14 @@ mod tests {
             }
         }
         _ = std::fs::remove_dir_all(&out);
+    }
+
+    /// A diagram with a SPICE block is refused, said: ngspice does not go into the FMU.
+    #[test]
+    fn a_spice_block_is_refused() {
+        let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples");
+        let text = std::fs::read_to_string(examples.join("LevelControlAnalogFilter.mo")).unwrap();
+        let e = export_fmu(&text, Some(&examples), &[], Fmi::Two, &std::env::temp_dir(), None).unwrap_err();
+        assert!(e.contains("SPICE block ft740 runs in ngspice"), "{e}");
     }
 }
