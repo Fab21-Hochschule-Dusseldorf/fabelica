@@ -113,8 +113,19 @@ jobs:
       - name: the macOS app, its disk image and the updater's archive
         if: runner.os == 'macOS'
         run: SKIP_CORPUS=1 scripts/macos-release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fabelica-${{ matrix.os }}
+          path: |
+            src-tauri/target/**/release/bundle/**/*.msi
+            src-tauri/target/**/release/bundle/**/*.exe
+            src-tauri/target/release/bundle/release/*.dmg
+            src-tauri/target/release/bundle/release/*.app.tar.gz
+            src-tauri/target/**/release/bundle/**/*.AppImage
+            src-tauri/target/**/release/bundle/**/*.deb
       # (the examples as FMUs with this platform's binary, by the fabelica just built: the
-      # example-fmus job puts the three platforms' binaries into one FMU per example)
+      # example-fmus job puts the three platforms' binaries into one FMU per example; after the
+      # installers' upload, so a failed export costs the FMUs, not the installers)
       - name: the examples as FMUs
         shell: bash
         run: |
@@ -127,16 +138,6 @@ jobs:
         with:
           name: fmus-${{ matrix.os }}
           path: fmus
-      - uses: actions/upload-artifact@v4
-        with:
-          name: fabelica-${{ matrix.os }}
-          path: |
-            src-tauri/target/**/release/bundle/**/*.msi
-            src-tauri/target/**/release/bundle/**/*.exe
-            src-tauri/target/release/bundle/release/*.dmg
-            src-tauri/target/release/bundle/release/*.app.tar.gz
-            src-tauri/target/**/release/bundle/**/*.AppImage
-            src-tauri/target/**/release/bundle/**/*.deb
 
   # The examples as FMUs, for the release (scripts/publish-release.sh attaches the two archives):
   # one FMU per example with the Windows, Linux and macOS binaries, each run by FMPy here.

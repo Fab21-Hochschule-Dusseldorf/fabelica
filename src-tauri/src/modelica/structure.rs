@@ -15,7 +15,8 @@ use super::*;
 
 /// The structure of the diagram `text`, as JSON (see the module).
 pub fn structure_json(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<serde_json::Value, String> {
-    let p = prepare_with(&load(text), dir, libs, true, &LinPlan { plain: true, ..Default::default() })?;
+    // (not forceable: a run's forcing inputs and their if-equations are not the diagram's structure)
+    let p = prepare_with(&load(text), dir, libs, false, &LinPlan { plain: true, ..Default::default() })?;
     let (all, model) = p.compiled();
     let roots = roots_with_library(&p.root, libs);
     let own = dir.map(|d| d.join(format!("{}.mo", p.name.rsplit('.').next().unwrap_or(&p.name))));
@@ -236,7 +237,8 @@ mod tests {
 
     /// V5's three: the pendulum in Cartesian coordinates (a constraint between its states: singular as
     /// it stands, two states integrated), two inertias coupled rigidly (the second's states demoted, an
-    /// algebraic loop of their accelerations and torque), and an algebraic loop of two.
+    /// algebraic loop of their accelerations and torque), an algebraic loop of two, and an example
+    /// diagram as it is, its signal connections not made forceable.
     #[test]
     fn a_model_s_structure_as_translated() {
         let s = |m: &str| structure_json(m, None, &[]).unwrap_or_else(|e| panic!("{e}"));
@@ -258,5 +260,9 @@ mod tests {
         assert_eq!(l["index"].as_u64(), Some(1), "{l}");
         let block = l["blocks"].as_array().unwrap().iter().find(|b| b["size"] == 2).unwrap_or_else(|| panic!("{l}"));
         assert!(block["unknowns"] == serde_json::json!(["x", "y"]) && block["tearing"]["tear"].as_array().map(Vec::len) == Some(1), "{l}");
+        // (a diagram's signal connections as it has them, not as a run makes them forceable)
+        let d = s(include_str!("../../../examples/LevelControl.mo")).to_string();
+        let v: serde_json::Value = serde_json::from_str(&d).unwrap();
+        assert!(!d.contains("force__") && !d.contains("forceval__") && v["equations"] == v["unknowns"], "{d}");
     }
 }
