@@ -524,7 +524,7 @@ pub fn build_mpy(out: &std::path::Path, name: &str, compiler: Option<&std::path:
 
 /// The state struct's members in the exported C's header: each its C type and name, its model's name
 /// and kind (`float Kp; /* declaration 5: pid.Kp (tunable_parameter) */`).
-fn members(header: &str) -> Vec<(&str, &str, &str, &str)> {
+pub(super) fn members(header: &str) -> Vec<(&str, &str, &str, &str)> {
     let mut vars = vec![];
     for l in header.lines().skip_while(|l| !l.contains("StateTag {")).skip(1).take_while(|l| !l.trim_start().starts_with('}')) {
         let Some((decl, note)) = l.split_once("/* declaration ") else { continue };

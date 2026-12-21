@@ -57,7 +57,7 @@ impl Fmi {
     }
 
     /// The FMI headers its C includes, as the standard gives them (2-clause BSD, src-tauri/fmi).
-    fn headers(self) -> &'static [(&'static str, &'static str)] {
+    pub(super) fn headers(self) -> &'static [(&'static str, &'static str)] {
         match self {
             Fmi::Two => &[
                 ("fmi2Functions.h", include_str!("../../fmi/fmi2/fmi2Functions.h")),
@@ -231,12 +231,12 @@ fn reproducible(files: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
 }
 
 /// An attribute's value, its first in an XML text.
-fn attribute(xml: &str, name: &str) -> Option<String> {
+pub(super) fn attribute(xml: &str, name: &str) -> Option<String> {
     let at = xml.find(&format!("{name}=\""))? + name.len() + 2;
     Some(xml[at..].split('"').next()?.to_string())
 }
 
-fn library_extension() -> &'static str {
+pub(super) fn library_extension() -> &'static str {
     match std::env::consts::OS {
         "macos" => "dylib",
         "windows" => "dll",
@@ -244,16 +244,10 @@ fn library_extension() -> &'static str {
     }
 }
 
-/// The FMU's library for this computer, the folders it goes into and what it was built for: its
-/// sources (those buildDescription.xml lists, with its definitions; else every .c) compiled by
-/// `compiler` or the first of cc, clang, gcc that answers; on macOS for both architectures where
-/// the compiler can.
-fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: Option<&std::path::Path>) -> Result<(Vec<u8>, Vec<String>, String), String> {
-    // (FMI 2 names platforms for x86 alone, win64 and linux64: an ARM library has no folder there)
-    if fmi == Fmi::Two && std::env::consts::OS != "macos" && std::env::consts::ARCH != "x86_64" {
-        return Err(format!("FMI 2.0 has no platform folder for {} on {}, FMI 3.0 has", std::env::consts::OS, std::env::consts::ARCH));
-    }
-    let cc = match compiler {
+/// The C compiler an FMU's binary is built with: `compiler` (a program, or a folder with cc, clang or
+/// gcc in it; `~` the home folder), else the first of cc, clang, gcc that answers.
+pub(super) fn c_compiler(compiler: Option<&std::path::Path>) -> Result<std::path::PathBuf, String> {
+    Ok(match compiler {
         // (a compiler named: its program, or a folder with cc, clang or gcc in it; `~` the home folder)
         Some(c) => {
             let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(std::path::PathBuf::from);
@@ -280,7 +274,19 @@ fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: Option<&std:
             };
             found.ok_or("no C compiler is found (cc, clang, gcc)")?
         }
-    };
+    })
+}
+
+/// The FMU's library for this computer, the folders it goes into and what it was built for: its
+/// sources (those buildDescription.xml lists, with its definitions; else every .c) compiled by
+/// `compiler` or the first of cc, clang, gcc that answers; on macOS for both architectures where
+/// the compiler can.
+pub(super) fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: Option<&std::path::Path>) -> Result<(Vec<u8>, Vec<String>, String), String> {
+    // (FMI 2 names platforms for x86 alone, win64 and linux64: an ARM library has no folder there)
+    if fmi == Fmi::Two && std::env::consts::OS != "macos" && std::env::consts::ARCH != "x86_64" {
+        return Err(format!("FMI 2.0 has no platform folder for {} on {}, FMI 3.0 has", std::env::consts::OS, std::env::consts::ARCH));
+    }
+    let cc = c_compiler(compiler)?;
     let work = std::env::temp_dir().join(format!("fabelica-fmu-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
     // (a folder of its own: one that is there already, made by someone else, is not taken)
     std::fs::create_dir(&work).map_err(|e| format!("{}: {e}", work.display()))?;
@@ -314,7 +320,7 @@ fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: Option<&std:
         let library = work.join(format!("{id}.{}", library_extension()));
         let compile = |arch: &[&str]| {
             let mut c = crate::git::command(&cc.to_string_lossy());
-            c.current_dir(&work).args(arch).args(["-shared", "-O2", "-std=c11"]).args(&defines).arg("-Iinclude").arg("-Isources").args(&units).arg("-o").arg(&library);
+            c.current_dir(&work).args(arch).args(["-shared", "-O2", "-std=c11", "-ffp-contract=off"]).args(&defines).arg("-Iinclude").arg("-Isources").args(&units).arg("-o").arg(&library);
             // (Windows code is position independent anyway, and clang for MSVC refuses the flag)
             if std::env::consts::OS != "windows" {
                 c.arg("-fPIC");

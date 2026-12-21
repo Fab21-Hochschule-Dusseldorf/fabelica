@@ -46,6 +46,24 @@ In Simulink, place an **FMU** block (search the Library Browser for FMU), choose
 
 A run of the FMU follows the run in fabelica: its events, a step chain's steps, a sequence's PLC cycle and timers come at the same times. Where an importer integrates the FMU itself (model exchange), its solver's tolerance decides how closely a continuous plant follows fabelica's: a transition waiting for a level may come a cycle earlier or later at a loose tolerance.
 
+## For a target that links it statically
+
+A controller can also go into an FMU for a target that links it into its own program: a partition of a separation kernel, a controller board without an operating system. Such a target has no heap and no file system, and it runs the controller once a cycle with a fixed stack. `--embedded` makes that FMU:
+
+```
+fabelica --mo-export LevelPI.mo --to fmu --fmi 3 --embedded --cycle 0.016
+```
+
+It is the diagram's controller as [Export a controller as code](export-code.md) writes it in C, in a shell of FMI 3.0 for co-simulation:
+
+- **One cycle per step.** Each `fmi3DoStep` runs one cycle of the code; its step has to be the cycle (`fixedInternalStepSize`, within a billionth of it), else the step is refused. The outputs after a step are that cycle's, which read the inputs set before it.
+- **No heap.** The one instance (`canBeInstantiatedOnlyOncePerProcess`) lives in static memory. Of the C library it needs at most its memory functions and `strcmp`, besides the mathematics the model uses; it logs through the importer's callback alone.
+- **Its functions carry its model's name** (`LevelPI_fmi3DoStep`), so that several of them link into one program; defining `FMI3_OVERRIDE_FUNCTION_PREFIX` gives the standard names of a shared library, as the FMU's own binary has them.
+- **What the diagram can hold** is what the C export takes: sampled and discrete blocks, a continuous block replaced by its sampled twin, a continuous state stepped by Euler once a cycle. A diagram the C export refuses (an algebraic loop, a fluid part) is refused here too.
+- **Its parameters** can be set before and between steps; the code takes a new value on before its next cycle.
+
+Its profile, `extra/de.hs-duesseldorf.fabelica/embedded.json`, says what a builder checks before it links the FMU in: the cycle, the bytes of static memory and of the state, the stack at most (every function's frame summed; `null` where it cannot be determined), the symbols the code takes from outside, the loops' bounds, and the compiler and flags the host built it with, so that a build for the target can follow them.
+
 ## What is not exported yet
 
 The FMU's C runs what rumoca's C for an FMU runs. A diagram with one of these is refused, and the export says which:
