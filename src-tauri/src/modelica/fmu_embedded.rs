@@ -16,8 +16,10 @@ const PROFILE: &str = "extra/de.hs-duesseldorf.fabelica/embedded.json";
 const PROFILE_VERSION: u32 = 1;
 /// The shell every embedded FMU shares: lifecycle, get and set, what it does not do.
 const SHELL: &str = include_str!("../../fmi/embedded/shell.c");
-/// How the host compiles the sources for the profile's symbols and stack (and a builder mirrors).
-const HOST_FLAGS: [&str; 6] = ["-c", "-O2", "-std=c11", "-ffp-contract=off", "-fno-stack-protector", "-fstack-usage"];
+/// How the host compiles the sources for the profile's symbols and stack (and a builder mirrors):
+/// freestanding, so that no function of the C library is taken as a built-in the host's processor
+/// computes itself (floor, trunc, memcpy) and the symbols are those a target without its library calls.
+const HOST_FLAGS: [&str; 7] = ["-c", "-O2", "-std=c11", "-ffreestanding", "-ffp-contract=off", "-fno-stack-protector", "-fstack-usage"];
 /// The FMI types a get or set exists for, in the shell's order.
 const TYPES: [&str; 11] = ["Float32", "Float64", "Int8", "UInt8", "Int16", "UInt16", "Int32", "UInt32", "Int64", "UInt64", "Boolean"];
 
@@ -326,7 +328,8 @@ fn probe(cc: &std::path::Path, work: &std::path::Path, name: &str, tag: &str, va
     Ok(Probe { static_bytes, state_bytes, starts })
 }
 
-/// What its objects, built as HOST_FLAGS say, need and use: the symbols it takes from outside, its
+/// What its objects, built as HOST_FLAGS say, need and use: the symbols it takes from outside (the C
+/// library's functions a freestanding build calls, whatever the host's processor computes itself), its
 /// stack at most (every function's frame summed: no recursion in the code, a call chain uses no
 /// more; none where a frame is dynamic or not measured), the compiler's name.
 struct Measured {
@@ -438,6 +441,7 @@ fn profile(name: &str, ts: &str, real: &str, vars: &[Var], probe: &Probe, measur
         "stackBytes": measured.stack,
         "stackMethod": "every function's frame (-fstack-usage) summed: the code has no recursion, so no call chain uses more; null where a frame is dynamic or was not measured",
         "externalSymbols": measured.externals,
+        "externalSymbolsMethod": "nm of the objects built freestanding (hostBuild.flags): every function of the C library the code calls, the mathematics and memory functions a processor might compute itself among them",
         "loops": { "for": count, "largestBound": largest, "while": whiles, "getAndSet": "bounded by the number of variables" },
         "functionPrefix": format!("{name}_ (unless FMI3_OVERRIDE_FUNCTION_PREFIX is defined)"),
         "hostBuild": { "compiler": measured.compiler, "flags": HOST_FLAGS.join(" "), "on": host, "sources": [format!("sources/{name}.c"), format!("sources/{name}_fmi3.c")] },
@@ -570,6 +574,10 @@ int main(void) {{
         let read = |zip: &mut zip::ZipArchive<std::fs::File>, n: &str| { let mut s = String::new(); std::io::Read::read_to_string(&mut zip.by_name(n).unwrap(), &mut s).unwrap(); s };
         let xml = read(&mut zip, "modelDescription.xml");
         assert!(xml.contains("<Int32 name=\"RawSensor\" valueReference=\"1\" causality=\"input\"") && xml.contains("<Boolean name=\"Accepted\" valueReference=\"5\" causality=\"output\""), "{xml}");
+        // (its integer() a floor and a trunc of the C library: named, as a target without the library has to bring them)
+        let p: serde_json::Value = serde_json::from_str(&read(&mut zip, PROFILE)).unwrap();
+        let ext: Vec<&str> = p["externalSymbols"].as_array().unwrap().iter().filter_map(|s| s.as_str()).collect();
+        assert!(ext.contains(&"floor") && ext.contains(&"trunc"), "{ext:?}");
         let src = out.join("src");
         std::fs::create_dir_all(src.join("include")).unwrap();
         for n in ["LabScan.c", "LabScan.h", "LabScan_fmi3.c"] {

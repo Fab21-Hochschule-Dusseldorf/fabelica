@@ -67,7 +67,7 @@ It is the diagram's controller as [Export a controller as code](export-code.md) 
 
 **Reference vectors.** `--vectors inputs.csv` (a header with the inputs' names, a row a cycle; a `time` column is left out) writes `<Model>.vectors.csv` beside the FMU: each cycle's inputs and outputs as the host's build of the same C computes them, as numbers and as their bits (`Y_bits`), for a comparison bit for bit with the target's build, and beside them fabelica's own run of the diagram with the same inputs (`Y_diagram`, cycle k at k times the cycle), which agrees within a tolerance: it computes in double precision, its continuous blocks as they are.
 
-Its profile, `extra/de.hs-duesseldorf.fabelica/embedded.json`, says what a builder checks before it links the FMU in: the cycle, the bytes of static memory and of the state, the stack at most (every function's frame summed; `null` where it cannot be determined), the symbols the code takes from outside, the loops' bounds, and the compiler and flags the host built it with, so that a build for the target can follow them.
+Its profile, `extra/de.hs-duesseldorf.fabelica/embedded.json`, says what a builder checks before it links the FMU in: the cycle, the bytes of static memory and of the state, the stack at most (every function's frame summed; `null` where it cannot be determined), the symbols the code takes from outside (built freestanding, so that the C library's mathematics and memory functions are named even where the host's processor computes them itself: `floor`, `trunc`), the loops' bounds, and the compiler and flags the host built it with, so that a build for the target can follow them.
 
 ## What is not exported yet
 
