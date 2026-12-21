@@ -16,6 +16,7 @@ Recipes for particular tasks. They assume you know the basics from the [tutorial
 - [Build interlocks and sequences](interlocks-and-sequences.md)
 - [Export a controller as code](export-code.md)
 - [Export a diagram as an FMU](export-fmu.md)
+- [Use an FMU as a block](fmu-block.md)
 - [Make a plant a process equipment assembly (MTP)](mtp.md)
 - [Run a recipe against a PEA on a PLC](recipe-on-a-plc.md)
 - [Use a model predictive controller](model-predictive-control.md)

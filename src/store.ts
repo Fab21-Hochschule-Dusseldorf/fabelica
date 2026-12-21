@@ -372,9 +372,9 @@ const get = useS.getState;
  *  the phases done took. None: no start under way. */
 export const useStart = create(() => ({ phase: null as string | null, since: 0, started: 0, took: {} as Record<string, number>, path: null as string | null }));
 /** The core's phases of a start in their order ("spice" only where a diagram has SPICE blocks,
- *  "mcu" only where it has MCU blocks, "couple" only where the run is coupled; "download", what MCU
+ *  "mcu" only where it has MCU blocks, "fmu" only where it has FMU blocks, "couple" only where the run is coupled; "download", what MCU
  *  blocks need, once, is none of them: no start before or after takes its time). */
-export const PHASES = ["read", "compile", "build", "spice", "mcu", "couple"];
+export const PHASES = ["read", "compile", "build", "spice", "mcu", "fmu", "couple"];
 /** What the phases of this diagram's start before took, in ms (none: started for the first time). */
 export function startTimes(path: string | null): Record<string, number> | null {
   try {

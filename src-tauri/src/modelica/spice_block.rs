@@ -1,5 +1,6 @@
 //! SPICE blocks: a schematic of the diagram's folder as a block in a Modelica diagram, its port labels
 //! the block's inputs and outputs; its stub for the compiler and its deck for ngspice's co-simulation.
+//! The folder's MCU blocks (mcu_block.rs) and FMU blocks (fmu_block.rs) are blocks of this kind too.
 
 use super::*;
 
@@ -14,6 +15,8 @@ pub struct SpiceBlock {
     pub outs: Vec<String>,
     /// an MCU block (mcu_block.rs: `<Class>.mcu.json`), stepped by its chip's emulator, not ngspice
     pub mcu: Option<McuSpec>,
+    /// an FMU block (fmu_block.rs: `<Class>.fmu`), stepped by its FMU's own code, not ngspice
+    pub fmu: Option<FmuSpec>,
 }
 
 
@@ -30,9 +33,29 @@ pub(super) fn port_name(p: &str) -> String {
 }
 
 impl SpiceBlock {
+    /// What it is and what runs it, as messages name them.
+    pub(super) fn kind(&self) -> (&'static str, &'static str) {
+        match (&self.mcu, &self.fmu) {
+            (Some(_), _) => ("MCU block", "its chip's emulation"),
+            (_, Some(_)) => ("FMU block", "its FMU's own code"),
+            _ => ("SPICE block", "ngspice"),
+        }
+    }
+
+    /// What the run reads as its input `p`'s value (`spice__<inst>__<p>`): a Boolean one as 1 or 0.
+    pub(super) fn read(&self, inst: &str, p: &str) -> String {
+        match self.fmu.as_ref().and_then(|f| f.var(p)).is_some_and(|v| v.ty == super::fmu_block::Ty::Bool) {
+            true => format!("if {inst}.{p} then 1 else 0"),
+            false => format!("{inst}.{}", port_name(p)),
+        }
+    }
+
     /// The Modelica class that stands for it: its connectors, and for each output an input the
     /// co-simulation feeds (`<out>_spice`).
     pub(super) fn stub(&self) -> String {
+        if let Some(f) = &self.fmu {
+            return super::fmu_block::stub(self, f);
+        }
         let y = |k: usize, n: usize| 20 * (n as i32 - 1) - 40 * k as i32;
         let kind = self.mcu.as_ref().map_or("SPICE".to_string(), |m| m.board.clone());
         let mut s = format!("model {} \"{kind} block {}\"\n", self.class, self.path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned()));
@@ -119,15 +142,26 @@ pub(super) fn cosim_deck(placed: &[(String, SpiceBlock)], dt: f64, horizon: f64)
 /// name a Modelica class can have.
 pub fn spice_blocks(dir: Option<&std::path::Path>) -> Vec<SpiceBlock> {
     let Some(rd) = dir.and_then(|d| std::fs::read_dir(d).ok()) else { return vec![] };
-    let mut out: Vec<SpiceBlock> = rd.flatten().map(|e| e.path()).filter_map(|p| if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("asc")) { spice_block(&p) } else { read_mcu(&p) }).collect();
+    let ext = |p: &std::path::Path, x: &str| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(x));
+    let mut out: Vec<SpiceBlock> = rd.flatten().map(|e| e.path()).filter_map(|p| if ext(&p, "asc") { spice_block(&p) } else if ext(&p, "fmu") { super::fmu_block::read_fmu(&p) } else { read_mcu(&p) }).collect();
     out.sort_by(|a, b| a.class.cmp(&b.class));
-    // (a schematic and a .mcu.json of one name: neither taken by the folder's order, the MCU
-    // block's start says so)
+    // (a schematic, a .mcu.json and an .fmu of one name: none taken by the folder's order, the
+    // block's start says so; one block of the name, the MCU or FMU block)
     let twins: Vec<String> = out.windows(2).filter(|w| w[0].class == w[1].class).map(|w| w[0].class.clone()).collect();
-    out.retain(|b| b.mcu.is_some() || !twins.contains(&b.class));
+    let files = |class: &str, out: &[SpiceBlock]| {
+        let mut f: Vec<String> = out.iter().filter(|b| b.class == class).filter_map(|b| Some(b.path.file_name()?.to_string_lossy().into_owned())).collect();
+        f.sort();
+        f.join(" and ")
+    };
+    let said: Vec<(String, String)> = twins.iter().map(|c| (c.clone(), format!("{} both make a block {c}: rename one of them", files(c, &out)))).collect();
+    out.retain(|b| b.mcu.is_some() || b.fmu.is_some() || !twins.contains(&b.class));
+    out.dedup_by(|a, b| a.class == b.class);
     for b in out.iter_mut().filter(|b| twins.contains(&b.class)) {
+        let said = said.iter().find(|s| s.0 == b.class).map(|s| s.1.clone()).unwrap_or_default();
         if let Some(m) = b.mcu.as_mut() {
-            m.error = Some(format!("{0}.asc and {0}.mcu.json both make a block {0}: rename one of them", b.class));
+            m.error = Some(said);
+        } else if let Some(f) = b.fmu.as_mut() {
+            f.error = Some(said);
         }
     }
     out
@@ -172,5 +206,5 @@ fn read_block(path: &std::path::Path) -> Option<SpiceBlock> {
     let mut seen = std::collections::HashSet::new();
     ins.retain(|p| seen.insert(p.clone()));
     outs.retain(|p| seen.insert(p.clone()));
-    (!ins.is_empty() || !outs.is_empty()).then(|| SpiceBlock { class, path: path.to_path_buf(), ins, outs, mcu: None })
+    (!ins.is_empty() || !outs.is_empty()).then(|| SpiceBlock { class, path: path.to_path_buf(), ins, outs, mcu: None, fmu: None })
 }

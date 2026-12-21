@@ -1,5 +1,5 @@
 //! The simulators a run steps beside rumoca (co-simulation): SPICE blocks on ngspice, MCU blocks
-//! on rp2350js, each a [`Side`]. Made once the session is, stepped before rumoca each step: from
+//! on rp2350js, each a [`Side`] (and FMU blocks, fmu_block.rs's FmuSide). Made once the session is, stepped before rumoca each step: from
 //! the model's values at the step's start on to its end, their outputs the model's inputs over it.
 //! What each needs before (a deck, a firmware) and its own clock stay its own: ngspice steps its
 //! deck relative to the run's start, a chip counts nanoseconds since its power-on.

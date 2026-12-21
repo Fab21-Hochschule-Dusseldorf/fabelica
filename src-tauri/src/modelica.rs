@@ -40,6 +40,8 @@ mod linearize;
 mod export;
 mod fmu;
 mod fmu_embedded;
+mod fmu_block;
+pub use fmu_block::FmuSpec;
 mod sequence;
 mod guard;
 mod recipe;

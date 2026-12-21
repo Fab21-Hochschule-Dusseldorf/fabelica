@@ -262,6 +262,7 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
         path: path.to_path_buf(),
         ins: ins.iter().map(name).collect(),
         outs: outs.iter().map(name).collect(),
+        fmu: None,
         mcu: Some(McuSpec {
             board, firmware, ins, outs, script, network, error: (!errors.is_empty()).then(|| errors.join("; ")), dir: path.parent()?.to_path_buf(),
             port: v.get("port").and_then(|p| p.as_u64()).and_then(|p| u16::try_from(p).ok()).filter(|p| *p >= 1024),

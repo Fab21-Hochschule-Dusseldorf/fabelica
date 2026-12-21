@@ -1135,9 +1135,10 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
             }
         }
     }
-    // ponytail: SPICE blocks run at a diagram's top level only; in a model it places, said
+    // ponytail: SPICE, MCU and FMU blocks run at a diagram's top level only; in a model it places, said
     if let Some((b, u)) = known.iter().find_map(|b| used.iter().find(|u| uses(&u.1, &b.class)).map(|u| (b, u))) {
-        return Err(format!("{} places the SPICE block {}: SPICE blocks run at the top level of the diagram that is run only", u.0, b.class));
+        let kind = b.kind().0;
+        return Err(format!("{} places the {kind} {}: {kind}s run at the top level of the diagram that is run only", u.0, b.class));
     }
     used.iter().for_each(|u| stubs += &format!("{}\n", u.1));
     let (mut decls, mut eqs) = (vec![], vec![]);
@@ -1194,11 +1195,16 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     for (inst, b) in &placed {
         for p in &b.ins {
             decls.push(format!("output Real {};", signal(inst, p)));
-            eqs.push(format!("{} = {inst}.{};", signal(inst, p), port_name(p)));
+            eqs.push(format!("{} = {};", signal(inst, p), b.read(inst, p)));
         }
         for p in &b.outs {
             decls.push(format!("input Real {};", signal(inst, p)));
             eqs.push(format!("{inst}.{p}_spice = {};", signal(inst, p)));
+        }
+        // (an FMU block's parameters: a variable each, bound to it, read at the run's start and given
+        // its FMU; a session gives no parameter's value)
+        for v in b.fmu.iter().flat_map(|f| &f.vars).filter(|v| v.causality == super::fmu_block::Causality::Parameter) {
+            decls.push(format!("Real {} = {};", super::fmu_block::parameter(inst, &v.port), b.read(inst, &v.port)));
         }
         // (an MCU block's input pins: the pad its program sets on each, the chip's bridge's,
         // fabelica#28; at the start the RP2350's after its reset)

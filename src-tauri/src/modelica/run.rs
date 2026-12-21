@@ -70,6 +70,8 @@ pub(super) enum Busy {
     Spice(u64),
     /// the MCU block whose chip starts or steps
     Chip(String),
+    /// the FMU block whose FMU starts or steps
+    Fmu(String),
 }
 static LIVE: Mutex<Vec<(u64, Arc<Live>)>> = Mutex::new(Vec::new());
 
@@ -424,10 +426,13 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     }
     // (the MCU blocks: their chips' emulators step them, not ngspice; their outputs 0 until then)
     let (mcus, placed): (Vec<_>, Vec<_>) = placed.into_iter().partition(|(_, b)| b.mcu.is_some());
+    // (the FMU blocks: their FMUs' own code steps them; their outputs their start values until then)
+    let (fmus, placed): (Vec<_>, Vec<_>) = placed.into_iter().partition(|(_, b)| b.fmu.is_some());
     // (their outputs until they step: a SPICE block's 0, an MCU block's pins' 0 and each pin's pad
     // the RP2350's after its reset, fabelica#28)
     let block_outs: Vec<(String, f64)> = placed.iter().flat_map(|(inst, b)| b.outs.iter().map(|p| (signal(inst, p), 0.0)).collect::<Vec<_>>())
         .chain(mcus.iter().flat_map(|(inst, b)| b.outs.iter().map(|p| (signal(inst, p), 0.0)).chain(mcu_block::pad_signals(inst, b)).collect::<Vec<_>>()))
+        .chain(fmus.iter().flat_map(|(inst, b)| b.outs.iter().map(|p| (signal(inst, p), b.fmu.as_ref().and_then(|f| f.var(p)?.start).unwrap_or(0.0))).collect::<Vec<_>>()))
         // (and the material flow's counts and barriers: 0 until it has stepped)
         .chain(flows.iter().flat_map(|part| super::flow::flow_outputs(part).into_iter().map(|(_, input)| (input, 0.0))))
         // (and the MQTT blocks' values and counts: 0 until a message came, fabelica#40)
@@ -435,7 +440,9 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     // (a preview, a millisecond for a look at the start: no side beside the model, neither
     // ngspice nor a chip, nothing fetched for one; their outputs at those values, as a run's
     // before its first step)
-    let (mcus, placed) = if preview { (vec![], vec![]) } else { (mcus, placed) };
+    let (mcus, placed, fmus) = if preview { (vec![], vec![], vec![]) } else { (mcus, placed, fmus) };
+    // (an FMU that does not read as a block: said before a run before is stopped)
+    fmus.iter().try_for_each(|(inst, b)| b.fmu.as_ref().and_then(|f| f.error.as_ref()).map_or(Ok(()), |e| Err(format!("FMU block {inst}: {e}"))))?;
     // (what their chips need checked, and fetched where the computer has it not, before a run
     // before is stopped: a slip in a .mcu.json does not end the run under way)
     // (what needs no download first: a slip is said before anything is fetched)
@@ -498,6 +505,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 let busy = live.stepping.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 let Some((since, t, who)) = busy else { continue };
                 let mcu = match &who { Some(Busy::Chip(inst)) => Some(inst.clone()), _ => None };
+                let fmu = match &who { Some(Busy::Fmu(inst)) => Some(inst.clone()), _ => None };
                 let spice = match who { Some(Busy::Spice(id)) => Some(id), _ => None };
                 let waited = since.elapsed().as_secs_f64();
                 let stopped = live.stop.load(Ordering::SeqCst);
@@ -516,7 +524,20 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 // (ngspice's step: halted if it lets itself be; else the engine is refused to
                 // whoever wants it next, not waited for)
                 let halted = spice.is_some_and(|id| crate::ngspice::give_up_step(id, std::time::Duration::from_secs(2)));
-                let error = if let Some(inst) = mcu {
+                // (an FMU's code runs in the run's thread: not interrupted, the run given up and its thread left to it)
+                let error = if let Some(inst) = fmu {
+                    let said = if stopped {
+                        format!("FMU block {inst}: stopped while its FMU {}", if loading { "started" } else { "stepped" })
+                    } else if loading {
+                        format!("FMU block {inst}: its FMU's start has not come back after {} s and is given up", num(waited.round()))
+                    } else {
+                        format!("stopped at {} s: FMU block {inst}'s step from there has not come back after {} s (its FMU's own code, which cannot be interrupted): the run is given up", num(t), num(waited.round()))
+                    };
+                    if loading {
+                        _ = ready.send(Err(said.clone()));
+                    }
+                    (!stopped || loading).then_some(said)
+                } else if let Some(inst) = mcu {
                     let said = if stopped {
                         format!("MCU block {inst}: stopped while its emulator {}", if loading { "started" } else { "stepped" })
                     } else if loading {
@@ -697,6 +718,23 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 }
             }
         }
+        // (the FMU blocks' FMUs, each its own library and instance, from their start: their
+        // parameters and inputs the model's, their outputs the model's inputs from there, FmuSide::start)
+        if !fmus.is_empty() {
+            phase("fmu");
+            let started = super::fmu_block::FmuSide::start(&fmus, &mut s, t0, id, &live);
+            if live.abandoned.load(Ordering::SeqCst) {
+                return; // (given up meanwhile: said already)
+            }
+            match started {
+                Ok(side) => sides.push(Box::new(side)),
+                Err(e) => {
+                    sides.iter_mut().for_each(|x| _ = x.finish());
+                    live.done.store(true, Ordering::SeqCst);
+                    return void(ready.send(Err(e)));
+                }
+            }
+        }
         // (the inputs too, where the solver does not list them: a snapshot holds them)
         let mut names: Vec<String> = s.variable_names().to_vec();
         let extra: Vec<String> = inputs.iter().map(|i| i.0.clone()).filter(|n| !names.contains(n)).collect();
@@ -842,7 +880,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // (the solver's counts, this thread's: from here, the run's own)
         rumoca_sim::reset_step_counts();
         // (a command line's own times, --at, --every: steps of their own between the Interval's,
-        // so that its values there are the solver's, fabelica#31; not with SPICE or MCU blocks,
+        // so that its values there are the solver's, fabelica#31; not with SPICE, MCU or FMU blocks,
         // which step by the Interval)
         let mut extra: Vec<f64> = given.times.iter().copied().filter(|x| *x > t0 && *x < stop).collect();
         extra.sort_by(f64::total_cmp);
@@ -850,7 +888,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         if !extra.is_empty() && !sides.is_empty() {
             // (said where one is between the Interval's steps: one on a step is that step's own)
             if extra.iter().any(|x| ((x - t0) / dt - ((x - t0) / dt).round()).abs() > 1e-6) {
-                said.push(format!("the times asked between the steps: a diagram with SPICE or MCU blocks or a material flow steps by its Interval ({} s), its values there the next step's", num(dt)));
+                said.push(format!("the times asked between the steps: a diagram with SPICE, MCU or FMU blocks or a material flow steps by its Interval ({} s), its values there the next step's", num(dt)));
             }
             extra.clear();
         }
@@ -1901,5 +1939,5 @@ mod at_time {
 /// a dead time's cut for a linearization (`lin__`), what reads its looks' parameters (`shape3d__`, read
 /// once), the material flow's inputs (`flow__`, its parts' outputs say them).
 fn recorded(n: &str) -> bool {
-    !n.split('.').any(|s| s.starts_with("force__") || s.starts_with("forceval__") || s.starts_with("lin__") || s.starts_with("shape3d__")) && !n.starts_with("flow__") && !n.starts_with("mqtt__")
+    !n.split('.').any(|s| s.starts_with("force__") || s.starts_with("forceval__") || s.starts_with("lin__") || s.starts_with("shape3d__")) && !n.starts_with("flow__") && !n.starts_with("mqtt__") && !n.starts_with("fmupar__")
 }

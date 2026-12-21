@@ -1,6 +1,6 @@
 # Export a diagram as an FMU
 
-A diagram can be exported as a **Functional Mock-up Unit** (FMU), the standard package another simulation tool imports: Simulink's FMU Import block, OpenModelica, Python with FMPy, or a co-simulation of a production line. The FMU holds the diagram as it runs in fabelica, plant and controls alike, a step chain or a sequence among them. It follows **FMI 2.0** or **FMI 3.0**, and each FMU serves both **co-simulation** (it brings its own solver: the importer only says how far to go) and **model exchange** (the importer integrates it).
+A diagram can be exported as a **Functional Mock-up Unit** (FMU), the standard package another simulation tool imports: Simulink's FMU Import block, OpenModelica, Python with FMPy, or a co-simulation of a production line, fabelica's own among them ([an FMU block](fmu-block.md)). The FMU holds the diagram as it runs in fabelica, plant and controls alike, a step chain or a sequence among them. It follows **FMI 2.0** or **FMI 3.0**, and each FMU serves both **co-simulation** (it brings its own solver: the importer only says how far to go) and **model exchange** (the importer integrates it).
 
 ## Export it
 

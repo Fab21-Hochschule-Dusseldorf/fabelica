@@ -33,7 +33,7 @@ impl Fmi {
     /// The folders under `binaries/` this computer's library goes into: FMI 2's one name per
     /// system; FMI 3's architecture and system (a macOS library built for both architectures into
     /// both of its folders).
-    fn platforms(self, universal: bool) -> Vec<String> {
+    pub(super) fn platforms(self, universal: bool) -> Vec<String> {
         let os = std::env::consts::OS;
         match self {
             // (Simulink on Apple silicon loads an FMI 2 library from binaries/maca64, MATLAB's name for
@@ -83,10 +83,11 @@ pub fn export_fmu(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::
     if p.library {
         return Err(format!("{} is a class of the Fabelica library: place it in a diagram of your own and export that", p.name));
     }
-    // (a SPICE block's circuit runs in ngspice, an MCU block's program in its chip's emulation, beside
-    // the model: the FMU would hold the block's outputs as inputs of its own, left at 0)
+    // (a SPICE block's circuit runs in ngspice, an MCU block's program in its chip's emulation, an
+    // FMU block's FMU in its own code, beside the model: the FMU would hold the block's outputs as
+    // inputs of its own, left at 0)
     if let Some((inst, b)) = p.placed.first() {
-        let (kind, runs) = if b.mcu.is_some() { ("MCU block", "its chip's emulation") } else { ("SPICE block", "ngspice") };
+        let (kind, runs) = b.kind();
         return Err(format!("{} is not exported as an FMU: its {kind} {inst} runs in {runs} beside the model, which an FMU does not take along", p.name));
     }
     // (a material flow's workpieces move in fabelica's physics, an MQTT block talks to its broker from

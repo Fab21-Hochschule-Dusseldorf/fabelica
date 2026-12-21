@@ -84,8 +84,12 @@ pub fn compile_learning(items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     // ponytail: a training's sessions run the model alone; its SPICE blocks' circuits, run by
     // ngspice beside a run, would stand still in them: refused, until a training co-simulates them
     if let Some((inst, b)) = p.placed.first() {
-        let kind = if b.mcu.is_some() { "an MCU block" } else { "a SPICE block" };
-        return Err(format!("{inst} is {kind}: a diagram with SPICE or MCU blocks cannot be trained yet (their circuits and chips run beside a run, not in a training's runs)"));
+        let kind = match b.kind().0 {
+            "MCU block" => "an MCU block",
+            "FMU block" => "an FMU block",
+            _ => "a SPICE block",
+        };
+        return Err(format!("{inst} is {kind}: a diagram with SPICE, MCU or FMU blocks cannot be trained yet (their circuits, chips and FMUs run beside a run, not in a training's runs)"));
     }
     // (nor a material flow: its workpieces, Rapier's, run beside a run too; its counts and barriers would stay 0)
     if let Some(f) = p.flows.first() {

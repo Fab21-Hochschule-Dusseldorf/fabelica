@@ -11,7 +11,8 @@ tauri-build = { version = "2", features = [] }
 # (the MTP: its ids UUIDs of version 5, its package a zip; all three already in the build, the updater's and OPC UA's)
 sha1 = "0.10"
 uuid = "1.29"
-zip = { version = "9.4", default-features = false }
+zip = { version = "9.4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+quick-xml = "0.42"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
