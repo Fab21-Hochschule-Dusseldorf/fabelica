@@ -23,7 +23,9 @@ def export(fabelica, out, cc=None):
     refused = []
     for fmi in ('fmi2', 'fmi3'):
         os.makedirs(os.path.join(out, fmi), exist_ok=True)
-    for name in sorted(f[:-3] for f in os.listdir(EXAMPLES) if f.endswith('.mo')):
+    # (a package beside the examples, B1Station's parts, is none of them)
+    is_package = lambda f: re.match(r'\s*(within[^;]*;\s*)?package\b', open(os.path.join(EXAMPLES, f), encoding='utf-8').read())
+    for name in sorted(f[:-3] for f in os.listdir(EXAMPLES) if f.endswith('.mo') and not is_package(f)):
         for fmi in ('2', '3'):
             into = os.path.join(out, 'fmi' + fmi)
             cmd = [fabelica, '--mo-export', os.path.join(EXAMPLES, name + '.mo'), '--to', 'fmu', '--fmi', fmi, '--into', into]
