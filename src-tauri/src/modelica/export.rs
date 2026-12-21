@@ -10,6 +10,9 @@ pub enum CodeTarget {
     /// C99 for a microcontroller (rumoca's embedded-c-galec: a state struct, startup and dostep,
     /// no malloc, MISRA-minded; its Reals floats)
     C,
+    /// The same C in double precision, for a processor with a floating-point unit of 64 bits
+    /// (rumoca's embedded-c-galec-binary64)
+    C64,
     /// IEC 61131-3 Structured Text: a FUNCTION_BLOCK, its Reals LREALs (st.rs)
     St,
     /// The same Structured Text as a PLCopen XML project, with an example program that calls the
@@ -25,10 +28,11 @@ impl std::str::FromStr for CodeTarget {
     fn from_str(s: &str) -> Result<Self, String> {
         match s.to_ascii_lowercase().as_str() {
             "c" => Ok(CodeTarget::C),
+            "c64" => Ok(CodeTarget::C64),
             "st" => Ok(CodeTarget::St),
             "plcopen" => Ok(CodeTarget::Plcopen),
             "mpy" => Ok(CodeTarget::Mpy),
-            t => Err(format!("no code export as {t}: c, st, plcopen or mpy")),
+            t => Err(format!("no code export as {t}: c, c64, st, plcopen or mpy")),
         }
     }
 }
@@ -250,8 +254,8 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
         return Err(format!("the code runs every {} s, not every {} s: {why}. Export it with a cycle of {} s, or set that block's Ts", num(base), num(cycle), num(base)));
     }
     let files: Vec<(String, String)> = match target {
-        CodeTarget::C | CodeTarget::Mpy => {
-            let mut files: Vec<(String, String)> = render("embedded-c-galec")?.into_iter().map(|f| {
+        CodeTarget::C | CodeTarget::C64 | CodeTarget::Mpy => {
+            let mut files: Vec<(String, String)> = render(if target == CodeTarget::C64 { "embedded-c-galec-binary64" } else { "embedded-c-galec" })?.into_iter().map(|f| {
                 // (the notice at the head of the code, not of the formatter's settings written with it)
                 let code = f.path.ends_with(".c") || f.path.ends_with(".h");
                 (f.path, if code { format!("/* {}\n\n   {} */\n\n{}", crate::st::NO_WARRANTY, crate::st::FREE_TO_USE, f.content) } else { f.content })

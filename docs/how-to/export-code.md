@@ -57,7 +57,7 @@ On export, fabelica swaps each continuous block for its twin. To see how the con
 3. Enter the **cycle time**: the period the code will be called at.
 4. Choose the folder. fabelica writes the files and lists them; files of the same name there are replaced.
 
-Without a window: `fabelica --mo-export Model.mo --to st --cycle 0.1` (`--to c`, `--to mpy`, `--to plcopen`) ([Command line](../reference/command-line.md)).
+Without a window: `fabelica --mo-export Model.mo --to st --cycle 0.1` (`--to c`, `--to c64`, `--to mpy`, `--to plcopen`) ([Command line](../reference/command-line.md)).
 
 !!! warning "No warranty"
     The exported code is generated from a model and provided as it is, without warranty of any kind. It is not verified or certified, and not made for safety functions. Review and test it before it controls anything; whoever uses it is responsible for that use. Every exported file says so at its head.
@@ -73,6 +73,8 @@ C99 for a microcontroller: no dynamic memory, no library beyond `<math.h>`, writ
 - `Model.h`, `Model.c`: a struct `ModelState` holding the inputs, outputs, parameters and states, and the functions `Model_startup`, `Model_recalibrate` and `Model_dostep`;
 - `rumoca_galec_kernels.h`, `.c`: helpers shared by every exported block.
 - `Model.cmake`: the C as a library of a CMake project ([The C in a C application](#the-c-in-a-c-application)).
+
+Its Reals are `float`, as a microcontroller's floating-point unit computes them. `--to c64` writes the same C in double precision, for a processor that computes doubles (`double`): its outputs then agree with the diagram's run to rounding. Build either with `-ffp-contract=off`, so that the compiler fuses no multiplication and addition into one: the same bits on every target.
 
 ```c
 static ModelState s;

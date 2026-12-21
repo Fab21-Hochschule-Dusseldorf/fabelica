@@ -39,16 +39,18 @@ impl Var {
 /// The diagram `text` as an embedded FMU into the folder `out`, its cycle `cycle` s; the host's C
 /// compiler (`compiler`, else one found) builds its binary and measures what its profile says.
 /// The file and a note.
-pub fn export_embedded_fmu(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], cycle: f64, out: &std::path::Path, compiler: Option<&std::path::Path>, vectors: Option<&std::path::Path>) -> Result<(Vec<std::path::PathBuf>, Option<String>), String> {
+pub fn export_embedded_fmu(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], cycle: f64, single: bool, out: &std::path::Path, compiler: Option<&std::path::Path>, vectors: Option<&std::path::Path>) -> Result<(Vec<std::path::PathBuf>, Option<String>), String> {
     let work = std::env::temp_dir().join(format!("fabelica-embedded-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
     std::fs::create_dir(&work).map_err(|e| format!("{}: {e}", work.display()))?;
-    let result = exported(text, dir, libs, cycle, out, compiler, vectors, &work);
+    let result = exported(text, dir, libs, cycle, single, out, compiler, vectors, &work);
     _ = std::fs::remove_dir_all(&work);
     result
 }
 
-fn exported(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], cycle: f64, out: &std::path::Path, compiler: Option<&std::path::Path>, vectors: Option<&std::path::Path>, work: &std::path::Path) -> Result<(Vec<std::path::PathBuf>, Option<String>), String> {
-    let written = export_code(text, dir, libs, CodeTarget::C, cycle, &work.join("c"))?;
+#[allow(clippy::too_many_arguments)]
+fn exported(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], cycle: f64, single: bool, out: &std::path::Path, compiler: Option<&std::path::Path>, vectors: Option<&std::path::Path>, work: &std::path::Path) -> Result<(Vec<std::path::PathBuf>, Option<String>), String> {
+    // (its Reals double, the C for a processor with a floating-point unit; single, a microcontroller's)
+    let written = export_code(text, dir, libs, if single { CodeTarget::C } else { CodeTarget::C64 }, cycle, &work.join("c"))?;
     let header = written.iter().find(|p| p.extension().is_some_and(|e| e == "h") && !p.ends_with("rumoca_galec_kernels.h")).ok_or("the C export wrote no header")?;
     let name = header.file_stem().and_then(|s| s.to_str()).ok_or("the header's name")?.to_string();
     let h = std::fs::read_to_string(header).map_err(|e| e.to_string())?;
@@ -459,7 +461,7 @@ mod tests {
         let out = std::env::temp_dir().join(format!("fabelica-embedded-test-{}", std::process::id()));
         _ = std::fs::remove_dir_all(&out);
         let Ok(cc) = c_compiler(None) else { return };
-        let (files, note) = export_embedded_fmu(LEVEL_PI, None, &[], 0.016, &out, Some(&cc), None).unwrap_or_else(|e| panic!("{e}"));
+        let (files, note) = export_embedded_fmu(LEVEL_PI, None, &[], 0.016, true, &out, Some(&cc), None).unwrap_or_else(|e| panic!("{e}"));
         let path = files[0].clone();
         let note = note.unwrap_or_default();
         assert!(note.contains("one cycle of 0.016 s per step"), "{note}");
@@ -521,6 +523,36 @@ int main(void) {{
         _ = std::fs::remove_dir_all(&out);
     }
 
+    /// The same controller in double precision (the default): Float64 variables, a binary64
+    /// profile, and its reference vectors: the code's outputs with their bits beside the diagram's
+    /// run, which agrees to rounding.
+    #[test]
+    fn a_controller_exports_in_double_precision_with_its_vectors() {
+        let out = std::env::temp_dir().join(format!("fabelica-embedded-double-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&out);
+        std::fs::create_dir_all(&out).unwrap();
+        let Ok(cc) = c_compiler(None) else { return };
+        let table = out.join("in.csv");
+        let rows: String = (0..100).map(|k| format!("{},{},{}\n", k as f64 * 0.016, if k < 50 { 1.0 } else { 1.2 }, 0.5 + 0.3 * (k as f64 / 8.0).sin())).collect();
+        std::fs::write(&table, format!("time,SP,PV\n{rows}")).unwrap();
+        let (files, note) = export_embedded_fmu(LEVEL_PI, None, &[], 0.016, false, &out, Some(&cc), Some(&table)).unwrap_or_else(|e| panic!("{e}"));
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&files[0]).unwrap()).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name("modelDescription.xml").unwrap(), &mut xml).unwrap();
+        assert!(xml.contains("<Float64 name=\"SP\" valueReference=\"1\"") && !xml.contains("<Float32"), "{xml}");
+        let csv = std::fs::read_to_string(&files[1]).unwrap();
+        let head: Vec<&str> = csv.lines().next().unwrap().split(',').collect();
+        assert_eq!(head, ["cycle", "time", "SP", "SP_bits", "PV", "PV_bits", "Y", "Y_bits", "Y_diagram", "fault"], "{csv}");
+        let col = |n: &str| head.iter().position(|h| *h == n).unwrap();
+        for line in csv.lines().skip(1) {
+            let c: Vec<&str> = line.split(',').collect();
+            let (y, bits, run) = (c[col("Y")].parse::<f64>().unwrap(), u64::from_str_radix(c[col("Y_bits")], 16).unwrap(), c[col("Y_diagram")].parse::<f64>().unwrap());
+            assert!(f64::from_bits(bits) == y && (y - run).abs() <= 1e-12 * run.abs().max(1.0) && c[col("fault")].is_empty(), "{line}");
+        }
+        assert_eq!(csv.lines().count(), 101, "{note:?}");
+        _ = std::fs::remove_dir_all(&out);
+    }
+
     const LAB_SCAN: &str = "model LabScan\n  Modelica.Blocks.Interfaces.IntegerInput RawSensor annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.BooleanInput SensorValid annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.BooleanInput FeedbackValid annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.IntegerOutput Setpoint annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.BooleanOutput Accepted annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  parameter Real Ts = 0.001;\nequation\n  when sample(0, Ts) then\n    Accepted = SensorValid and FeedbackValid and RawSensor <= 16015;\n    Setpoint = if SensorValid and FeedbackValid and RawSensor <= 16015 then integer(RawSensor / 16) else 0;\n  end when;\nend LabScan;\n";
 
     /// A scan of Integer and Boolean signals (a sensor's raw value shifted by 4 bits, where both its
@@ -531,7 +563,7 @@ int main(void) {{
         let out = std::env::temp_dir().join(format!("fabelica-embedded-scan-{}", std::process::id()));
         _ = std::fs::remove_dir_all(&out);
         let Ok(cc) = c_compiler(None) else { return };
-        let (files, _) = export_embedded_fmu(LAB_SCAN, None, &[], 0.001, &out, Some(&cc), None).unwrap_or_else(|e| panic!("{e}"));
+        let (files, _) = export_embedded_fmu(LAB_SCAN, None, &[], 0.001, false, &out, Some(&cc), None).unwrap_or_else(|e| panic!("{e}"));
         let mut zip = zip::ZipArchive::new(std::fs::File::open(&files[0]).unwrap()).unwrap();
         let read = |zip: &mut zip::ZipArchive<std::fs::File>, n: &str| { let mut s = String::new(); std::io::Read::read_to_string(&mut zip.by_name(n).unwrap(), &mut s).unwrap(); s };
         let xml = read(&mut zip, "modelDescription.xml");
