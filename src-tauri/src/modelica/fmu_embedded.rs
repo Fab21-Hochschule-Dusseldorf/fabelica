@@ -6,7 +6,9 @@
 //! what a builder checks: the cycle, the memory, the stack, the external symbols, the loops' bounds
 //! and how the host built it.
 
-use super::fmu::{attribute, built, c_compiler, library_extension, Fmi};
+use super::fmu::{built, c_compiler, library_extension, Fmi};
+#[cfg(test)]
+use super::fmu::attribute;
 use super::*;
 
 /// Where the profile goes in the FMU (FMI 3.0, 2.5: `extra/`, by a reverse domain name).
@@ -37,15 +39,15 @@ impl Var {
 /// The diagram `text` as an embedded FMU into the folder `out`, its cycle `cycle` s; the host's C
 /// compiler (`compiler`, else one found) builds its binary and measures what its profile says.
 /// The file and a note.
-pub fn export_embedded_fmu(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], cycle: f64, out: &std::path::Path, compiler: Option<&std::path::Path>) -> Result<(std::path::PathBuf, Option<String>), String> {
+pub fn export_embedded_fmu(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], cycle: f64, out: &std::path::Path, compiler: Option<&std::path::Path>, vectors: Option<&std::path::Path>) -> Result<(Vec<std::path::PathBuf>, Option<String>), String> {
     let work = std::env::temp_dir().join(format!("fabelica-embedded-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
     std::fs::create_dir(&work).map_err(|e| format!("{}: {e}", work.display()))?;
-    let result = exported(text, dir, libs, cycle, out, compiler, &work);
+    let result = exported(text, dir, libs, cycle, out, compiler, vectors, &work);
     _ = std::fs::remove_dir_all(&work);
     result
 }
 
-fn exported(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], cycle: f64, out: &std::path::Path, compiler: Option<&std::path::Path>, work: &std::path::Path) -> Result<(std::path::PathBuf, Option<String>), String> {
+fn exported(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], cycle: f64, out: &std::path::Path, compiler: Option<&std::path::Path>, vectors: Option<&std::path::Path>, work: &std::path::Path) -> Result<(Vec<std::path::PathBuf>, Option<String>), String> {
     let written = export_code(text, dir, libs, CodeTarget::C, cycle, &work.join("c"))?;
     let header = written.iter().find(|p| p.extension().is_some_and(|e| e == "h") && !p.ends_with("rumoca_galec_kernels.h")).ok_or("the C export wrote no header")?;
     let name = header.file_stem().and_then(|s| s.to_str()).ok_or("the header's name")?.to_string();
@@ -107,7 +109,136 @@ fn exported(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBu
     let path = out.join(format!("{name}.fmu"));
     std::fs::write(&path, zipped).map_err(|e| format!("{}: {e}", path.display()))?;
     let stack = measured.stack.map_or("not determined".to_string(), |b| format!("{b} bytes at most"));
-    Ok((path, Some(format!("{name}.fmu: an embedded FMU (FMI 3.0, co-simulation), one cycle of {} s per step, {} bytes of static memory, its stack {stack}; its sources, its profile ({PROFILE}) and a binary for {how} ({}).", num(cycle), probe.static_bytes, platforms.join(", ")))))
+    let mut note = format!("{name}.fmu: an embedded FMU (FMI 3.0, co-simulation), one cycle of {} s per step, {} bytes of static memory, its stack {stack}; its sources, its profile ({PROFILE}) and a binary for {how} ({}).", num(cycle), probe.static_bytes, platforms.join(", "));
+    let mut written = vec![path];
+    if let Some(table) = vectors {
+        let (csv, said) = vectors_csv(text, dir, libs, cycle, table, &cc, work, &name, &tag, &vars)?;
+        let file = out.join(format!("{name}.vectors.csv"));
+        std::fs::write(&file, csv).map_err(|e| format!("{}: {e}", file.display()))?;
+        note += &format!(" {}: {said}", file.file_name().and_then(|f| f.to_str()).unwrap_or_default());
+        written.push(file);
+    }
+    Ok((written, Some(note)))
+}
+
+/// A table of inputs, one row a cycle: its columns' names (a `time` column left out) and each row's
+/// values (true and false as 1 and 0).
+fn input_table(path: &std::path::Path) -> Result<(Vec<String>, Vec<Vec<f64>>), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut lines = text.lines().enumerate().map(|(k, l)| (k + 1, l.trim())).filter(|(_, l)| !l.is_empty() && !l.starts_with('#'));
+    let head: Vec<String> = lines.next().ok_or_else(|| format!("{}: no header", path.display()))?.1.split(',').map(|c| c.trim().trim_matches('"').to_string()).collect();
+    let keep: Vec<usize> = (0..head.len()).filter(|&k| head[k] != "time").collect();
+    let mut rows = vec![];
+    for (line, l) in lines {
+        let cells: Vec<&str> = l.split(',').map(str::trim).collect();
+        if cells.len() != head.len() {
+            return Err(format!("{}, line {line}: {} values for {} columns", path.display(), cells.len(), head.len()));
+        }
+        let value = |c: &str| match c { "true" => Some(1.0), "false" => Some(0.0), _ => c.parse::<f64>().ok() };
+        rows.push(keep.iter().map(|&k| value(cells[k]).ok_or_else(|| format!("{}, line {line}: {:?} is no number", path.display(), cells[k]))).collect::<Result<Vec<f64>, String>>()?);
+    }
+    Ok((keep.iter().map(|&k| head[k].clone()).collect(), rows))
+}
+
+/// The reference vectors of a table of inputs: each cycle's outputs as the host build of the same C
+/// computes them (the profile's flags; its inputs and outputs as numbers and as their bits, to
+/// compare bit for bit), beside fabelica's own run of the diagram with the same inputs (cycle k at
+/// k times the cycle, its inputs the row's; within a tolerance: it computes in double, its
+/// continuous blocks as they are). The table, and what the run's outputs differ from the code's.
+#[allow(clippy::too_many_arguments)]
+fn vectors_csv(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], cycle: f64, table: &std::path::Path, cc: &std::path::Path, work: &std::path::Path, name: &str, tag: &str, vars: &[Var]) -> Result<(String, String), String> {
+    let (columns, rows) = input_table(table)?;
+    let ins: Vec<&Var> = columns.iter().map(|c| vars.iter().find(|v| v.kind == "input" && v.name == *c).ok_or_else(|| format!("{}: {c} is no input of {name}", table.display()))).collect::<Result<_, _>>()?;
+    let outs: Vec<&Var> = vars.iter().filter(|v| v.kind == "output").collect();
+    if rows.is_empty() {
+        return Err(format!("{}: no rows", table.display()));
+    }
+    // (the host's: the inputs as the code takes them, each cycle's outputs, printed with their bits)
+    let ty = |v: &Var| match v.fmi { "Float32" => "float", "Float64" => "double", "Int32" => "int32_t", _ => "bool" };
+    let arrays: String = ins.iter().enumerate().map(|(j, _)| format!("static const double in{j}[{}] = {{{}}};\n", rows.len(), rows.iter().map(|r| format!("{:?}", r[j])).collect::<Vec<_>>().join(", "))).collect();
+    let set: String = ins.iter().enumerate().map(|(j, v)| format!("        s.{} = ({})in{j}[k];\n", v.c, if v.fmi == "Boolean" { "bool" } else { ty(v) })).collect();
+    let print = |v: &Var| match v.fmi {
+        "Float32" => format!(r#"        {{ uint32_t b; memcpy(&b, &s.{0}, 4); printf(",%.9g,%08x", (double)s.{0}, (unsigned)b); }}"#, v.c) + "\n",
+        "Float64" => format!(r#"        {{ uint64_t b; memcpy(&b, &s.{0}, 8); printf(",%.17g,%016llx", s.{0}, (unsigned long long)b); }}"#, v.c) + "\n",
+        "Int32" => format!(r#"        printf(",%ld,%08lx", (long)s.{0}, (unsigned long)(uint32_t)s.{0});"#, v.c) + "\n",
+        _ => format!(r#"        printf(",%d,%d", s.{0} ? 1 : 0, s.{0} ? 1 : 0);"#, v.c) + "\n",
+    };
+    let prints: String = ins.iter().chain(&outs).map(|v| print(v)).collect();
+    let main = format!(
+        r#"#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+#include "{name}.h"
+{arrays}int main(void) {{
+    static {tag}State s;
+    memset(&s, 0, sizeof s);
+    {tag}_startup(&s);
+    for (int k = 0; k < {n}; ++k) {{
+{set}        {tag}_dostep(&s);
+        printf("%d", k);
+{prints}        printf(",%s\n", (s.rumoca_galec_error_signal_status & RUMOCA_GALEC_FAULT) != 0u ? "fault" : "");
+    }}
+    return 0;
+}}
+"#,
+        n = rows.len()
+    );
+    std::fs::write(work.join("vectors.c"), main).map_err(|e| e.to_string())?;
+    let exe = work.join(if cfg!(windows) { "vectors.exe" } else { "vectors" });
+    let flags: Vec<&str> = HOST_FLAGS.iter().copied().filter(|f| *f != "-c" && *f != "-fstack-usage").collect();
+    let o = crate::git::command(&cc.to_string_lossy()).current_dir(work).args(&flags).args(["-Isources", "vectors.c"]).arg(format!("sources/{name}.c")).arg("-o").arg(&exe).args(if cfg!(target_os = "linux") { &["-lm"][..] } else { &[][..] }).output().map_err(|e| format!("{}: {e}", cc.display()))?;
+    if !o.status.success() {
+        return Err(format!("{} does not build the vectors' program: {}", cc.display(), String::from_utf8_lossy(&o.stderr).lines().filter(|l| l.contains("error")).take(3).collect::<Vec<_>>().join("; ")));
+    }
+    let host = std::process::Command::new(&exe).output().map_err(|e| e.to_string())?;
+    let host = String::from_utf8_lossy(&host.stdout).into_owned();
+    // (the diagram's own run: its inputs the table's, set after each cycle for the next)
+    let items = load(text);
+    let (c, _, others) = crate::modelica::compile_driven(&items, dir, libs, &[])?;
+    let (solver_mode, backend_options) = crate::modelica::solver_options(text);
+    let row = |k: usize| columns.iter().cloned().zip(rows[k].iter().copied()).collect::<Vec<(String, f64)>>();
+    let mut first = others.clone();
+    for (n, v) in row(0) {
+        match first.iter_mut().find(|(o, _)| *o == n) {
+            Some(slot) => slot.1 = v,
+            None => return Err(format!("{n}: no input of the diagram's run")),
+        }
+    }
+    let opts = rumoca_sim::SimOptions { t_start: 0.0, t_end: rows.len() as f64 * cycle, initial_inputs: first, solver_mode, backend_options, max_wall_seconds: Some(600.0), ..Default::default() };
+    let mut session = crate::modelica::session_from(&c, opts, vec![])?;
+    let names: Vec<String> = outs.iter().map(|v| v.name.clone()).collect();
+    let mut run = vec![];
+    for k in 0..rows.len() {
+        if k > 0 {
+            let set: Vec<(&str, f64)> = columns.iter().map(String::as_str).zip(rows[k].iter().copied()).collect();
+            session.set_inputs(&set).map_err(|e| e.to_string())?;
+        }
+        session.advance_to(k as f64 * cycle).map_err(|e| format!("the diagram's run at {} s: {e}", k as f64 * cycle))?;
+        run.push(session.selected_values(&names).map_err(|e| e.to_string())?);
+    }
+    let mut csv = String::from("cycle,time");
+    for v in ins.iter().chain(&outs) {
+        csv += &format!(",{0},{0}_bits", v.name);
+    }
+    for v in &outs {
+        csv += &format!(",{}_diagram", v.name);
+    }
+    csv += ",fault\n";
+    let mut worst = 0.0f64;
+    for (k, line) in host.lines().enumerate() {
+        let mut cells: Vec<&str> = line.split(',').collect();
+        let fault = cells.pop().unwrap_or("");
+        let time = format!("{:?}", k as f64 * cycle);
+        let diagram: Vec<String> = run.get(k).map(|r| r.iter().map(|x| x.map_or(String::new(), |x| format!("{x:?}"))).collect()).unwrap_or_default();
+        for j in 0..outs.len() {
+            let code = cells.get(1 + 2 * (ins.len() + j)).and_then(|c| c.parse::<f64>().ok());
+            if let (Some(a), Some(Some(b))) = (code, run.get(k).map(|r| r[j])) {
+                worst = worst.max((a - b).abs() / b.abs().max(1.0));
+            }
+        }
+        csv += &format!("{},{time},{},{},{fault}\n", cells[0], cells[1..].join(","), diagram.join(","));
+    }
+    Ok((csv, format!("{} cycles, the code's outputs with their bits (the host's build, the profile's flags) beside the diagram's run, which differs from them by {worst:.1e} at most (relative to the value, at least 1).", rows.len())))
 }
 
 /// The state's members the FMU shows, each with its value reference: inputs, outputs, tunable and
@@ -328,7 +459,8 @@ mod tests {
         let out = std::env::temp_dir().join(format!("fabelica-embedded-test-{}", std::process::id()));
         _ = std::fs::remove_dir_all(&out);
         let Ok(cc) = c_compiler(None) else { return };
-        let (path, note) = export_embedded_fmu(LEVEL_PI, None, &[], 0.016, &out, Some(&cc)).unwrap_or_else(|e| panic!("{e}"));
+        let (files, note) = export_embedded_fmu(LEVEL_PI, None, &[], 0.016, &out, Some(&cc), None).unwrap_or_else(|e| panic!("{e}"));
+        let path = files[0].clone();
         let note = note.unwrap_or_default();
         assert!(note.contains("one cycle of 0.016 s per step"), "{note}");
         let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
@@ -386,6 +518,65 @@ int main(void) {{
         assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
         let ran = std::process::Command::new(&exe).output().unwrap();
         assert!(ran.status.success(), "the driver: {:?} {}", ran.status.code(), String::from_utf8_lossy(&ran.stdout));
+        _ = std::fs::remove_dir_all(&out);
+    }
+
+    const LAB_SCAN: &str = "model LabScan\n  Modelica.Blocks.Interfaces.IntegerInput RawSensor annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.BooleanInput SensorValid annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.BooleanInput FeedbackValid annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.IntegerOutput Setpoint annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.BooleanOutput Accepted annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  parameter Real Ts = 0.001;\nequation\n  when sample(0, Ts) then\n    Accepted = SensorValid and FeedbackValid and RawSensor <= 16015;\n    Setpoint = if SensorValid and FeedbackValid and RawSensor <= 16015 then integer(RawSensor / 16) else 0;\n  end when;\nend LabScan;\n";
+
+    /// A scan of Integer and Boolean signals (a sensor's raw value shifted by 4 bits, where both its
+    /// validity bits are set and the result is at most 1000) as an embedded FMU: its Int32 and
+    /// Boolean variables through FMI, statically linked, in all 262 144 cases as the reference in C.
+    #[test]
+    fn integer_and_boolean_signals_export_in_all_cases() {
+        let out = std::env::temp_dir().join(format!("fabelica-embedded-scan-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&out);
+        let Ok(cc) = c_compiler(None) else { return };
+        let (files, _) = export_embedded_fmu(LAB_SCAN, None, &[], 0.001, &out, Some(&cc), None).unwrap_or_else(|e| panic!("{e}"));
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&files[0]).unwrap()).unwrap();
+        let read = |zip: &mut zip::ZipArchive<std::fs::File>, n: &str| { let mut s = String::new(); std::io::Read::read_to_string(&mut zip.by_name(n).unwrap(), &mut s).unwrap(); s };
+        let xml = read(&mut zip, "modelDescription.xml");
+        assert!(xml.contains("<Int32 name=\"RawSensor\" valueReference=\"1\" causality=\"input\"") && xml.contains("<Boolean name=\"Accepted\" valueReference=\"5\" causality=\"output\""), "{xml}");
+        let src = out.join("src");
+        std::fs::create_dir_all(src.join("include")).unwrap();
+        for n in ["LabScan.c", "LabScan.h", "LabScan_fmi3.c"] {
+            std::fs::write(src.join(n), read(&mut zip, &format!("sources/{n}"))).unwrap();
+        }
+        for (n, t) in Fmi::Three.headers() {
+            std::fs::write(src.join("include").join(n), t).unwrap();
+        }
+        let token = attribute(&xml, "instantiationToken").unwrap();
+        let driver = format!(r#"#include <stdio.h>
+#define FMI3_FUNCTION_PREFIX LabScan_
+#include "fmi3Functions.h"
+int main(void) {{
+    fmi3Instance a = fmi3InstantiateCoSimulation("a", "{token}", NULL, fmi3False, fmi3False, fmi3False, fmi3False, NULL, 0, NULL, NULL, NULL);
+    if (a == NULL || fmi3EnterInitializationMode(a, fmi3False, 0, 0, fmi3False, 0) != fmi3OK || fmi3ExitInitializationMode(a) != fmi3OK) return 1;
+    fmi3ValueReference raw = 1, valid[2] = {{2, 3}}, setpoint = 4, accepted = 5;
+    fmi3Boolean e, t, r; fmi3Float64 last;
+    long k = 0;
+    for (fmi3Int32 x = 0; x < 65536; ++x) {{
+        for (int bits = 0; bits < 4; ++bits, ++k) {{
+            fmi3Boolean v[2] = {{(bits & 1) != 0, (bits & 2) != 0}};
+            fmi3SetInt32(a, &raw, 1, &x, 1);
+            fmi3SetBoolean(a, valid, 2, v, 2);
+            if (fmi3DoStep(a, 0.001 * (double)k, 0.001, fmi3True, &e, &t, &r, &last) != fmi3OK) return 2;
+            fmi3Int32 sp; fmi3Boolean ok;
+            fmi3GetInt32(a, &setpoint, 1, &sp, 1);
+            fmi3GetBoolean(a, &accepted, 1, &ok, 1);
+            fmi3Boolean want = v[0] && v[1] && x <= 16015;
+            if (ok != want || sp != (want ? (x >> 4) : 0)) {{ printf("raw %d, bits %d: %d %d\n", (int)x, bits, (int)sp, (int)ok); return 3; }}
+        }}
+    }}
+    printf("%ld\n", k);
+    return 0;
+}}
+"#);
+        std::fs::write(src.join("driver.c"), driver).unwrap();
+        let exe = src.join("driver");
+        let built = std::process::Command::new(&cc).current_dir(&src).args(["-O2", "-std=c11", "-ffp-contract=off", "-Iinclude", "-I.", "driver.c", "LabScan.c", "LabScan_fmi3.c", "-o"]).arg(&exe).output().unwrap();
+        assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+        let ran = std::process::Command::new(&exe).output().unwrap();
+        assert!(ran.status.success() && String::from_utf8_lossy(&ran.stdout).trim() == "262144", "the driver: {:?} {}", ran.status.code(), String::from_utf8_lossy(&ran.stdout));
         _ = std::fs::remove_dir_all(&out);
     }
 }

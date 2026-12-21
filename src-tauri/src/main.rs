@@ -3138,6 +3138,7 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
     let mut cc: Option<std::path::PathBuf> = None;
     let mut fmi = "2".to_string();
     let mut embedded = false;
+    let mut vectors: Option<std::path::PathBuf> = None;
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().unwrap_or_default();
@@ -3196,6 +3197,8 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             "--fmi" => fmi = val(),
             // (an FMU of FMI 3.0 for a target that links it statically: the exported C in a co-simulation shell)
             "--embedded" => embedded = true,
+            // (an embedded FMU's reference vectors: a table of its inputs, a row a cycle)
+            "--vectors" => vectors = Some(started_in.join(val())),
             "--cycle" => cycle = val().parse::<f64>().unwrap_or(f64::NAN),
             "--into" => into = Some(started_in.join(val())),
             // (a program's bare name looked for on the PATH: modelica::arm_compiler)
@@ -3286,8 +3289,8 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                 if !(cycle > 0.0 && cycle.is_finite()) {
                     return Err("--embedded: its cycle in s, --cycle S (one step of the FMU is one cycle)".into());
                 }
-                let (file, note) = modelica::export_embedded_fmu(&text, dir, &libs, cycle, &into, cc.as_deref())?;
-                return Ok(serde_json::json!({ "files": [file], "note": note }));
+                let (files, note) = modelica::export_embedded_fmu(&text, dir, &libs, cycle, &into, cc.as_deref(), vectors.as_deref())?;
+                return Ok(serde_json::json!({ "files": files, "note": note }));
             }
             let (file, note) = modelica::export_fmu(&text, dir, &libs, fmi.parse().map_err(|e| format!("--fmi: {e}"))?, &into, cc.as_deref())?;
             // (a compiler named that builds no binary: an error, as asked, the FMU with its sources written)
@@ -3712,7 +3715,7 @@ fn main() {
             if matches!(GetStdHandle(-11i32 as u32), 0 | -1) { AttachConsole(u32::MAX); } // STD_OUTPUT_HANDLE, ATTACH_PARENT_PROCESS
         }
         use std::io::Write as _;
-        const USAGE: &str = "\nusage: fabelica [file] [--run]  open a schematic or diagram (and run it)\n       fabelica --mcp           MCP server on standard input and output\n       fabelica --mo-run MODEL.mo [--lib DIR]... [--set NAME=EXPR]... [--param NAME=VALUE]... [--seed N] [--warmup T] [--replications R] [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       fabelica --mo-test TESTS.json [--lib DIR]...   a test file's cases, each passed or not, with points\n       fabelica --mo-check MODEL.mo [--lib DIR]...    its check as the window's: counts and problems\n       fabelica --mo-structure MODEL.mo [--lib DIR]...   its structure as translated: states, BLT blocks, algebraic loops\n       fabelica --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       fabelica --mo-export MODEL.mo --to c|st|plcopen|mpy [--cycle S] [--into DIR] [--cc ARM-GCC] [--lib DIR]...\n       fabelica --mo-export MODEL.mo --to mtp [--endpoint URL] [--namespace URI] [--ids '{instance}.{attribute}'] [--into DIR]\n       fabelica --mo-export MODEL.mo --to batchml [--into DIR]   its recipe (ServiceSteps) as BatchML\n       fabelica --mo-export MODEL.mo --to fmu --fmi 2|3 [--cc CC] [--into DIR]   an FMU, its binary for this computer\n       fabelica --mo-export MODEL.mo --to fmu --fmi 3 --embedded --cycle S [--cc CC] [--into DIR]   for a target that links it statically\n       fabelica --mo-serve MODEL.mo [--port 4840] [--pace 1] [--lib DIR]...\n       fabelica --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       fabelica --mo-learn MODEL.mo [--lib DIR]... [--write]\n       fabelica --shape-export FILE.scad --to OUT.step|OUT.stl [-D NAME=VALUE]...\n       fabelica --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       fabelica --apc PLANT.apc\n       fabelica -V | --version\n       fabelica -h | --help\n(the manual: Reference > Command line and MCP)";
+        const USAGE: &str = "\nusage: fabelica [file] [--run]  open a schematic or diagram (and run it)\n       fabelica --mcp           MCP server on standard input and output\n       fabelica --mo-run MODEL.mo [--lib DIR]... [--set NAME=EXPR]... [--param NAME=VALUE]... [--seed N] [--warmup T] [--replications R] [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       fabelica --mo-test TESTS.json [--lib DIR]...   a test file's cases, each passed or not, with points\n       fabelica --mo-check MODEL.mo [--lib DIR]...    its check as the window's: counts and problems\n       fabelica --mo-structure MODEL.mo [--lib DIR]...   its structure as translated: states, BLT blocks, algebraic loops\n       fabelica --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       fabelica --mo-export MODEL.mo --to c|st|plcopen|mpy [--cycle S] [--into DIR] [--cc ARM-GCC] [--lib DIR]...\n       fabelica --mo-export MODEL.mo --to mtp [--endpoint URL] [--namespace URI] [--ids '{instance}.{attribute}'] [--into DIR]\n       fabelica --mo-export MODEL.mo --to batchml [--into DIR]   its recipe (ServiceSteps) as BatchML\n       fabelica --mo-export MODEL.mo --to fmu --fmi 2|3 [--cc CC] [--into DIR]   an FMU, its binary for this computer\n       fabelica --mo-export MODEL.mo --to fmu --fmi 3 --embedded --cycle S [--vectors IN.csv] [--cc CC] [--into DIR]   for a target that links it statically\n       fabelica --mo-serve MODEL.mo [--port 4840] [--pace 1] [--lib DIR]...\n       fabelica --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       fabelica --mo-learn MODEL.mo [--lib DIR]... [--write]\n       fabelica --shape-export FILE.scad --to OUT.step|OUT.stl [-D NAME=VALUE]...\n       fabelica --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       fabelica --apc PLANT.apc\n       fabelica -V | --version\n       fabelica -h | --help\n(the manual: Reference > Command line and MCP)";
         // (a reader gone already: nothing to say, no panic)
         let _ = writeln!(std::io::stdout(), "fabelica {}{}", env!("CARGO_PKG_VERSION"), if matches!(a.as_str(), "--help" | "-h") { USAGE } else { "" });
         return;

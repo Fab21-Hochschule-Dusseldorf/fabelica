@@ -62,6 +62,10 @@ It is the diagram's controller as [Export a controller as code](export-code.md) 
 - **What the diagram can hold** is what the C export takes: sampled and discrete blocks, a continuous block replaced by its sampled twin, a continuous state stepped by Euler once a cycle. A diagram the C export refuses (an algebraic loop, a fluid part) is refused here too.
 - **Its parameters** can be set before and between steps; the code takes a new value on before its next cycle.
 
+- **Its signals** are Real, Integer and Boolean, each a variable of its own (an Integer one an `Int32`): a field bus's raw values go in as they are.
+
+**Reference vectors.** `--vectors inputs.csv` (a header with the inputs' names, a row a cycle; a `time` column is left out) writes `<Model>.vectors.csv` beside the FMU: each cycle's inputs and outputs as the host's build of the same C computes them, as numbers and as their bits (`Y_bits`), for a comparison bit for bit with the target's build, and beside them fabelica's own run of the diagram with the same inputs (`Y_diagram`, cycle k at k times the cycle), which agrees within a tolerance: it computes in double precision, its continuous blocks as they are.
+
 Its profile, `extra/de.hs-duesseldorf.fabelica/embedded.json`, says what a builder checks before it links the FMU in: the cycle, the bytes of static memory and of the state, the stack at most (every function's frame summed; `null` where it cannot be determined), the symbols the code takes from outside, the loops' bounds, and the compiler and flags the host built it with, so that a build for the target can follow them.
 
 ## What is not exported yet
