@@ -3717,7 +3717,8 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `ConfigParamApplyExt` | Boolean |  | The POL, the operator: all synced configuration parameters apply (pulses) |
 | `ProcParamApplyInt` | Boolean |  | The PEA's logic: all synced procedure, configuration parameters apply |
 | `ReportValueFreeze` | Boolean |  | The POL: its report values frozen |
-| `ProcParamApplyEn` | Boolean |  | It takes a service-wide apply (its parameters take requests) |
+| `ProcParamApplyEn` | Boolean |  | It takes a service-wide apply of its procedure parameters (in any state) |
+| `ConfigParamApplyEn` | Boolean |  | It takes a service-wide apply of its configuration parameters (not in a transient state) |
 | `CommandOp` | Integer |  | A command (a pulse): by the operator, by the POL, by the PEA |
 | `ProcedureOp` | Integer |  | The procedure chosen (its ProcedureID; 0: none): by the operator, by the POL, by the PEA |
 | `StateOffOp` | Boolean |  | The operator asks for Off, Operator, Automatic |
@@ -3775,7 +3776,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 ### AnaServParam
 
-`Fabelica.Automation.MTP.AnaServParam`: An analog service parameter (AnaServParam): requested by the POL (VExt), the operator (VOp) or the PEA (VInt), applied into VReq by its Apply within Min..Max; a procedure parameter's VOut takes VReq as its procedure starts (Start, Restart), a configuration parameter's at once (but not in a transient state). Y: VOut, to the procedure's logic.
+`Fabelica.Automation.MTP.AnaServParam`: An analog service parameter (AnaServParam): requested by the POL (VExt), the operator (VOp) or the PEA (VInt), VReq the request of its source in force within Min..Max, taken into VOut by its Apply at once where ApplyEn allows: a procedure parameter's in any state (the POL applies it before a Start or a Restart), a configuration parameter's not in a transient state. Y: VOut, to the procedure's logic.
 
 See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe), [A transfer to receiving PEAs: the service level](../examples/pea.md#transferpea).
 
@@ -3783,7 +3784,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 | Connector | Kind | Unit | Description |
 |---|---|---|---|
-| `Owner` | `ParameterSocket` |  | To a procedure's Parameters (a procedure parameter: VOut takes VReq as it starts) or to a service's Configuration (at once) |
+| `Owner` | `ParameterSocket` |  | To a procedure's Parameters (a procedure parameter, applied in any state) or to a service's Configuration (a configuration parameter, applied not in a transient state) |
 | `Y` | Real output |  | VOut, to the logic |
 
 **Parameters**
@@ -3821,7 +3822,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `VMin` | Real |  | Its limits |
 | `VSclMin` | Real |  | Its scale |
 | `VUnit` | Integer |  | Its unit's MTP code |
-| `ApplyEn` | Boolean |  | It takes a request |
+| `ApplyEn` | Boolean |  | It takes an Apply now (a configuration parameter not while its service is in a transient state) |
 | `StateOffAct` | Boolean |  | The operation mode |
 | `SrcIntAct` | Boolean |  | The source mode |
 | `StateChannel` | Boolean |  | Who switches the modes: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
@@ -3839,7 +3840,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 | Connector | Kind | Unit | Description |
 |---|---|---|---|
-| `Owner` | `ParameterSocket` |  | To a procedure's Parameters (a procedure parameter: VOut takes VReq as it starts) or to a service's Configuration (at once) |
+| `Owner` | `ParameterSocket` |  | To a procedure's Parameters (a procedure parameter, applied in any state) or to a service's Configuration (a configuration parameter, applied not in a transient state) |
 | `Y` | Integer output |  | VOut, to the logic |
 
 **Parameters**
@@ -3877,7 +3878,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `VMin` | Integer |  | Its limits |
 | `VSclMin` | Integer |  | Its scale |
 | `VUnit` | Integer |  | Its unit's MTP code |
-| `ApplyEn` | Boolean |  | It takes a request |
+| `ApplyEn` | Boolean |  | It takes an Apply now (a configuration parameter not while its service is in a transient state) |
 | `StateOffAct` | Boolean |  | The operation mode |
 | `SrcIntAct` | Boolean |  | The source mode |
 | `StateChannel` | Boolean |  | Who switches the modes: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
@@ -3895,7 +3896,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 | Connector | Kind | Unit | Description |
 |---|---|---|---|
-| `Owner` | `ParameterSocket` |  | To a procedure's Parameters (a procedure parameter: VOut takes VReq as it starts) or to a service's Configuration (at once) |
+| `Owner` | `ParameterSocket` |  | To a procedure's Parameters (a procedure parameter, applied in any state) or to a service's Configuration (a configuration parameter, applied not in a transient state) |
 | `Y` | Boolean output |  | VOut, to the logic |
 
 **Parameters**
@@ -3927,7 +3928,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `VReq` | Boolean |  | The value requested |
 | `VOut` | Boolean |  | The value in force |
 | `VFbk` | Boolean |  | Its feedback: VOut |
-| `ApplyEn` | Boolean |  | It takes a request |
+| `ApplyEn` | Boolean |  | It takes an Apply now (a configuration parameter not while its service is in a transient state) |
 | `StateOffAct` | Boolean |  | The operation mode |
 | `SrcIntAct` | Boolean |  | The source mode |
 | `StateChannel` | Boolean |  | Who switches the modes: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |

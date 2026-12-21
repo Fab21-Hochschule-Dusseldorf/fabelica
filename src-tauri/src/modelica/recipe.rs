@@ -1,8 +1,9 @@
 //! A recipe in a PEA's diagram: a sequence with ServiceSteps (Fabelica.Automation.Sequence), each
 //! connected to the procedure it calls (a Procedure's Call[i]). The steps call in the POL's place;
-//! their Values, the procedure's parameters' by name (its own, its service's configuration's), are
-//! found by the connections there are (step to procedure, procedure to its parameters) and given to
-//! the parameters for a run as the POL gives them (VExt, applied while the step is active).
+//! their Values, the procedure's parameters' by name, are found by the connections there are (step
+//! to procedure, procedure to its parameters) and given to the parameters for a run as the POL gives
+//! them (VExt, applied while the step is active). A service's configuration parameters are no
+//! recipe's (VDI/VDE/NAMUR 2658-4, 2022-10, 6.2.4: the procedure parameters are recipe-relevant).
 
 use super::*;
 
@@ -31,14 +32,10 @@ pub(super) fn procedure_of(items: &[Item], step: &str) -> Option<String> {
     joined(items, &format!("{step}.Service")).into_iter().find_map(|e| e.split_once(".Call").map(|(p, _)| p.to_string()))
 }
 
-/// A procedure's parameters by name: those at its Parameters, and its service's configuration
-/// parameters (at the service's Configuration). (name, class)
-pub(super) fn parameters_of(items: &[Item], lib: &MoLib, scope: &str, procedure: &str) -> Vec<(String, String)> {
-    let service = joined(items, &format!("{procedure}.Service")).into_iter().find_map(|e| e.split_once(".Procedures").map(|(s, _)| s.to_string()));
-    let mut ends = joined(items, &format!("{procedure}.Parameters"));
-    if let Some(s) = service {
-        ends.extend(joined(items, &format!("{s}.Configuration")));
-    }
+/// The service parameters by name at `port` (a procedure's Parameters, a service's Configuration).
+/// (name, class)
+fn parameters_at(items: &[Item], lib: &MoLib, scope: &str, port: &str) -> Vec<(String, String)> {
+    let ends = joined(items, port);
     let class = |inst: &str| items.iter().find_map(|it| match it {
         Item::Sym { sym, attrs, .. } if attrs.get("InstName").is_some_and(|n| n == inst) => lib.resolve(scope, sym),
         _ => None,
@@ -79,9 +76,14 @@ pub(super) fn give_values(items: &mut [Item], lib: &MoLib, scope: &str) -> Resul
         let Some(proc) = procedure_of(items, step) else {
             return Err(format!("{step}: its Values ({}) are its procedure's parameters', but its Service is connected to no procedure (a Procedure's Call[i])", vals.iter().map(|v| v.0.as_str()).collect::<Vec<_>>().join(", ")));
         };
-        let pars = parameters_of(items, lib, scope, &proc);
+        let pars = parameters_at(items, lib, scope, &format!("{proc}.Parameters"));
+        let service = joined(items, &format!("{proc}.Service")).into_iter().find_map(|e| e.split_once(".Procedures").map(|(s, _)| s.to_string()));
+        let config = service.as_ref().map(|s| parameters_at(items, lib, scope, &format!("{s}.Configuration"))).unwrap_or_default();
         for (name, v) in vals {
             let Some((_, cls)) = pars.iter().find(|p| p.0 == name) else {
+                if config.iter().any(|p| p.0 == name) {
+                    return Err(format!("{step}: its Values name {name}, a configuration parameter of {}: a recipe gives its procedures' parameters alone (VDI/VDE/NAMUR 2658-4, 6.2.4), so make {name} a parameter of {proc} (its Owner to {proc}.Parameters)", service.as_deref().unwrap_or("its service")));
+                }
                 let known: Vec<&str> = pars.iter().map(|p| p.0.as_str()).collect();
                 return Err(format!("{step}: its Values name {name}, which is no parameter of its procedure {proc} (its parameters: {})", if known.is_empty() { "none".into() } else { known.join(", ") }));
             };
@@ -218,6 +220,9 @@ pub fn export_batchml(text: &str, dir: Option<&std::path::Path>, libs: &[std::pa
     if recipe.is_empty() {
         return Err("no recipe in the diagram: a sequence of ServiceSteps (Fabelica.Automation.Sequence), each connected to the procedure it calls".into());
     }
+    // (its steps' Values as a run takes them: a name that is no parameter of the step's procedure, a
+    // configuration parameter among them, or a value that is none refused here as there)
+    give_values(&mut items.clone(), &lib, &scope)?;
     let pea = super::mtp::services_of(text, dir, libs)?;
     let sym = |inst: &str| items.iter().find(|it| matches!(it, Item::Sym { attrs, .. } if attrs.get("InstName").is_some_and(|n| n == inst)));
     let cls = |inst: &str| sym(inst).and_then(|it| match it {

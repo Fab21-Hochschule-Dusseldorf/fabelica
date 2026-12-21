@@ -2756,7 +2756,7 @@ MTP_CONNECTORS = '''    connector ProcedurePort "A service's port to one of its 
     end ProcedureSocket;
     connector ParameterPort "Where parameters and values connect: a procedure's (its procedure parameters, its process values and report values) or a service's Configuration"
       output Integer State "The service's StateCur";
-      output Boolean Take "VOut takes VReq now";
+      output Boolean Take "Its parameters take an Apply now (their ApplyEn)";
       output Integer Mode "The service's operation mode: a synced parameter's (Sync)";
       output Boolean ApplyExt, ApplyOp, ApplyInt "The service's applies for its synced parameters (ProcParamApply…, ConfigParamApply…)";
       output Boolean Freeze "The service's ReportValueFreeze: its report values frozen";
@@ -2967,15 +2967,17 @@ MODE_EQS = """        m = Internal.mode(pre(m), if StateChannel then StateOffAut
         SrcIntAct = src == Types.Int;
         SrcExtAct = src == Types.Ext;
 """
-SOCKET = '      ParameterSocket Owner "To a procedure\'s Parameters (a procedure parameter: VOut takes VReq as it starts) or to a service\'s Configuration (at once)" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));\n'
+SOCKET = '      ParameterSocket Owner "To a procedure\'s Parameters (a procedure parameter, applied in any state) or to a service\'s Configuration (a configuration parameter, applied not in a transient state)" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));\n'
 OSLEVEL = '      input Integer OSLevel = 0 "The operator station\'s level (the POL writes it)";\n'
 VALUE_SOCKET = '      ParameterSocket Owner "To its procedure\'s Parameters: whose value it is" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));\n'
 VSTATES = ('      parameter String State0 = "Off" "VState0: its text for false (in the MTP and the PLC\'s frame)" annotation(Dialog(group = "Texts"));\n'
            '      parameter String State1 = "On" "VState1: its text for true (in the MTP and the PLC\'s frame)" annotation(Dialog(group = "Texts"));\n')
 def serv_param(cls, kind, desc, typ, conn, y, extra_par, extra_out, take):
-    """A service parameter: requested (VExt by the POL, VOp by the operator, VInt by the PEA), applied
-    into VReq by its Apply, VOut taking VReq as its owner says (a procedure parameter as its procedure
-    starts, a configuration parameter at once, but not in a transient state)."""
+    """A service parameter: requested (VExt by the POL, VOp by the operator, VInt by the PEA), VReq the
+    request of its source in force, limited (sheet 4, 2022-10, 8.1.2: the value an Apply will take);
+    its Apply takes VReq into VOut at once, where its ApplyEn allows (6.2.4: a procedure parameter
+    in any state, the POL writing it before a Start or a Restart; a configuration parameter not in a
+    transient state)."""
     return block(cls, desc,
         extra_par + MODES + '      parameter Boolean Synced = false "Sync at the start: its operation mode its service\'s";\n' + MTS + SOCKET + conn
         + '      input %s VExt%s, VOp%s, VInt%s "The value requested by the POL, by the operator, by the PEA";\n' % ((typ,) + ((" = 0",) * 3 if typ != "Boolean" else (" = false",) * 3))
@@ -2984,13 +2986,13 @@ def serv_param(cls, kind, desc, typ, conn, y, extra_par, extra_out, take):
         + '      output %s VReq(start = Start, fixed = true) "The value requested";\n' % typ
         + '      output %s VOut(start = Start, fixed = true) "The value in force";\n' % typ
         + '      output %s VFbk = VOut "Its feedback: VOut";\n' % typ
-        + extra_out + '      output Boolean ApplyEn = true "It takes a request";\n' + MODE_OUTPUTS,
+        + extra_out + '      output Boolean ApplyEn = Owner.Take "It takes an Apply now (a configuration parameter not while its service is in a transient state)";\n' + MODE_OUTPUTS,
         # (synced: its service's operation mode, and its service's applies too; unsynced again, it keeps the mode it had.
         # Its source mode stays its own: sheet 4 (2022-10), 8.1.4 and table 11, synchronises the ServiceOperationMode
         # alone; a service-wide apply reaches all synced parameters of the service, table 13, not the chosen procedure's)
         "      when sample(0, Ts) then\n" + MODE_EQS.replace("        m = Internal.mode(", "        m = if Sync then Owner.Mode else Internal.mode(")
-        + "        VReq = if m == Types.Operator and (ApplyOp or Sync and Owner.ApplyOp) then %s\n          elseif m == Types.Automatic and src == Types.Ext and (ApplyExt or Sync and Owner.ApplyExt) then %s\n          elseif m == Types.Automatic and src == Types.Int and (ApplyInt or Sync and Owner.ApplyInt) then %s\n          else pre(VReq);\n" % (y("VOp"), y("VExt"), y("VInt"))
-        + "        VOut = if %s then VReq else pre(VOut);\n      end when;\n" % take,
+        + "        VReq = if m == Types.Operator then %s elseif m == Types.Automatic and src == Types.Ext then %s\n          elseif m == Types.Automatic and src == Types.Int then %s else pre(VReq);\n" % (y("VOp"), y("VExt"), y("VInt"))
+        + "        VOut = if %s and (m == Types.Operator and (ApplyOp or Sync and Owner.ApplyOp)\n          or m == Types.Automatic and src == Types.Ext and (ApplyExt or Sync and Owner.ApplyExt)\n          or m == Types.Automatic and src == Types.Int and (ApplyInt or Sync and Owner.ApplyInt)) then VReq else pre(VOut);\n      end when;\n" % take,
         mtp_ic(kind, text("{{-94, 20}, {94, -20}}", None, SETPOINT, 'String(VOut)' if typ != "Boolean" else 'if VOut then "1" else "0"')),  # (what the operator sets: a set point)
         protected=MODE_STATE)
 ANA_LIM = lambda v: "min(Max, max(Min, %s))" % v
@@ -3000,7 +3002,7 @@ ANA_OUT = ('      output Real VMin = Min, VMax = Max "Its limits";\n      output
            '      output Integer VUnit = Internal.unitCode(Unit) "Its unit\'s MTP code";\n')
 DINT_PAR = ANA_PAR.replace("parameter Real", "parameter Integer")
 DINT_OUT = ANA_OUT.replace("output Real", "output Integer")
-# (Owner.Take: a procedure's Starting, its service's not in a transient state)
+# (Owner.Take, the parameter's ApplyEn: a procedure's always, its service's not in a transient state)
 TAKE = "Owner.Take"
 def view(cls, tag, desc, u, v_decl, extra_par, extra_out, owner="", *more):
     # (an OSLevel the monitors only: sheet 3, 2020-09, tables 24 to 29; a view has none)
@@ -3062,7 +3064,8 @@ SERVICE = block("Service", "A service of the PEA (ServiceControl, VDI/VDE/NAMUR 
     + '      input Boolean ConfigParamApplyExt = false, ConfigParamApplyOp = false "The POL, the operator: all synced configuration parameters apply (pulses)";\n'
     + '      input Boolean ProcParamApplyInt = false, ConfigParamApplyInt = false "The PEA\'s logic: all synced procedure, configuration parameters apply";\n'
     + '      input Boolean ReportValueFreeze = false "The POL: its report values frozen";\n'
-    + '      output Boolean ProcParamApplyEn = true, ConfigParamApplyEn = true "It takes a service-wide apply (its parameters take requests)";\n'
+    + '      output Boolean ProcParamApplyEn = true "It takes a service-wide apply of its procedure parameters (in any state)";\n'
+    + '      output Boolean ConfigParamApplyEn = steady "It takes a service-wide apply of its configuration parameters (not in a transient state)";\n'
     + '      input Integer CommandOp = 0, CommandExt = 0, CommandInt = 0 "A command (a pulse): by the operator, by the POL, by the PEA";\n'
     + '      input Integer ProcedureOp = 0, ProcedureExt = 0, ProcedureInt = 0 "The procedure chosen (its ProcedureID; 0: none): by the operator, by the POL, by the PEA";\n'
     + MODE_INPUTS + '      input Integer OSLevel = 0 "The operator station\'s level";\n'
@@ -3155,7 +3158,7 @@ PROCEDURE = block("Procedure", "A procedure of a service (ProcedureHealthView): 
         CommandInfo = if Service.Online then Internal.commandEn(Service.State, 1, not SelfCompleting) else 0;
       end when;
       Parameters.State = Service.State;
-      Parameters.Take = Starting;
+      Parameters.Take = true;
       Parameters.Mode = Service.Mode;
       Parameters.ApplyExt = Service.ApplyExt;
       Parameters.ApplyOp = Service.ApplyOp;
@@ -3669,7 +3672,7 @@ PEA_INFO = block("PeaInformationLabel", "The PEA's identity (PeaInformationLabel
 
 parts["MTP"] = ('"A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (Module Type Package): its services with their state machine, their procedures, the parameters the POL sets and the values it reads, as blocks a PLC runs (sampled every Ts, exported as C and Structured Text). Each block\'s attributes are named as the guideline\'s; fabelica writes the MTP of a diagram of them"', [
     MTP_TYPES, MTP_CONNECTORS, MTP_INTERNAL, SERVICE, PROCEDURE,
-    serv_param("AnaServParam", "ANA PAR", "An analog service parameter (AnaServParam): requested by the POL (VExt), the operator (VOp) or the PEA (VInt), applied into VReq by its Apply within Min..Max; a procedure parameter's VOut takes VReq as its procedure starts (Start, Restart), a configuration parameter's at once (but not in a transient state). Y: VOut, to the procedure's logic",
+    serv_param("AnaServParam", "ANA PAR", "An analog service parameter (AnaServParam): requested by the POL (VExt), the operator (VOp) or the PEA (VInt), VReq the request of its source in force within Min..Max, taken into VOut by its Apply at once where ApplyEn allows: a procedure parameter's in any state (the POL applies it before a Start or a Restart), a configuration parameter's not in a transient state. Y: VOut, to the procedure's logic",
                "Real", rout("Y", pin_r(0), "", "VOut, to the logic").replace("RealOutput Y ", "RealOutput Y = VOut "), ANA_LIM, ANA_PAR, ANA_OUT, TAKE),
     serv_param("DIntServParam", "DINT PAR", "An integer service parameter (DIntServParam): as AnaServParam, its values whole numbers. Y: VOut, to the procedure's logic",
                "Integer", rout("Y", pin_r(0), "", "VOut, to the logic").replace("Interfaces.RealOutput Y ", "Interfaces.IntegerOutput Y = VOut "), ANA_LIM, DINT_PAR, DINT_OUT, TAKE),

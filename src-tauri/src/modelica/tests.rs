@@ -3918,14 +3918,16 @@ fn an_mtp_service_runs_through_its_states() {
     assert_eq!((at("P.Execute", 3.55), at("P.Starting", 3.55), at("P.Execute", 4.0), at("P.Execute", 5.65), at("P.Execute", 7.65)), (0.0, 1.0, 1.0, 0.0, 0.0));
 }
 
-/// Parameters: a dosing service in Automatic, its procedure self-completing when it has dosed Amount
-/// (a cycle a unit). Amount (a procedure parameter, 5 at the start, Max 50) is applied 30 at 1.3 s:
-/// VReq 30 at once, VOut 30 only as its procedure starts (1.5 s), 30 cycles dosed, done at 4.5 s,
-/// Completing at 4.6, Completed at 4.7. Applied 60 at 6.8 s: taken as 50, its Max; the procedure
-/// started again at 7.0 s takes it. A configuration parameter takes its request at once in Idle,
-/// not in Starting (transient), and the value it was given at once after.
+/// Parameters (VDI/VDE/NAMUR 2658-4, 2022-10: 8.1.2, VReq the value an Apply will take; 6.2.4, an
+/// Apply takes it where ApplyEn allows): a dosing service in Automatic, its procedure self-completing
+/// when it has dosed Amount (a cycle a unit). Amount (a procedure parameter, 5 at the start, Max 50)
+/// shows the POL's 30 in VReq before its Apply; applied at 1.3 s, VOut 30 at once, before the start
+/// (1.5 s); 30 cycles dosed, done at 4.5 s, Completing at 4.6, Completed at 4.7. 60 asked from 6.5 s:
+/// VReq 50, its Max, VOut 50 as it is applied at 6.8 s. A configuration parameter (Rate) takes its
+/// Apply in Idle, at once; one at 7.0 s, the service Starting (transient), it does not take: its
+/// ApplyEn, and the service's ConfigParamApplyEn, are 0 there.
 #[test]
-fn mtp_parameters_take_over_as_their_procedure_starts() {
+fn mtp_parameters_take_their_apply_at_once() {
     let src = format!("model M
   {MTP}.Service Dosing(ModeAtStart = {MTP}.Types.Automatic, ProcedureExt = 1, CommandExt = {} + {} + {});
   {MTP}.Procedure Dose;
@@ -3946,17 +3948,18 @@ equation
 end M;
 ", mtp_pulse(1, "Start"), mtp_pulse(6, "Reset").replace("6.45", "5.95").replace("6.55", "6.05"), mtp_pulse(7, "Start").replace("7.45", "6.95").replace("7.55", "7.05"));
     let at = run_at(&src);
-    assert_eq!((at("Amount.VReq", 1.45), at("Amount.VOut", 1.45), at("Amount.VOut", 1.55), at("Amount.Y", 1.55)), (30.0, 5.0, 30.0, 30.0));
+    assert_eq!((at("Amount.VReq", 1.25), at("Amount.VOut", 1.25), at("Amount.VOut", 1.35), at("Amount.Y", 1.45), at("Amount.ApplyEn", 1.25)), (30.0, 5.0, 30.0, 30.0, 1.0));
     assert_eq!((at("Dosing.StateCur", 4.55), at("Dosing.StateCur", 4.65), at("Dosing.StateCur", 4.75), at("DosedView.V", 4.75)), (64.0, 65536.0, 131072.0, 30.0));
-    assert_eq!((at("Amount.VReq", 6.85), at("Amount.VOut", 6.85), at("Amount.VOut", 7.05)), (50.0, 30.0, 50.0));
-    // (Rate: 2 in Idle at once; 3 asked at 7.0 s, as the service is Starting: taken a cycle later, in Execute)
-    assert_eq!((at("Rate.VOut", 0.35), at("Dosing.StateCur", 7.05), at("Rate.VReq", 7.05), at("Rate.VOut", 7.05), at("Rate.VOut", 7.15)), (2.0, 8.0, 3.0, 2.0, 3.0));
+    assert_eq!((at("Amount.VReq", 6.75), at("Amount.VOut", 6.75), at("Amount.VOut", 6.85)), (50.0, 30.0, 50.0));
+    // (Rate: 2 in Idle at once; 3 applied at 7.0 s, as the service is Starting: not taken, its ApplyEn 0)
+    assert_eq!((at("Rate.VOut", 0.35), at("Dosing.StateCur", 7.05), at("Rate.VReq", 7.05), at("Rate.VOut", 7.05), at("Rate.VOut", 7.15)), (2.0, 8.0, 3.0, 2.0, 2.0));
+    assert_eq!((at("Rate.ApplyEn", 6.95), at("Rate.ApplyEn", 7.05), at("Dosing.ConfigParamApplyEn", 7.05), at("Rate.ApplyEn", 7.15)), (1.0, 0.0, 0.0, 1.0));
     assert_eq!((at("Amount.VUnit", 1.0), at("Amount.VMax", 1.0), at("DosedView.VUnit", 1.0)), (1342.0, 50.0, 1342.0));
 }
 
 /// The service level of sheet 4 (2022-10), each 0.1 s: Busy holds Starting (from 1.5 s) and Stopping
 /// (from 6.5 s) until the logic is through (2.45 s, 7.45 s); ProcParamApplyExt (3.1 s) applies the synced
-/// Amount, not the unsynced Rate; ConfigParamApplyExt the synced Limit, at once; ReportValueFreeze (4.05
+/// Amount, not the unsynced Rate (each shows its request in VReq before); ConfigParamApplyExt the synced Limit, at once; ReportValueFreeze (4.05
 /// to 5.05 s) freezes the report value, Stopped freezes it as it comes; Operator (8.1 s) is the synced
 /// Amount's too, not Rate's; a ProcessValueIn passes the POL's value on and takes its configuration on Apply.
 #[test]
@@ -3987,7 +3990,7 @@ end M;
     assert_eq!([1.45, 1.55, 2.35, 2.55, 6.45, 6.55, 7.35, 7.55].map(|t| at("S.StateCur", t)), [16.0, 8.0, 8.0, 64.0, 64.0, 128.0, 128.0, 4.0], "Starting and Stopping held while busy");
     // (the procedure as it entered Starting: one the POL chooses while Busy holds it there, 2 from 2 s, is for the next start)
     assert_eq!([1.55, 2.35, 3.5].map(|t| at("S.ProcedureCur", t)), [1.0, 1.0, 1.0], "ProcedureCur kept through a held Starting");
-    assert_eq!((at("Amount.VReq", 3.05), at("Amount.VReq", 3.15), at("Rate.VReq", 3.15), at("Limit.VOut", 3.05), at("Limit.VOut", 3.15)), (5.0, 40.0, 1.0, 10.0, 20.0), "the service's applies: the synced ones");
+    assert_eq!((at("Amount.VReq", 3.05), at("Amount.VOut", 3.05), at("Amount.VOut", 3.15), at("Rate.VReq", 3.15), at("Rate.VOut", 3.15), at("Limit.VOut", 3.05), at("Limit.VOut", 3.15)), (40.0, 5.0, 40.0, 3.0, 1.0, 10.0, 20.0), "the service's applies: the synced ones");
     let frozen = [3.5, 4.55, 5.55, 8.55].map(|t| at("R.V", t));
     assert!(frozen.iter().zip([3.5, 4.05, 5.55, 7.5]).all(|(v, w)| (v - w).abs() < 1e-9), "frozen by the flag, then by Stopped as it came: {frozen:?}");
     assert_eq!((at("Amount.StateOpAct", 8.35), at("Rate.StateOpAct", 8.35), at("Amount.StateAutAct", 8.35)), (1.0, 0.0, 0.0), "the synced one in its service's Operator");
@@ -4613,14 +4616,14 @@ fn the_filling_station_pea_fills_its_batches_as_the_pol_says() {
     assert!((at("lt401.PV", 2999.5) - 1.21).abs() < 0.01 && (at("LS401.VFbk", 300.0) - at("lt401.PV", 300.0)).abs() < 0.01, "{} {}", at("lt401.PV", 2999.5), at("LS401.VFbk", 300.0));
 }
 
-/// TransferPEA as its manual's entry says: TargetLevel 0.3 m applied service-wide at 10 s, taken at the
-/// start; the pump stopped while the receiver is not ready; route 2 from 250 s; Discharge done at 266 s,
+/// TransferPEA as its manual's entry says: TargetLevel 0.3 m applied service-wide at 10 s, taken at
+/// once; the pump stopped while the receiver is not ready; route 2 from 250 s; Discharge done at 266 s,
 /// Completing held until both valves are closed (Completed at 276 s); MovedLevel frozen from 100 s and
 /// at the end.
 #[test]
 fn the_transfer_pea_runs_its_service_level_as_the_pol_says() {
     let at = run_at(EXAMPLES.iter().find(|e| e.0 == "TransferPEA").unwrap().1);
-    assert_eq!((at("TargetLevel.VReq", 9.5), at("TargetLevel.VReq", 10.5), at("TargetLevel.VOut", 19.5), at("TargetLevel.VOut", 20.5)), (0.5, 0.3, 0.5, 0.3), "applied by the service, taken at the start");
+    assert_eq!((at("TargetLevel.VReq", 9.5), at("TargetLevel.VOut", 9.5), at("TargetLevel.VOut", 10.5)), (0.3, 0.5, 0.3), "applied by the service, taken at once");
     assert_eq!((at("pump_ACT.IsRunning", 149.5), at("pump_ACT.IsRunning", 175.0), at("pump_ACT.IsRunning", 202.0)), (1.0, 0.0, 1.0), "the receiver not ready");
     assert_eq!((at("v502_ACT.IsClosed", 240.0), at("v503_ACT.IsOpen", 265.0), at("v502_ACT.IsClosed", 265.0)), (0.0, 1.0, 1.0), "route 2");
     assert_eq!([265.5, 266.5, 275.5, 276.5].map(|t| at("Transfer.StateCur", t)), [64.0, 65536.0, 65536.0, 131072.0], "Completing held while a valve closes");
@@ -4824,9 +4827,9 @@ fn the_io_link_tank_fills_and_drains() {
 /// inlet a little below the feed). Filling Starting at 12 s, Execute at 12.5 (CommandEn 856, a
 /// self-completing procedure: Stop, Hold, Pause, Restart, Abort); the level 1.2 m after 0.9 m at 7.9 l/s
 /// and V101's travel, Completing at 132 s, Completed a cycle later, at rest at 1.24 m; reset, Idle at
-/// 200.5 s. Draining from 220.5 s, its pump from 221.5 s, Completed at 385 s near 0.2 m. Batch 7 taken
-/// as Fill starts. LevelLimits: below its warning low, 0.25 m, from 377 s, no other limit reached; the
-/// pump switched once, no flutter.
+/// 200.5 s. Draining from 220.5 s, its pump from 221.5 s, Completed at 385 s near 0.2 m. Batch 7 applied
+/// at 10 s, taken at once, in the tank as Fill starts. LevelLimits: below its warning low, 0.25 m, from
+/// 377 s, no other limit reached; the pump switched once, no flutter.
 #[test]
 fn the_dosing_pea_runs_its_recipe() {
     let text = EXAMPLES.iter().find(|e| e.0 == "DosingPEA").unwrap().1;
@@ -4841,7 +4844,7 @@ fn the_dosing_pea_runs_its_recipe() {
     assert!((on("lt101.PV", 132.0) - 1.2).abs() < 0.01 && (on("lt101.PV", 190.0) - 1.24).abs() < 0.005, "{} m at 132 s, {} m at rest", on("lt101.PV", 132.0), on("lt101.PV", 190.0));
     assert_eq!((state("Filling", 200.0), state("Filling", 200.5), state("Draining", 220.5), on("PumpRunning.V", 221.0), on("PumpRunning.V", 221.5)), (32768.0, 16.0, 64.0, 0.0, 1.0));
     assert_eq!((state("Draining", 384.5), state("Draining", 385.0)), (65536.0, 131072.0));
-    assert!((on("lt101.PV", 450.0) - 0.19).abs() < 0.005 && on("Batch.VOut", 11.5) == 1.0 && on("Batch.VOut", 12.0) == 7.0 && on("BatchInTank.V", 12.0) == 7.0, "{} m drained", on("lt101.PV", 450.0));
+    assert!((on("lt101.PV", 450.0) - 0.19).abs() < 0.005 && on("Batch.VOut", 9.5) == 1.0 && on("Batch.VOut", 10.5) == 7.0 && on("BatchInTank.V", 12.0) == 7.0, "{} m drained", on("lt101.PV", 450.0));
     assert_eq!((on("LevelLimits.VWLAct", 376.5), on("LevelLimits.VWLAct", 377.0), on("LevelLimits.VALAct", 600.0), on("LevelLimits.VWHAct", 150.0), on("PumpSwitching.VFlutAct", 400.0)), (0.0, 1.0, 0.0, 0.0, 0.0));
 }
 
@@ -6440,6 +6443,13 @@ fn a_recipe_calls_its_procedures_in_the_pol_s_place() {
     let wrong = src.replace("Values = \"TargetLevel = 1.2, Batch = 7\"", "Values = \"Level = 1.2\"");
     let e = simulate(&load(&wrong)).map(|_| ()).unwrap_err();
     assert!(e.contains("fillStep: its Values name Level, which is no parameter of its procedure Fill (its parameters: "), "{e}");
+    // (a service's configuration parameter is no recipe's, VDI/VDE/NAMUR 2658-4, 6.2.4: refused in the run and the BatchML)
+    let config = src.replace("ServiceStep drainStep(Ts = 0.5)", "ServiceStep drainStep(Values = \"DrainLevel = 0.3\", Ts = 0.5)");
+    let said = "drainStep: its Values name DrainLevel, a configuration parameter of Draining: a recipe gives its procedures' parameters alone";
+    let e = simulate(&load(&config)).map(|_| ()).unwrap_err();
+    assert!(e.contains(said), "{e}");
+    let e = export_batchml(&config, None, &[], &dir).unwrap_err();
+    assert!(e.contains(said), "{e}");
     // (exported for a PLC: its logic and the recipe a subsystem; the recipe left out)
     let lib = MoLib::for_dir(None, &[]);
     let insts: Vec<String> = ["Filling", "Fill", "TargetLevel", "FilledLevel", "Slow", "Batch", "BatchInTank", "FillLevel", "fillDone", "lshh101", "IS101", "V101", "notFill", "slow101",
