@@ -6,7 +6,7 @@ An FMU in a diagram's folder is a component of that diagram: an **FMU block**. T
 
 1. Save the diagram and copy the `.fmu` into its folder. The file name is the block's class name, so it must be one Modelica takes: letters, digits and `_`, beginning with a letter (`LabRig.fmu`, not `lab rig.fmu`). Rename the file where it is not: the name inside the FMU does not matter.
 2. The FMU must serve co-simulation. One for model exchange only is refused when the diagram runs, said.
-3. It runs its binary for this computer: under `binaries/`, `darwin64` or `aarch64-darwin` on a Mac, `win64` or `x86_64-windows` on Windows, `linux64` or `x86_64-linux` on Linux. Where it has none but its C sources, fabelica compiles them as the run starts, with the C compiler the [FMU export](export-fmu.md#what-the-fmu-holds) uses (`cc`, `clang` or `gcc`).
+3. It runs its binary for this computer: under `binaries/`, `darwin64` or `aarch64-darwin` on a Mac, `win64` or `x86_64-windows` on Windows, `linux64` or `x86_64-linux` on Linux. Where it has none but its C sources, fabelica compiles them as the run starts, with the C compiler set in [C Compiler…](export-fmu.md#the-c-compiler), which also downloads one where the computer has none.
 
 ## Place and connect the block
 

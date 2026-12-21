@@ -496,7 +496,7 @@ const C: Record<string, () => unknown> = {
   "export-plot": () => window.dispatchEvent(new Event("nomospice:export-plot")),
   "export-raw": () => useS.getState().sim?.run && saveRaw(),
   "export-c": () => exportCodeAsked("c"), "export-st": () => exportCodeAsked("st"), "export-plcopen": () => exportCodeAsked("plcopen"), "export-mpy": () => exportCodeAsked("mpy"), "export-mtp": exportMtpAsked, "export-batchml": () => void exportBatchmlAsked(), "export-fmu2": () => void exportFmuAsked("2"), "export-fmu3": () => void exportFmuAsked("3"),
-  libraries: () => openLibraries(), "check-updates": () => checkForUpdate(true),
+  libraries: () => openLibraries(), "c-compiler": () => useS.setState({ dialog: { k: "c-compiler" } }), "check-updates": () => checkForUpdate(true),
   about: () => useS.setState({ dialog: { k: "about" } }), help: () => useS.setState({ dialog: { k: "help" } }),
   manual: () => invoke("open_manual").catch((e) => message(String(e), { kind: "error" })),
   undo: () => undo(), redo: () => redo(), cut: () => copySelection(true), copy: () => copySelection(), paste: () => pasteClipboard(),

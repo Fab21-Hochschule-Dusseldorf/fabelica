@@ -41,6 +41,8 @@ mod export;
 mod fmu;
 mod fmu_embedded;
 mod fmu_block;
+mod cc;
+pub use cc::{compiler_check, compiler_in_use, compiler_setting, compilers_found, download_zig, set_compiler, zig_offer, ZIG_VERSION};
 pub use fmu_block::FmuSpec;
 mod sequence;
 mod guard;

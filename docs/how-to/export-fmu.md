@@ -22,11 +22,20 @@ fabelica --mo-export LevelPlant.mo --to fmu --fmi 2 --into fmus
 - **Its parameters** are the diagram's and its parts', with the values the diagram gives them. A String parameter (a measuring point's tag letters, a body's shape name) is a constant of the FMU: Simulink stops as it sets one.
 - **Every other variable** can be read too (as a local variable), the parts' inner ones among them.
 - **The C sources** of the model, as rumoca generates them.
-- **A binary for this computer**, built from those sources by a C compiler fabelica finds: `cc`, `clang` or `gcc` on the PATH, or the one `--cc` names. On a Mac it is one library for Apple silicon and Intel alike; an FMU of FMI 2.0 has it also under `binaries/maca64`, where Simulink on Apple silicon looks for it. Without a compiler the FMU holds its sources only, and the export says so: an importer that compiles an FMU's sources compiles it then, or export again on a computer with a compiler. A binary runs on the kind of computer it was built on: export on Windows for Simulink on Windows.
+- **A binary for this computer**, built from those sources by the C compiler set in [C Compiler…](#the-c-compiler) (by default the first one found), or the one `--cc` names. On a Mac it is one library for Apple silicon and Intel alike; an FMU of FMI 2.0 has it also under `binaries/maca64`, where Simulink on Apple silicon looks for it. Without a compiler the FMU holds its sources only, and the export says so: an importer that compiles an FMU's sources compiles it then, or export again on a computer with a compiler. A binary runs on the kind of computer it was built on: export on Windows for Simulink on Windows.
 
 The diagram's experiment (its stop time, its interval) is not part of the FMU: set the stop time in the importer.
 
 An export is reproducible: the same diagram exported again by the same fabelica, on any computer, is the same FMU, its GUID included. A changed diagram gets another GUID.
+
+## The C compiler
+
+fabelica builds an FMU's binary with a C compiler of this computer: the one an export ends in, and the library of an [FMU block](fmu-block.md) that brings its sources only. Choose it in **C Compiler…**, in the **fabelica** menu on a Mac, the **File** menu on Windows and Linux.
+
+- **Automatic** takes the first one found: `cc`, `clang` or `gcc` on the PATH, and where their installers put them (Homebrew on a Mac; MSYS2, LLVM, TDM-GCC, Strawberry Perl and MATLAB's MinGW on Windows).
+- The list shows each compiler found with its version; **Other…** takes a program of your own (`cc`, `clang`, `gcc` or `zig`). The choice holds for every project on this computer, the command line's too, where `--cc` names another for one export.
+- **Check** builds a small library as an FMU's is built, and says what it was built for.
+- Where none is found, **Download Zig** fetches [Zig](https://ziglang.org) (50 to 100 MB): clang with the C libraries of every system, under the MIT license. fabelica checks the download against its published SHA-256 and keeps it in its data folder; it is then the compiler found. Its first build takes some seconds longer, while it makes its C library for this computer. On a Mac, Apple's command line tools are the other way: `xcode-select --install` in Terminal.
 
 ## The examples as FMUs
 

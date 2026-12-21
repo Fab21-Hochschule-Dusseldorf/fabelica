@@ -18,6 +18,7 @@ import { cn, keys as shortcut } from "@/lib/utils";
 import thirdParty from "./third-party.json";
 import { checkForUpdate } from "./updater";
 import { MoLibrariesDialog } from "./MoLibraries";
+import { CCompilerDialog } from "./CCompiler";
 import { useMoClasses } from "./moClasses";
 import { MoCatalog } from "./MoCatalog";
 
@@ -1419,6 +1420,7 @@ export const Dialogs = memo(function Dialogs() {
     case "symattrs": return <SymbolAttrs />;
     case "coupling": return <CouplingDialog />;
     case "mo-libraries": return <MoLibrariesDialog />;
+    case "c-compiler": return <CCompilerDialog />;
     case "subsystem": return <SubsystemDialog insts={dialog.insts} superstate={dialog.superstate} />;
     case "new-mcu": return <NewMcuDialog />;
     case "export-code": return <ExportCodeDialog target={dialog.target} />;

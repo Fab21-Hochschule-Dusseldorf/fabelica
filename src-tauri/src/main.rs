@@ -1070,6 +1070,39 @@ async fn mo_examples(dir: Option<String>, libraries: Option<Vec<String>>) -> Vec
     .unwrap_or_default()
 }
 
+/// The C Compiler dialog's state: the compiler set (none: the first found), the one a build takes
+/// now (or why there is none), the compilers found, the Zig its download offers this computer.
+#[tauri::command]
+async fn cc_state() -> Result<serde_json::Value, String> {
+    blocking(|| {
+        let using = match modelica::compiler_in_use() {
+            Ok(c) => serde_json::json!({ "ok": c }),
+            Err(e) => serde_json::json!({ "error": e }),
+        };
+        let offer = modelica::zig_offer().map(|(file, mb)| serde_json::json!({ "file": file, "mb": mb, "version": modelica::ZIG_VERSION }));
+        serde_json::json!({ "setting": modelica::compiler_setting(), "using": using, "found": modelica::compilers_found(), "offer": offer })
+    })
+    .await
+}
+
+/// The compiler builds take from now on: a program's path, none: the first found.
+#[tauri::command]
+async fn cc_set(path: Option<String>) -> Result<(), String> {
+    blocking(move || modelica::set_compiler(path.as_deref())).await?
+}
+
+/// Whether the compiler builds take builds an FMU's library: what it built, or why not.
+#[tauri::command]
+async fn cc_check() -> Result<String, String> {
+    blocking(|| modelica::compiler_check(None)).await?
+}
+
+/// Zig downloaded into fabelica's data folder: its path.
+#[tauri::command]
+async fn cc_download() -> Result<String, String> {
+    blocking(|| modelica::download_zig().map(|p| p.to_string_lossy().into_owned())).await?
+}
+
 /// The Modelica classes a diagram in `dir` can place (the bundled library's, the folder's).
 #[tauri::command]
 async fn mo_classes(dir: Option<String>, libraries: Option<Vec<String>>) -> Vec<(String, String, &'static str)> {
@@ -2751,6 +2784,7 @@ fn build_menu(app: &tauri::AppHandle, kind: &str) -> tauri::Result<tauri::menu::
         it("check-updates", "Check for Updates…", None)?,
         sep()?,
         libraries()?,
+        it("c-compiler", "C Compiler…", None)?,
         sep()?,
         Box::new(P::services(app, None)?),
         sep()?,
@@ -2777,7 +2811,7 @@ fn build_menu(app: &tauri::AppHandle, kind: &str) -> tauri::Result<tauri::menu::
         f.extend([sep()?, it("export-c", "Export Code as C…", None)?, it("export-st", "Export Code as Structured Text…", None)?, it("export-plcopen", "Export Code as PLCopen XML…", None)?, it("export-mpy", "Export Code as MicroPython Module…", None)?, it("export-mtp", "Export MTP…", None)?, it("export-batchml", "Export BatchML…", None)?, it("export-fmu2", "Export FMU (FMI 2.0)…", None)?, it("export-fmu3", "Export FMU (FMI 3.0)…", None)?]);
     }
     if !cfg!(target_os = "macos") {
-        f.extend([sep()?, libraries()?, sep()?, it("quit", "Exit", None)?]);
+        f.extend([sep()?, libraries()?, it("c-compiler", "C Compiler…", None)?, sep()?, it("quit", "Exit", None)?]);
     }
     let file = sub("File", f)?;
 
@@ -3812,7 +3846,7 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![symbols, examples, example, example_dir, learn_train, learn_stop, path_exists, open_asc, save_asc, block_symbol, export_svg, export_bytes, export_raw, netlist, simulate, root_locus, cancel_locus, folder_symbols, trace, run_id, halt, cli_args, recovery_save, recovery_take, recovery_count, recovery_resolve, recovery_clear,
             new_window, plot_window, linear_window, window_count, doc_path, doc_window, quit_answer, quit_waiting, unsaved_windows, scene, scene_shot, scene_log, scene_done, opcua_browse, opcua_browse_end, profinet_browse, mo_experiment, mo_set_experiment, mo_set_solver, mo_rename, mo_text, mo_parse, mo_check, mo_check_model, mo_quick_check, mo_lint, mo_picture, mo_format, mo_names, mo_members, mo_origin, mo_copy_fabelica_lib, mo_force, mo_graphic, mo_icon, mo_set_icon, mo_subsystem, mo_export_code, mo_export_mtp, mo_export_batchml, mo_export_fmu, mo_classes, mo_examples, mo_snapshot, project_read, project_update, mo_values, mo_pick, mo_convert_nomosim, mo_step, mo_range, mo_shape_file, mo_scad_look, mo_shape_export, mo_class_file, mo_inherited, layout_boxes, simulate_mo, mo_set, mo_pace, mo_pause, mo_stop,
-            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, mo_state_feedback, mo_make_look, mo_read_looks, open_look, mo_look_preview, mo_doc_preview, view3d_window, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, mo_test, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, example_page, open_source, mcu_config, mcu_set_config, mcu_new, mcu_setup_vscode, mo_workpieces, mo_workpiece_looks,
+            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, mo_state_feedback, mo_make_look, mo_read_looks, open_look, mo_look_preview, mo_doc_preview, view3d_window, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, mo_test, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, example_page, open_source, mcu_config, mcu_set_config, mcu_new, mcu_setup_vscode, cc_state, cc_set, cc_check, cc_download, mo_workpieces, mo_workpiece_looks,
             git_status, git_log, git_show, git_commit, git_init, menu_kind, mo_libraries, mo_library_versions, mo_library_install, mo_library_uninstall, mo_user_libraries, mo_project_libraries, mo_set_uses])
         .setup(|app| {
             // the MSL the app brings (bundled beside it; a dev build's is the source tree's), parsed

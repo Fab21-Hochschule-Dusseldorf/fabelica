@@ -245,38 +245,7 @@ pub(super) fn library_extension() -> &'static str {
     }
 }
 
-/// The C compiler an FMU's binary is built with: `compiler` (a program, or a folder with cc, clang or
-/// gcc in it; `~` the home folder), else the first of cc, clang, gcc that answers.
-pub(super) fn c_compiler(compiler: Option<&std::path::Path>) -> Result<std::path::PathBuf, String> {
-    Ok(match compiler {
-        // (a compiler named: its program, or a folder with cc, clang or gcc in it; `~` the home folder)
-        Some(c) => {
-            let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(std::path::PathBuf::from);
-            let c = match (c.strip_prefix("~"), &home) {
-                (Ok(rest), Some(h)) => h.join(rest),
-                _ => c.to_path_buf(),
-            };
-            if c.is_dir() {
-                ["cc", "clang", "gcc"].into_iter().flat_map(|n| [c.join(n), c.join(format!("{n}.exe"))]).find(|p| p.is_file()).ok_or_else(|| format!("{}: no cc, clang or gcc in this folder", c.display()))?
-            } else {
-                c
-            }
-        }
-        None => {
-            // (macOS without its developer tools: /usr/bin's cc, clang and gcc are stand-ins that open
-            // the tools' install dialog, so only a compiler from elsewhere on the PATH is asked)
-            let answers = |c: &std::path::PathBuf| crate::git::command(&c.to_string_lossy()).arg("--version").output().is_ok_and(|o| o.status.success());
-            let names = ["cc", "clang", "gcc"].into_iter();
-            let found = if cfg!(target_os = "macos") && !crate::git::command("xcode-select").arg("-p").output().is_ok_and(|o| o.status.success()) {
-                let on_path = |name: &str| std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(name)).find(|f| f.is_file() && !f.starts_with("/usr/bin")));
-                names.filter_map(on_path).find(answers)
-            } else {
-                names.map(std::path::PathBuf::from).find(answers)
-            };
-            found.ok_or("no C compiler is found (cc, clang, gcc)")?
-        }
-    })
-}
+pub(super) use super::cc::{c_compiler, cc_command};
 
 /// The FMU's library for this computer, the folders it goes into and what it was built for: its
 /// sources (those buildDescription.xml lists, with its definitions; else every .c) compiled by
@@ -320,7 +289,7 @@ pub(super) fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: O
         }
         let library = work.join(format!("{id}.{}", library_extension()));
         let compile = |arch: &[&str]| {
-            let mut c = crate::git::command(&cc.to_string_lossy());
+            let mut c = cc_command(&cc);
             c.current_dir(&work).args(arch).args(["-shared", "-O2", "-std=c11", "-ffp-contract=off"]).args(&defines).arg("-Iinclude").arg("-Isources").args(&units).arg("-o").arg(&library);
             // (Windows code is position independent anyway, and clang for MSVC refuses the flag)
             if std::env::consts::OS != "windows" {

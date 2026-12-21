@@ -52,6 +52,8 @@ export type Dialog =
   | { k: "export-mtp" }
   /** the Modelica libraries of the project and the user, their versions (MoLibraries.tsx) */
   | { k: "mo-libraries" }
+  /** the C compiler fabelica builds FMUs with: found, chosen or downloaded (CCompiler.tsx) */
+  | { k: "c-compiler" }
   /** a new MCU block: its name asked, its files written beside the diagram, then placed */
   | { k: "new-mcu" };
 

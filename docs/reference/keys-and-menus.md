@@ -65,8 +65,8 @@ The menu bar shows the items of what the window in front holds: a schematic, a M
 
 | Menu | A schematic | A Modelica diagram | A symbol |
 |---|---|---|---|
-| fabelica (macOS) | About fabelica · Check for Updates… · Model Libraries… · Services · Hide · Hide Others · Show All · Quit fabelica | the same, with **Modelica Libraries…** for Model Libraries… | as a schematic |
-| File | New Window · New Symbol · Open… · Close · Save · Save As… · Create Block Symbol… · Export Schematic as SVG… · Export Plot as SVG… · Export Results as .raw… | New Window · Open… · Close · Save · Save As… · Export Diagram as SVG… · Export Plot as SVG… · Export Results as .raw… · Export Code as C… · Export Code as Structured Text… · Export Code as PLCopen XML… · Export Code as MicroPython Module… · Export MTP… · Export BatchML… | New Window · New Symbol · Open… · Close · Save · Save As… · Export Symbol as SVG… |
+| fabelica (macOS) | About fabelica · Check for Updates… · Model Libraries… · C Compiler… · Services · Hide · Hide Others · Show All · Quit fabelica | the same, with **Modelica Libraries…** for Model Libraries… | as a schematic |
+| File | New Window · New Symbol · Open… · Close · Save · Save As… · Create Block Symbol… · Export Schematic as SVG… · Export Plot as SVG… · Export Results as .raw… | New Window · Open… · Close · Save · Save As… · Export Diagram as SVG… · Export Plot as SVG… · Export Results as .raw… · Export Code as C… · Export Code as Structured Text… · Export Code as PLCopen XML… · Export Code as MicroPython Module… · Export MTP… · Export BatchML… · Export FMU (FMI 2.0)… · Export FMU (FMI 3.0)… | New Window · New Symbol · Open… · Close · Save · Save As… · Export Symbol as SVG… |
 | Edit | Undo · Redo · Cut · Copy · Paste · Duplicate · Delete · Select All · Rotate · Mirror · Find… | the same | the same without Rotate and Mirror |
 | Place | Wire · Ground · Net Label… · Resistor · Capacitor · Inductor · Diode · Voltage Source · Current Source · Component… · Comment… · SPICE Directive… · Select · Move · Delete Mode | Connection · Component… · Select · Move · Delete Mode | Line · Net Label… · Comment… · Select · Move · Delete Mode |
 | Simulate | Run · Halt · Edit Simulation Command… · Live Mode · Add Trace… | Run · Halt · Check Model · Design · Simulate · Real Time (the modes) · Coupling (OPC UA, PROFINET)… · Take a Snapshot · Add Trace… | (none) |
@@ -74,7 +74,7 @@ The menu bar shows the items of what the window in front holds: a schematic, a M
 | Window (macOS) | Minimize · Zoom · the open windows · Merge All Windows | the same | the same |
 | Help | fabelica Manual (this manual, offline, in the browser) · Quick Reference | the same | the same |
 
-On Windows and Linux, File ends with the libraries item and Exit, and Help with Check for Updates… and About fabelica. ++cmd+comma++ opens the libraries of what the window holds: the model libraries of a schematic, the Modelica libraries of a diagram.
+On Windows and Linux, File ends with the libraries item, C Compiler… ([The C compiler](../how-to/export-fmu.md#the-c-compiler)) and Exit, and Help with Check for Updates… and About fabelica. ++cmd+comma++ opens the libraries of what the window holds: the model libraries of a schematic, the Modelica libraries of a diagram.
 
 On Windows and Linux the menus show the keys but leave them to the window, so a key never runs twice.
 

@@ -838,9 +838,15 @@ pub(super) fn fetched(url: &str, sum: &str, to: &std::path::Path, downloading: &
             _ = std::fs::remove_file(e.path());
         }
     }
+    let bytes = download(url)?;
+    install(&bytes, url.rsplit('/').next().unwrap_or(url), sum, to)
+}
+
+/// A file from the net, whole: at most 200 MB, given up after 15 minutes in all (a line that
+/// trickles holds no start for good).
+pub(super) fn download(url: &str) -> Result<Vec<u8>, String> {
     let host = url.split('/').nth(2).unwrap_or(url).to_string();
-    // (given up after 15 minutes in all: a line that trickles holds no start for good)
-    let bytes = tauri::async_runtime::block_on(async { tokio::time::timeout(std::time::Duration::from_secs(900), async {
+    tauri::async_runtime::block_on(async { tokio::time::timeout(std::time::Duration::from_secs(900), async {
         let mut r = http()?.get(url).send().await.map_err(|e| format!("{host} is not reached: {e}"))?;
         if !r.status().is_success() {
             return Err(format!("{host} answered {}", r.status().as_u16()));
@@ -853,8 +859,7 @@ pub(super) fn fetched(url: &str, sum: &str, to: &std::path::Path, downloading: &
             bytes.extend_from_slice(&c);
         }
         Ok(bytes)
-    }).await.unwrap_or_else(|_| Err("it took longer than 15 minutes".into())) })?;
-    install(&bytes, url.rsplit('/').next().unwrap_or(url), sum, to)
+    }).await.unwrap_or_else(|_| Err("it took longer than 15 minutes".into())) })
 }
 
 /// Whether an installed download is as it was installed: its SHA-256 the one [`install`] noted.

@@ -6,7 +6,7 @@
 //! what a builder checks: the cycle, the memory, the stack, the external symbols, the loops' bounds
 //! and how the host built it.
 
-use super::fmu::{built, c_compiler, library_extension, Fmi};
+use super::fmu::{built, c_compiler, cc_command, library_extension, Fmi};
 #[cfg(test)]
 use super::fmu::attribute;
 use super::*;
@@ -190,7 +190,7 @@ fn vectors_csv(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Pat
     std::fs::write(work.join("vectors.c"), main).map_err(|e| e.to_string())?;
     let exe = work.join(if cfg!(windows) { "vectors.exe" } else { "vectors" });
     let flags: Vec<&str> = HOST_FLAGS.iter().copied().filter(|f| *f != "-c" && *f != "-fstack-usage").collect();
-    let o = crate::git::command(&cc.to_string_lossy()).current_dir(work).args(&flags).args(["-Isources", "vectors.c"]).arg(format!("sources/{name}.c")).arg("-o").arg(&exe).args(if cfg!(target_os = "linux") { &["-lm"][..] } else { &[][..] }).output().map_err(|e| format!("{}: {e}", cc.display()))?;
+    let o = cc_command(&cc).current_dir(work).args(&flags).args(["-Isources", "vectors.c"]).arg(format!("sources/{name}.c")).arg("-o").arg(&exe).args(if cfg!(target_os = "linux") { &["-lm"][..] } else { &[][..] }).output().map_err(|e| format!("{}: {e}", cc.display()))?;
     if !o.status.success() {
         return Err(format!("{} does not build the vectors' program: {}", cc.display(), String::from_utf8_lossy(&o.stderr).lines().filter(|l| l.contains("error")).take(3).collect::<Vec<_>>().join("; ")));
     }
@@ -315,7 +315,7 @@ fn probe(cc: &std::path::Path, work: &std::path::Path, name: &str, tag: &str, va
     let main = format!("#include <stdio.h>\n#define FMI3_OVERRIDE_FUNCTION_PREFIX 1\n#include \"{name}_fmi3.c\"\nint main(void) {{\n    memset(&rmc_state, 0, sizeof rmc_state);\n    {tag}_startup(&rmc_state);\n    printf(\"%zu %zu\\n\", sizeof rmc_state + sizeof rmc + sizeof rmc_dirty + sizeof rmc_time, sizeof rmc_state);\n{prints}    return 0;\n}}\n");
     std::fs::write(work.join("probe.c"), main).map_err(|e| e.to_string())?;
     let exe = work.join(if cfg!(windows) { "probe.exe" } else { "probe" });
-    let o = crate::git::command(&cc.to_string_lossy()).current_dir(work).args(["-O2", "-std=c11", "-ffp-contract=off", "-Iinclude", "-Isources", "probe.c"]).arg(format!("sources/{name}.c")).arg("-o").arg(&exe).args(if cfg!(target_os = "linux") { &["-lm"][..] } else { &[][..] }).output().map_err(|e| format!("{}: {e}", cc.display()))?;
+    let o = cc_command(&cc).current_dir(work).args(["-O2", "-std=c11", "-ffp-contract=off", "-Iinclude", "-Isources", "probe.c"]).arg(format!("sources/{name}.c")).arg("-o").arg(&exe).args(if cfg!(target_os = "linux") { &["-lm"][..] } else { &[][..] }).output().map_err(|e| format!("{}: {e}", cc.display()))?;
     if !o.status.success() {
         return Err(format!("{} does not build its probe: {}", cc.display(), String::from_utf8_lossy(&o.stderr).lines().filter(|l| l.contains("error")).take(3).collect::<Vec<_>>().join("; ")));
     }
@@ -344,7 +344,7 @@ fn measure(cc: &std::path::Path, work: &std::path::Path, name: &str) -> Result<M
     let units = [format!("{name}.c"), format!("{name}_fmi3.c")];
     for u in &units {
         let obj = objects.join(u.replace(".c", ".o"));
-        let o = crate::git::command(&cc.to_string_lossy()).current_dir(work).args(HOST_FLAGS).args(["-Iinclude", "-Isources"]).arg(format!("sources/{u}")).arg("-o").arg(&obj).output().map_err(|e| format!("{}: {e}", cc.display()))?;
+        let o = cc_command(&cc).current_dir(work).args(HOST_FLAGS).args(["-Iinclude", "-Isources"]).arg(format!("sources/{u}")).arg("-o").arg(&obj).output().map_err(|e| format!("{}: {e}", cc.display()))?;
         if !o.status.success() {
             return Err(format!("{} does not build {u}: {}", cc.display(), String::from_utf8_lossy(&o.stderr).lines().filter(|l| l.contains("error")).take(3).collect::<Vec<_>>().join("; ")));
         }
@@ -376,7 +376,7 @@ fn measure(cc: &std::path::Path, work: &std::path::Path, name: &str) -> Result<M
             };
         }
     }
-    let compiler = crate::git::command(&cc.to_string_lossy()).arg("--version").output().ok().and_then(|o| String::from_utf8_lossy(&o.stdout).lines().next().map(str::to_string)).unwrap_or_default();
+    let compiler = cc_command(&cc).arg("--version").output().ok().and_then(|o| String::from_utf8_lossy(&o.stdout).lines().next().map(str::to_string)).unwrap_or_default();
     Ok(Measured { externals, stack: stack.filter(|_| frames > 0), compiler })
 }
 
@@ -520,7 +520,7 @@ int main(void) {{
 "#);
         std::fs::write(src.join("driver.c"), driver).unwrap();
         let exe = src.join("driver");
-        let built = std::process::Command::new(&cc).current_dir(&src).args(["-O2", "-std=c11", "-ffp-contract=off", "-Iinclude", "-I.", "driver.c", "LevelPI.c", "LevelPI_fmi3.c", "-o"]).arg(&exe).output().unwrap();
+        let built = cc_command(&cc).current_dir(&src).args(["-O2", "-std=c11", "-ffp-contract=off", "-Iinclude", "-I.", "driver.c", "LevelPI.c", "LevelPI_fmi3.c", "-o"]).arg(&exe).output().unwrap();
         assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
         let ran = std::process::Command::new(&exe).output().unwrap();
         assert!(ran.status.success(), "the driver: {:?} {}", ran.status.code(), String::from_utf8_lossy(&ran.stdout));
@@ -615,7 +615,7 @@ int main(void) {{
 "#);
         std::fs::write(src.join("driver.c"), driver).unwrap();
         let exe = src.join("driver");
-        let built = std::process::Command::new(&cc).current_dir(&src).args(["-O2", "-std=c11", "-ffp-contract=off", "-Iinclude", "-I.", "driver.c", "LabScan.c", "LabScan_fmi3.c", "-o"]).arg(&exe).output().unwrap();
+        let built = cc_command(&cc).current_dir(&src).args(["-O2", "-std=c11", "-ffp-contract=off", "-Iinclude", "-I.", "driver.c", "LabScan.c", "LabScan_fmi3.c", "-o"]).arg(&exe).output().unwrap();
         assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
         let ran = std::process::Command::new(&exe).output().unwrap();
         assert!(ran.status.success() && String::from_utf8_lossy(&ran.stdout).trim() == "262144", "the driver: {:?} {}", ran.status.code(), String::from_utf8_lossy(&ran.stdout));
