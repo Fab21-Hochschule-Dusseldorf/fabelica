@@ -199,15 +199,15 @@ fn vectors_csv(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Pat
     let (c, _, others) = crate::modelica::compile_driven(&items, dir, libs, &[])?;
     let (solver_mode, backend_options) = crate::modelica::solver_options(text);
     let row = |k: usize| columns.iter().cloned().zip(rows[k].iter().copied()).collect::<Vec<(String, f64)>>();
-    let mut first = others.clone();
-    for (n, v) in row(0) {
-        match first.iter_mut().find(|(o, _)| *o == n) {
-            Some(slot) => slot.1 = v,
-            None => return Err(format!("{n}: no input of the diagram's run")),
-        }
-    }
+    // (the table's inputs over the diagram's own: a model written without a diagram's placements
+    // has its inputs all the same, the compiled model's)
+    let mut first: Vec<(String, f64)> = others.into_iter().filter(|(o, _)| !columns.contains(o)).collect();
+    first.extend(row(0));
     let opts = rumoca_sim::SimOptions { t_start: 0.0, t_end: rows.len() as f64 * cycle, initial_inputs: first, solver_mode, backend_options, max_wall_seconds: Some(600.0), ..Default::default() };
     let mut session = crate::modelica::session_from(&c, opts, vec![])?;
+    if let Some(n) = columns.iter().find(|n| !session.input_names().contains(n)) {
+        return Err(format!("{n}: no input of the diagram's run (its inputs: {})", session.input_names().join(", ")));
+    }
     let names: Vec<String> = outs.iter().map(|v| v.name.clone()).collect();
     let mut run = vec![];
     for k in 0..rows.len() {
@@ -523,9 +523,9 @@ int main(void) {{
         _ = std::fs::remove_dir_all(&out);
     }
 
-    /// The same controller in double precision (the default): Float64 variables, a binary64
-    /// profile, and its reference vectors: the code's outputs with their bits beside the diagram's
-    /// run, which agrees to rounding.
+    /// The same controller in double precision (the default), written without a diagram's
+    /// placements: Float64 variables, a binary64 profile, and its reference vectors: the code's
+    /// outputs with their bits beside the diagram's run, which agrees to rounding.
     #[test]
     fn a_controller_exports_in_double_precision_with_its_vectors() {
         let out = std::env::temp_dir().join(format!("fabelica-embedded-double-{}", std::process::id()));
@@ -535,7 +535,9 @@ int main(void) {{
         let table = out.join("in.csv");
         let rows: String = (0..100).map(|k| format!("{},{},{}\n", k as f64 * 0.016, if k < 50 { 1.0 } else { 1.2 }, 0.5 + 0.3 * (k as f64 / 8.0).sin())).collect();
         std::fs::write(&table, format!("time,SP,PV\n{rows}")).unwrap();
-        let (files, note) = export_embedded_fmu(LEVEL_PI, None, &[], 0.016, false, &out, Some(&cc), Some(&table)).unwrap_or_else(|e| panic!("{e}"));
+        // (written without a diagram's placements, as a model of its own text)
+        let bare = "model LevelPI\n  Fabelica.Interfaces.RealInput SP(start = 50);\n  Fabelica.Interfaces.RealInput PV(start = 0);\n  Fabelica.Interfaces.RealOutput Y;\n  Fabelica.Automation.Sampled.PIDController pid(Kp = 2, Tn = 20, Ts = 0.016);\nequation\n  connect(SP, pid.SP);\n  connect(PV, pid.PV);\n  connect(pid.Y, Y);\n  pid.FF = 0;\n  pid.Manual = false;\n  pid.YManual = 0;\n  pid.Hold = false;\nend LevelPI;\n";
+        let (files, note) = export_embedded_fmu(bare, None, &[], 0.016, false, &out, Some(&cc), Some(&table)).unwrap_or_else(|e| panic!("{e}"));
         let mut zip = zip::ZipArchive::new(std::fs::File::open(&files[0]).unwrap()).unwrap();
         let mut xml = String::new();
         std::io::Read::read_to_string(&mut zip.by_name("modelDescription.xml").unwrap(), &mut xml).unwrap();
