@@ -590,7 +590,8 @@ impl Instance {
         let built = super::fmu::built(&files, &spec.id, spec.fmi, None);
         compiling(false);
         let (bytes, _, _) = built.map_err(|e| format!("{}, and its sources did not compile: {e}", none()))?;
-        let f = at(&platforms[0]);
+        // (beside its own, not over one tried: a library that did not fit may still be mapped)
+        let f = dir.join("built").join(format!("{}.{ext}", spec.id));
         std::fs::create_dir_all(f.parent().unwrap_or(dir)).and_then(|()| std::fs::write(&f, bytes)).map_err(|e| format!("{}: {e}", f.display()))?;
         let lib = open(&f)?;
         let api = Api::load(&lib, spec.fmi)?;
@@ -980,6 +981,9 @@ mod tests {
         .map(|(n, t)| (n.to_string(), t.as_bytes().to_vec()))
         .into();
         super::super::fmu::built(&files, "P", Fmi::Two, None).unwrap_or_else(|e| panic!("{e}"));
+        // (an entry that leaves the sources, as a crafted FMU's zip may hold: refused, not written)
+        let out: Vec<(String, Vec<u8>)> = vec![("sources/../../fabelica-slip.c".to_string(), b"int x;\n".to_vec())];
+        assert!(super::super::fmu::built(&out, "P", Fmi::Three, None).unwrap_err().contains("outside the FMU's sources"));
     }
 
     /// FMI 3.0's sources: those of the build configuration of the library's modelIdentifier, with its

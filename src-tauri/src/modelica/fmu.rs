@@ -274,6 +274,11 @@ pub(super) fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: O
             std::fs::write(include.join(n), t).map_err(|e| e.to_string())?;
         }
         for (path, bytes) in files.iter().filter(|f| f.0.starts_with("sources/")) {
+            // (a name that leaves the folder, `sources/../..`, an absolute one: refused, never written
+            // outside it, as an FMU's zip may hold one)
+            if !std::path::Path::new(path).components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+                return Err(format!("{path}: a source outside the FMU's sources"));
+            }
             let to = work.join(path);
             std::fs::create_dir_all(to.parent().unwrap_or(&work)).map_err(|e| e.to_string())?;
             std::fs::write(to, bytes).map_err(|e| e.to_string())?;

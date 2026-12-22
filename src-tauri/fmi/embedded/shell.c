@@ -154,6 +154,8 @@ fmi3Status fmi3Reset(fmi3Instance instance) {
 fmi3Status fmi3Get##T(fmi3Instance instance, const fmi3ValueReference valueReferences[], size_t nValueReferences, fmi3##T values[], size_t nValues) { \
     if (!rmc_ours(instance)) return fmi3Error; \
     if (nValueReferences != nValues || nValueReferences > RMC_VARIABLES) return rmc_refuse(instance, "fmi3Get" #T ": one value per value reference, at most as many as it has variables"); \
+    /* (a tunable parameter set since: the calculated ones it gives read as it gives them now) */ \
+    if (rmc_recalibrate() != fmi3OK) return fmi3Error; \
     for (size_t i = 0; i < nValueReferences; ++i) { \
         if (rmc_get_##T(valueReferences[i], &values[i]) != 0) return rmc_refuse(instance, "fmi3Get" #T ": no such " #T " variable"); \
     } \

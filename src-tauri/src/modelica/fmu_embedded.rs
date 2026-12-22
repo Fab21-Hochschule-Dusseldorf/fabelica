@@ -330,7 +330,14 @@ fn probe(cc: &std::path::Path, work: &std::path::Path, name: &str, tag: &str, va
     let mut lines = said.lines();
     let sizes: Vec<usize> = lines.next().unwrap_or("").split_whitespace().filter_map(|n| n.parse().ok()).collect();
     let [static_bytes, state_bytes] = sizes[..] else { return Err(format!("its probe said {said:?}")) };
-    let starts = lines.filter_map(|l| l.split_once(' ')).filter_map(|(vr, v)| Some((vr.parse().ok()?, v.to_string()))).collect();
+    // (printf's inf and nan as xs:double writes them, INF and NaN)
+    let xs = |v: &str| match v {
+        "inf" => "INF".to_string(),
+        "-inf" => "-INF".to_string(),
+        "nan" | "-nan" => "NaN".to_string(),
+        v => v.to_string(),
+    };
+    let starts = lines.filter_map(|l| l.split_once(' ')).filter_map(|(vr, v)| Some((vr.parse().ok()?, xs(v)))).collect();
     Ok(Probe { static_bytes, state_bytes, starts })
 }
 
