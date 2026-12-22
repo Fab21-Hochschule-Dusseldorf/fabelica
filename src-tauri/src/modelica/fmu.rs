@@ -118,7 +118,10 @@ pub fn export_fmu(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::
     let files = reproducible(files);
     let xml = files.iter().find(|f| f.0 == "modelDescription.xml").map(|f| String::from_utf8_lossy(&f.1).into_owned()).ok_or("rumoca wrote no modelDescription.xml")?;
     let id = attribute(&xml, "modelIdentifier").ok_or("its modelDescription.xml names no modelIdentifier")?;
-    let (binaries, note) = match built(&files, &id, fmi, compiler) {
+    // (FMI 2 names platforms for x86 alone, win64 and linux64: an ARM library has no folder there; an
+    // FMU block's own build needs none)
+    let arm2 = fmi == Fmi::Two && std::env::consts::OS != "macos" && std::env::consts::ARCH != "x86_64";
+    let (binaries, note) = match if arm2 { Err(format!("FMI 2.0 has no platform folder for {} on {}, FMI 3.0 has", std::env::consts::OS, std::env::consts::ARCH)) } else { built(&files, &id, fmi, compiler) } {
         Ok((library, platforms, how)) => (
             platforms.iter().map(|p| (format!("binaries/{p}/{id}.{}", library_extension()), library.clone())).collect::<Vec<_>>(),
             format!("{name}.fmu has its sources and a binary for {how} ({}), for co-simulation and model exchange.", platforms.join(", ")),
@@ -253,10 +256,6 @@ pub(super) use super::cc::{c_compiler, cc_command};
 /// `compiler` or the first of cc, clang, gcc that answers; on macOS for both architectures where
 /// the compiler can.
 pub(super) fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: Option<&std::path::Path>) -> Result<(Vec<u8>, Vec<String>, String), String> {
-    // (FMI 2 names platforms for x86 alone, win64 and linux64: an ARM library has no folder there)
-    if fmi == Fmi::Two && std::env::consts::OS != "macos" && std::env::consts::ARCH != "x86_64" {
-        return Err(format!("FMI 2.0 has no platform folder for {} on {}, FMI 3.0 has", std::env::consts::OS, std::env::consts::ARCH));
-    }
     let cc = c_compiler(compiler)?;
     let work = std::env::temp_dir().join(format!("fabelica-fmu-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
     // (a folder of its own: one that is there already, made by someone else, is not taken)

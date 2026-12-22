@@ -4,9 +4,9 @@ An FMU in a diagram's folder is a component of that diagram: an **FMU block**. T
 
 ## Put the FMU in the folder
 
-1. Save the diagram and copy the `.fmu` into its folder. The file name is the block's class name, so it must be one Modelica takes: letters, digits and `_`, beginning with a letter (`LabRig.fmu`, not `lab rig.fmu`). Rename the file where it is not: the name inside the FMU does not matter.
+1. Save the diagram and copy the `.fmu` into its folder. The file name is the block's class name, so it must be one Modelica takes: letters, digits and `_`, beginning with a letter (`LabRig.fmu`, not `lab rig.fmu`). Rename the file where it is not: the name inside the FMU does not matter. An FMU named as a diagram of the folder (`Plant.fmu` beside `Plant.mo`, as **Export FMU** writes it there) is that diagram's export, not a block: the name stays the diagram's.
 2. The FMU must serve co-simulation. One for model exchange only is refused when the diagram runs, said.
-3. It runs its binary for this computer: under `binaries/`, `darwin64` or `aarch64-darwin` on a Mac, `win64` or `x86_64-windows` on Windows, `linux64` or `x86_64-linux` on Linux. Where it has none but its C sources, fabelica compiles them as the run starts (those its build description lists, for FMI 2.0 its `modelDescription.xml`), with the C compiler set in [C Compiler…](export-fmu.md#the-c-compiler), which also downloads one where the computer has none.
+3. It runs its binary for this computer: under `binaries/`, `darwin64` or `aarch64-darwin` on a Mac, `win64` or `x86_64-windows` on Windows, `linux64` or `x86_64-linux` on Linux. Where it has none that loads (an FMI 2.0 `darwin64` library with Intel's code alone, on Apple silicon) but its C sources, fabelica compiles them as the run starts (those its build description lists, for FMI 2.0 its `modelDescription.xml`), with the C compiler set in [C Compiler…](export-fmu.md#the-c-compiler), which also downloads one where the computer has none.
 
 ## Place and connect the block
 

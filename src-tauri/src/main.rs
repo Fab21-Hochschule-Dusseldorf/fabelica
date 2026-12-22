@@ -1520,6 +1520,10 @@ fn folder_files(from: &str, to: &str, names: Vec<String>, copy: bool, doc: Optio
             continue;
         }
         if is == Is::Class {
+            // (an FMU block: its .fmu, a class of no .mo beside it)
+            if let Some(src) = old_files.iter().find(|p| p.file_stem().is_some_and(|s| s == n.as_str()) && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("fmu"))).filter(|p| seen.insert(p.to_string_lossy().into_owned())) {
+                files.push((src.clone(), new_files.iter().find(|p| p.file_name() == src.file_name()).cloned()));
+            }
             // (an MCU block: its .mcu.json, its program, the modules beside it, its firmware)
             for src in modelica::mcu_files(std::path::Path::new(&from), &n).into_iter().filter(|p| seen.insert(p.to_string_lossy().into_owned())) {
                 let there = src.strip_prefix(from).ok().map(|r| std::path::Path::new(&to).join(r)).filter(|p| p.exists());
@@ -3400,7 +3404,11 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                 .and_then(|d| std::fs::read(modelica::project_file(d)).ok())
                 .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
                 .and_then(|p| p.get("coupling").cloned())
-                .filter(|c| c.get("profinet").and_then(|v| v.as_bool()) == Some(true))
+                // (one written before the couplings went side by side: its one `mode`, as the app reads it)
+                .filter(|c| match c.get("profinet").and_then(|v| v.as_bool()) {
+                    Some(on) => on,
+                    None => c.get("server").is_none() && c.get("client").is_none() && c.get("mode").and_then(|m| m.as_str()) == Some("profinet"),
+                })
                 .map(|c| {
                     let url = c.get("pn").and_then(|v| v.as_str()).unwrap_or("http://127.0.0.1:8099").trim().to_string();
                     (url, serde_json::from_value::<std::collections::HashMap<String, String>>(c.get("channels").cloned().unwrap_or_default()).unwrap_or_default())

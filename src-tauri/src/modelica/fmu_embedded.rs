@@ -194,8 +194,12 @@ fn vectors_csv(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Pat
     if !o.status.success() {
         return Err(format!("{} does not build the vectors' program: {}", cc.display(), String::from_utf8_lossy(&o.stderr).lines().filter(|l| l.contains("error")).take(3).collect::<Vec<_>>().join("; ")));
     }
-    let host = std::process::Command::new(&exe).output().map_err(|e| e.to_string())?;
-    let host = String::from_utf8_lossy(&host.stdout).into_owned();
+    let ran = std::process::Command::new(&exe).output().map_err(|e| e.to_string())?;
+    let host = String::from_utf8_lossy(&ran.stdout).into_owned();
+    // (a program that stopped part of the way, a crash: no vectors, not those it printed till then)
+    if !ran.status.success() || host.lines().count() != rows.len() {
+        return Err(format!("the vectors' program (the host's build) stopped after {} of {} cycles ({}){}", host.lines().count(), rows.len(), ran.status, String::from_utf8_lossy(&ran.stderr).lines().next().map_or(String::new(), |l| format!(": {l}"))));
+    }
     // (the diagram's own run: its inputs the table's, set after each cycle for the next)
     let items = load(text);
     let (c, _, others) = crate::modelica::compile_driven(&items, dir, libs, &[])?;
@@ -353,7 +357,12 @@ fn measure(cc: &std::path::Path, work: &std::path::Path, name: &str) -> Result<M
     let mut undefined = std::collections::BTreeSet::new();
     let mut defined = std::collections::BTreeSet::new();
     for u in &units {
-        let o = std::process::Command::new("nm").arg("-P").arg(objects.join(u.replace(".c", ".o"))).output().map_err(|e| format!("nm: {e}"))?;
+        let o = std::process::Command::new("nm").arg("-P").arg(objects.join(u.replace(".c", ".o"))).output().map_err(|e| format!("nm, which reads the profile's external symbols: {e}"))?;
+        // (an object of the code defines its functions: nothing read, no list, not an empty one that
+        // says it calls nothing; a Mac's nm without the command line tools is a stand-in that fails)
+        if !o.status.success() || o.stdout.is_empty() {
+            return Err(format!("nm, which reads the profile's external symbols, does not read {u}{}{}", String::from_utf8_lossy(&o.stderr).lines().next().map_or(String::new(), |l| format!(": {l}")), if cfg!(target_os = "macos") { " (Apple's command line tools bring it: xcode-select --install)" } else { "" }));
+        }
         for l in String::from_utf8_lossy(&o.stdout).lines() {
             let mut f = l.split_whitespace();
             let (Some(sym), Some(kind)) = (f.next(), f.next()) else { continue };

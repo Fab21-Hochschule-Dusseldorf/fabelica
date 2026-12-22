@@ -541,34 +541,44 @@ impl Instance {
         let platforms = spec.fmi.platforms(false);
         let at = |p: &str| dir.join("binaries").join(p).join(format!("{}.{ext}", spec.id));
         let names: Vec<String> = (0..z.len()).filter_map(|k| z.by_index(k).ok().and_then(|e| e.name().ok().map(|n| n.into_owned()))).collect();
-        let (library, compiled) = match platforms.iter().map(|p| at(p)).find(|f| f.is_file()) {
-            Some(f) => (f, false),
-            None if names.iter().any(|n| n.starts_with("sources/") && n.ends_with(".c")) => {
-                let mut files = vec![];
-                // (a folder's own entry, `sources/`, as most zip tools write one: no file to compile)
-                for n in names.iter().filter(|n| !n.ends_with('/')) {
-                    let mut e = z.by_name(n).map_err(|e| e.to_string())?;
-                    let mut bytes = vec![];
-                    std::io::Read::read_to_end(&mut e, &mut bytes).map_err(|e| e.to_string())?;
-                    files.push((n.clone(), bytes));
-                }
-                let (bytes, _, _) = super::fmu::built(&files, &spec.id, spec.fmi, None).map_err(|e| format!("it has no binary for this computer ({}), and its sources did not compile: {e}", platforms.join(", ")))?;
-                let f = at(&platforms[0]);
-                std::fs::create_dir_all(f.parent().unwrap_or(dir)).and_then(|()| std::fs::write(&f, bytes)).map_err(|e| format!("{}: {e}", f.display()))?;
-                (f, true)
-            }
-            None => {
-                let has: std::collections::BTreeSet<&str> = names.iter().filter_map(|n| n.strip_prefix("binaries/")?.split('/').next().filter(|p| !p.is_empty())).collect();
-                return Err(format!("it has no binary for this computer ({}) and no sources{}", platforms.join(", "), if has.is_empty() { String::new() } else { format!("; it has binaries for {}", has.into_iter().collect::<Vec<_>>().join(", ")) }));
-            }
+        let open = |f: &std::path::Path| -> Result<libloading::Library, String> {
+            #[cfg(windows)]
+            let lib = unsafe { libloading::os::windows::Library::load_with_flags(f, libloading::os::windows::LOAD_WITH_ALTERED_SEARCH_PATH) }.map(libloading::Library::from);
+            #[cfg(not(windows))]
+            let lib = unsafe { libloading::Library::new(f) };
+            lib.map_err(|e| format!("its library {}: {e}", f.strip_prefix(dir).unwrap_or(f).display()))
         };
-        #[cfg(windows)]
-        let lib = unsafe { libloading::os::windows::Library::load_with_flags(&library, libloading::os::windows::LOAD_WITH_ALTERED_SEARCH_PATH) }.map(libloading::Library::from);
-        #[cfg(not(windows))]
-        let lib = unsafe { libloading::Library::new(&library) };
-        let lib = lib.map_err(|e| format!("its library {}: {e}", library.strip_prefix(dir).unwrap_or(&library).display()))?;
+        // (each platform folder's library there tried in turn: FMI 2.0's darwin64 may hold Intel's code
+        // alone, on Apple silicon; none that loads, its sources compiled where it has them)
+        let mut tried = vec![];
+        for f in platforms.iter().map(|p| at(p)).filter(|f| f.is_file()) {
+            match open(&f) {
+                Ok(lib) => {
+                    let api = Api::load(&lib, spec.fmi)?;
+                    return Ok((lib, api, false));
+                }
+                Err(e) => tried.push(e),
+            }
+        }
+        let none = || if tried.is_empty() { format!("it has no binary for this computer ({})", platforms.join(", ")) } else { tried.join("; ") };
+        if !names.iter().any(|n| n.starts_with("sources/") && n.ends_with(".c")) {
+            let has: std::collections::BTreeSet<&str> = names.iter().filter_map(|n| n.strip_prefix("binaries/")?.split('/').next().filter(|p| !p.is_empty())).collect();
+            return Err(format!("{} and no sources{}", none(), if has.is_empty() || !tried.is_empty() { String::new() } else { format!("; it has binaries for {}", has.into_iter().collect::<Vec<_>>().join(", ")) }));
+        }
+        let mut files = vec![];
+        // (a folder's own entry, `sources/`, as most zip tools write one: no file to compile)
+        for n in names.iter().filter(|n| !n.ends_with('/')) {
+            let mut e = z.by_name(n).map_err(|e| e.to_string())?;
+            let mut bytes = vec![];
+            std::io::Read::read_to_end(&mut e, &mut bytes).map_err(|e| e.to_string())?;
+            files.push((n.clone(), bytes));
+        }
+        let (bytes, _, _) = super::fmu::built(&files, &spec.id, spec.fmi, None).map_err(|e| format!("{}, and its sources did not compile: {e}", none()))?;
+        let f = at(&platforms[0]);
+        std::fs::create_dir_all(f.parent().unwrap_or(dir)).and_then(|()| std::fs::write(&f, bytes)).map_err(|e| format!("{}: {e}", f.display()))?;
+        let lib = open(&f)?;
         let api = Api::load(&lib, spec.fmi)?;
-        Ok((lib, api, compiled))
+        Ok((lib, api, true))
     }
 
     /// The FMU's last message, as said after an error: `: <message>`, or nothing.
@@ -867,8 +877,9 @@ mod tests {
         let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
         for (fmi, class) in [(Fmi::Two, "Plant2"), (Fmi::Three, "Plant3")] {
             let (fmu, note) = super::super::export_fmu(plant, None, &[], fmi, &dir, None).unwrap_or_else(|e| panic!("{class}: {e}"));
-            // (FMI 3.0's without its binary: its sources compiled by the block's run, where a C
-            // compiler is found, as the export's own are; FMI 2.0's with its binary, where one was)
+            // (FMI 3.0's binary a file that is no library, as an FMU's for another processor: tried, then
+            // its sources compiled by the block's run, where a C compiler is found, as the export's own
+            // are; FMI 2.0's with its binary, where one was)
             let mut z = zip::ZipArchive::new(std::fs::File::open(&fmu).unwrap()).unwrap();
             let mut w = zip::ZipWriter::new(std::fs::File::create(dir.join(format!("{class}.fmu"))).unwrap());
             // (with its folders' own entries, as `zip -r` writes them)
@@ -876,7 +887,10 @@ mod tests {
             for k in 0..z.len() {
                 let mut e = z.by_index(k).unwrap();
                 let name = e.name().unwrap().into_owned();
-                if e.is_file() && !(fmi == Fmi::Three && name.starts_with("binaries/")) {
+                if e.is_file() && fmi == Fmi::Three && name.starts_with("binaries/") {
+                    w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+                    std::io::Write::write_all(&mut w, b"not a library").unwrap();
+                } else if e.is_file() {
                     w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
                     std::io::copy(&mut e, &mut w).unwrap();
                 }
@@ -913,6 +927,9 @@ mod tests {
             }
             // (high while x > 1.5: from about 3.83 s to 4.06 s)
             assert_eq!([at(&h, 2.0), at(&h, 3.95), at(&h, 5.0)], [0.0, 1.0, 0.0], "{class}");
+            // (a diagram of its name beside it: the FMU that diagram's export, no block)
+            std::fs::write(dir.join(format!("{class}.mo")), format!("model {class}\nend {class};\n")).unwrap();
+            assert!(spice_blocks(Some(&dir)).iter().all(|b| b.class != class), "{class}");
         }
         std::fs::remove_dir_all(dir).ok();
     }
@@ -931,9 +948,7 @@ mod tests {
         ]
         .map(|(n, t)| (n.to_string(), t.as_bytes().to_vec()))
         .into();
-        if let Err(e) = super::super::fmu::built(&files, "P", Fmi::Two, None) {
-            assert!(e.contains("no platform folder"), "{e}");
-        }
+        super::super::fmu::built(&files, "P", Fmi::Two, None).unwrap_or_else(|e| panic!("{e}"));
     }
 
     #[test]
