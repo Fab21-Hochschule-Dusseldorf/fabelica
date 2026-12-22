@@ -815,8 +815,9 @@ impl FmuSide {
         live.loading(true);
         let started = fmus.iter().try_for_each(|(inst, b)| {
             live.watch(t0, Some(Busy::Fmu(inst.clone())));
-            // (a compiler's minutes not watched: it ends, as a program does; its library's start is)
-            let compiling = |on: bool| if on { live.unwatch() } else { live.watch(t0, Some(Busy::Fmu(inst.clone()))) };
+            // (a compiler's minutes without a limit: it ends, as a program does, and a stop gives the run up
+            // at once; its library's start is watched as a step is)
+            let compiling = |on: bool| live.watch(t0, Some(if on { Busy::Compile(inst.clone()) } else { Busy::Fmu(inst.clone()) }));
             let mut i = Instance::new(inst, b, run, &compiling).map_err(|e| format!("FMU block {inst}: {e}"))?;
             let done = i.start(s, t0).map_err(|e| format!("FMU block {inst}: {e}"));
             hear(&mut side.heard, &mut side.heard_n, &i);

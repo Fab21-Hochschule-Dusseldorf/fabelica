@@ -72,6 +72,8 @@ pub(super) enum Busy {
     Chip(String),
     /// the FMU block whose FMU starts or steps
     Fmu(String),
+    /// the FMU block whose sources compile: no time limit (a compiler ends), a stop given up at once
+    Compile(String),
 }
 static LIVE: Mutex<Vec<(u64, Arc<Live>)>> = Mutex::new(Vec::new());
 
@@ -505,7 +507,8 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 let busy = live.stepping.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 let Some((since, t, who)) = busy else { continue };
                 let mcu = match &who { Some(Busy::Chip(inst)) => Some(inst.clone()), _ => None };
-                let fmu = match &who { Some(Busy::Fmu(inst)) => Some(inst.clone()), _ => None };
+                let fmu = match &who { Some(Busy::Fmu(inst) | Busy::Compile(inst)) => Some(inst.clone()), _ => None };
+                let compiling = matches!(who, Some(Busy::Compile(_)));
                 let spice = match who { Some(Busy::Spice(id)) => Some(id), _ => None };
                 let waited = since.elapsed().as_secs_f64();
                 let stopped = live.stop.load(Ordering::SeqCst);
@@ -514,7 +517,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 // (a chip steps at a few times real time, a busy one at half: a step of a long
                 // Interval takes it that long; each chip's step and the solver's are timed apart)
                 let chip = if mcu.is_some() && !loading { 4.0 * dt } else { 0.0 };
-                let stall = if preview { PREVIEW_STALL } else if t <= begin { STALL_FIRST.max(chip) } else { STALL.max(chip) };
+                let stall = if compiling { f64::INFINITY } else if preview { PREVIEW_STALL } else if t <= begin { STALL_FIRST.max(chip) } else { STALL.max(chip) };
                 if waited < stall && !(stopped && waited > 1.0) {
                     continue;
                 }

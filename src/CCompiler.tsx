@@ -50,7 +50,8 @@ export function CCompilerDialog() {
   const row = (key: string, on: boolean, pick: () => void, title: React.ReactNode, sub?: React.ReactNode) => (
     <li key={key}>
       <label className={cn("flex cursor-pointer items-baseline gap-2 px-2 py-1 text-xs", on && "bg-selection-soft")}>
-        <input type="radio" name="cc" checked={on} onChange={pick} disabled={!!busy} />
+        {/* (clicked while chosen too: Other… opens its picker again for another program) */}
+        <input type="radio" name="cc" checked={on} onChange={pick} onClick={on ? pick : undefined} disabled={!!busy} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-text-strong">{title}</span>
           {sub && <span className="block truncate text-2xs text-text-secondary">{sub}</span>}

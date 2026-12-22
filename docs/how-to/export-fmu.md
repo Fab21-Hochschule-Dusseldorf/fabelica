@@ -70,6 +70,7 @@ It is the diagram's controller as [Export a controller as code](export-code.md) 
 - **Its functions carry its model's name** (`LevelPI_fmi3DoStep`), so that several of them link into one program; defining `FMI3_OVERRIDE_FUNCTION_PREFIX` gives the standard names of a shared library, as the FMU's own binary has them.
 - **What the diagram can hold** is what the C export takes: sampled and discrete blocks, a continuous block replaced by its sampled twin, a continuous state stepped by Euler once a cycle. A diagram the C export refuses (an algebraic loop, a fluid part) is refused here too.
 - **Its parameters** can be set before and between steps; the code takes a new value on before its next cycle.
+- **Every loop bounded**, its gets and sets too: one call takes at most as many value references as it has variables and `time`, a longer list (one that names a variable twice) refused.
 
 - **Its Reals are double** (`Float64`), the C export's `--to c64`; `--single` makes them `float` (`Float32`), as a microcontroller computes them.
 - **Its signals** are Real, Integer and Boolean, each a variable of its own (an Integer one an `Int32`): a field bus's raw values go in as they are.
