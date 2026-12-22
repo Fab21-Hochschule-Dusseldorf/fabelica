@@ -73,13 +73,9 @@ impl Fmi {
     }
 }
 
-/// A diagram as `<Model>.fmu` in the folder `out`, as it runs (its open inputs the FMU's inputs,
-/// its parameters the FMU's), for co-simulation and model exchange alike; the file and a note: a
-/// binary for this computer built by the C compiler `compiler` names or one found (cc, clang, gcc),
-/// or why the FMU has its sources only. What rumoca's C cannot run yet (a homotopy, a delay) is
-/// refused, said.
-pub fn export_fmu(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], fmi: Fmi, out: &std::path::Path, compiler: Option<&std::path::Path>) -> Result<(std::path::PathBuf, Option<String>), String> {
-    let p = prepare(&load(text), dir, libs, false)?;
+/// Whether a diagram goes into an FMU: not a library's class, and nothing in it that runs beside the
+/// model (an FMU, embedded or not, takes along only the model's own equations).
+pub(super) fn exportable(p: &Prepared) -> Result<(), String> {
     if p.library {
         return Err(format!("{} is a class of the Fabelica library: place it in a diagram of your own and export that", p.name));
     }
@@ -98,6 +94,17 @@ pub fn export_fmu(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::
     if let Some(m) = p.mqtts.first() {
         return Err(format!("{} is not exported as an FMU: its MQTT block {} talks to its broker from fabelica beside the model, which an FMU does not take along", p.name, m.inst));
     }
+    Ok(())
+}
+
+/// A diagram as `<Model>.fmu` in the folder `out`, as it runs (its open inputs the FMU's inputs,
+/// its parameters the FMU's), for co-simulation and model exchange alike; the file and a note: a
+/// binary for this computer built by the C compiler `compiler` names or one found (cc, clang, gcc),
+/// or why the FMU has its sources only. What rumoca's C cannot run yet (a homotopy, a delay) is
+/// refused, said.
+pub fn export_fmu(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], fmi: Fmi, out: &std::path::Path, compiler: Option<&std::path::Path>) -> Result<(std::path::PathBuf, Option<String>), String> {
+    let p = prepare(&load(text), dir, libs, false)?;
+    exportable(&p)?;
     let (src, model, roots) = p.compiled_with(p.prefix, libs);
     let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str(&src, &p.source()).map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken.clone()).collect::<Vec<_>>().join("\n"))?;
     let name = model.rsplit('.').next().unwrap_or(&model).to_string();

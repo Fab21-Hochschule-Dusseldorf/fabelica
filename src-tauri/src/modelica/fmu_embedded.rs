@@ -51,6 +51,7 @@ pub fn export_embedded_fmu(text: &str, dir: Option<&std::path::Path>, libs: &[st
 
 #[allow(clippy::too_many_arguments)]
 fn exported(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], cycle: f64, single: bool, out: &std::path::Path, compiler: Option<&std::path::Path>, vectors: Option<&std::path::Path>, work: &std::path::Path) -> Result<(Vec<std::path::PathBuf>, Option<String>), String> {
+    super::fmu::exportable(&prepare(&load(text), dir, libs, false)?)?;
     // (its Reals double, the C for a processor with a floating-point unit; single, a microcontroller's)
     let written = export_code(text, dir, libs, if single { CodeTarget::C } else { CodeTarget::C64 }, cycle, &work.join("c"))?;
     let header = written.iter().find(|p| p.extension().is_some_and(|e| e == "h") && !p.ends_with("rumoca_galec_kernels.h")).ok_or("the C export wrote no header")?;
@@ -284,7 +285,8 @@ fn shell_c(name: &str, tag: &str, ts: &str, token: &str, vars: &[Var]) -> String
 #ifndef FMI3_OVERRIDE_FUNCTION_PREFIX\n#define FMI3_FUNCTION_PREFIX {name}_\n#endif\n#include \"fmi3Functions.h\"\n#include \"{name}.h\"\n\n\
 #define RMC_TS {ts}\n#define RMC_TOKEN \"{token}\"\n#define RMC_VARIABLES {}u\n#define RMC_STARTUP {tag}_startup\n#define RMC_RECALIBRATE {tag}_recalibrate\n#define RMC_DOSTEP {tag}_dostep\n\n\
 static {tag}State rmc_state;\n/* A tunable parameter set: recalibrated before the next cycle. */\nstatic bool rmc_dirty;\n/* The independent variable, value reference 0: the time the last step ended at. */\nstatic fmi3Float64 rmc_time;\n\n",
-        vars.len()
+        // (and `time`, value reference 0, which a get may ask for beside all of them)
+        vars.len() + 1
     );
     for t in TYPES {
         let of: Vec<&Var> = vars.iter().filter(|v| v.fmi == t).collect();
@@ -498,6 +500,8 @@ mod tests {
             std::fs::write(src.join("include").join(n), t).unwrap();
         }
         let token = attribute(&xml, "instantiationToken").unwrap();
+        // (its variables and time: one get may ask for as many)
+        let all = xml.split("</ModelVariables>").next().unwrap().matches("valueReference=\"").count();
         let driver = format!(r#"#include <stdio.h>
 #include <string.h>
 #define FMI3_FUNCTION_PREFIX LevelPI_
@@ -522,6 +526,7 @@ int main(void) {{
         fmi3GetFloat32(a, &y, 1, &out, 1);
         if (memcmp(&out, &s.Y, sizeof out) != 0) {{ printf("cycle %d: %a, its C %a\n", k, out, s.Y); return 5; }}
     }}
+    {{ fmi3ValueReference refs[{all}] = {{0}}; fmi3Float64 at[{all}]; if (fmi3GetFloat64(a, refs, {all}, at, {all}) != fmi3OK) return 8; }}
     /* (late in a run the cycle as the difference of two times is a rounding of the time's size off) */
     {{ fmi3Float64 t0 = 1e6 + 0.016 * 3, t1 = t0 + 0.016; if (fmi3DoStep(a, t0, t1 - t0, fmi3True, &e, &t, &r, &last) != fmi3OK) return 7; }}
     if (fmi3DoStep(a, 0.8, 0.02, fmi3True, &e, &t, &r, &last) != fmi3Error) return 6;
