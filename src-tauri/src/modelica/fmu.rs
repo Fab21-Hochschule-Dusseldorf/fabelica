@@ -346,7 +346,9 @@ pub(super) fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: O
             c.output()
         };
         // (macOS: one library for Apple silicon and Intel alike, where the compiler builds both)
-        let universal = std::env::consts::OS == "macos" && compile(&["-arch", "arm64", "-arch", "x86_64"]).is_ok_and(|o| o.status.success());
+        // (a fat Mach-O of both, not one a compiler that takes a single -arch wrote: Zig's)
+        let fat = || std::fs::read(&library).ok().is_some_and(|b| matches!(object::FileKind::parse(&*b), Ok(object::FileKind::MachOFat32 | object::FileKind::MachOFat64)));
+        let universal = std::env::consts::OS == "macos" && compile(&["-arch", "arm64", "-arch", "x86_64"]).is_ok_and(|o| o.status.success()) && fat();
         if !universal {
             let o = compile(&[]).map_err(|e| format!("{} does not start: {e}", cc.display()))?;
             if !o.status.success() {

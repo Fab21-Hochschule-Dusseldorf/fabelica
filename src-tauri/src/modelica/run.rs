@@ -516,7 +516,8 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 // (a preview's, a millisecond of a run, waited for by all the previews after it: not long)
                 // (a chip steps at a few times real time, a busy one at half: a step of a long
                 // Interval takes it that long; each chip's step and the solver's are timed apart)
-                let chip = if mcu.is_some() && !loading { 4.0 * dt } else { 0.0 };
+                // (an FMU's step too: its own solver over a long Interval)
+                let chip = if (mcu.is_some() || fmu.is_some()) && !loading { 4.0 * dt } else { 0.0 };
                 let stall = if compiling { f64::INFINITY } else if preview { PREVIEW_STALL } else if t <= begin { STALL_FIRST.max(chip) } else { STALL.max(chip) };
                 if waited < stall && !(stopped && waited > 1.0) {
                     continue;

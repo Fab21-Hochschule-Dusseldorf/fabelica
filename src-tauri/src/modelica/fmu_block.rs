@@ -233,16 +233,17 @@ fn take(spec: &mut FmuSpec, (element, a, typed, array): (String, Vec<(String, St
 
 /// An FMU of a diagram's folder as a block, if its name can be a Modelica class's; one whose
 /// description does not read is a block too, without connectors, its run saying why. Kept while its
-/// modification time stays (a folder is asked at every request of the library).
+/// modification time and size stay (a folder is asked at every request of the library).
 // ponytail: every FMU ever asked for stays in memory, its description's, as spice_block keeps its schematics
 pub(super) fn read_fmu(path: &std::path::Path) -> Option<SpiceBlock> {
-    type Blocks = std::collections::HashMap<std::path::PathBuf, (std::time::SystemTime, Option<SpiceBlock>)>;
+    type Blocks = std::collections::HashMap<std::path::PathBuf, ((std::time::SystemTime, u64), Option<SpiceBlock>)>;
     static BLOCKS: std::sync::OnceLock<Mutex<Blocks>> = std::sync::OnceLock::new();
     let class = path.file_stem()?.to_str()?.to_string();
     if !class.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) || !class.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return None;
     }
-    let when = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+    // (its time and its size: one copied over it with its time kept, `cp -p`, an archive's, is another)
+    let when = std::fs::metadata(path).and_then(|m| Ok((m.modified()?, m.len()))).ok()?;
     let cache = BLOCKS.get_or_init(Default::default);
     if let Some((t, b)) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(path) {
         if *t == when {
@@ -811,6 +812,7 @@ impl FmuSide {
     /// The blocks' FMUs from model time `t0` (StartTime, or a snapshot's time: from their own start
     /// there), their parameters and inputs the model's; their outputs the model's inputs from there.
     pub(super) fn start(fmus: &[(String, SpiceBlock)], s: &mut rumoca_sim::SimulationSession, t0: f64, run: u64, live: &Live) -> Result<FmuSide, String> {
+        sweep();
         let mut side = FmuSide { blocks: vec![], heard_n: 0, heard: vec![] };
         live.loading(true);
         let started = fmus.iter().try_for_each(|(inst, b)| {
@@ -829,6 +831,37 @@ impl FmuSide {
         started.map(|()| side)
     }
 
+}
+
+/// The folders of FMU blocks and their builds that a fabelica gone left (a run given up during a step,
+/// the app quit during a run: no instance dropped), `fabelica-fmu-<pid>-…` of a process that is no
+/// more: removed once a process, at its first FMU block.
+fn sweep() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let me = std::process::id();
+        for e in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Some(pid) = name.strip_prefix("fabelica-fmu-").and_then(|r| r.split('-').next()).and_then(|p| p.parse::<u32>().ok()) else { continue };
+            if pid != me && !alive(pid) {
+                _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    });
+}
+
+/// Whether a process of that id runs (one of another user's too).
+fn alive(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        // (signal 0: none sent, only asked; EPERM, another user's, runs)
+        unsafe { libc::kill(pid as libc::pid_t, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
+    }
+    #[cfg(windows)]
+    {
+        // (unknown, said running: a folder kept rather than one in use removed)
+        crate::git::command("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH"]).output().map_or(true, |o| String::from_utf8_lossy(&o.stdout).split_whitespace().any(|w| w == pid.to_string()))
+    }
 }
 
 /// What an instance's FMU said since, into the run's lines (the first MCU_LINES of the run, as the MCU blocks').
