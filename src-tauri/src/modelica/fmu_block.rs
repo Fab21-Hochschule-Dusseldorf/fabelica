@@ -527,7 +527,8 @@ impl Instance {
             Some(f) => (f, false),
             None if names.iter().any(|n| n.starts_with("sources/") && n.ends_with(".c")) => {
                 let mut files = vec![];
-                for n in &names {
+                // (a folder's own entry, `sources/`, as most zip tools write one: no file to compile)
+                for n in names.iter().filter(|n| !n.ends_with('/')) {
                     let mut e = z.by_name(n).map_err(|e| e.to_string())?;
                     let mut bytes = vec![];
                     std::io::Read::read_to_end(&mut e, &mut bytes).map_err(|e| e.to_string())?;
@@ -834,6 +835,8 @@ mod tests {
             // compiler is found, as the export's own are; FMI 2.0's with its binary, where one was)
             let mut z = zip::ZipArchive::new(std::fs::File::open(&fmu).unwrap()).unwrap();
             let mut w = zip::ZipWriter::new(std::fs::File::create(dir.join(format!("{class}.fmu"))).unwrap());
+            // (with its folders' own entries, as `zip -r` writes them)
+            w.add_directory("sources/", zip::write::SimpleFileOptions::default()).unwrap();
             for k in 0..z.len() {
                 let mut e = z.by_index(k).unwrap();
                 let name = e.name().unwrap().into_owned();
