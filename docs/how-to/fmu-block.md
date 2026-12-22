@@ -39,4 +39,4 @@ The example [Bottles dosed by the lab rig as an FMU](../examples/stations-in-3d.
 - Co-simulation only. An FMU for model exchange only is refused.
 - An FMU block runs at the top level of the diagram that is run. A diagram of the folder placed inside it may not contain one; the run says so.
 - A diagram with an FMU block cannot be [exported as an FMU](export-fmu.md) or [trained](learn-a-controller.md): the FMU runs beside the model, not in it.
-- The FMU's code runs inside fabelica. A step that does not come back is given up after 30 s, the first one after 5 minutes (the run ends, said); an FMU that crashes takes fabelica with it. Save before running an FMU you do not know.
+- The FMU's code runs inside fabelica. A step that does not come back is given up after 30 s, the first one after 5 minutes (the run ends, said); an FMU that crashes takes fabelica with it. It runs as a program of yours does, with your rights: run an FMU, and a project that brings one, only from where you would run a program from.

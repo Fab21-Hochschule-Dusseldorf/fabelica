@@ -279,8 +279,15 @@ pub(super) fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: O
             std::fs::write(to, bytes).map_err(|e| e.to_string())?;
         }
         // (the build description: its sources and definitions, FMI 3's prefix override among them)
-        let build = files.iter().find(|f| f.0 == "sources/buildDescription.xml").map(|f| String::from_utf8_lossy(&f.1).into_owned());
+        // (of its configurations the one of this library's modelIdentifier, as a description with one for
+        // model exchange and one for co-simulation has them, else its first: their sources may share code)
+        let build = files.iter().find(|f| f.0 == "sources/buildDescription.xml").map(|f| String::from_utf8_lossy(&f.1).into_owned()).map(|b| {
+            let configs: Vec<&str> = b.split("<BuildConfiguration").skip(1).map(|c| c.split("</BuildConfiguration>").next().unwrap_or(c)).collect();
+            configs.iter().find(|c| attribute(c.split('>').next().unwrap_or(""), "modelIdentifier").as_deref() == Some(id)).or(configs.first()).map_or(String::new(), |c| c.to_string())
+        });
         let mut units: Vec<String> = build.as_deref().map(|b| b.split("<SourceFile name=\"").skip(1).filter_map(|s| s.split('"').next()).map(|s| format!("sources/{s}")).collect()).unwrap_or_default();
+        // (its include directories, relative to sources/)
+        let includes: Vec<String> = build.as_deref().map(|b| b.split("<IncludeDirectory ").skip(1).filter_map(|d| attribute(d, "name")).map(|n| format!("-Isources/{n}")).collect()).unwrap_or_default();
         // (FMI 2's are in modelDescription.xml, <SourceFiles> of an interface: one file that includes
         // the others, as the Reference FMUs' all.c, compiled alone; the co-simulation's, else model
         // exchange's: each may include the same code, both together would define it twice)
@@ -311,7 +318,7 @@ pub(super) fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: O
         let library = work.join(format!("{id}.{}", library_extension()));
         let compile = |arch: &[&str]| {
             let mut c = cc_command(&cc);
-            c.current_dir(&work).args(arch).args(["-shared", "-O2", "-std=c11", "-ffp-contract=off"]).args(&defines).arg("-Iinclude").arg("-Isources").args(&units).arg("-o").arg(&library);
+            c.current_dir(&work).args(arch).args(["-shared", "-O2", "-std=c11", "-ffp-contract=off"]).args(&defines).arg("-Iinclude").arg("-Isources").args(&includes).args(&units).arg("-o").arg(&library);
             // (Windows code is position independent anyway, and clang for MSVC refuses the flag)
             if std::env::consts::OS != "windows" {
                 c.arg("-fPIC");

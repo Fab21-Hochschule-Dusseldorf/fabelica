@@ -974,6 +974,24 @@ mod tests {
         super::super::fmu::built(&files, "P", Fmi::Two, None).unwrap_or_else(|e| panic!("{e}"));
     }
 
+    /// FMI 3.0's sources: those of the build configuration of the library's modelIdentifier, with its
+    /// definitions and include directories, not another configuration's beside it
+    #[test]
+    fn an_fmi3_fmu_builds_its_co_simulation_configuration() {
+        if super::super::cc::c_compiler(None).is_err() {
+            return;
+        }
+        let files: Vec<(String, Vec<u8>)> = [
+            ("sources/buildDescription.xml", r#"<fmiBuildDescription fmiVersion="3.0"><BuildConfiguration modelIdentifier="P_me"><SourceFileSet><SourceFile name="me.c"/><PreprocessorDefinition name="ME"/></SourceFileSet></BuildConfiguration><BuildConfiguration modelIdentifier="P"><SourceFileSet><SourceFile name="cs.c"/><PreprocessorDefinition name="CS" value="1"/><IncludeDirectory name="inc"/></SourceFileSet></BuildConfiguration></fmiBuildDescription>"#),
+            ("sources/cs.c", "#include \"part.h\"\n#if CS != 1 || defined(ME)\n#error not the co-simulation's\n#endif\nint part(void) { return PART; }\n"),
+            ("sources/me.c", "int part(void) { return 2; }\n"),
+            ("sources/inc/part.h", "#define PART 1\n"),
+        ]
+        .map(|(n, t)| (n.to_string(), t.as_bytes().to_vec()))
+        .into();
+        super::super::fmu::built(&files, "P", Fmi::Three, None).unwrap_or_else(|e| panic!("{e}"));
+    }
+
     #[test]
     fn descriptions_read_as_blocks() {
         let two = r#"<?xml version="1.0"?>
