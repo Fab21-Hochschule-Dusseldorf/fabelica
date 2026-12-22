@@ -27,6 +27,14 @@ pub(super) fn cc_command(cc: &std::path::Path) -> std::process::Command {
     if cc.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("zig")) {
         c.arg("cc");
     }
+    // (its own folder first on its PATH: a compiler found outside the PATH, MSYS2's or MATLAB's MinGW,
+    // has its parts load their DLLs from there, which Windows finds through the PATH alone)
+    if let Some(dir) = cc.parent().filter(|d| d.is_dir()) {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        if let Ok(joined) = std::env::join_paths(std::iter::once(dir.to_path_buf()).chain(std::env::split_paths(&path))) {
+            c.env("PATH", joined);
+        }
+    }
     c
 }
 

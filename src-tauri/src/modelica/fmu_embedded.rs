@@ -173,7 +173,8 @@ fn vectors_csv(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Pat
     };
     let prints: String = ins.iter().chain(&outs).map(|v| print(v)).collect();
     let main = format!(
-        r#"#include <stdio.h>
+        r#"#define __USE_MINGW_ANSI_STDIO 1
+#include <stdio.h>
 #include <string.h>
 #include <stdint.h>
 #include "{name}.h"
@@ -321,7 +322,8 @@ fn probe(cc: &std::path::Path, work: &std::path::Path, name: &str, tag: &str, va
         "Boolean" => format!("    printf(\"{} %s\\n\", rmc_state.{} ? \"true\" : \"false\");\n", v.vr, v.c),
         _ => format!("    printf(\"{} %ld\\n\", (long)rmc_state.{});\n", v.vr, v.c),
     }).collect();
-    let main = format!("#include <stdio.h>\n#define FMI3_OVERRIDE_FUNCTION_PREFIX 1\n#include \"{name}_fmi3.c\"\nint main(void) {{\n    memset(&rmc_state, 0, sizeof rmc_state);\n    {tag}_startup(&rmc_state);\n    printf(\"%zu %zu\\n\", sizeof rmc_state + sizeof rmc + sizeof rmc_dirty + sizeof rmc_time, sizeof rmc_state);\n{prints}    return 0;\n}}\n");
+    // (MinGW's printf on msvcrt knows no %zu nor %llx without its C99 one)
+    let main = format!("#define __USE_MINGW_ANSI_STDIO 1\n#include <stdio.h>\n#define FMI3_OVERRIDE_FUNCTION_PREFIX 1\n#include \"{name}_fmi3.c\"\nint main(void) {{\n    memset(&rmc_state, 0, sizeof rmc_state);\n    {tag}_startup(&rmc_state);\n    printf(\"%zu %zu\\n\", sizeof rmc_state + sizeof rmc + sizeof rmc_dirty + sizeof rmc_time, sizeof rmc_state);\n{prints}    return 0;\n}}\n");
     std::fs::write(work.join("probe.c"), main).map_err(|e| e.to_string())?;
     let exe = work.join(if cfg!(windows) { "probe.exe" } else { "probe" });
     let o = cc_command(&cc).current_dir(work).args(["-O2", "-std=c11", "-ffp-contract=off", "-Iinclude", "-Isources", "probe.c"]).arg(format!("sources/{name}.c")).arg("-o").arg(&exe).args(if cfg!(target_os = "linux") { &["-lm"][..] } else { &[][..] }).output().map_err(|e| format!("{}: {e}", cc.display()))?;
