@@ -3259,7 +3259,13 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             "--pace" => pace = val().parse::<f64>().ok().filter(|p| *p > 0.0).unwrap_or(1.0),
             "--namespace" => target.namespace = val(),
             "--ids" => target.ids = val(),
-            f if f.starts_with("--") => flags.push(f.to_string()),
+            f if ["--signals", "--digest", "--write", "--unforced", "--from-run", "--trim", "--full"].contains(&f) => flags.push(f.to_string()),
+            // (one it does not know, `--parm` or "--param g=3" as one word of a script: said, not
+            // passed over, the run then the defaults')
+            f if f.starts_with("--") => {
+                eprintln!("{mode}: no option {f}{}", if f.contains(' ') { " (an option and its value are two words: --param g=3, not \"--param g=3\")" } else { "" });
+                return 2;
+            }
             _ if file.is_none() => file = Some(started_in.join(&a)),
             _ => rest.push(a),
         }

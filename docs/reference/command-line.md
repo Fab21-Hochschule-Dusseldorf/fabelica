@@ -45,6 +45,8 @@ fabelica -h | --help
 | `--lib-install OWNER/REPO[@VERSION]` | downloads a Modelica library from GitHub and installs it (without a version: its latest release) for `--lib github:…` and the app's projects; prints its entry, folder and packages as JSON, and under `problems` what stands in the way of using it (it is read once as the compiler reads it) |
 | `--version` (`-V`), `--help` (`-h`) | print the version or a short usage and exit, without a window |
 
+An option the `--mo-…` commands do not know (`--parm`, or `"--param g=3"` passed as one word by a script) stops them with its name and exit code 2, before anything runs: a value is never left at its default without a word.
+
 On macOS the program is `fabelica.app/Contents/MacOS/fabelica`.
 
 ## A test file
