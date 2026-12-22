@@ -45,7 +45,9 @@ models come from. It ships no files of other simulation or automation products.
   as IEC 61131-3 Structured Text for a PLC, as text or as PLCopen XML.
 - **Diagrams as FMUs.** A diagram exports as a Functional Mock-up Unit of FMI 2.0 or 3.0, for
   co-simulation and model exchange in other tools, with its C sources and a binary for the computer
-  it is exported on; each release carries every example as FMUs for Windows, Linux and macOS.
+  it is exported on; each release carries every example as FMUs for Windows, Linux and macOS. An
+  FMU of another tool runs as a block of a diagram, and a controller exports as an FMU for a target
+  that links it statically.
 - **A microcontroller in the loop** (in the making): a Raspberry Pi Pico 2's firmware, a
   MicroPython program or a C build, runs as a block of the diagram in an emulator of its RP2350,
   its ADC and PWM pins on the plant's signals, a Pico 2 W's WiFi on a network to this computer.
