@@ -21,6 +21,8 @@ The diagram's signals are its top-level input and output connectors, as for [OPC
 
 A channel's value is the one the station's page shows: on or off for a digital channel, the physical value for a channel with a unit (mA, V, °C: its range from the PLC's parameters or the station's own setting), else the normalized one, else the raw one. Set a channel's range in pn-device-sim, not in the model.
 
+The channels are saved in the folder's `fabelica.json`. Without a window, `fabelica --mo-serve Plant.mo` runs the diagram in real time coupled the same way, as long as PROFINET is on there ([Command line](../reference/command-line.md)).
+
 ## IO-Link devices
 
 A station of pn-device-sim may be an IO-Link master: a PROFINET station whose ports each carry an IO-Link device, a sensor, a valve, an actuator, described by its IODD. Its manual says how to configure the master and its devices. fabelica couples to the devices, not to the master's bytes: each device channel in its unit, as the device's card in pn-device-sim shows it.

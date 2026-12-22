@@ -3388,9 +3388,21 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             }
             let pea = modelica::mtp::lift_for_run(&items, dir, &libs)?;
             let items = pea.as_ref().map_or_else(|| items.clone(), |p| p.0.clone());
+            // (its PROFINET coupling as Real time takes it: the project's fabelica.json, its coupling with
+            // PROFINET on, the pn-device-sim at `pn` and the signals' channels)
+            let pn = dir
+                .and_then(|d| std::fs::read(modelica::project_file(d)).ok())
+                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                .and_then(|p| p.get("coupling").cloned())
+                .filter(|c| c.get("profinet").and_then(|v| v.as_bool()) == Some(true))
+                .map(|c| {
+                    let url = c.get("pn").and_then(|v| v.as_str()).unwrap_or("http://127.0.0.1:8099").trim().to_string();
+                    (url, serde_json::from_value::<std::collections::HashMap<String, String>>(c.get("channels").cloned().unwrap_or_default()).unwrap_or_default())
+                });
             let mut st = modelica::start(&items, dir, &libs, pace, true, None, |t| {
                 crate::opcua::publish(&t.values);
                 crate::opcua::acknowledge(t.t, &t.values);
+                crate::coupling::publish(t.id, &t.values);
                 if t.done {
                     eprintln!("the run ended at {} s{}", t.t, t.error.as_deref().map_or(String::new(), |e| format!(": {e}")));
                     std::process::exit(1);
@@ -3400,8 +3412,17 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                 modelica::mtp::mark(&mut st.signals, &p.1, &p.2);
             }
             let run = st.id;
+            // (the inputs on a channel the stations' alone: the server's clients do not write them)
+            let fed: Vec<bool> = match &pn {
+                Some((url, channels)) => {
+                    crate::profinet::connect(url, channels, &st.signals, run, 50, move |n, v| modelica::set_input(run, n, v), |text: String| eprintln!("{text}"))?;
+                    eprintln!("PROFINET: coupled to the stations at {url} every 50 ms");
+                    st.signals.iter().map(|s| s.input && channels.get(&s.name).is_some_and(|c| !c.trim().is_empty())).collect()
+                }
+                None => vec![],
+            };
             let texts = pea.as_ref().map_or_else(Vec::new, |p| modelica::mtp::texts(&p.1));
-            let url = crate::opcua::serve(port, None, None, false, &st.signals, &[], &texts, move |n, v| modelica::set_input(run, n, v))?;
+            let url = crate::opcua::serve(port, None, None, false, &st.signals, &fed, &texts, move |n, v| modelica::set_input(run, n, v))?;
             println!("{}", serde_json::json!({ "endpoint": url, "namespace": crate::opcua::NAMESPACE, "signals": st.signals.iter().map(|s| s.mtp.as_ref().map_or_else(|| s.name.clone(), |m| m.node.clone())).collect::<Vec<_>>() }));
             use std::io::Write;
             _ = std::io::stdout().flush();
