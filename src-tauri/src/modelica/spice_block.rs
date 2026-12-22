@@ -144,9 +144,14 @@ pub fn spice_blocks(dir: Option<&std::path::Path>) -> Vec<SpiceBlock> {
     let Some(rd) = dir.and_then(|d| std::fs::read_dir(d).ok()) else { return vec![] };
     let ext = |p: &std::path::Path, x: &str| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(x));
     let paths: Vec<std::path::PathBuf> = rd.flatten().map(|e| e.path()).collect();
-    // (an FMU of a diagram's name beside it, Plant.fmu by Plant.mo, as Export FMU writes it there: that
-    // diagram's export, not a block; the diagram stays the class its name is)
-    let model = |class: &str| paths.iter().any(|p| ext(p, "mo") && p.file_stem().is_some_and(|s| s == class));
+    // (an FMU of a diagram's model name beside it, Plant.fmu by Plant.mo or by plant_v2.mo holding model
+    // Plant, as Export FMU writes it there: that diagram's export, not a block; the diagram stays the
+    // class its name is; the files' models read only for an FMU no file is named as)
+    let names = std::cell::OnceCell::new();
+    let model = |class: &str| {
+        paths.iter().any(|p| ext(p, "mo") && p.file_stem().is_some_and(|s| s == class))
+            || names.get_or_init(|| paths.iter().filter(|p| ext(p, "mo")).filter_map(|p| std::fs::read(p).ok()).filter_map(|b| super::diagram::model_name(&decode(&b))).collect::<Vec<String>>()).iter().any(|n| n == class)
+    };
     let mut out: Vec<SpiceBlock> = paths.iter().filter_map(|p| if ext(p, "asc") { spice_block(p) } else if ext(p, "fmu") { super::fmu_block::read_fmu(p).filter(|b| !model(&b.class)) } else { read_mcu(p) }).collect();
     out.sort_by(|a, b| a.class.cmp(&b.class));
     // (a schematic, a .mcu.json and an .fmu of one name: none taken by the folder's order, the

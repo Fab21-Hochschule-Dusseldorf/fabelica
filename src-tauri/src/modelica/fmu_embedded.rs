@@ -441,7 +441,7 @@ fn profile(name: &str, ts: &str, real: &str, vars: &[Var], probe: &Probe, measur
         "model": name,
         "fmiVersion": "3.0",
         "interface": "CoSimulation",
-        "cycle": { "seconds": ts.parse::<f64>().unwrap_or(0.0), "text": ts, "doStep": "one cycle per fmi3DoStep; its communication step the cycle within a relative 1e-9 (an importer's difference of two times), else fmi3Error; the outputs after it are that cycle's, which read the inputs set before it" },
+        "cycle": { "seconds": ts.parse::<f64>().unwrap_or(0.0), "text": ts, "doStep": "one cycle per fmi3DoStep; its communication step the cycle within a relative 1e-9 and 4 units in the last place of the communication point (an importer's difference of two times), else fmi3Error; the outputs after it are that cycle's, which read the inputs set before it" },
         "real": if real == "Float32" { "binary32" } else { "binary64" },
         "continuousStates": 0,
         "instances": 1,
@@ -522,6 +522,8 @@ int main(void) {{
         fmi3GetFloat32(a, &y, 1, &out, 1);
         if (memcmp(&out, &s.Y, sizeof out) != 0) {{ printf("cycle %d: %a, its C %a\n", k, out, s.Y); return 5; }}
     }}
+    /* (late in a run the cycle as the difference of two times is a rounding of the time's size off) */
+    {{ fmi3Float64 t0 = 1e6 + 0.016 * 3, t1 = t0 + 0.016; if (fmi3DoStep(a, t0, t1 - t0, fmi3True, &e, &t, &r, &last) != fmi3OK) return 7; }}
     if (fmi3DoStep(a, 0.8, 0.02, fmi3True, &e, &t, &r, &last) != fmi3Error) return 6;
     fmi3FreeInstance(a);
     return 0;

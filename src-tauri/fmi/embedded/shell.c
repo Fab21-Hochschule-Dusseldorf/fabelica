@@ -115,9 +115,12 @@ fmi3Status fmi3DoStep(fmi3Instance instance, fmi3Float64 currentCommunicationPoi
     if (terminateSimulation != NULL) *terminateSimulation = fmi3False;
     if (earlyReturn != NULL) *earlyReturn = fmi3False;
     if (!rmc_ours(instance) || rmc.mode != RMC_STEP) return rmc_refuse(instance, "fmi3DoStep: not in Step Mode");
-    /* (the cycle within a billionth of it: an importer that steps by the difference of two times,
-       0.048 - 0.032, gets the cycle a rounding off) */
-    if (communicationStepSize - RMC_TS > 1e-9 * RMC_TS || RMC_TS - communicationStepSize > 1e-9 * RMC_TS) return rmc_refuse(instance, "fmi3DoStep: its step is not this FMU's cycle (fixedInternalStepSize): one DoStep is one cycle");
+    /* (the cycle within a billionth of it and the rounding of the time: an importer that steps by the
+       difference of two times, 0.048 - 0.032, gets the cycle a rounding off, late in a run one of the
+       time's size, 4096.001 - 4096; 4 of the time's ulps, written without <math.h>) */
+    const fmi3Float64 at = currentCommunicationPoint < 0.0 ? -currentCommunicationPoint : currentCommunicationPoint;
+    const fmi3Float64 slack = 1e-9 * RMC_TS + 8.881784197001252e-16 * at;
+    if (communicationStepSize - RMC_TS > slack || RMC_TS - communicationStepSize > slack) return rmc_refuse(instance, "fmi3DoStep: its step is not this FMU's cycle (fixedInternalStepSize): one DoStep is one cycle");
     if (rmc_recalibrate() != fmi3OK) return fmi3Error;
     RMC_DOSTEP(&rmc_state);
     if (rmc_faulted()) {

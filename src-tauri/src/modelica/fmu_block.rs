@@ -927,8 +927,9 @@ mod tests {
             }
             // (high while x > 1.5: from about 3.83 s to 4.06 s)
             assert_eq!([at(&h, 2.0), at(&h, 3.95), at(&h, 5.0)], [0.0, 1.0, 0.0], "{class}");
-            // (a diagram of its name beside it: the FMU that diagram's export, no block)
-            std::fs::write(dir.join(format!("{class}.mo")), format!("model {class}\nend {class};\n")).unwrap();
+            // (a diagram of its model's name beside it, its file named otherwise: the FMU that diagram's
+            // export, no block)
+            std::fs::write(dir.join(format!("{}_v2.mo", class.to_lowercase())), format!("model {class}\nend {class};\n")).unwrap();
             assert!(spice_blocks(Some(&dir)).iter().all(|b| b.class != class), "{class}");
         }
         std::fs::remove_dir_all(dir).ok();

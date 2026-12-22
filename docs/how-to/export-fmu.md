@@ -65,7 +65,7 @@ fabelica --mo-export LevelPI.mo --to fmu --fmi 3 --embedded --cycle 0.016
 
 It is the diagram's controller as [Export a controller as code](export-code.md) writes it in C, in a shell of FMI 3.0 for co-simulation:
 
-- **One cycle per step.** Each `fmi3DoStep` runs one cycle of the code; its step has to be the cycle (`fixedInternalStepSize`, within a billionth of it), else the step is refused. The outputs after a step are that cycle's, which read the inputs set before it.
+- **One cycle per step.** Each `fmi3DoStep` runs one cycle of the code; its step has to be the cycle (`fixedInternalStepSize`, within a billionth of it and the rounding of the step's time, as an importer's difference of two late times has it), else the step is refused. The outputs after a step are that cycle's, which read the inputs set before it.
 - **No heap.** The one instance (`canBeInstantiatedOnlyOncePerProcess`) lives in static memory. Of the C library it needs at most its memory functions and `strcmp`, besides the mathematics the model uses; it logs through the importer's callback alone.
 - **Its functions carry its model's name** (`LevelPI_fmi3DoStep`), so that several of them link into one program; defining `FMI3_OVERRIDE_FUNCTION_PREFIX` gives the standard names of a shared library, as the FMU's own binary has them.
 - **What the diagram can hold** is what the C export takes: sampled and discrete blocks, a continuous block replaced by its sampled twin, a continuous state stepped by Euler once a cycle. A diagram the C export refuses (an algebraic loop, a fluid part) is refused here too.
