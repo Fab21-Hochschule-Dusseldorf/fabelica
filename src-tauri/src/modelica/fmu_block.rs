@@ -262,7 +262,16 @@ pub(super) fn stub(b: &SpiceBlock, f: &FmuSpec) -> String {
     let file = b.path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned());
     let version = if f.fmi == Fmi::Two { "2.0" } else { "3.0" };
     let mut s = format!("model {} \"FMU block {}: FMI {version}, co-simulation\"\n", b.class, quoted(&file));
+    // (an input's start too: the value an open one is given, the FMU's own, as an enumeration has no 0)
     let unit = |v: &FmuVar| v.unit.as_ref().filter(|_| matches!(v.ty, Ty::F64 | Ty::F32)).map_or(String::new(), |u| format!("(unit = \"{}\")", quoted(u)));
+    let unit_start = |v: &FmuVar| {
+        let start = v.start.map(|x| if v.ty == Ty::Bool { (x > 0.5).to_string() } else { format!("{x:?}") });
+        match (unit(v), start) {
+            (u, None) => u,
+            (u, Some(x)) if u.is_empty() => format!("(start = {x})"),
+            (u, Some(x)) => format!("{}, start = {x})", &u[..u.len() - 1]),
+        }
+    };
     let said = |v: &FmuVar| quoted(&match &v.description {
         Some(d) if v.port != v.name => format!("{d} ({})", v.name),
         Some(d) => d.clone(),
@@ -282,7 +291,7 @@ pub(super) fn stub(b: &SpiceBlock, f: &FmuSpec) -> String {
     let mut texts = String::new();
     for (k, v) in f.vars.iter().filter(|v| v.causality == Causality::Input).enumerate() {
         let y = y(k, b.ins.len());
-        s += &format!("  {} {}{} \"{}\" annotation(Placement(transformation(extent = {{{{-120, {}}}, {{-100, {}}}}})));\n", kind(v, "Input"), v.port, unit(v), said(v), y - 10, y + 10);
+        s += &format!("  {} {}{} \"{}\" annotation(Placement(transformation(extent = {{{{-120, {}}}, {{-100, {}}}}})));\n", kind(v, "Input"), v.port, unit_start(v), said(v), y - 10, y + 10);
         // (a line of 14 units: an FMU's names are longer than a schematic's port labels, and a block's
         // inputs and outputs share a row)
         texts += &format!(", Text(extent = {{{{-95, {}}}, {{-5, {}}}}}, textString = \"{}\", horizontalAlignment = TextAlignment.Left)", y + 7, y - 7, v.port);
@@ -356,6 +365,9 @@ struct Api2 {
     get_real: unsafe extern "C" fn(Comp, *const u32, usize, *mut f64) -> c_int,
     get_int: unsafe extern "C" fn(Comp, *const u32, usize, *mut c_int) -> c_int,
     get_bool: unsafe extern "C" fn(Comp, *const u32, usize, *mut c_int) -> c_int,
+    /// (after a step's Discard: whether the FMU ended the run, fmi2Terminated, and when, fmi2LastSuccessfulTime)
+    bool_status: Option<unsafe extern "C" fn(Comp, c_int, *mut c_int) -> c_int>,
+    real_status: Option<unsafe extern "C" fn(Comp, c_int, *mut f64) -> c_int>,
 }
 
 /// FMI 3.0's functions a co-simulation calls; each type's setter and getter by [`TYPES3`]'s order
@@ -399,6 +411,8 @@ impl Api {
                     get_real: sym(lib, "fmi2GetReal")?,
                     get_int: sym(lib, "fmi2GetInteger")?,
                     get_bool: sym(lib, "fmi2GetBoolean")?,
+                    bool_status: sym(lib, "fmi2GetBooleanStatus").ok(),
+                    real_status: sym(lib, "fmi2GetRealStatus").ok(),
                 }),
                 Fmi::Three => Api::Three(Api3 {
                     instantiate: sym(lib, "fmi3InstantiateCoSimulation")?,
@@ -437,6 +451,8 @@ struct Instance {
     up: bool,
     /// a call answered Error (no Terminate then) or Fatal (no call at all then)
     failed: Option<c_int>,
+    /// the time the FMU ended the run at (terminateSimulation): its outputs there the model's last step's
+    ended: Option<(f64, String)>,
     heard: Box<Heard>,
     _callbacks: Option<Box<Callbacks2>>,
     lib: Option<libloading::Library>,
@@ -490,7 +506,7 @@ impl Instance {
             }
         };
         let file = b.path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned());
-        let mut me = Instance { inst: inst.into(), file, spec, api, c: std::ptr::null_mut(), t: 0.0, up: false, failed: None, heard: Box::default(), _callbacks: None, lib: Some(lib), dir, compiled };
+        let mut me = Instance { inst: inst.into(), file, spec, api, c: std::ptr::null_mut(), t: 0.0, up: false, failed: None, ended: None, heard: Box::default(), _callbacks: None, lib: Some(lib), dir, compiled };
         let cstr = |s: &str| CString::new(s).map_err(|_| format!("{s}: a NUL in it"));
         let (name, token) = (cstr(inst)?, cstr(&me.spec.token)?);
         let env = &*me.heard as *const Heard as *mut c_void;
@@ -715,18 +731,28 @@ impl Instance {
         }
         let (c, t, h) = (self.c, self.t, to - self.t);
         if h > 0.0 {
-            let mut ended = false;
-            let st = match &self.api {
-                Api::Two(f) => unsafe { (f.do_step)(c, t, h, 1) },
+            // (its end, terminateSimulation: FMI 2's a Discard with its Terminated status, FMI 3's
+            // flag, a Discard or not; its outputs at its last successful time still the model's)
+            let (st, ended) = match &self.api {
+                Api::Two(f) => {
+                    let st = unsafe { (f.do_step)(c, t, h, 1) };
+                    let (mut done, mut last) = (0, to);
+                    let ended = st == 2 && f.bool_status.is_some_and(|g| unsafe { g(c, 3, &mut done) } <= 1 && done != 0);
+                    if ended && f.real_status.is_some_and(|g| unsafe { g(c, 2, &mut last) } > 1) {
+                        last = to;
+                    }
+                    (st, ended.then_some(last))
+                }
                 Api::Three(f) => {
-                    let (mut event, mut early, mut last) = (false, false, t);
-                    unsafe { (f.do_step)(c, t, h, true, &mut event, &mut ended, &mut early, &mut last) }
+                    let (mut event, mut ended, mut early, mut last) = (false, false, false, to);
+                    let st = unsafe { (f.do_step)(c, t, h, true, &mut event, &mut ended, &mut early, &mut last) };
+                    (st, ended.then_some(last))
                 }
             };
-            self.ok(&format!("its step from {} s by {} s", num(t), num(h)), st)?;
-            if ended {
-                return Err(format!("it ended the run at {} s (terminateSimulation){}", num(to), self.last()));
+            if ended.is_none() || st > 2 {
+                self.ok(&format!("its step from {} s by {} s", num(t), num(h)), st)?;
             }
+            self.ended = ended.map(|at| (at, self.last()));
             self.t = to;
         }
         self.outputs(s)
@@ -794,6 +820,14 @@ impl Side for FmuSide {
         Ok(())
     }
 
+    /// (a block that ended the run: ended after the model's step to its end, its values there sampled)
+    fn between(&mut self, _t: f64, _live: &Live) -> Result<(), String> {
+        match self.blocks.iter().find_map(|b| b.ended.as_ref().map(|e| (b, e))) {
+            Some((b, (at, said))) => Err(format!("FMU block {} ended the run at {} s (terminateSimulation){said}", b.inst, num(*at))),
+            None => Ok(()),
+        }
+    }
+
     fn said(&mut self) -> Vec<String> {
         std::mem::take(&mut self.heard)
     }
@@ -852,6 +886,8 @@ mod tests {
             let built = note.is_some_and(|n| !n.contains("sources only"));
             let b = spice_blocks(Some(&dir)).into_iter().find(|b| b.class == class).unwrap_or_else(|| panic!("{class}: no block"));
             assert_eq!((b.ins.clone(), b.outs.clone(), b.fmu.as_ref().and_then(|f| f.error.clone())), (vec!["u".to_string(), "on".into()], vec!["y".to_string(), "high".into()], None), "{class}");
+            // (an input's start the FMU's: what an open one is given)
+            assert!(b.stub().contains("BooleanInput on(start = true)"), "{class}: {}", b.stub());
             let sym = MoLib::for_dir(Some(&dir), &[]).symbol(class).unwrap();
             assert_eq!(sym.pins.iter().map(|p| (p.name.as_str(), p.domain.as_str())).collect::<Vec<_>>(), [("u", "real"), ("on", "bool"), ("y", "real"), ("high", "bool")], "{class}");
             // (its parameter T the block's: 3, not the FMU's 2; on until 4 s, u 0 until 1 s, then 2)
@@ -879,6 +915,25 @@ mod tests {
             assert_eq!([at(&h, 2.0), at(&h, 3.95), at(&h, 5.0)], [0.0, 1.0, 0.0], "{class}");
         }
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// FMI 2.0's sources: those its description lists (the Reference FMUs' all.c, which includes the
+    /// others), not every .c beside them (a function defined twice then)
+    #[test]
+    fn an_fmi2_fmu_builds_the_sources_its_description_lists() {
+        if super::super::cc::c_compiler(None).is_err() {
+            return;
+        }
+        let files: Vec<(String, Vec<u8>)> = [
+            ("modelDescription.xml", r#"<fmiModelDescription fmiVersion="2.0"><CoSimulation modelIdentifier="P"><SourceFiles><File name="all.c"/></SourceFiles></CoSimulation></fmiModelDescription>"#),
+            ("sources/all.c", "#include \"part.c\"\n"),
+            ("sources/part.c", "int part(void) { return 1; }\n"),
+        ]
+        .map(|(n, t)| (n.to_string(), t.as_bytes().to_vec()))
+        .into();
+        if let Err(e) = super::super::fmu::built(&files, "P", Fmi::Two, None) {
+            assert!(e.contains("no platform folder"), "{e}");
+        }
     }
 
     #[test]

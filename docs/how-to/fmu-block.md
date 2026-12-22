@@ -6,12 +6,12 @@ An FMU in a diagram's folder is a component of that diagram: an **FMU block**. T
 
 1. Save the diagram and copy the `.fmu` into its folder. The file name is the block's class name, so it must be one Modelica takes: letters, digits and `_`, beginning with a letter (`LabRig.fmu`, not `lab rig.fmu`). Rename the file where it is not: the name inside the FMU does not matter.
 2. The FMU must serve co-simulation. One for model exchange only is refused when the diagram runs, said.
-3. It runs its binary for this computer: under `binaries/`, `darwin64` or `aarch64-darwin` on a Mac, `win64` or `x86_64-windows` on Windows, `linux64` or `x86_64-linux` on Linux. Where it has none but its C sources, fabelica compiles them as the run starts, with the C compiler set in [C Compiler…](export-fmu.md#the-c-compiler), which also downloads one where the computer has none.
+3. It runs its binary for this computer: under `binaries/`, `darwin64` or `aarch64-darwin` on a Mac, `win64` or `x86_64-windows` on Windows, `linux64` or `x86_64-linux` on Linux. Where it has none but its C sources, fabelica compiles them as the run starts (those its build description lists, for FMI 2.0 its `modelDescription.xml`), with the C compiler set in [C Compiler…](export-fmu.md#the-c-compiler), which also downloads one where the computer has none.
 
 ## Place and connect the block
 
 1. In the diagram, in **Design**, open the Library panel's **This folder**, or type the file's name in the Component Library, and place it. Its symbol is a box marked *FMU*: the FMU's inputs on the left, its outputs on the right, named.
-2. Connect them with signal connections. A Boolean variable of the FMU has a Boolean connector; a Real one and every integer type (Integer, Enumeration, FMI 3.0's Int8 to UInt64) a Real connector, its value rounded as it is set.
+2. Connect them with signal connections. A Boolean variable of the FMU has a Boolean connector; a Real one and every integer type (Integer, Enumeration, FMI 3.0's Int8 to UInt64) a Real connector, its value rounded as it is set. An input left open has the FMU's start value.
 3. Its **parameters** are the FMU's (fixed and tunable ones), with the FMU's start values, in **Properties** like any part's. The run gives them to the FMU before it initializes.
 4. Run, in **Simulate** or **Real time**.
 
@@ -25,6 +25,9 @@ A name Modelica does not take is changed: `.`, `[`, `]` and the like become `_` 
 - An FMU that steps by a fixed size of its own (a controller's cycle) wants the diagram's Interval to be that size.
 - A run **from a snapshot** starts the FMU anew at the snapshot's time: its own states are its start values, not those of the snapshot.
 - What the FMU logs comes into the run's log, named by the block. An error of the FMU ends the run, with its message.
+- An FMU that ends the simulation itself (terminateSimulation) ends the run after that step: its outputs there are the run's last values, the log says when.
+
+The Modelica Association's [Reference FMUs](https://github.com/modelica/Reference-FMUs) run as blocks as their own results say, those of co-simulation and without arrays (`scripts/reference-fmus.py` in the source repository).
 
 From the command line it runs the same, `--mo-run` with the FMU beside the diagram.
 

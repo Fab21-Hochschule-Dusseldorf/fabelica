@@ -248,7 +248,8 @@ pub(super) fn library_extension() -> &'static str {
 pub(super) use super::cc::{c_compiler, cc_command};
 
 /// The FMU's library for this computer, the folders it goes into and what it was built for: its
-/// sources (those buildDescription.xml lists, with its definitions; else every .c) compiled by
+/// sources (those buildDescription.xml lists, with its definitions; FMI 2: modelDescription.xml's
+/// SourceFiles; else every .c) compiled by
 /// `compiler` or the first of cc, clang, gcc that answers; on macOS for both architectures where
 /// the compiler can.
 pub(super) fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: Option<&std::path::Path>) -> Result<(Vec<u8>, Vec<String>, String), String> {
@@ -274,6 +275,18 @@ pub(super) fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: O
         // (the build description: its sources and definitions, FMI 3's prefix override among them)
         let build = files.iter().find(|f| f.0 == "sources/buildDescription.xml").map(|f| String::from_utf8_lossy(&f.1).into_owned());
         let mut units: Vec<String> = build.as_deref().map(|b| b.split("<SourceFile name=\"").skip(1).filter_map(|s| s.split('"').next()).map(|s| format!("sources/{s}")).collect()).unwrap_or_default();
+        // (FMI 2's are in modelDescription.xml, <SourceFiles> of its interfaces: one file that
+        // includes the others, as the Reference FMUs' all.c, compiled alone)
+        if units.is_empty() && fmi == Fmi::Two {
+            let md = files.iter().find(|f| f.0 == "modelDescription.xml").map(|f| String::from_utf8_lossy(&f.1).into_owned()).unwrap_or_default();
+            for list in md.split("<SourceFiles>").skip(1).filter_map(|s| s.split("</SourceFiles>").next()) {
+                for unit in list.split("<File ").skip(1).filter_map(|f| attribute(f, "name")).map(|n| format!("sources/{n}")) {
+                    if !units.contains(&unit) {
+                        units.push(unit);
+                    }
+                }
+            }
+        }
         if units.is_empty() {
             units = files.iter().filter(|f| f.0.starts_with("sources/") && f.0.ends_with(".c")).map(|f| f.0.clone()).collect();
         }
