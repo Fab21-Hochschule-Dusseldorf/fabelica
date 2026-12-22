@@ -342,15 +342,28 @@ struct Measured {
     externals: Vec<String>,
     stack: Option<u64>,
     compiler: String,
+    /// the flags it was built with: HOST_FLAGS, without -fstack-usage where the compiler has none
+    flags: String,
 }
 
 fn measure(cc: &std::path::Path, work: &std::path::Path, name: &str) -> Result<Measured, String> {
     let objects = work.join("objects");
     std::fs::create_dir_all(&objects).map_err(|e| e.to_string())?;
     let units = [format!("{name}.c"), format!("{name}_fmi3.c")];
+    // (a compiler without -fstack-usage, Apple's clang before 13: built without it, the stack not measured)
+    let without: Vec<&str> = HOST_FLAGS.iter().copied().filter(|f| *f != "-fstack-usage").collect();
+    let mut flags: &[&str] = &HOST_FLAGS;
     for u in &units {
         let obj = objects.join(u.replace(".c", ".o"));
-        let o = cc_command(&cc).current_dir(work).args(HOST_FLAGS).args(["-Iinclude", "-Isources"]).arg(format!("sources/{u}")).arg("-o").arg(&obj).output().map_err(|e| format!("{}: {e}", cc.display()))?;
+        let build = |flags: &[&str]| cc_command(&cc).current_dir(work).args(flags).args(["-Iinclude", "-Isources"]).arg(format!("sources/{u}")).arg("-o").arg(&obj).output().map_err(|e| format!("{}: {e}", cc.display()));
+        let mut o = build(flags)?;
+        if !o.status.success() && flags.len() == HOST_FLAGS.len() {
+            let again = build(&without)?;
+            if again.status.success() {
+                flags = &without;
+                o = again;
+            }
+        }
         if !o.status.success() {
             return Err(format!("{} does not build {u}: {}", cc.display(), String::from_utf8_lossy(&o.stderr).lines().filter(|l| l.contains("error")).take(3).collect::<Vec<_>>().join("; ")));
         }
@@ -375,11 +388,16 @@ fn measure(cc: &std::path::Path, work: &std::path::Path, name: &str) -> Result<M
         }
     }
     let externals = undefined.difference(&defined).cloned().collect();
-    // (-fstack-usage: `file:line:col:function<TAB>bytes<TAB>static|dynamic|bounded` per function)
-    let mut stack = Some(0u64);
+    // (-fstack-usage: `file:line:col:function<TAB>bytes<TAB>static|dynamic|bounded` per function; beside
+    // the object, or where an older GCC writes it, the working folder; a unit without one: not measured)
+    let mut stack = (flags.len() == HOST_FLAGS.len()).then_some(0u64);
     let mut frames = 0;
     for u in &units {
-        let su = std::fs::read_to_string(objects.join(u.replace(".c", ".su"))).unwrap_or_default();
+        let su = u.replace(".c", ".su");
+        let Some(su) = [objects.join(&su), work.join(&su)].iter().find_map(|f| std::fs::read_to_string(f).ok()) else {
+            stack = None;
+            continue;
+        };
         for l in su.lines() {
             let f: Vec<&str> = l.split('\t').collect();
             frames += 1;
@@ -390,7 +408,7 @@ fn measure(cc: &std::path::Path, work: &std::path::Path, name: &str) -> Result<M
         }
     }
     let compiler = cc_command(&cc).arg("--version").output().ok().and_then(|o| String::from_utf8_lossy(&o.stdout).lines().next().map(str::to_string)).unwrap_or_default();
-    Ok(Measured { externals, stack: stack.filter(|_| frames > 0), compiler })
+    Ok(Measured { externals, stack: stack.filter(|_| frames > 0), compiler, flags: flags.join(" ") })
 }
 
 fn model_description(name: &str, token: &str, ts: &str, vars: &[Var], starts: &std::collections::HashMap<u32, String>) -> String {
@@ -457,7 +475,7 @@ fn profile(name: &str, ts: &str, real: &str, vars: &[Var], probe: &Probe, measur
         "externalSymbolsMethod": "the symbol tables of the objects built freestanding (hostBuild.flags): every function of the C library the code calls, the mathematics and memory functions a processor might compute itself among them",
         "loops": { "for": count, "largestBound": largest, "while": whiles, "getAndSet": "bounded by the number of variables" },
         "functionPrefix": format!("{name}_ (unless FMI3_OVERRIDE_FUNCTION_PREFIX is defined)"),
-        "hostBuild": { "compiler": measured.compiler, "flags": HOST_FLAGS.join(" "), "on": host, "sources": [format!("sources/{name}.c"), format!("sources/{name}_fmi3.c")] },
+        "hostBuild": { "compiler": measured.compiler, "flags": measured.flags, "on": host, "sources": [format!("sources/{name}.c"), format!("sources/{name}_fmi3.c")] },
         "variables": { "inputs": names("input"), "outputs": names("output"), "parameters": names("tunable_parameter"), "calculatedParameters": names("dependent_parameter") },
     });
     serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n"
