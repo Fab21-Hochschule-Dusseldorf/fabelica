@@ -283,12 +283,14 @@ pub(super) fn stub(b: &SpiceBlock, f: &FmuSpec) -> String {
     for (k, v) in f.vars.iter().filter(|v| v.causality == Causality::Input).enumerate() {
         let y = y(k, b.ins.len());
         s += &format!("  {} {}{} \"{}\" annotation(Placement(transformation(extent = {{{{-120, {}}}, {{-100, {}}}}})));\n", kind(v, "Input"), v.port, unit(v), said(v), y - 10, y + 10);
-        texts += &format!(", Text(extent = {{{{-95, {}}}, {{-5, {}}}}}, textString = \"{}\", horizontalAlignment = TextAlignment.Left)", y + 12, y - 12, v.port);
+        // (a line of 14 units: an FMU's names are longer than a schematic's port labels, and a block's
+        // inputs and outputs share a row)
+        texts += &format!(", Text(extent = {{{{-95, {}}}, {{-5, {}}}}}, textString = \"{}\", horizontalAlignment = TextAlignment.Left)", y + 7, y - 7, v.port);
     }
     for (k, v) in f.vars.iter().filter(|v| v.causality == Causality::Output).enumerate() {
         let y = y(k, b.outs.len());
         s += &format!("  {} {}{} \"{}\" annotation(Placement(transformation(extent = {{{{100, {}}}, {{120, {}}}}})));\n  Fabelica.Interfaces.RealInput {}_spice \"from the FMU\";\n", kind(v, "Output"), v.port, unit(v), said(v), y - 10, y + 10, v.port);
-        texts += &format!(", Text(extent = {{{{5, {}}}, {{95, {}}}}}, textString = \"{}\", horizontalAlignment = TextAlignment.Right)", y + 12, y - 12, v.port);
+        texts += &format!(", Text(extent = {{{{5, {}}}, {{95, {}}}}}, textString = \"{}\", horizontalAlignment = TextAlignment.Right)", y + 7, y - 7, v.port);
     }
     s += "equation\n";
     for v in f.vars.iter().filter(|v| v.causality == Causality::Output) {

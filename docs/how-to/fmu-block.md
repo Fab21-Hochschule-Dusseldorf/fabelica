@@ -28,6 +28,8 @@ A name Modelica does not take is changed: `.`, `[`, `]` and the like become `_` 
 
 From the command line it runs the same, `--mo-run` with the FMU beside the diagram.
 
+The example [Bottles dosed by the lab rig as an FMU](../examples/stations-in-3d.md#labrigfilling) has one: the laboratory rig, exported as an FMU, doses the bottles of a material flow.
+
 ## Limits
 
 - Only signals cross: an electrical or fluid connection into an FMU is not possible.

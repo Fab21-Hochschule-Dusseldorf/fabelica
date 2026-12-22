@@ -66,6 +66,18 @@ Stations of the library's [Handling](../reference/library.md#handling) parts: co
 
 [Download BottleFilling.mo](BottleFilling.mo){ download="BottleFilling.mo" }
 
+## Bottles dosed by the lab rig as an FMU {#labrigfilling}
+
+![The LabRigFilling diagram: below, the bottling line of BottleFilling, each part placed by its frame: the world, the source, the belt, the filler, the check barrier, the bin; above them the dosing logic, four expressions: need, what the held bottle still needs, pump, the pump's voltage, drain, the drain valve, and full, which lets a bottle go; the lab rig as an FMU block, LabRig, its inputs VIN and V2_POS, its outputs XFLOW and XLEVEL, and rate, its flow into the filler; on the right the outputs Flow, Filled and Checked.](../img/examples/LabRigFilling.png)
+
+**The plant.** The bottling line of [Bottles filled on a belt](#bottlefilling), its filler fed by the laboratory rig of [A laboratory rig for flow and level](tanks-and-levels.md#levelflowrig), not as a diagram but as an FMU. `LabRig.fmu`, beside the diagram, is LevelFlowRig exported as an FMU of FMI 3.0 (File → Export FMU (FMI 3.0)…, renamed), with binaries for Windows, macOS and Linux. In the diagram it is a block, `rig` ([Use an FMU as a block](../how-to/fmu-block.md)): its inputs VIN, the pump's voltage, and V2_POS, the drain valve; its outputs XFLOW, the flow meter (1 V for 2 ml/s), and XLEVEL; its parameters the rig's. Its own code steps it beside the model, a step each 10 ms. A bottle every 8 s rides to the filler, where the rig's gear pump doses it 50 ml (`Dose`). `need` is what the held bottle still needs; `pump` gives 10 V while that is more than 8 ml (`Slow`), then 4.5 V, and switches off once it is 1 ml (`Coast`), which the pump still delivers as it runs down. `rate`, the measured flow, flows into the bottle; `full` lets it go once it holds its dose and the flow has stopped. V2 stays open: the rig's measuring tank drains back into its store.
+
+**Try it.** Run it with the 3D view open, and plot `Flow` and `filler.Content`: the full flow after the pump's dead time and run-up, the slow last millilitres, the flow running down. How long a bottle stands at the filler comes from the rig's model, not from a number in the line. Let a bottle come every 5 s (`source`'s Period): the filler is now the bottleneck, and the bottles queue in front of it. Change the rig itself: its parameters are the block's, so `rig(dead_T = 0.5)` gives it a dead time of 0.5 s, and each bottle gets 52.5 ml. Dose without the slow stage (`Slow` = 0): 54 ml, 0.2 s sooner; without stopping early (`Coast` = 0): 51.4 ml.
+
+**What you should see.** In 60 s the source lets 8 bottles go, the filler doses 7, the bin takes 6. Each bottle gets 50.4 ml (`Checked`) and stands 6.0 s at the filler, three quarters of the 8 s between two bottles.
+
+[Download LabRigFilling.zip](LabRigFilling.zip){ download="LabRigFilling.zip" }: the model, [LabRigFilling.mo](LabRigFilling.mo){ download="LabRigFilling.mo" }, and the FMU, which it needs beside it.
+
 ## Bottles through a star wheel on a rotary indexing table {#starwheeltransfer}
 
 ![The StarWheelTransfer diagram: the world and the parts each placed by its frame: the source, the infeed belt with its two rails, the light barrier, the rotary table with the star wheel on its plate, the curved guide, the outfeed belt and the bin; above them the indexing logic, an expression, an on delay, a triggered add and its conversion to the table's target; on the right the output Transferred.](../img/examples/StarWheelTransfer.png)

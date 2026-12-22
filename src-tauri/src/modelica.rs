@@ -124,7 +124,7 @@ pub fn fabelica_files() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 71] = [
+pub const EXAMPLES: [(&str, &str); 72] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -196,6 +196,7 @@ pub const EXAMPLES: [(&str, &str); 71] = [
     ("B1Station", include_str!("../../examples/B1Station.mo")),
     ("MobileRobotTransfer", include_str!("../../examples/MobileRobotTransfer.mo")),
     ("LevelControlMqtt", include_str!("../../examples/LevelControlMqtt.mo")),
+    ("LabRigFilling", include_str!("../../examples/LabRigFilling.mo")),
 ];
 
 /// The files an example needs beside it, (example, file, text) each, written to the folder it
@@ -246,6 +247,9 @@ pub const EXAMPLE_FILES: [(&str, &str, &str); 41] = [
     ("B1Station", "Resources/plate.scad", include_str!("../../examples/Resources/plate.scad")),
     ("B1Station", "Resources/station_parts.scad", include_str!("../../examples/Resources/station_parts.scad")),
 ];
+
+/// The files an example needs beside it that are no text, as [EXAMPLE_FILES]: its FMU blocks' FMUs.
+pub const EXAMPLE_BLOBS: [(&str, &str, &[u8]); 1] = [("LabRigFilling", "LabRig.fmu", include_bytes!("../../examples/LabRig.fmu"))];
 
 /// Example `name`'s entry in the manual (docs/examples/): its theme's page, its name as the anchor.
 pub fn example_page(name: &str) -> Option<String> {

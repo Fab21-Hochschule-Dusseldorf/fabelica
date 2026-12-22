@@ -67,6 +67,7 @@
     {"name": "WorkpieceLine", "title": "A workpiece line: source, belt, light barrier, bin"},
     {"name": "SortingLine", "title": "A sorting line: a station, two kinds, a pusher"},
     {"name": "BottleFilling", "title": "Bottles filled on a belt: a workpiece class and a filler"},
+    {"name": "LabRigFilling", "title": "Bottles dosed by the lab rig as an FMU"},
     {"name": "StarWheelTransfer", "title": "Bottles through a star wheel on a rotary indexing table"},
     {"name": "StarWheelEntry", "title": "Bottles from a belt off the wheel's axis: a lead-in"},
     {"name": "FillingTurntable", "title": "A filling turntable: fill, inspect, tag, reject"},

@@ -105,7 +105,8 @@ fn example_dir(app: tauri::AppHandle, name: String, dir: Option<String>) -> Resu
     use tauri::Manager;
     let id = name.strip_suffix(".mo").unwrap_or(&name);
     let files: Vec<_> = modelica::EXAMPLE_FILES.iter().filter(|(e, ..)| *e == id).collect();
-    if files.is_empty() {
+    let blobs: Vec<_> = modelica::EXAMPLE_BLOBS.iter().filter(|(e, ..)| *e == id).collect();
+    if files.is_empty() && blobs.is_empty() {
         return Ok(None);
     }
     let dir = match dir {
@@ -131,6 +132,10 @@ fn example_dir(app: tauri::AppHandle, name: String, dir: Option<String>) -> Resu
         }
         std::fs::create_dir_all(to.parent().unwrap_or(&dir)).map_err(|e| e.to_string())?;
         std::fs::write(&to, text).map_err(|e| e.to_string())?;
+    }
+    // (an FMU block's FMU: the app's copy, as the example's diagram)
+    for (_, file, bytes) in blobs {
+        std::fs::write(dir.join(file), bytes).map_err(|e| e.to_string())?;
     }
     Ok(Some(dir.to_string_lossy().into_owned()))
 }
