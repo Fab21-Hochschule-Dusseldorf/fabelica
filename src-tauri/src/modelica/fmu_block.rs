@@ -170,6 +170,10 @@ pub(super) fn description(xml: &str) -> Result<FmuSpec, String> {
     if spec.id.is_empty() {
         return Err("its CoSimulation has no modelIdentifier".into());
     }
+    // (a C identifier, as the standard has it: the library's file name, never a path)
+    if !super::fmu::c_identifier(&spec.id) {
+        return Err(format!("its modelIdentifier {:?} is no C identifier", spec.id));
+    }
     Ok(spec)
 }
 
@@ -1045,5 +1049,6 @@ mod tests {
         assert_eq!(ports, vec![("y", Output, F64, None), ("b", Input, Bool, Some(1.0)), ("n", Parameter, I32, Some(7.0)), ("w", Input, F64, None)]);
         assert_eq!(s.left, vec!["v (an array)", "yMax (its start INF: the FMU's own)"]);
         assert!(super::description(&three.replace("<CoSimulation modelIdentifier=\"P\"/>", "")).unwrap_err().contains("model exchange only"));
+        assert!(super::description(&three.replace("<CoSimulation modelIdentifier=\"P\"/>", "<CoSimulation modelIdentifier=\"../x\"/>")).unwrap_err().contains("no C identifier"));
     }
 }

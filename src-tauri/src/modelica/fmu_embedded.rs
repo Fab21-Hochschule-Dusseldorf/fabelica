@@ -139,8 +139,9 @@ fn input_table(path: &std::path::Path) -> Result<(Vec<String>, Vec<Vec<f64>>), S
         if cells.len() != head.len() {
             return Err(format!("{}, line {line}: {} values for {} columns", path.display(), cells.len(), head.len()));
         }
-        let value = |c: &str| match c { "true" => Some(1.0), "false" => Some(0.0), _ => c.parse::<f64>().ok() };
-        rows.push(keep.iter().map(|&k| value(cells[k]).ok_or_else(|| format!("{}, line {line}: {:?} is no number", path.display(), cells[k]))).collect::<Result<Vec<f64>, String>>()?);
+        // (a number: NaN or infinity no input the diagram's run takes, nor a value its C reads in)
+        let value = |c: &str| match c { "true" => Some(1.0), "false" => Some(0.0), _ => c.parse::<f64>().ok().filter(|x| x.is_finite()) };
+        rows.push(keep.iter().map(|&k| value(cells[k]).ok_or_else(|| format!("{}, line {line}: {:?} is no finite number", path.display(), cells[k]))).collect::<Result<Vec<f64>, String>>()?);
     }
     Ok((keep.iter().map(|&k| head[k].clone()).collect(), rows))
 }

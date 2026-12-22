@@ -241,6 +241,11 @@ fn reproducible(files: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
     }).collect()
 }
 
+/// Whether a name is a C identifier, as an FMU's modelIdentifier is (its library's file name).
+pub(super) fn c_identifier(s: &str) -> bool {
+    s.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 /// An attribute's value, its first in an XML text.
 pub(super) fn attribute(xml: &str, name: &str) -> Option<String> {
     let at = xml.find(&format!("{name}=\""))? + name.len() + 2;
@@ -263,6 +268,9 @@ pub(super) use super::cc::{c_compiler, cc_command};
 /// `compiler` or the first of cc, clang, gcc that answers; on macOS for both architectures where
 /// the compiler can.
 pub(super) fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: Option<&std::path::Path>) -> Result<(Vec<u8>, Vec<String>, String), String> {
+    if !c_identifier(id) {
+        return Err(format!("{id:?} is no C identifier, as an FMU's modelIdentifier is"));
+    }
     let cc = c_compiler(compiler)?;
     let work = std::env::temp_dir().join(format!("fabelica-fmu-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
     // (a folder of its own: one that is there already, made by someone else, is not taken)
