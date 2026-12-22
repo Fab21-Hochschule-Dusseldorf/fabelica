@@ -35,13 +35,17 @@ export function CCompilerDialog() {
   const download = async () => {
     if (!st?.offer) return;
     setBusy(`Downloading Zig ${st.offer.version} (${st.offer.mb} MB) from ziglang.org…`); setErr(""); setChecked("");
-    const ok = await invoke<string>("cc_download").then(() => true, (e) => (setErr(String(e)), false));
-    await load();
+    const zig = await invoke<string>("cc_download").then((p) => p, (e) => (setErr(String(e)), null));
+    // (beside a compiler found first, Automatic would keep that one: Zig chosen)
+    if (zig && found.length) await choose(zig);
+    else await load();
     setBusy("");
     // (its first build makes its C library for this computer: seconds, once)
-    if (ok) await check();
+    if (zig) await check();
   };
   const set = st?.setting ?? null, found = st?.found ?? [];
+  // (Zig offered also beside a compiler found: one that fails the Check needs another)
+  const offered = !!st && (!found.length || (!!st.offer && !found.some((c) => /zig(\.exe)?$/i.test(c.path))));
   const row = (key: string, on: boolean, pick: () => void, title: React.ReactNode, sub?: React.ReactNode) => (
     <li key={key}>
       <label className={cn("flex cursor-pointer items-baseline gap-2 px-2 py-1 text-xs", on && "bg-selection-soft")}>
@@ -68,15 +72,15 @@ export function CCompilerDialog() {
           {row("other", set != null && !found.some((c) => c.path === set), () => void other(), set != null && !found.some((c) => c.path === set) ? <span className="font-mono">{set}</span> : "Other…", "a program of your own: cc, clang, gcc or zig")}
         </ul>
       )}
-      {st && !found.length && (
+      {st && offered && (
         <section className="flex flex-col gap-1.5 rounded-control border border-border p-2">
-          <p className="text-xs text-text-strong">This computer has no C compiler fabelica finds.</p>
+          <p className="text-xs text-text-strong">{found.length ? "Or Zig, where the compiler found does not build:" : "This computer has no C compiler fabelica finds."}</p>
           {st.offer ? (
             <>
               <div><Button type="button" size="sm" variant="primary" disabled={!!busy} onClick={() => void download()}>Download Zig {st.offer.version} ({st.offer.mb} MB)</Button></div>
               <p className="text-2xs text-text-secondary">
                 Zig brings clang with the C libraries of every system (MIT license). It comes from ziglang.org, is checked against its published SHA-256 and is kept in fabelica's data folder for every project.
-                {MAC && " Or install Apple's command line tools: in Terminal, xcode-select --install."}
+                {MAC && !found.length && " Or install Apple's command line tools: in Terminal, xcode-select --install."}
               </p>
             </>
           ) : <p className="text-2xs text-text-secondary">Install cc, clang or gcc, or choose one with Other….</p>}

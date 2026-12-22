@@ -35,7 +35,7 @@ fabelica builds an FMU's binary with a C compiler of this computer: the one an e
 - **Automatic** takes the first one found: `cc`, `clang` or `gcc` on the PATH, and where their installers put them (Homebrew on a Mac; MSYS2, LLVM, TDM-GCC, Strawberry Perl and MATLAB's MinGW on Windows).
 - The list shows each compiler found with its version; **Other…** takes a program of your own (`cc`, `clang`, `gcc` or `zig`). The choice holds for every project on this computer, the command line's too, where `--cc` names another for one export.
 - **Check** builds a small library as an FMU's is built, and says what it was built for.
-- Where none is found, **Download Zig** fetches [Zig](https://ziglang.org) (50 to 100 MB): clang with the C libraries of every system, under the MIT license. fabelica checks the download against its published SHA-256 and keeps it in its data folder; it is then the compiler found. Its first build takes some seconds longer, while it makes its C library for this computer. On a Mac, Apple's command line tools are the other way: `xcode-select --install` in Terminal.
+- Where none is found, or the one found does not build, **Download Zig** fetches [Zig](https://ziglang.org) (50 to 100 MB): clang with the C libraries of every system, under the MIT license. fabelica checks the download against its published SHA-256 and keeps it in its data folder; it is then the compiler found, or chosen where another was found first. Its first build takes some seconds longer, while it makes its C library for this computer. On a Mac, Apple's command line tools are the other way: `xcode-select --install` in Terminal.
 
 ## The examples as FMUs
 
