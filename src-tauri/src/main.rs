@@ -3181,6 +3181,7 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
     let mut cc: Option<std::path::PathBuf> = None;
     let mut fmi = "2".to_string();
     let mut embedded = false;
+    let mut cycle_given = false;
     let mut single = false;
     let mut vectors: Option<std::path::PathBuf> = None;
     let mut it = args.into_iter();
@@ -3245,7 +3246,10 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             "--single" => single = true,
             // (an embedded FMU's reference vectors: a table of its inputs, a row a cycle)
             "--vectors" => vectors = Some(started_in.join(val())),
-            "--cycle" => cycle = val().parse::<f64>().unwrap_or(f64::NAN),
+            "--cycle" => {
+                cycle = val().parse::<f64>().unwrap_or(f64::NAN);
+                cycle_given = true;
+            }
             "--into" => into = Some(started_in.join(val())),
             // (a program's bare name looked for on the PATH: modelica::arm_compiler)
             "--cc" => {
@@ -3338,7 +3342,8 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                 if fmi.trim() != "3" {
                     return Err("--embedded: an FMU of FMI 3.0 (--fmi 3)".into());
                 }
-                if !(cycle > 0.0 && cycle.is_finite()) {
+                // (given, not the code export's default: one step of the FMU is one cycle, its own)
+                if !cycle_given || !(cycle > 0.0 && cycle.is_finite()) {
                     return Err("--embedded: its cycle in s, --cycle S (one step of the FMU is one cycle)".into());
                 }
                 let (files, note) = modelica::export_embedded_fmu(&text, dir, &libs, cycle, single, &into, cc.as_deref(), vectors.as_deref())?;

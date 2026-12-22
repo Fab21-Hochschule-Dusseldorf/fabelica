@@ -506,9 +506,10 @@ impl Instance {
         if let Some(e) = &spec.error {
             return Err(e.clone());
         }
-        let dir = std::env::temp_dir().join(format!("fabelica-fmu-{}-{run}-{inst}", std::process::id()));
-        _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        // (a folder of its own, made now: one that is there already, someone else's in a shared temp folder,
+        // is not taken, the library it holds not loaded from a folder another can write to)
+        let dir = std::env::temp_dir().join(format!("fabelica-fmu-{}-{run}-{inst}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
+        std::fs::create_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let (lib, api, compiled) = match Self::load(b, &spec, &dir) {
             Ok(x) => x,
             Err(e) => {
