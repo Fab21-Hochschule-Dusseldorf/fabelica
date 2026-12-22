@@ -22,7 +22,7 @@ A name Modelica does not take is changed: `.`, `[`, `]` and the like become `_` 
 - **At the start** each block's FMU is instantiated and initialized at the run's start time, with the block's parameters and its inputs as the model has them there. Its outputs are the model's from the first sample on.
 - **Every Interval** the FMU computes one step (one DoStep): its inputs as the model has them at the step's start, its outputs the model's for that step. The outputs lag the inputs by up to one Interval: a loop closed through the block (a controller in the diagram, the plant in the FMU) wants an Interval short against its time constants.
 - **Each block runs its own copy** of the FMU: two blocks of one FMU are independent, an FMU that allows one instance per process included.
-- An FMU that steps by a fixed size of its own (a controller's cycle) wants the diagram's Interval to be that size.
+- An FMU that steps by a fixed size of its own (a controller's cycle) wants the diagram's Interval to be that size. One that cannot vary its step (`canHandleVariableCommunicationStepSize` not true) does not take the run's last step where it is shorter, cut at the StopTime: its outputs stay as they were.
 - A run **from a snapshot** starts the FMU anew at the snapshot's time: its own states are its start values, not those of the snapshot.
 - What the FMU logs comes into the run's log, named by the block. An error of the FMU ends the run, with its message.
 - An FMU that ends the simulation itself (terminateSimulation) ends the run after that step: its outputs there are the run's last values, the log says when.

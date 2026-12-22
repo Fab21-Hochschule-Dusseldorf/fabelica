@@ -44,12 +44,13 @@ static void rmc_start(void) {
 
 static fmi3Status rmc_recalibrate(void) {
     if (!rmc_dirty) return fmi3OK;
-    rmc_dirty = false;
     RMC_RECALIBRATE(&rmc_state);
+    /* (faulted: still to be done, so that a call again refuses again, not steps with the value refused) */
     if (rmc_faulted()) {
         rmc_say(fmi3Error, "a parameter set is out of its range: the recalibration faulted");
         return fmi3Error;
     }
+    rmc_dirty = false;
     return fmi3OK;
 }
 

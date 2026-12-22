@@ -62,6 +62,8 @@ pub struct FmuSpec {
     pub error: Option<String>,
     /// its inputs, outputs and parameters the block has not (arrays, strings, a name taken twice): said by its run
     pub left: Vec<String>,
+    /// canHandleVariableCommunicationStepSize: false (the standard's default), each step the first's
+    pub variable_step: bool,
 }
 
 impl FmuSpec {
@@ -89,7 +91,7 @@ pub(super) fn description(xml: &str) -> Result<FmuSpec, String> {
         e.attributes().flatten().map(|a| (a.key.as_ref().to_string(), a.normalized_value(quick_xml::XmlVersion::Implicit1_0).map(|v| v.into_owned()).unwrap_or_default())).collect()
     };
     let get = |a: &[(String, String)], k: &str| a.iter().find(|x| x.0 == k).map(|x| x.1.clone());
-    let mut spec = FmuSpec { fmi: Fmi::Two, id: String::new(), token: String::new(), vars: vec![], error: None, left: vec![] };
+    let mut spec = FmuSpec { fmi: Fmi::Two, id: String::new(), token: String::new(), vars: vec![], error: None, left: vec![], variable_step: false };
     let (mut version, mut cs, mut in_vars, mut depth) = (None, false, false, 0usize);
     // (the variable being read: its element and attributes, an FMI 2.0 type element's, whether it has dimensions)
     let mut cur: Option<(String, Vec<(String, String)>, Option<(String, Vec<(String, String)>)>, bool)> = None;
@@ -128,6 +130,7 @@ pub(super) fn description(xml: &str) -> Result<FmuSpec, String> {
             "CoSimulation" if !in_vars => {
                 cs = true;
                 spec.id = get(&a, "modelIdentifier").unwrap_or_default();
+                spec.variable_step = get(&a, "canHandleVariableCommunicationStepSize").as_deref() == Some("true");
             }
             "ModelVariables" if !in_vars => in_vars = !empty,
             _ if in_vars && depth == 0 => {
@@ -242,7 +245,7 @@ pub(super) fn read_fmu(path: &std::path::Path) -> Option<SpiceBlock> {
         std::io::Read::read_to_string(&mut z.by_name("modelDescription.xml").map_err(|_| "no FMU: no modelDescription.xml in it".to_string())?, &mut xml).map_err(|e| format!("modelDescription.xml: {e}"))?;
         description(&xml)
     })();
-    let spec = read.unwrap_or_else(|e| FmuSpec { fmi: Fmi::Two, id: String::new(), token: String::new(), vars: vec![], error: Some(e), left: vec![] });
+    let spec = read.unwrap_or_else(|e| FmuSpec { fmi: Fmi::Two, id: String::new(), token: String::new(), vars: vec![], error: Some(e), left: vec![], variable_step: false });
     let ports = |c: Causality| spec.vars.iter().filter(|v| v.causality == c).map(|v| v.port.clone()).collect::<Vec<_>>();
     let b = Some(SpiceBlock { class, path: path.to_path_buf(), ins: ports(Causality::Input), outs: ports(Causality::Output), mcu: None, fmu: Some(spec) });
     cache.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_path_buf(), (when, b.clone()));
@@ -453,6 +456,8 @@ struct Instance {
     failed: Option<c_int>,
     /// the time the FMU ended the run at (terminateSimulation): its outputs there the model's last step's
     ended: Option<(f64, String)>,
+    /// its first step's size: one that cannot vary it takes no shorter one
+    first_step: Option<f64>,
     heard: Box<Heard>,
     _callbacks: Option<Box<Callbacks2>>,
     lib: Option<libloading::Library>,
@@ -506,7 +511,7 @@ impl Instance {
             }
         };
         let file = b.path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned());
-        let mut me = Instance { inst: inst.into(), file, spec, api, c: std::ptr::null_mut(), t: 0.0, up: false, failed: None, ended: None, heard: Box::default(), _callbacks: None, lib: Some(lib), dir, compiled };
+        let mut me = Instance { inst: inst.into(), file, spec, api, c: std::ptr::null_mut(), t: 0.0, up: false, failed: None, ended: None, first_step: None, heard: Box::default(), _callbacks: None, lib: Some(lib), dir, compiled };
         let cstr = |s: &str| CString::new(s).map_err(|_| format!("{s}: a NUL in it"));
         let (name, token) = (cstr(inst)?, cstr(&me.spec.token)?);
         let env = &*me.heard as *const Heard as *mut c_void;
@@ -740,6 +745,15 @@ impl Instance {
             self.set(v, x)?;
         }
         let (c, t, h) = (self.c, self.t, to - self.t);
+        // (an FMU that cannot vary its step, a controller's cycle: the run's last step, cut at StopTime,
+        // not taken; its outputs stay)
+        if !self.spec.variable_step && h > 0.0 {
+            match self.first_step {
+                None => self.first_step = Some(h),
+                Some(first) if h < first * (1.0 - 1e-6) => return Ok(()),
+                _ => {}
+            }
+        }
         if h > 0.0 {
             // (its end, terminateSimulation: FMI 2's a Discard with its Terminated status, FMI 3's
             // flag, a Discard or not; its outputs at its last successful time still the model's)

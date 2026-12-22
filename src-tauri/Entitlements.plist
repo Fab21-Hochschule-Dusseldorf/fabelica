@@ -6,5 +6,9 @@
 	     executable with mprotect: the hardened runtime kills the app for it unless allowed -->
 	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
 	<true/>
+	<!-- an FMU block loads the FMU's own library, another maker's or one built here from its
+	     sources: the hardened runtime's library validation would take only the app's team's -->
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
 </dict>
 </plist>

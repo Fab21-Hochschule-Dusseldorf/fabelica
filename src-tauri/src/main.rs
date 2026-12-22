@@ -3426,13 +3426,20 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                 modelica::mtp::mark(&mut st.signals, &p.1, &p.2);
             }
             let run = st.id;
-            // (the inputs on a channel the stations' alone: the server's clients do not write them)
+            // (the inputs on a channel the stations' alone: the server's clients do not write them; a
+            // coupling that fails said, the server serving on, as Real time does: the project's coupling
+            // may be another diagram's of the folder)
             let fed: Vec<bool> = match &pn {
-                Some((url, channels)) => {
-                    crate::profinet::connect(url, channels, &st.signals, run, 50, move |n, v| modelica::set_input(run, n, v), |text: String| eprintln!("{text}"))?;
-                    eprintln!("PROFINET: coupled to the stations at {url} every 50 ms");
-                    st.signals.iter().map(|s| s.input && channels.get(&s.name).is_some_and(|c| !c.trim().is_empty())).collect()
-                }
+                Some((url, channels)) => match crate::profinet::connect(url, channels, &st.signals, run, 50, move |n, v| modelica::set_input(run, n, v), |text: String| eprintln!("{text}")) {
+                    Ok(()) => {
+                        eprintln!("PROFINET: coupled to the stations at {url} every 50 ms");
+                        st.signals.iter().map(|s| s.input && channels.get(&s.name).is_some_and(|c| !c.trim().is_empty())).collect()
+                    }
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        vec![]
+                    }
+                },
                 None => vec![],
             };
             let texts = pea.as_ref().map_or_else(Vec::new, |p| modelica::mtp::texts(&p.1));

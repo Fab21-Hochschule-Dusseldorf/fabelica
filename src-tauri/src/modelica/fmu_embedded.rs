@@ -467,6 +467,24 @@ mod tests {
 
     const LEVEL_PI: &str = "model LevelPI\n  Fabelica.Interfaces.RealInput SP annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.RealInput PV annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.RealOutput Y annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Automation.Sampled.PIDController pi(Kp = 2, Tn = 20, Ts = 0.016) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(SP, pi.SP);\n  connect(PV, pi.PV);\n  connect(pi.Y, Y);\nend LevelPI;\n";
 
+    /// The embedded FMU as an FMU block of a diagram's run, its cycle the Interval: the run's last
+    /// step, cut at a StopTime that is no whole number of cycles, not taken (the FMU cannot vary its
+    /// step, it would refuse it): the run ends at its StopTime, the controller's output there.
+    #[test]
+    fn an_embedded_fmu_runs_as_a_block_to_a_stop_between_cycles() {
+        let dir = std::env::temp_dir().join(format!("fabelica-embedded-block-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        let Ok(cc) = c_compiler(None) else { return };
+        let (files, _) = export_embedded_fmu(LEVEL_PI, None, &[], 0.016, true, &dir, Some(&cc), None).unwrap_or_else(|e| panic!("{e}"));
+        std::fs::rename(&files[0], dir.join("Pi.fmu")).unwrap();
+        let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+        let src = format!("model Use\n  Pi p {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  p.SP = 1;\n  p.PV = 0.5;\n  connect(p.Y, Y);\n  annotation(experiment(StopTime = 0.1, Interval = 0.016));\nend Use;\n");
+        let (id, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+        let (t, y) = trace("Y", id, None).unwrap().unwrap();
+        assert!((*t.last().unwrap() - 0.1).abs() < 1e-9 && *y.last().unwrap() > 0.0 && !log.iter().any(|l| l.contains("stopped")), "{t:?} {y:?} {log:?}");
+        _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A sampled PI as an embedded FMU: one instance (a second refused), no heap, its profile with
     /// the cycle, its sizes, the symbols it takes (memory functions alone) and its loops bounded;
     /// one fmi3DoStep of exactly the cycle a cycle, as the exported C's own dostep computes it,
