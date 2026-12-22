@@ -501,7 +501,8 @@ impl Drop for Instance {
 impl Instance {
     /// Block `inst`'s FMU unpacked into a folder of the run's, its library loaded (compiled from its
     /// sources where it has no binary for this computer), instantiated for co-simulation.
-    fn new(inst: &str, b: &SpiceBlock, run: u64) -> Result<Instance, String> {
+    /// `compiling(true)` while its sources compile (the watchdog not on a compiler's minutes), then false.
+    fn new(inst: &str, b: &SpiceBlock, run: u64, compiling: &dyn Fn(bool)) -> Result<Instance, String> {
         let spec = b.fmu.clone().ok_or("no FMU block")?;
         if let Some(e) = &spec.error {
             return Err(e.clone());
@@ -510,7 +511,7 @@ impl Instance {
         // is not taken, the library it holds not loaded from a folder another can write to)
         let dir = std::env::temp_dir().join(format!("fabelica-fmu-{}-{run}-{inst}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
         std::fs::create_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let (lib, api, compiled) = match Self::load(b, &spec, &dir) {
+        let (lib, api, compiled) = match Self::load(b, &spec, &dir, compiling) {
             Ok(x) => x,
             Err(e) => {
                 _ = std::fs::remove_dir_all(&dir);
@@ -526,7 +527,8 @@ impl Instance {
         me.c = match &me.api {
             Api::Two(f) => {
                 let cb = Box::new(Callbacks2 { logger: log2, allocate: calloc, free, step_finished: std::ptr::null(), env });
-                let uri = cstr(&file_uri(&resources))?;
+                // (with its trailing slash, as FMI 3.0's path has it: an FMU that appends a file's name finds it)
+                let uri = cstr(&format!("{}/", file_uri(&resources)))?;
                 let c = unsafe { (f.instantiate)(name.as_ptr(), 1, token.as_ptr(), uri.as_ptr(), &*cb, 0, 0) };
                 // (the FMU may keep the callbacks' address: kept as long as it is)
                 me._callbacks = Some(cb);
@@ -545,7 +547,7 @@ impl Instance {
 
     /// The FMU unpacked into `dir`, its library for this computer loaded: its own, or compiled from
     /// its sources (as the FMU export builds one) where it has none.
-    fn load(b: &SpiceBlock, spec: &FmuSpec, dir: &std::path::Path) -> Result<(libloading::Library, Api, bool), String> {
+    fn load(b: &SpiceBlock, spec: &FmuSpec, dir: &std::path::Path, compiling: &dyn Fn(bool)) -> Result<(libloading::Library, Api, bool), String> {
         let file = b.path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned());
         let mut z = zip::ZipArchive::new(std::fs::File::open(&b.path).map_err(|e| format!("{}: {e}", b.path.display()))?).map_err(|e| format!("{file}: {e}"))?;
         z.extract(dir).map_err(|e| format!("{file} unpacked: {e}"))?;
@@ -564,11 +566,10 @@ impl Instance {
         // alone, on Apple silicon; none that loads, its sources compiled where it has them)
         let mut tried = vec![];
         for f in platforms.iter().map(|p| at(p)).filter(|f| f.is_file()) {
-            match open(&f) {
-                Ok(lib) => {
-                    let api = Api::load(&lib, spec.fmi)?;
-                    return Ok((lib, api, false));
-                }
+            // (one that opens but lacks a function of the standard's, built for a static link: not
+            // this computer's either)
+            match open(&f).and_then(|lib| Api::load(&lib, spec.fmi).map(|api| (lib, api))) {
+                Ok((lib, api)) => return Ok((lib, api, false)),
                 Err(e) => tried.push(e),
             }
         }
@@ -585,7 +586,10 @@ impl Instance {
             std::io::Read::read_to_end(&mut e, &mut bytes).map_err(|e| e.to_string())?;
             files.push((n.clone(), bytes));
         }
-        let (bytes, _, _) = super::fmu::built(&files, &spec.id, spec.fmi, None).map_err(|e| format!("{}, and its sources did not compile: {e}", none()))?;
+        compiling(true);
+        let built = super::fmu::built(&files, &spec.id, spec.fmi, None);
+        compiling(false);
+        let (bytes, _, _) = built.map_err(|e| format!("{}, and its sources did not compile: {e}", none()))?;
         let f = at(&platforms[0]);
         std::fs::create_dir_all(f.parent().unwrap_or(dir)).and_then(|()| std::fs::write(&f, bytes)).map_err(|e| format!("{}: {e}", f.display()))?;
         let lib = open(&f)?;
@@ -806,7 +810,9 @@ impl FmuSide {
         live.loading(true);
         let started = fmus.iter().try_for_each(|(inst, b)| {
             live.watch(t0, Some(Busy::Fmu(inst.clone())));
-            let mut i = Instance::new(inst, b, run).map_err(|e| format!("FMU block {inst}: {e}"))?;
+            // (a compiler's minutes not watched: it ends, as a program does; its library's start is)
+            let compiling = |on: bool| if on { live.unwatch() } else { live.watch(t0, Some(Busy::Fmu(inst.clone()))) };
+            let mut i = Instance::new(inst, b, run, &compiling).map_err(|e| format!("FMU block {inst}: {e}"))?;
             let done = i.start(s, t0).map_err(|e| format!("FMU block {inst}: {e}"));
             hear(&mut side.heard, &mut side.heard_n, &i);
             side.blocks.push(i);
@@ -898,9 +904,9 @@ mod tests {
         let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
         for (fmi, class) in [(Fmi::Two, "Plant2"), (Fmi::Three, "Plant3")] {
             let (fmu, note) = super::super::export_fmu(plant, None, &[], fmi, &dir, None).unwrap_or_else(|e| panic!("{class}: {e}"));
-            // (FMI 3.0's binary a file that is no library, as an FMU's for another processor: tried, then
-            // its sources compiled by the block's run, where a C compiler is found, as the export's own
-            // are; FMI 2.0's with its binary, where one was)
+            // (FMI 3.0's binary a library without the standard's functions, as one built for a static
+            // link: it opens, does not fit, then its sources are compiled by the block's run, where a C
+            // compiler is found, as the export's own are; FMI 2.0's with its binary, where one was)
             let mut z = zip::ZipArchive::new(std::fs::File::open(&fmu).unwrap()).unwrap();
             let mut w = zip::ZipWriter::new(std::fs::File::create(dir.join(format!("{class}.fmu"))).unwrap());
             // (with its folders' own entries, as `zip -r` writes them)
@@ -910,7 +916,8 @@ mod tests {
                 let name = e.name().unwrap().into_owned();
                 if e.is_file() && fmi == Fmi::Three && name.starts_with("binaries/") {
                     w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
-                    std::io::Write::write_all(&mut w, b"not a library").unwrap();
+                    let other = super::super::fmu::built(&[("sources/x.c".to_string(), b"int x(void) { return 1; }\n".to_vec())], "x", Fmi::Three, None).map_or(b"not a library".to_vec(), |b| b.0);
+                    std::io::Write::write_all(&mut w, &other).unwrap();
                 } else if e.is_file() {
                     w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
                     std::io::copy(&mut e, &mut w).unwrap();
