@@ -13,6 +13,8 @@ sha1 = "0.10"
 uuid = "1.29"
 zip = { version = "9.4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 quick-xml = "0.42"
+# (the embedded FMU's profile: its objects' symbols read here, no nm needed)
+object = { version = "0.40", default-features = false, features = ["read_core", "elf", "macho", "coff", "std"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }

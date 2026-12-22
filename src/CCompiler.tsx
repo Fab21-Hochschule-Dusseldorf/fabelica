@@ -36,8 +36,9 @@ export function CCompilerDialog() {
     if (!st?.offer) return;
     setBusy(`Downloading Zig ${st.offer.version} (${st.offer.mb} MB) from ziglang.org…`); setErr(""); setChecked("");
     const zig = await invoke<string>("cc_download").then((p) => p, (e) => (setErr(String(e)), null));
-    // (beside a compiler found first, Automatic would keep that one: Zig chosen)
-    if (zig && found.length) await choose(zig);
+    // (chosen: beside a compiler found first, Automatic would keep that one, and one set before, gone
+    // or broken, would stay)
+    if (zig) await choose(zig);
     else await load();
     setBusy("");
     // (its first build makes its C library for this computer: seconds, once)

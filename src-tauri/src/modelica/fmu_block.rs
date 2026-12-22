@@ -218,6 +218,12 @@ fn take(spec: &mut FmuSpec, (element, a, typed, array): (String, Vec<(String, St
         "false" => Some(0.0),
         s => s.parse::<f64>().ok(),
     });
+    // (INF or NaN, as xs:double has them, no value a Modelica text writes: a parameter so left to the
+    // FMU, its own start its value; an input or output without a start)
+    if start.is_some_and(|x| !x.is_finite()) && causality == Causality::Parameter {
+        return spec.left.push(format!("{name} (its start {}: the FMU's own)", get(&ta, "start").unwrap_or_default().trim()));
+    }
+    let start = start.filter(|x| x.is_finite());
     spec.vars.push(FmuVar { name, port, vr, ty, causality, start, unit: get(&ta, "unit").filter(|u| !u.is_empty()), description: get(&a, "description").filter(|d| !d.is_empty()) });
 }
 
@@ -957,8 +963,10 @@ mod tests {
             return;
         }
         let files: Vec<(String, Vec<u8>)> = [
-            ("modelDescription.xml", r#"<fmiModelDescription fmiVersion="2.0"><CoSimulation modelIdentifier="P"><SourceFiles><File name="all.c"/></SourceFiles></CoSimulation></fmiModelDescription>"#),
+            // (model exchange's own file beside it: not compiled with the co-simulation's)
+            ("modelDescription.xml", r#"<fmiModelDescription fmiVersion="2.0"><ModelExchange modelIdentifier="P"><SourceFiles><File name="me.c"/></SourceFiles></ModelExchange><CoSimulation modelIdentifier="P"><SourceFiles><File name="all.c"/></SourceFiles></CoSimulation></fmiModelDescription>"#),
             ("sources/all.c", "#include \"part.c\"\n"),
+            ("sources/me.c", "#include \"part.c\"\n"),
             ("sources/part.c", "int part(void) { return 1; }\n"),
         ]
         .map(|(n, t)| (n.to_string(), t.as_bytes().to_vec()))
@@ -997,13 +1005,15 @@ mod tests {
     <Float64 name="v" valueReference="2" causality="input" start="1 2"><Dimension start="2"/></Float64>
     <Boolean name="b" valueReference="3" causality="input" start="true"/>
     <Int32 name="n" valueReference="4" causality="parameter" variability="tunable" start="7"/>
+    <Float64 name="yMax" valueReference="5" causality="parameter" variability="fixed" start="INF"/>
+    <Float64 name="w" valueReference="6" causality="input" start="NaN"/>
   </ModelVariables>
 </fmiModelDescription>"#;
         let s = super::description(three).unwrap();
         assert_eq!((s.fmi, s.id.as_str(), s.token.as_str()), (super::Fmi::Three, "P", "t"));
         let ports: Vec<_> = s.vars.iter().map(|v| (v.port.as_str(), v.causality, v.ty, v.start)).collect();
-        assert_eq!(ports, vec![("y", Output, F64, None), ("b", Input, Bool, Some(1.0)), ("n", Parameter, I32, Some(7.0))]);
-        assert_eq!(s.left, vec!["v (an array)"]);
+        assert_eq!(ports, vec![("y", Output, F64, None), ("b", Input, Bool, Some(1.0)), ("n", Parameter, I32, Some(7.0)), ("w", Input, F64, None)]);
+        assert_eq!(s.left, vec!["v (an array)", "yMax (its start INF: the FMU's own)"]);
         assert!(super::description(&three.replace("<CoSimulation modelIdentifier=\"P\"/>", "")).unwrap_err().contains("model exchange only"));
     }
 }

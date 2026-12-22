@@ -3011,7 +3011,7 @@ fn mcu_make(dir: &str, class: &str) -> Result<std::path::PathBuf, String> {
     let path = mcu_file(dir, class)?;
     let program = format!("{}/main.py", class.to_lowercase());
     let at = std::path::Path::new(dir);
-    if let Some(f) = [format!("{class}.mcu.json"), format!("{class}.mo"), format!("{class}.asc"), program.clone()].into_iter().find(|f| at.join(f).exists()) {
+    if let Some(f) = [format!("{class}.mcu.json"), format!("{class}.mo"), format!("{class}.asc"), format!("{class}.fmu"), program.clone()].into_iter().find(|f| at.join(f).exists()) {
         return Err(format!("{f} is in this folder already: another name"));
     }
     let main = at.join(&program);

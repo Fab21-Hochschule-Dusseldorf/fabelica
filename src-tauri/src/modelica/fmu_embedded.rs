@@ -355,21 +355,23 @@ fn measure(cc: &std::path::Path, work: &std::path::Path, name: &str) -> Result<M
             return Err(format!("{} does not build {u}: {}", cc.display(), String::from_utf8_lossy(&o.stderr).lines().filter(|l| l.contains("error")).take(3).collect::<Vec<_>>().join("; ")));
         }
     }
-    // (POSIX nm: `name type …`, U undefined; Mach-O names carry a leading underscore)
+    // (the objects' symbol tables, read here: ELF, Mach-O or COFF as the compiler wrote them, no nm
+    // needed; undefined ones the code calls, global ones it defines; Mach-O names carry a leading underscore)
     let mut undefined = std::collections::BTreeSet::new();
     let mut defined = std::collections::BTreeSet::new();
     for u in &units {
-        let o = std::process::Command::new("nm").arg("-P").arg(objects.join(u.replace(".c", ".o"))).output().map_err(|e| format!("nm, which reads the profile's external symbols: {e}"))?;
-        // (an object of the code defines its functions: nothing read, no list, not an empty one that
-        // says it calls nothing; a Mac's nm without the command line tools is a stand-in that fails)
-        if !o.status.success() || o.stdout.is_empty() {
-            return Err(format!("nm, which reads the profile's external symbols, does not read {u}{}{}", String::from_utf8_lossy(&o.stderr).lines().next().map_or(String::new(), |l| format!(": {l}")), if cfg!(target_os = "macos") { " (Apple's command line tools bring it: xcode-select --install)" } else { "" }));
-        }
-        for l in String::from_utf8_lossy(&o.stdout).lines() {
-            let mut f = l.split_whitespace();
-            let (Some(sym), Some(kind)) = (f.next(), f.next()) else { continue };
-            let sym = if cfg!(target_os = "macos") { sym.strip_prefix('_').unwrap_or(sym) } else { sym }.to_string();
-            if kind == "U" { undefined.insert(sym); } else if kind.chars().all(|k| k.is_ascii_uppercase()) { defined.insert(sym); }
+        use object::{Object, ObjectSymbol};
+        let bytes = std::fs::read(objects.join(u.replace(".c", ".o"))).map_err(|e| format!("{u}'s object: {e}"))?;
+        let file = object::File::parse(&*bytes).map_err(|e| format!("{u}'s object does not read: {e}"))?;
+        let macho = file.format() == object::BinaryFormat::MachO;
+        for s in file.symbols() {
+            let Ok(name) = s.name() else { continue };
+            let name = if macho { name.strip_prefix('_').unwrap_or(name) } else { name }.to_string();
+            if s.is_undefined() {
+                undefined.insert(name);
+            } else if s.is_global() && s.is_definition() {
+                defined.insert(name);
+            }
         }
     }
     let externals = undefined.difference(&defined).cloned().collect();
@@ -452,7 +454,7 @@ fn profile(name: &str, ts: &str, real: &str, vars: &[Var], probe: &Probe, measur
         "stackBytes": measured.stack,
         "stackMethod": "every function's frame (-fstack-usage) summed: the code has no recursion, so no call chain uses more; null where a frame is dynamic or was not measured",
         "externalSymbols": measured.externals,
-        "externalSymbolsMethod": "nm of the objects built freestanding (hostBuild.flags): every function of the C library the code calls, the mathematics and memory functions a processor might compute itself among them",
+        "externalSymbolsMethod": "the symbol tables of the objects built freestanding (hostBuild.flags): every function of the C library the code calls, the mathematics and memory functions a processor might compute itself among them",
         "loops": { "for": count, "largestBound": largest, "while": whiles, "getAndSet": "bounded by the number of variables" },
         "functionPrefix": format!("{name}_ (unless FMI3_OVERRIDE_FUNCTION_PREFIX is defined)"),
         "hostBuild": { "compiler": measured.compiler, "flags": HOST_FLAGS.join(" "), "on": host, "sources": [format!("sources/{name}.c"), format!("sources/{name}_fmi3.c")] },

@@ -1917,6 +1917,7 @@ dependencies = [
  "manifold-rust",
  "mimalloc",
  "objc2",
+ "object 0.40.0",
  "opencascade",
  "openscad-rs",
  "quick-xml",

@@ -281,16 +281,18 @@ pub(super) fn built(files: &[(String, Vec<u8>)], id: &str, fmi: Fmi, compiler: O
         // (the build description: its sources and definitions, FMI 3's prefix override among them)
         let build = files.iter().find(|f| f.0 == "sources/buildDescription.xml").map(|f| String::from_utf8_lossy(&f.1).into_owned());
         let mut units: Vec<String> = build.as_deref().map(|b| b.split("<SourceFile name=\"").skip(1).filter_map(|s| s.split('"').next()).map(|s| format!("sources/{s}")).collect()).unwrap_or_default();
-        // (FMI 2's are in modelDescription.xml, <SourceFiles> of its interfaces: one file that
-        // includes the others, as the Reference FMUs' all.c, compiled alone)
+        // (FMI 2's are in modelDescription.xml, <SourceFiles> of an interface: one file that includes
+        // the others, as the Reference FMUs' all.c, compiled alone; the co-simulation's, else model
+        // exchange's: each may include the same code, both together would define it twice)
         if units.is_empty() && fmi == Fmi::Two {
             let md = files.iter().find(|f| f.0 == "modelDescription.xml").map(|f| String::from_utf8_lossy(&f.1).into_owned()).unwrap_or_default();
-            for list in md.split("<SourceFiles>").skip(1).filter_map(|s| s.split("</SourceFiles>").next()) {
-                for unit in list.split("<File ").skip(1).filter_map(|f| attribute(f, "name")).map(|n| format!("sources/{n}")) {
-                    if !units.contains(&unit) {
-                        units.push(unit);
-                    }
-                }
+            let listed = |interface: &str| -> Vec<String> {
+                let Some(list) = md.split(&format!("<{interface}")).nth(1).and_then(|s| s.split(&format!("</{interface}>")).next()).and_then(|s| s.split("<SourceFiles>").nth(1)).and_then(|s| s.split("</SourceFiles>").next()) else { return vec![] };
+                list.split("<File ").skip(1).filter_map(|f| attribute(f, "name")).map(|n| format!("sources/{n}")).collect()
+            };
+            units = listed("CoSimulation");
+            if units.is_empty() {
+                units = listed("ModelExchange");
             }
         }
         if units.is_empty() {
