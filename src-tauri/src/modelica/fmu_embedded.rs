@@ -60,7 +60,9 @@ fn exported(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBu
     let c = std::fs::read_to_string(header.with_extension("c")).map_err(|e| e.to_string())?;
     let tag = h.lines().find_map(|l| l.trim().strip_prefix("typedef struct ")?.strip_suffix("StateTag {")).ok_or("no state struct in the header")?.to_string();
     let vars = variables(&h)?;
-    let real = vars.iter().map(|v| v.fmi).find(|t| t.starts_with("Float")).unwrap_or("Float64");
+    // (the C's: single precision chosen, its Reals float, whatever its interface's variables are,
+    // Integer and Boolean alone among them)
+    let real = if single { "Float32" } else { "Float64" };
     let cc = c_compiler(compiler).map_err(|e| format!("an embedded FMU measures what its profile says with a C compiler: {e}"))?;
     let ts = format!("{cycle:?}");
     // (its identity a hash of what it holds: the same diagram, the same FMU)
@@ -640,6 +642,13 @@ int main(void) {{
         let p: serde_json::Value = serde_json::from_str(&read(&mut zip, PROFILE)).unwrap();
         let ext: Vec<&str> = p["externalSymbols"].as_array().unwrap().iter().filter_map(|s| s.as_str()).collect();
         assert!(ext.contains(&"floor") && ext.contains(&"trunc"), "{ext:?}");
+        // (its Reals by the C chosen, not by its interface, Int32 and Boolean alone: double here, single below)
+        assert_eq!(p["real"].as_str(), Some("binary64"), "{p}");
+        let single = out.join("single");
+        let (one, _) = export_embedded_fmu(LAB_SCAN, None, &[], 0.001, true, &single, Some(&cc), None).unwrap_or_else(|e| panic!("{e}"));
+        let mut z1 = zip::ZipArchive::new(std::fs::File::open(&one[0]).unwrap()).unwrap();
+        let p1: serde_json::Value = serde_json::from_str(&read(&mut z1, PROFILE)).unwrap();
+        assert_eq!(p1["real"].as_str(), Some("binary32"), "{p1}");
         let src = out.join("src");
         std::fs::create_dir_all(src.join("include")).unwrap();
         for n in ["LabScan.c", "LabScan.h", "LabScan_fmi3.c"] {
