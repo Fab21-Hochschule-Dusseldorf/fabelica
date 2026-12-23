@@ -1147,7 +1147,7 @@ const bridgeState = () => ({
   state, ended, over, ran, seen, ok, eot, early, pending: pending.slice(head),
   host: { step: host.step, size: host.size, config: host.config, found: host.found, lines: host.lines, ports: host.ports.map((p) => ({ in: p.in, out: p.out, waiting: p.waiting, fifo: p.fifo, comm: p.comm })) },
   level_in, held_in, level_loose: [...level_loose], floating: [...floating], rose, pulse, rises,
-  devices: devices.map((d) => ({ kind: d.kind, bus: d.bus, pins: d.pins, s: d.s })), i2cAt,
+  devices: devices.map((d) => ({ kind: d.kind, bus: d.bus, pins: d.pins, s: d.s })), i2cAt, ins, outs,
 });
 const saveState = (file) => {
   const fs = require('fs');
@@ -1173,6 +1173,8 @@ const restoreState = (file) => {
   // (a firmware rebuilt since, a C program's: its old cores and memory not run in the new one's code)
   if (meta.fw && meta.fw !== firmwareId()) throw new Error('its state is of another firmware (rebuilt since the snapshot)');
   if (meta.program && meta.program !== programId()) throw new Error('its program or a module of it changed since the snapshot');
+  // (its pins as they were: their counts and levels kept by their places in its lists)
+  if (meta.bridge.ins && (String(meta.bridge.ins) !== String(ins) || String(meta.bridge.outs) !== String(outs))) throw new Error("its pins (its .mcu.json's in and out) changed since the snapshot");
   // (its own memory, 4-byte aligned from 0: a Buffer may be a slice of a shared one)
   const raw = require('zlib').inflateSync(buf.subarray(nl + 1)), data = new Uint8Array(raw.length);
   data.set(raw);
