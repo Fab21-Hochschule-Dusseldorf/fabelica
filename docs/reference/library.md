@@ -5729,7 +5729,7 @@ A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic c
 
 `Fabelica.Handling.Conveyor`: Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor), back along -x with Reverse 1 too (UseReverse: that input there). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it.
 
-See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Two stations and a buffer: blocked, starved, the throughput](../examples/stations-in-3d.md#bufferline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [Bottles dosed by the lab rig as an FMU](../examples/stations-in-3d.md#labrigfilling), 6 more of the [examples](../examples/index.md).
+See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Two stations and a buffer: blocked, starved, the throughput](../examples/stations-in-3d.md#bufferline), [Two lines merged onto one belt by turns: stoppers and the model's logic](../examples/stations-in-3d.md#mergingline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), 7 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -5871,7 +5871,7 @@ See example [The bottling station B1 of the model factory](../examples/stations-
 
 `Fabelica.Handling.WorkpieceSource`: Workpiece source for material flow: lets go a cube of Size and Mass at frame_a, its bottom there, or a workpiece of the class Workpiece names (Fabelica.Handling.Bottle, or one of the folder's: its shape, size, mass and look), every Period s from the start (Period 0: at each rising edge of Release), or at random as Arrivals says (exponential with the mean Period, uniform within Period +- Spread; a run's seed, --seed, makes them), of kind 1 or 2 (Share2), as a magazine: one asked while the last still lies there waits until its place is free; Count: how many so far. The workpieces are rigid bodies (Rapier, run beside the model): Conveyors carry them, LightBarriers see them, Stations process them, a Cylinder's Plate pushes them, a WorkpieceSink takes them away (parts at the diagram's top level, as SPICE and MCU blocks). Release is read at each of the run's steps: a pulse shorter than the Interval may be missed. frame_a above a belt, z up.
 
-See the examples [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Two stations and a buffer: blocked, starved, the throughput](../examples/stations-in-3d.md#bufferline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [Bottles dosed by the lab rig as an FMU](../examples/stations-in-3d.md#labrigfilling), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), 5 more of the [examples](../examples/index.md).
+See the examples [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Two stations and a buffer: blocked, starved, the throughput](../examples/stations-in-3d.md#bufferline), [Two lines merged onto one belt by turns: stoppers and the model's logic](../examples/stations-in-3d.md#mergingline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [Bottles dosed by the lab rig as an FMU](../examples/stations-in-3d.md#labrigfilling), 6 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -5906,7 +5906,7 @@ See the examples [A workpiece line: source, belt, light barrier, bin](../example
 
 `Fabelica.Handling.WorkpieceSink`: Workpiece sink for material flow: takes away each workpiece that comes into its box, as a bin at a belt's end: Length along frame_a's x, Width across, Height up from frame_a (frame_a at the middle of its bottom); Count: how many. See WorkpieceSource.
 
-See the examples [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Two stations and a buffer: blocked, starved, the throughput](../examples/stations-in-3d.md#bufferline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [Bottles dosed by the lab rig as an FMU](../examples/stations-in-3d.md#labrigfilling), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), 4 more of the [examples](../examples/index.md).
+See the examples [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Two stations and a buffer: blocked, starved, the throughput](../examples/stations-in-3d.md#bufferline), [Two lines merged onto one belt by turns: stoppers and the model's logic](../examples/stations-in-3d.md#mergingline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [Bottles dosed by the lab rig as an FMU](../examples/stations-in-3d.md#labrigfilling), 5 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -5943,6 +5943,7 @@ See the examples [A workpiece line: source, belt, light barrier, bin](../example
 | Connector | Kind | Unit | Description |
 |---|---|---|---|
 | `Blocked` | Boolean output |  | 1: a workpiece in the beam |
+| `Value` | Real output |  | Attribute of the workpiece in the beam (its class's parameter); 0: none, or a workpiece of no such parameter |
 | `Kind` | Integer output |  | The kind of the workpiece in the beam, 1 or 2 (WorkpieceSource.Share2); 0: none |
 | `Content` | Real output | ml | What the workpiece in the beam holds (a Filler's), in ml; 0: none |
 | `frame_a` | MultiBody frame (a) |  | The beam's middle; the beam along y, z up |
@@ -5952,6 +5953,7 @@ See the examples [A workpiece line: source, belt, light barrier, bin](../example
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `Width` | Real | `200` | mm | The beam's length, from emitter to receiver |
+| `Attribute` | String | `""` |  | A parameter of the workpieces' class (Priority, Volume …): Value is it for the workpiece in the beam; empty: none |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 **Variables**
@@ -5961,6 +5963,7 @@ See the examples [A workpiece line: source, belt, light barrier, bin](../example
 | `FlowBlocked` | Real |  | 1 while a workpiece is in the beam (the run sets it) |
 | `FlowKind` | Real |  | The kind of the workpiece in the beam (the run sets it) |
 | `FlowContent` | Real |  | What the workpiece in the beam holds, ml (the run sets it) |
+| `FlowValue` | Real |  | Its Attribute (the run sets it) |
 
 <a id="fabelica-handling-station"></a>
 
@@ -6010,6 +6013,8 @@ See the examples [A sorting line: a station, two kinds, a pusher](../examples/st
 ### Stopper
 
 `Fabelica.Handling.Stopper`: Stopper for material flow, on a belt: while Stop is 1 it holds the workpiece whose middle reaches frame_a (those behind it wait on the running belt); Stop 0 lets it go, and while Stop is 0 the workpieces pass. One it let go is not held again. Holding: 1 while it holds one. By the model's own logic it lets the workpieces of two lines onto one belt by turns (a merge), or one at a time into a station. frame_a at its place on the belt's top, x along the belt, z up. See WorkpieceSource.
+
+See example [Two lines merged onto one belt by turns: stoppers and the model's logic](../examples/stations-in-3d.md#mergingline).
 
 **Connectors**
 
@@ -6551,7 +6556,7 @@ See the examples [A sorting line: a station, two kinds, a pusher](../examples/st
 
 `Fabelica.Handling.Guide`: Guide rail for material flow: workpieces slide along it. Straight (Radius 0): Length along frame_a's x from frame_a, Thickness across its middle; curved: Angle about frame_a's z from its x on (counterclockwise from above; below 0 clockwise), its inner side at Radius from frame_a, Thickness outside it (round a StarWheel: Radius its rim's plus half a workpiece and a little). From Bottom to Top above frame_a. The workpieces meet it where the model has it (it may move, on a table's frame_b); it has no mass.
 
-See the examples [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable), [The bottling station B1 of the model factory](../examples/stations-in-3d.md#b1station).
+See the examples [Two lines merged onto one belt by turns: stoppers and the model's logic](../examples/stations-in-3d.md#mergingline), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable), [The bottling station B1 of the model factory](../examples/stations-in-3d.md#b1station).
 
 **Connectors**
 

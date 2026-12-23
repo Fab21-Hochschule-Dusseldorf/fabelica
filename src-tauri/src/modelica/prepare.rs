@@ -827,7 +827,9 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str, bind: boo
         let pieces = param("Collision").filter(|_| kind == FlowKind::Fixture).and_then(|v| [("Convex", true), ("Hulls", false)].into_iter().find(|(w, _)| v.ends_with(w)).map(|x| x.1));
         // (its Detail, m: the narrowest gap a workpiece goes into, those narrower closed for the physics)
         let detail = param("Detail").filter(|_| kind == FlowKind::Fixture);
-        Some((FlowPart { inst: f.path.clone(), kind, workpiece, mesh: None, friction, pieces }, file.map(|f| (f, detail))))
+        // (a barrier's Attribute: the name of a parameter of the workpieces' class it tells)
+        let attribute = param("Attribute").filter(|a| kind == FlowKind::Barrier && !a.is_empty());
+        Some((FlowPart { inst: f.path.clone(), kind, workpiece, mesh: None, friction, pieces, attribute }, file.map(|f| (f, detail))))
     }).unzip();
     if !parts.iter().any(|p| p.kind == FlowKind::Source) {
         return (vec![], vec![]);

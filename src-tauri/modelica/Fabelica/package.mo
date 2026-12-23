@@ -7446,18 +7446,22 @@ of the modeller. Increase nPorts to add an additional port.
 
     model LightBarrier "Light barrier for material flow, through-beam: its beam along frame_a's y, Width long, frame_a at its middle (above a belt, at a workpiece's height, z up); Blocked while a workpiece is in the beam, as its receiver's output; over a run's step where one was in it at any time of the step, a pass shorter than the Interval too; Kind: that workpiece's kind (a sensor that tells them apart: colour, RFID), Content: what it holds (a fill level sensor). See WorkpieceSource"
       parameter Real Width(unit = "mm") = 200 "The beam's length, from emitter to receiver";
+      parameter String Attribute = "" "A parameter of the workpieces' class (Priority, Volume …): Value is it for the workpiece in the beam; empty: none";
       Interfaces.BooleanOutput Blocked "1: a workpiece in the beam" annotation(Placement(transformation(extent = {{100, 10}, {120, 30}})));
+      Interfaces.RealOutput Value "Attribute of the workpiece in the beam (its class's parameter); 0: none, or a workpiece of no such parameter" annotation(Placement(transformation(extent = {{100, 40}, {120, 60}})));
       Interfaces.IntegerOutput Kind "The kind of the workpiece in the beam, 1 or 2 (WorkpieceSource.Share2); 0: none" annotation(Placement(transformation(extent = {{100, -30}, {120, -10}})));
       Interfaces.RealOutput Content(unit = "ml") "What the workpiece in the beam holds (a Filler's), in ml; 0: none" annotation(Placement(transformation(extent = {{100, -60}, {120, -40}})));
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "The beam's middle; the beam along y, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       Real FlowBlocked = 0 "1 while a workpiece is in the beam (the run sets it)";
       Real FlowKind = 0 "The kind of the workpiece in the beam (the run sets it)";
       Real FlowContent = 0 "What the workpiece in the beam holds, ml (the run sets it)";
+      Real FlowValue = 0 "Its Attribute (the run sets it)";
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
     equation
       Blocked = FlowBlocked > 0.5;
       Kind = if FlowKind > 1.5 then 2 elseif FlowKind > 0.5 then 1 else 0;
       Content = FlowContent;
+      Value = FlowValue;
       frame_a.f = zeros(3);
       frame_a.t = zeros(3);
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, 30}, {-50, -30}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{50, 30}, {70, -30}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-50, 0}, {50, 0}}, color = {220, 38, 38}), Ellipse(extent = {{52, 8}, {68, -8}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Blocked then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/LightBarrier.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));

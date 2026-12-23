@@ -3152,6 +3152,36 @@ fn stoppers_merge_two_lines() {
     assert!(n(&shut, "/sources/sourceA/blocked") > 0.5 && n(&shut, "/sources/sourceB/blocked") < 0.1, "{shut}");
 }
 
+/// A workpiece class's own parameters as attributes (fabelica#29, MuS V8): WorkpieceLine with cans
+/// of a class of the folder, `Priority = 3`; its barrier's Value is it while a can is in the beam,
+/// 0 while none is; an inherited parameter (Volume) too; one the class has not, and a cube, 0.
+#[test]
+fn a_barrier_tells_an_attribute() {
+    let dir = std::env::temp_dir().join(format!("fabelica-attribute-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Can.mo"), "model Can\n  extends Fabelica.Handling.Bottle(Diameter = 66, Height = 115, Volume = 330);\n  parameter Real Priority = 3;\nend Can;\n").unwrap();
+    let line = |workpiece: &str, attribute: &str| EXAMPLES.iter().find(|e| e.0 == "WorkpieceLine").unwrap().1
+        .replace("source(Size = 50, Mass = 0.2, Period = 2)", &format!("source({workpiece}Period = 2)"))
+        .replace("barrier(Width = 250)", &format!("barrier(Width = 250, Attribute = \"{attribute}\")"));
+    let values = |text: &str| {
+        let (id, _, _, stopped) = run_to_end_given(&load(text), Some(&dir), &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+        assert!(stopped.is_none(), "{stopped:?}");
+        let (v, b) = (trace("barrier.Value", id, None).unwrap().unwrap().1, trace("barrier.Blocked", id, None).unwrap().unwrap().1);
+        let (mut on, mut off): (Vec<f64>, Vec<f64>) = (vec![], vec![]);
+        v.iter().zip(&b).for_each(|(v, b)| if *b > 0.5 { on.push(*v) } else { off.push(*v) });
+        (on, off)
+    };
+    let (on, off) = values(&line("Workpiece = \"Can\", ", "Priority"));
+    assert!(!on.is_empty() && on.iter().all(|v| *v == 3.0) && off.iter().all(|v| *v == 0.0), "{on:?} {off:?}");
+    let (on, _) = values(&line("Workpiece = \"Can\", ", "Volume"));
+    assert!(!on.is_empty() && on.iter().all(|v| *v == 330.0), "{on:?}");
+    for (workpiece, attribute) in [("Workpiece = \"Can\", ", "Nope"), ("Size = 50, Mass = 0.2, ", "Priority")] {
+        let (on, off) = values(&line(workpiece, attribute));
+        assert!(!on.is_empty() && on.iter().chain(&off).all(|v| *v == 0.0), "{workpiece}{attribute}: {on:?}");
+    }
+    _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A class of workpieces and a filler (fabelica#29): bottles of `Fabelica.Handling.Bottle`, a
 /// cylinder standing, ride the belt without tipping; the filler holds each while the model's valve
 /// fills it to its target (kind 2 half), a rising edge of Release lets it go; the barrier tells what

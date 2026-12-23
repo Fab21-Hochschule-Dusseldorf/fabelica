@@ -69,6 +69,8 @@ pub(super) struct FlowPart {
     /// a Fixture's Collision: none its mesh; Convex its parts in convex pieces (true), Hulls each its
     /// hull (false) (convex.rs)
     pub(super) pieces: Option<bool>,
+    /// a LightBarrier's Attribute: a parameter of the workpieces' class, its Value
+    pub(super) attribute: Option<String>,
 }
 
 /// A Fixture's File read: an STL file's triangles, or an OpenSCAD file's shapes (fabelica#35) as
@@ -317,7 +319,7 @@ fn shaped<'a>(shapes: &'a [Shaped], inst: &str) -> Option<&'a Shaped> {
 pub(super) fn flow_outputs(part: &FlowPart) -> Vec<(&'static str, String)> {
     match part.kind {
         FlowKind::Source | FlowKind::Sink => vec![("FlowCount", flow_signal(&part.inst, "count"))],
-        FlowKind::Barrier => vec![("FlowBlocked", flow_signal(&part.inst, "blocked")), ("FlowKind", flow_signal(&part.inst, "kind")), ("FlowContent", flow_signal(&part.inst, "content"))],
+        FlowKind::Barrier => vec![("FlowBlocked", flow_signal(&part.inst, "blocked")), ("FlowKind", flow_signal(&part.inst, "kind")), ("FlowContent", flow_signal(&part.inst, "content")), ("FlowValue", flow_signal(&part.inst, "value"))],
         FlowKind::Filler => vec![("FlowHolding", flow_signal(&part.inst, "holding")), ("FlowContent", flow_signal(&part.inst, "content")), ("FlowKind", flow_signal(&part.inst, "kind")), ("FlowCount", flow_signal(&part.inst, "count"))],
         FlowKind::Station => vec![("FlowBusy", flow_signal(&part.inst, "busy")), ("FlowDown", flow_signal(&part.inst, "down")), ("FlowCount", flow_signal(&part.inst, "count")), ("FlowSetup", flow_signal(&part.inst, "setup"))],
         FlowKind::Proximity => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowDistance", flow_signal(&part.inst, "distance"))],
@@ -722,6 +724,8 @@ struct Counter {
     occupied: f64,
     /// an RFID head: its Write as the step before started
     write: bool,
+    /// a barrier's Attribute: the parameter of the workpieces' class it tells as its Value
+    attribute: Option<String>,
 }
 
 /// A Gripper: its frame_a where the model has it (as a mover's), Close as the step before started,
@@ -1020,7 +1024,7 @@ impl FlowSide {
                     // (its box: Length along x, Width across, Height up, frame_a at its bottom's middle)
                     let (l, w, h) = (mm(&inst, "Length", 300.0) as f32 / 1000.0, mm(&inst, "Width", 300.0) as f32 / 1000.0, mm(&inst, "Height", 200.0) as f32 / 1000.0);
                     let collider = side.world.insert_collider(ColliderBuilder::cuboid(l / 2.0, w / 2.0, h / 2.0).translation(f.point(0.0, 0.0, h / 2.0)).rotation(f.rotation()).sensor(true).active_events(ActiveEvents::COLLISION_EVENTS).build(), None);
-                    side.sinks.push(Counter { inst, what: FlowKind::Sink, collider, count: 0, inside: vec![], last_id: 0, kind2: 0, seen: false, occupied: 0.0, write: false });
+                    side.sinks.push(Counter { inst, what: FlowKind::Sink, collider, count: 0, inside: vec![], last_id: 0, kind2: 0, seen: false, occupied: 0.0, write: false, attribute: None });
                 }
                 FlowKind::Barrier => {
                     // (its beam: along y, Width long, thin, at frame_a)
@@ -1033,7 +1037,7 @@ impl FlowSide {
                     for y in [-w / 2.0 - s, w / 2.0] {
                         side.obstacle(&inst, "post", &f, [-s / 2.0, y, -s], [s / 2.0, y + s, s]);
                     }
-                    side.barriers.push(Counter { inst, what: FlowKind::Barrier, collider, count: 0, inside: vec![], last_id: 0, kind2: 0, seen: false, occupied: 0.0, write: false });
+                    side.barriers.push(Counter { inst, what: FlowKind::Barrier, collider, count: 0, inside: vec![], last_id: 0, kind2: 0, seen: false, occupied: 0.0, write: false, attribute: p.attribute.clone() });
                 }
                 FlowKind::Camera | FlowKind::Rfid => {
                     // (a camera's field: Length along x, Width across, Height up from frame_a; an RFID
@@ -1048,7 +1052,7 @@ impl FlowSide {
                     };
                     let (half, mid) = (Vector::new(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2.0, f.point((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0));
                     let collider = side.world.insert_collider(ColliderBuilder::cuboid(half.x.max(1e-4), half.y.max(1e-4), half.z.max(1e-4)).translation(mid).rotation(f.rotation()).sensor(true).active_events(ActiveEvents::COLLISION_EVENTS).active_collision_types(ActiveCollisionTypes::default() | ActiveCollisionTypes::KINEMATIC_FIXED).build(), None);
-                    side.barriers.push(Counter { inst, what: p.kind, collider, count: 0, inside: vec![], last_id: 0, kind2: 0, seen: false, occupied: 0.0, write: false });
+                    side.barriers.push(Counter { inst, what: p.kind, collider, count: 0, inside: vec![], last_id: 0, kind2: 0, seen: false, occupied: 0.0, write: false, attribute: None });
                 }
                 FlowKind::Fixture => {
                     // (its mesh as a triangle mesh, oriented, its edges' contacts smoothed; one that will not
@@ -2233,6 +2237,12 @@ impl Side for FlowSide {
                 // (what it holds: the one in it, else the one that passed in the step)
                 let content = id.and_then(|id| self.contents.get(&id)).copied().unwrap_or(0.0);
                 set(s, flow_signal(&bar.inst, "content"), content)?;
+                // (its Attribute: that parameter of the one's class; 0 of a cube, of a class without it)
+                if bar.what == FlowKind::Barrier {
+                    let class = id.and_then(|id| self.class_of.get(&id)).filter(|k| **k > 0).map(|k| &self.classes[*k as usize - 1]);
+                    let value = bar.attribute.as_ref().zip(class).and_then(|(a, c)| c.values.iter().find(|v| &v.0 == a)).and_then(|v| v.1.as_f64()).unwrap_or(0.0);
+                    set(s, flow_signal(&bar.inst, "value"), value)?;
+                }
             }
             // (what is in the beam at the step's end is in it as the next step starts: that step blocked
             // too, its kind and content that one's, though it leaves at the step's first substep, as a

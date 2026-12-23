@@ -12,7 +12,7 @@ All in the library's **Fabelica › Handling**:
 |---|---|---|
 | WorkpieceSource | lets a cube of Size and Mass go every Period s, at random (Arrivals) or at each rising edge of Release; of kind 1 or 2 (Share2) | Count |
 | Conveyor | carries what lies on its belt at Speed while Run | |
-| LightBarrier | sees what is in its beam | Blocked, Kind, Content |
+| LightBarrier | sees what is in its beam; with an `Attribute` it tells that parameter of the workpiece's class | Blocked, Kind, Content, Value |
 | Station | holds the workpiece that reaches its place for ProcessTime (Times), lets it go; fails (MTBF, MTTR); sets up for SetupTime where the workpiece's kind changes; with a WorkerPool it needs a worker of those Workers | Busy, Down, Count, Setup |
 | Stopper | holds the workpiece that reaches its place while the model's Stop is 1, lets it go at 0; one at a time into a station, two lines onto one belt by the model's logic | Holding |
 | Workers | Count workers, Pool their number: the stations of that WorkerPool share them, a free one to the station that asked first | Busy |
@@ -50,6 +50,18 @@ A source lets cubes go of its own Size and Mass, or workpieces of a class its `W
 | `Friction` | its friction, 0.3 for the Bottle (glass on steel, on a plastic belt); none: 0.8, a cube's. On what it meets the lower of the two counts. A tall workpiece on a belt that grips it harder than its radius over its centre of mass's height (0.4 for the Bottle) tips as the belt takes it |
 | `EdgeRadius` | its edges' rounding in mm, a bottle's heel: 4 mm for the Bottle; none: 1 mm. It rides up onto a step lower than that, a belt lying on a plate |
 | `BodyHeight`, `ShoulderHeight`, `NeckDiameter` | a bottle's shape, for its look: its body up to BodyHeight, a shoulder up to its neck; to the physics it is a cylinder of Diameter and Height |
+| any other number | an attribute of its own: a LightBarrier whose `Attribute` names it gives it as its `Value` for the workpiece in its beam (`Attribute = "Priority"`), the model's logic decides by it |
+
+A class of your own with attributes, in the diagram's folder:
+
+```modelica
+model Can "A can, of priority 3"
+  extends Fabelica.Handling.Bottle(Diameter = 66, Height = 115, Volume = 330);
+  parameter Real Priority = 3 "Its priority";
+end Can;
+```
+
+A source with `Workpiece = "Can"` lets cans go; a LightBarrier with `Attribute = "Priority"` gives 3 as its `Value` while a can is in its beam, 0 while none is, and 0 for a workpiece of a class without it (a cube has none). An attribute is the class's: every workpiece of it has the same. What differs between the workpieces of one source is their kind (`Share2`) and what an RFID head writes to their tags.
 
 Its look is its `shape3d`, an OpenSCAD file whose origin is the workpiece's bottom's middle, z up, of the parts `glass` (drawn as its `opacity` says) and `content` (drawn as full as the workpiece is). Copy `Fabelica.Handling.Bottle` and its `Bottle.scad` into the diagram's folder to make one of your own: the values written in the class are what the run takes (numbers, not expressions). Without one, the other parts are what they are without it: a conveyor's look, a cylinder's motion.
 
