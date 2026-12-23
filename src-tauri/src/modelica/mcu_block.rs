@@ -124,15 +124,24 @@ impl McuSpec {
 }
 
 /// The modules beside a MicroPython program, put on the chip's file system before it runs (as
-/// `mpremote cp` would): the other `.py` files of its folder and its `.mpy` files (compiled ones,
-/// native modules from C: fabelica#25), at the file system's top, so that `import pid` finds
-/// `pid.py` as on the board. At most 512 KB in all, the rest left off.
-// ponytail: a folder's own files only, no packages (subfolders)
+/// `mpremote cp -r` would): the other `.py` files of its folder and its `.mpy` files (compiled ones,
+/// native modules from C: fabelica#25), and those of its subfolders, packages (fabelica#18), each at
+/// its path from the program's folder, so that `import pid` finds `pid.py` and `from lib import pid`
+/// `lib/pid.py` as on the board. Not a hidden folder nor `__pycache__`, at most 8 deep; at most
+/// 512 KB in all, the rest left off.
 pub(super) fn modules(m: &McuSpec) -> Vec<std::path::PathBuf> {
     let Some(main) = &m.script else { return vec![] };
-    let mut found: Vec<std::path::PathBuf> = main.parent().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.path())
-        .filter(|p| p != main && p.is_file() && p.extension().is_some_and(|x| x == "py" || x == "mpy"))
-        .collect();
+    let (mut found, mut dirs) = (vec![], main.parent().map(|d| vec![(d.to_path_buf(), 0)]).unwrap_or_default());
+    while let Some((d, depth)) = dirs.pop() {
+        for p in std::fs::read_dir(&d).into_iter().flatten().flatten().map(|e| e.path()) {
+            let hidden = p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.') || n == "__pycache__");
+            if p.is_dir() && !hidden && depth < 8 {
+                dirs.push((p, depth + 1));
+            } else if p != *main && p.is_file() && p.extension().is_some_and(|x| x == "py" || x == "mpy") {
+                found.push(p);
+            }
+        }
+    }
     found.sort();
     // (those kept counted only: a large one left off leaves room for the smaller after it)
     let mut total = 0;
@@ -982,7 +991,8 @@ impl McuStepper {
         let said = Arc::new(Mutex::new(vec![]));
         let reader = { let to = said.clone(); std::thread::spawn(move || read_lines(err, &to)) };
         let files = m.script.iter().map(|s| ("<stdin>".to_string(), shown(m, s)))
-            .chain(modules(m).iter().filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), shown(m, p)))))
+            // (a module as the chip names it in a traceback: its path from the program's folder, `lib/pid.py`)
+            .chain(modules(m).iter().filter_map(|p| Some((p.strip_prefix(m.script.as_ref()?.parent()?).ok()?.to_string_lossy().replace('\\', "/"), shown(m, p)))))
             .collect();
         #[cfg(unix)]
         if let Some(t) = &tty {

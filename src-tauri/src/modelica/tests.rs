@@ -3440,6 +3440,35 @@ fn an_ultrasonic_sensor_answers_its_chip() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A MicroPython program's packages, subfolders beside it (fabelica#18): each module goes onto the
+/// chip's file system at its path from the program's folder, its folders made first; `from lib
+/// import pid` and a package two deep import as on the board, and a traceback names the module as
+/// the diagram's folder has it. A `__pycache__` is left off.
+#[test]
+fn an_mcu_block_s_program_imports_its_packages() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("an_mcu_block_s_program_imports_its_packages: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-pkg-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("src/lib/deep")).unwrap();
+    std::fs::create_dir_all(dir.join("src/__pycache__")).unwrap();
+    std::fs::write(dir.join("src/lib/__init__.py"), "").unwrap();
+    std::fs::write(dir.join("src/lib/pid.py"), "def u(e):\n    return 0.5 * e\n\ndef fail():\n    raise ValueError('kaputt')\n").unwrap();
+    std::fs::write(dir.join("src/lib/deep/__init__.py"), "").unwrap();
+    std::fs::write(dir.join("src/lib/deep/more.py"), "x = 7\n").unwrap();
+    std::fs::write(dir.join("src/__pycache__/junk.py"), "raise ValueError('not this')\n").unwrap();
+    std::fs::write(dir.join("src/main.py"), "from lib import pid\nfrom lib.deep import more\nimport os\nprint('u', pid.u(4), more.x, 'junk' in os.listdir())\npid.fail()\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "src/main.py", "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model M\n  Py c {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, Y);\n  annotation(experiment(StopTime = 1, Interval = 1e-3));\nend M;\n");
+    let (_, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    for l in ["c: u 2.0 7 False", "c:   File \"src/lib/pid.py\", line 5, in fail", "c: ValueError: kaputt"] {
+        assert!(log.iter().any(|x| x == l), "{l:?} not in {log:?}");
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// A MicroPython program in a folder of its own with a module beside it: the module goes onto
 /// the chip's file system first, `import pid` finds it, and a traceback names both files as the
 /// diagram's folder has them (a link in the window's log).

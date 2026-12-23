@@ -337,11 +337,18 @@ const send = (bytes) => {
   pump();
 };
 let ran = !script; // (the program sent to the REPL: a firmware without one never says so)
-// what the raw REPL runs before the program: each module written to the file system's top, in
-// pieces of 1 KB (a raw REPL command is held whole in the chip's heap)
-const uploads = [];
+// what the raw REPL runs before the program: each module written to the file system at its path from
+// the program's folder (a package's folder made first, fabelica#18), in pieces of 1 KB (a raw REPL
+// command is held whole in the chip's heap)
+const uploads = [], made = new Set();
 for (const m of args.slice(6)) {
-  const name = JSON.stringify(require('path').basename(m));
+  const path = require('path'), rel = script ? path.relative(path.dirname(script), m).split(path.sep).join('/') : path.basename(m);
+  const parts = rel.split('/');
+  for (let k = 1; k < parts.length; k++) {
+    const dir = parts.slice(0, k).join('/');
+    if (!made.has(dir)) made.add(dir), uploads.push({ name: JSON.stringify(dir), code: Buffer.from(`import os\ntry:\n os.mkdir(${JSON.stringify(dir)})\nexcept OSError:\n pass\n`) });
+  }
+  const name = JSON.stringify(rel);
   const data = require('fs').readFileSync(m);
   for (let o = 0; o === 0 || o < data.length; o += 1024) {
     const piece = data.subarray(o, o + 1024).toString('hex');
