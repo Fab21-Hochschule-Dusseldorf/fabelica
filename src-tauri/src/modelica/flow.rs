@@ -652,6 +652,8 @@ struct Stopper {
 /// their index, first come first served); after the warm-up, those working times the time.
 struct Pool {
     inst: String,
+    /// the other Workers parts of its Pool, merged into it: their Busy its too
+    also: Vec<String>,
     number: u32,
     count: usize,
     busy: usize,
@@ -1148,9 +1150,10 @@ impl FlowSide {
                     match side.pools.iter_mut().find(|q| q.number == number) {
                         Some(q) => {
                             q.count += count;
-                            side.notes.push(format!("material flow: {inst} and {} are both Pool {number}: one pool of {} workers, its Busy {}'s", q.inst, q.count, q.inst));
+                            side.notes.push(format!("material flow: {inst} and {} are both Pool {number}: one pool of {} workers", q.inst, q.count));
+                            q.also.push(inst);
                         }
-                        None => side.pools.push(Pool { inst, number, count, busy: 0, queue: Default::default(), busy_time: 0.0 }),
+                        None => side.pools.push(Pool { inst, also: vec![], number, count, busy: 0, queue: Default::default(), busy_time: 0.0 }),
                     }
                 }
                 FlowKind::Buffer => {
@@ -2304,7 +2307,9 @@ impl Side for FlowSide {
             st.down_seen = st.down_until.is_some();
         }
         for pool in &self.pools {
-            set(s, flow_signal(&pool.inst, "busy"), pool.busy as f64)?;
+            for inst in std::iter::once(&pool.inst).chain(&pool.also) {
+                set(s, flow_signal(inst, "busy"), pool.busy as f64)?;
+            }
         }
         // (a stopper holding over the step where it held one at any of its substeps)
         for sp in &mut self.stoppers {

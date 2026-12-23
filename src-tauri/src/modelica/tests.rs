@@ -3649,7 +3649,9 @@ roms = ds.scan()
 print('roms', sorted(bytes(r).hex() for r in roms))
 print('first', ds.read_temp(roms[0]))
 ds.convert_temp()
+busy = ds.ow.readbit()
 time.sleep_ms(750)
+print('polled', busy, ds.ow.readbit())
 print('temps', sorted(ds.read_temp(r) for r in roms))
 d = dht.DHT22(Pin(17))
 d.measure()
@@ -3687,6 +3689,8 @@ while True:
     // (a serial of 32 bits whole, 2000000001 = 0x77359401, its lowest byte first)
     assert_eq!(said("roms"), format!(" ['28010000000000{:02x}', '28019435770000{:02x}']", crc8(&[0x28, 1, 0, 0, 0, 0, 0]), crc8(&[0x28, 0x01, 0x94, 0x35, 0x77, 0, 0])));
     assert_eq!(said("first"), " 85.0");
+    // (a slot read while they convert: 0, done after 750 ms: 1)
+    assert_eq!(said("polled"), " 0 1");
     assert_eq!(said("temps"), " [-10.125, 21.5]");
     // (MicroPython's floats are single: 456 * 0.1 prints 45.600004, as on the board)
     let dht: Vec<f64> = said("dht").split_whitespace().map(|x| x.parse().unwrap()).collect();

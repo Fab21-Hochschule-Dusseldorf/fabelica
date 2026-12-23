@@ -528,7 +528,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       return out;
     };
     // (`inst`: the part's path in the run, an array's element's, `bottle[3]`; a body's)
-    type Shown = { inst: string; names: string[]; /** its pose as it stands, read from no run: a workpiece class seen alone */ fixed?: number[]; mesh: THREE.Mesh; scale: number; ready: boolean; /** its look failed: none to wait for */ dead?: boolean; posed: boolean; look?: Look; /** its colour by a number, the expression (the legend's) */ colorBy?: string; msl?: MslShape; /** a spring's: the length to width its coil was made for */ coiled?: number; path?: string; /** its look's values, OpenSCAD's -D (`part="rod"`): its file made again with them, to export */ defines?: string[]; /** its look's OpenSCAD text: a library part's, of no path, exported from it */ scad?: string; /** an external file's own colours, by face: the shape's colour not laid over them */ painted?: boolean };
+    type Shown = { inst: string; names: string[]; /** its pose as it stands, read from no run: a workpiece class seen alone */ fixed?: number[]; mesh: THREE.Mesh; scale: number; ready: boolean; /** its look failed: none to wait for */ dead?: boolean; posed: boolean; look?: Look; /** its colour by a number, the expression (the legend's) */ colorBy?: string; /** its material's own colour while the run's is laid over it: back where the run's has no value */ own?: { vertexColors: boolean; color: THREE.Color }; msl?: MslShape; /** a spring's: the length to width its coil was made for */ coiled?: number; path?: string; /** its look's values, OpenSCAD's -D (`part="rod"`): its file made again with them, to export */ defines?: string[]; /** its look's OpenSCAD text: a library part's, of no path, exported from it */ scad?: string; /** an external file's own colours, by face: the shape's colour not laid over them */ painted?: boolean };
     const stick = (b: { name: string; to: boolean }, k: number): Shown => ({ inst: b.name, names: poseNames(b), mesh: mesh(unit, new THREE.MeshStandardMaterial({ color: COLORS[k % COLORS.length], roughness: 0.6 })), scale: 0, ready: true, posed: false });
     const shown: Shown[] = sticks.map(stick);
     // (MultiBody's own looks: a unit shape of each kind, along x from 0 to 1, across y and z from -0.5 to 0.5,
@@ -1047,8 +1047,14 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
             // (its colour as the run has it now: over its file's own colours)
             if (look.color) {
               const c = new THREE.Color().setRGB(look.color[0] / 255, look.color[1] / 255, look.color[2] / 255, THREE.SRGBColorSpace);
+              it.own ??= { vertexColors: m.vertexColors, color: m.color.clone() };
               if (m.vertexColors) Object.assign(m, { vertexColors: false, needsUpdate: true });
               if (!m.color.equals(c)) m.color.copy(c);
+            } else if (it.own) {
+              // (no value of it now, not recorded there: its own colours again, a painted STL's faces)
+              Object.assign(m, { vertexColors: it.own.vertexColors, needsUpdate: true });
+              m.color.copy(it.own.color);
+              it.own = undefined;
             }
             if (look.range && it.colorBy) legendNow.add(JSON.stringify([it.colorBy, ...look.range]));
           }

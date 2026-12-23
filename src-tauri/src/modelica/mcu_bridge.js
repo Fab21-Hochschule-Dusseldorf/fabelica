@@ -689,9 +689,10 @@ const dsByte = (d, b) => {
   } else if (s.want === 'fn') {
     if (b === 0x44) {
       const res = (s.pad[4] >> 5) & 3;
+      s.converting = true;
       later([93.75e6, 187.5e6, 375e6, 750e6][res], () => {
         const raw = Math.round(Math.max(-55, Math.min(125, d.v[1] || 0)) * 16) & ~((1 << (3 - res)) - 1) & 0xffff;
-        (s.pad[0] = raw & 0xff), (s.pad[1] = raw >> 8);
+        (s.pad[0] = raw & 0xff), (s.pad[1] = raw >> 8), (s.converting = false);
       });
       s.mode = 'idle';
     } else if (b === 0xbe) dsSend(s, s.pad.concat(crc8(s.pad)), null);
@@ -710,6 +711,8 @@ const dsEdge = (d, w, low, now) => {
   if (low) {
     if (s.mode === 'send' && !s.tx[0]) zero();
     else if (s.mode === 'search' && s.phase < 2 && (bit(s.k) ^ s.phase) === 0) zero();
+    // (a slot read while it converts: 0 until it is done, as a program polling it waits)
+    else if (s.mode === 'idle' && s.converting) zero();
     return;
   }
   const width = now - w.fell;
@@ -1212,7 +1215,7 @@ const restoreState = (file) => {
   // (its lines as its pins are now: a transfer under way when it was kept, its answer's timing not kept, ends;
   // a DS18B20 waits for the next reset, a conversion under way not finished)
   resumes.forEach((f) => f());
-  for (const d of devices) if (d.kind === 'ds18b20') Object.assign(d.s, { mode: 'idle', tx: [] });
+  for (const d of devices) if (d.kind === 'ds18b20') Object.assign(d.s, { mode: 'idle', tx: [], converting: false });
 };
 if (process.env.FABELICA_MCU_STATE) restoreState(process.env.FABELICA_MCU_STATE);
 process.stdout.write('ready\n');

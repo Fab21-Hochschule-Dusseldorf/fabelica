@@ -273,12 +273,19 @@ pub fn snapshot_with_chips(id: u64, store: Option<&std::path::Path>) -> Option<S
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         fresh = l.chips_kept.load(Ordering::SeqCst) != n || l.done.load(Ordering::SeqCst);
+        // (not answered: asked no more, the run keeps no states nobody waits for)
+        if !fresh {
+            l.chips_asked.store(false, Ordering::SeqCst);
+        }
     }
     // (copied under the lock the run keeps its next states by, which removes these: of one time all)
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
-    let (t, chips) = {
+    let snap = {
         let Some(kept) = live.as_ref().filter(|_| fresh).map(|l| l.chips.lock().unwrap_or_else(|e| e.into_inner())) else { return snapshot(id) };
         let Some((t, files)) = kept.as_ref().filter(|(_, f)| !f.is_empty()) else { return snapshot(id) };
+        // (kept at a time not recorded, a run ended by terminate() or its sample limit: its last values, no
+        // chips, none copied)
+        let Some(snap) = snapshot_at(id, Some(*t)) else { return snapshot(id) };
         // (where there are chips: the diagram's folder, else, one that cannot be written to (read-only), the
         // app's own)
         let store = store.filter(|d| std::fs::create_dir_all(d.join(".fabelica").join("chips")).is_ok());
@@ -291,11 +298,8 @@ pub fn snapshot_with_chips(id: u64, store: Option<&std::path::Path>) -> Option<S
             // (in the diagram's folder: by its place there, the folder moved with it)
             copy_fresh(file, &dir.join(&name)).ok().map(|_| (inst.clone(), if store.is_some() { format!(".fabelica/chips/{name}") } else { dir.join(&name).to_string_lossy().into_owned() }))
         }).collect();
-        (*t, chips)
+        Snapshot { chips, ..snap }
     };
-    // (kept at a time not recorded, a run ended by terminate() or its sample limit: its last values, no chips)
-    let Some(mut snap) = snapshot_at(id, Some(t)) else { return snapshot(id) };
-    snap.chips = chips;
     Some(snap)
 }
 

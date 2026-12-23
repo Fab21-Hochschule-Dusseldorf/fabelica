@@ -191,8 +191,6 @@ pub const EXAMPLES: [(&str, &str); 81] = [
     ("IOLinkTank", include_str!("../../examples/IOLinkTank.mo")),
     ("WorkpieceLine", include_str!("../../examples/WorkpieceLine.mo")),
     ("SortingLine", include_str!("../../examples/SortingLine.mo")),
-    ("BufferLine", include_str!("../../examples/BufferLine.mo")),
-    ("MergingLine", include_str!("../../examples/MergingLine.mo")),
     ("BottleFilling", include_str!("../../examples/BottleFilling.mo")),
     ("StarWheelTransfer", include_str!("../../examples/StarWheelTransfer.mo")),
     ("StarWheelEntry", include_str!("../../examples/StarWheelEntry.mo")),
@@ -209,6 +207,8 @@ pub const EXAMPLES: [(&str, &str); 81] = [
     ("PicoPendulumDisplay", include_str!("../../examples/PicoPendulumDisplay.mo")),
     ("PicoGreenhouse", include_str!("../../examples/PicoGreenhouse.mo")),
     ("PicoSevenSegment", include_str!("../../examples/PicoSevenSegment.mo")),
+    ("BufferLine", include_str!("../../examples/BufferLine.mo")),
+    ("MergingLine", include_str!("../../examples/MergingLine.mo")),
 ];
 
 /// The files an example needs beside it, (example, file, text) each, written to the folder it
