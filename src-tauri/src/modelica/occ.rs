@@ -387,12 +387,17 @@ pub fn is_step(path: &std::path::Path) -> bool {
 pub fn step_stl(path: &std::path::Path) -> Result<Vec<u8>, String> {
     use std::hash::{Hash, Hasher};
     let m = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    // (as an STL look's 64 MB: its mesh, and a file of more than 256 MB not meshed at all)
+    if m.len() > 256 << 20 {
+        return Err(format!("{}: {} MB, more than the 256 MB a STEP look may have", path.display(), m.len() >> 20));
+    }
+    let fits = |b: Vec<u8>| if b.len() > 64 << 20 { Err(format!("{}: its mesh {} MB, more than the 64 MB a look may have", path.display(), b.len() >> 20)) } else { Ok(b) };
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (path, m.len(), m.modified().ok()).hash(&mut h);
     let dir = super::app_data().join("step-meshes");
     let kept = dir.join(format!("{:016x}.stl", h.finish()));
     if let Ok(b) = std::fs::read(&kept) {
-        return Ok(b);
+        return fits(b);
     }
     // (one that did not mesh, as it is now: said again, not meshed again at each run's start)
     let failed = kept.with_extension("failed");
@@ -442,7 +447,7 @@ pub fn step_stl(path: &std::path::Path) -> Result<Vec<u8>, String> {
     let kept_now = done.and_then(|()| std::fs::rename(&tmp, &kept).or_else(|e| if kept.is_file() { Ok(()) } else { Err(e) }).map_err(|e| format!("{}: {e}", kept.display())));
     let _ = std::fs::remove_file(&tmp);
     kept_now?;
-    std::fs::read(&kept).map_err(|e| format!("{}: {e}", kept.display()))
+    std::fs::read(&kept).map_err(|e| format!("{}: {e}", kept.display())).and_then(fits)
 }
 
 /// An OpenSCAD text, a file at `path` (what it includes beside it), written as [export] writes a

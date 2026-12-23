@@ -15,7 +15,7 @@ The example [SortingLine](../examples/stations-in-3d.md#sortingline) has one: th
 
 ### Or take a STEP file
 
-A Fixture's `File` can as well be the **STEP file** your CAD program writes (`.step`, `.stp`), in its millimetres, its origin where the Fixture's frame will be. OpenCascade, built into fabelica, reads its solids and meshes them within 0.1 mm; the physics then takes them as an STL file's triangles, so steps 2 to 6 hold for it too. Its colours are not read: the Fixture's `Color` is its colour. Meshing a large assembly takes a while at its first run; the mesh is kept until the file changes. A STEP file can be a class's look as well, `shape3d(file = "Housing.step")`, and a FixedShape's `shapeType`.
+A Fixture's `File` can as well be the **STEP file** your CAD program writes (`.step`, `.stp`), in its millimetres, its origin where the Fixture's frame will be. OpenCascade, built into fabelica, reads its solids and meshes them within 0.1 mm; the physics then takes them as an STL file's triangles, so steps 2 to 6 hold for it too. Its colours are not read: the Fixture's `Color` is its colour. Meshing a large assembly takes a while at its first run; the mesh is kept until the file changes. As an STL file of more than 64 MB, a STEP file whose mesh is larger is refused, and one of more than 256 MB is not meshed at all. A STEP file can be a class's look as well, `shape3d(file = "Housing.step")`, and a FixedShape's `shapeType`.
 
 ## Or write the part in OpenSCAD
 
