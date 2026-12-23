@@ -276,9 +276,14 @@ pub fn snapshot_with_chips(id: u64, store: Option<&std::path::Path>) -> Option<S
     }
     let kept = live.filter(|_| fresh).and_then(|l| l.chips.lock().unwrap_or_else(|e| e.into_inner()).clone());
     let Some((t, files)) = kept.filter(|(_, f)| !f.is_empty()) else { return snapshot(id) };
-    let mut snap = snapshot_at(id, Some(t))?;
+    // (kept at a time not recorded, a run ended by terminate() or its sample limit: its last values, no chips)
+    let Some(mut snap) = snapshot_at(id, Some(t)) else { return snapshot(id) };
+    // (the diagram's folder, else, one that cannot be written to (read-only), the app's own)
+    let store = store.filter(|d| std::fs::create_dir_all(d.join(".fabelica").join("chips")).is_ok());
     let dir = store.map(|d| d.join(".fabelica").join("chips")).unwrap_or_else(|| app_data().join("chip-snapshots"));
-    std::fs::create_dir_all(&dir).ok()?;
+    if std::fs::create_dir_all(&dir).is_err() {
+        return snapshot(id);
+    }
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
     for (inst, file) in files {
         let name = format!("{stamp}-{}.chip", inst.replace(['[', ']', ',', '.'], "_"));

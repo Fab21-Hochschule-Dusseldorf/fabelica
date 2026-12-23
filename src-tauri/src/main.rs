@@ -1441,6 +1441,8 @@ async fn mo_copy_fabelica_lib(app: tauri::AppHandle, path: String, to: String) -
 #[tauri::command]
 async fn mo_snapshot(run: u64, dir: Option<String>, chips: Option<bool>) -> Option<modelica::Snapshot> {
     // (not on the main thread: a trace may hold the run's record, a run under way is waited for)
+    // (its chips' states in the diagram's folder, not in a library's kept as it came: there the app's own)
+    let dir = dir.filter(|d| !library_own(std::path::Path::new(d)));
     blocking(move || if chips.unwrap_or(true) { modelica::snapshot_with_chips(run, dir.as_deref().map(std::path::Path::new)) } else { modelica::snapshot(run) }).await.ok().flatten()
 }
 #[tauri::command]

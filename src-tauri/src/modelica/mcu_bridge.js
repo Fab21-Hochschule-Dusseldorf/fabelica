@@ -1179,6 +1179,11 @@ const restoreState = (file) => {
   ins.forEach((p, k) => (drive_in[k] = mcu.gpio[p].value));
   if (vcd) for (let p = 0; p < 30; p++) { const g = mcu.gpio[p]; vcd.first[p] = vcd.last[p] = (g.outputEnable ? g.outputValue : g.rawInputValue) ? 1 : 0; }
   note(`its chip goes on from its state at ${(meta.nanos / 1e9).toFixed(6)} s of its own (a snapshot's)`);
+  // (a board's flash as the snapshot had it, for this run: its file, what was written since (a program
+  // copied on), left as it is)
+  if (FLASH && !foreign) (foreign = true), note(`its flash this run's from the snapshot; ${require('path').basename(FLASH)} is left as it is`);
+  // (its displays' pictures as they are: sent at the first step, a run's record has them from its start)
+  for (const d of devices) if (DEVICE[d.kind].picture) d.s.shown = true;
 };
 if (process.env.FABELICA_MCU_STATE) restoreState(process.env.FABELICA_MCU_STATE);
 process.stdout.write('ready\n');

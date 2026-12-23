@@ -1273,8 +1273,9 @@ export const clock = (t: number) => {
 /** The latest run's state now, kept as a snapshot named by its time. */
 export async function moSnapshot() {
   const run = get().mo?.id;
-  // (its MCU blocks' chips too, beside the diagram, fabelica#18)
-  const snap = run == null ? null : await invoke<State["snapshots"][number]["snap"] | null>("mo_snapshot", { run, dir: dirOf(get().path) });
+  // (its MCU blocks' chips too, fabelica#18: their states beside the diagram, a written one's; an unwritten
+  // one's, whose snapshots its folder's fabelica.json does not name, in the app's own folder)
+  const snap = run == null ? null : await invoke<State["snapshots"][number]["snap"] | null>("mo_snapshot", { run, dir: get().path !== get().unwritten ? dirOf(get().path) : null });
   if (!snap || get().mo?.id !== run) return;
   const name = clock(snap.t);
   set({ snapshots: [...get().snapshots, { name: `Snapshot ${name}`, snap }] });
