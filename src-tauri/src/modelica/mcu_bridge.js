@@ -637,6 +637,8 @@ const lcdCmd = (s, v) => {
 // there. Its parts hear each edge the chip makes, and when (a slot's width), and answer in time by
 // the chip's clock (its alarms, which an idle chip's step does not skip).
 const wires = new Map();
+// (what is the bridge's of a line, not the chip's, made as the chip's pins are after a snapshot's state)
+const resumes = [];
 const wire = (p) => {
   if (wires.has(p)) return wires.get(p);
   const w = { low: false, pulls: new Set(), set: null, fell: 0, on: [] };
@@ -653,6 +655,7 @@ const wire = (p) => {
   });
   wires.set(p, w);
   w.show();
+  resumes.push(() => ((w.low = mcu.gpio[p].value === 0), w.pulls.clear(), (w.set = null), w.show()));
   return w;
 };
 const pull = (w, who, on) => (on ? w.pulls.add(who) : w.pulls.delete(who), w.show());
@@ -950,6 +953,12 @@ for (const key of new Set(devices.filter((d) => DEVICE[d.kind].i2c).map((d) => d
     if (v !== set[k]) (set[k] = v), mcu.gpio[p].setInputValue(!!v);
   });
   const bit = () => (pull = (byte >> (7 - n)) & 1 ? 0 : 1, n++);
+  // (a snapshot's chip: its lines as its pins are now, no transfer under way, the pins told anew)
+  resumes.push(() => {
+    (phase = pull = n = 0), (at = null), (set[0] = set[1] = null);
+    [sda, scl].forEach((p, k) => (line[k] = mcu.gpio[p].value === 0 ? 0 : 1));
+    show();
+  });
   mcu.gpio[sda].addListener((s) => {
     const was = line[0];
     line[0] = s === 0 ? 0 : 1;
@@ -1170,7 +1179,8 @@ const restoreState = (file) => {
   b.floating.forEach((p) => floating.add(p));
   b.rose.forEach((v, k) => (rose[k] = v));
   b.pulse.forEach((v, k) => (pulse[k] = { width: v.width, ended: v.ended === null ? -Infinity : v.ended }));
-  b.rises.forEach((v, k) => (rises[k] = v));
+  // (its pins' counts of rises not taken: from 0, as a Stepper's and a sensor's counters in the model, whose
+  // discrete values a run from a snapshot starts anew)
   // (a part's state where the part is the same, its kind at its bus and pins: one added, removed or wired
   // anew since starts afresh)
   (b.devices || []).forEach((v, k) => ((d) => d && v && v.kind === d.kind && v.bus === d.bus && String(v.pins) === String(d.pins) && (d.s = v.s))(devices[k]));
@@ -1184,6 +1194,10 @@ const restoreState = (file) => {
   if (FLASH && !foreign) (foreign = true), note(`its flash this run's from the snapshot; ${require('path').basename(FLASH)} is left as it is`);
   // (its displays' pictures as they are: sent at the first step, a run's record has them from its start)
   for (const d of devices) if (DEVICE[d.kind].picture) d.s.shown = true;
+  // (its lines as its pins are now: a transfer under way when it was kept, its answer's timing not kept, ends;
+  // a DS18B20 waits for the next reset, a conversion under way not finished)
+  resumes.forEach((f) => f());
+  for (const d of devices) if (d.kind === 'ds18b20') Object.assign(d.s, { mode: 'idle', tx: [] });
 };
 if (process.env.FABELICA_MCU_STATE) restoreState(process.env.FABELICA_MCU_STATE);
 process.stdout.write('ready\n');

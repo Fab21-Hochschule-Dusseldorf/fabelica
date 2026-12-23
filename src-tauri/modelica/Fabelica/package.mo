@@ -8594,7 +8594,7 @@ of the modeller. Increase nPorts to add an additional port.
       discrete Real counted(start = 0, fixed = true) "Step's own rising edges";
       Real rises "The edges: the chip's count, else its own";
       discrete Real taken(start = 0, fixed = true) "The edges taken as steps";
-      discrete Real target(start = 0, fixed = true) "The field's position, in steps";
+      discrete Real target(start = 0, fixed = false) "The field's position, in steps";
       Modelica.Units.SI.Angle phi(start = 0, fixed = true) "Its rotor's angle";
       Modelica.Units.SI.AngularVelocity w(start = 0, fixed = true) "Its rotor's speed";
     equation
@@ -8619,6 +8619,9 @@ of the modeller. Increase nPorts to add an additional port.
       der(phi) = w;
       flange.phi = phi;
       Angle = phi*180/Modelica.Constants.pi;
+    initial equation
+      // (its field where its rotor is, to the step: 0 at its start; a run from a snapshot's rotor where it was)
+      target = floor(phi*StepsPerRev/(2*Modelica.Constants.pi) + 0.5);
       annotation(Icon(graphics = {Line(points = {{-100, 30}, {-80, 30}}, color = {37, 99, 235}), Line(points = {{-100, -30}, {-80, -30}}, color = {37, 99, 235}), Line(points = {{100, 40}, {80, 40}}, color = {37, 99, 235}), Line(points = {{100, -40}, {80, -40}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{35, 0}, {100, 0}}, color = {63, 63, 70}, thickness = 1.5), Ellipse(extent = {{-35, 35}, {35, -35}}, lineColor = {63, 63, 70}, fillColor = {232, 232, 232}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-8, 8}, {8, -8}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{0, 0}, {0, 30}}, color = {63, 63, 70}, thickness = 0.8), Text(extent = {{-75, -40}, {-1.1, -58}}, textString = DynamicSelect("", String(Steps, format = ".0f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.1, -40}, {75, -58}}, textString = DynamicSelect("", "steps"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
     end Stepper;
 

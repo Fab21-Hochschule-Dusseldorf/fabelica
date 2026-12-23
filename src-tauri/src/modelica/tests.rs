@@ -3718,6 +3718,40 @@ fn a_stepper_goes_on_after_its_chip_starts_anew() {
     assert_eq!(steps, 49.0 + 49.0, "{steps}");
 }
 
+/// A part of a line of its own wired to an MCU block's input pin (fabelica#16): refused before the
+/// run, saying where it is to be; the model's voltage there would drive what the chip reads.
+#[test]
+fn a_line_part_at_an_input_pin_is_refused() {
+    let dir = std::env::temp_dir().join(format!("fabelica-inpin-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("p.py"), "pass\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"program": "p.py", "in": ["GP16"], "out": []}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model In\n  Py c {pl};\n  Fabelica.Thermal.Room room {pl};\n  Fabelica.Electronics.DS18B20 probe {pl};\nequation\n  connect(c.GP16, probe.DQ);\n  connect(room.M, probe.Measure);\n  annotation(experiment(StopTime = 0.1, Interval = 1e-3));\nend In;\n");
+    let e = simulate_in(&load(&src), Some(&dir)).err().unwrap_or_default();
+    assert!(e.contains("probe: its DQ at c's input pin GP16"), "{e}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A Stepper goes on from a snapshot (fabelica#18): its field where its rotor was (a run from a snapshot
+/// restores only the states, the rotor's; its counters start anew), its steps on from there, as in one
+/// run to the end, its rotor not jumping.
+#[test]
+fn a_stepper_goes_on_from_a_snapshot() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let model = |stop: &str| format!("model St\n  Fabelica.Electronics.Stepper m(Step = if mod(time, 0.02) < 0.01 then 3.3 else 0, Dir = 3.3) {pl};\n  annotation(experiment(StopTime = {stop}, Interval = 0.001));\nend St;\n");
+    // (one run to the end, its values read before the next run on this thread takes its place)
+    let at = run_at(&model("2"));
+    let (steps, angle) = (at("m.Steps", 2.0), at("m.Angle", 2.0));
+    let (id, _, log) = simulate(&load(&model("1"))).unwrap_or_else(|e| panic!("{e}"));
+    let snap = snapshot(id).unwrap_or_else(|| panic!("no snapshot: {log:?}"));
+    let (end, ended) = std::sync::mpsc::channel();
+    let st = start(&load(&model("2")), None, &[], 0.0, false, Some(snap), move |t| if t.done { void(end.send(t)) }).unwrap();
+    let last = ended.recv().unwrap();
+    let on = |n: &str| *trace(n, st.id, None).unwrap().unwrap().1.last().unwrap();
+    assert!(last.t == 2.0 && (on("m.Steps") - steps).abs() <= 1.0 && (on("m.Angle") - angle).abs() < 1.9, "from the snapshot {} steps at {} deg, in one run {steps} at {angle}", on("m.Steps"), on("m.Angle"));
+}
+
 /// A MicroPython program's packages, subfolders beside it (fabelica#18): each module goes onto the
 /// chip's file system at its path from the program's folder, its folders made first; `from lib
 /// import pid` and a package two deep import as on the board, and a traceback names the module as

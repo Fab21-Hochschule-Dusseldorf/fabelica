@@ -6053,6 +6053,9 @@ STEPPER_EQ = '''      assert(StepsPerRev > 0 and HoldingTorque > 0 and J > 0 and
       der(phi) = w;
       flange.phi = phi;
       Angle = phi*180/Modelica.Constants.pi;
+    initial equation
+      // (its field where its rotor is, to the step: 0 at its start; a run from a snapshot's rotor where it was)
+      target = floor(phi*StepsPerRev/(2*Modelica.Constants.pi) + 0.5);
 '''
 SERVO_EQ = '''      assert(Period > 0 and PulseMax > PulseMin and Range > 0 and Speed > 0, "Servo: Period, Range, Speed above 0, PulseMax above PulseMin");
       der(integral) = Pin;
@@ -6217,7 +6220,7 @@ parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'
           STEPPER_EQ,
           chip_ic(line([(35, 0), (100, 0)], thick="1.5"), ell("{{-35, 35}, {35, -35}}", fill=STEEL), ell("{{-8, 8}, {8, -8}}"), line([(0, 0), (0, 30)], thick="0.8"),
                   live("{{-75, -40}, {75, -58}}", 'String(Steps, format = ".0f") + " steps"')),
-          protected='      discrete Real counted(start = 0, fixed = true) "Step\'s own rising edges";\n      Real rises "The edges: the chip\'s count, else its own";\n      discrete Real taken(start = 0, fixed = true) "The edges taken as steps";\n      discrete Real target(start = 0, fixed = true) "The field\'s position, in steps";\n      Modelica.Units.SI.Angle phi(start = 0, fixed = true) "Its rotor\'s angle";\n      Modelica.Units.SI.AngularVelocity w(start = 0, fixed = true) "Its rotor\'s speed";\n'),
+          protected='      discrete Real counted(start = 0, fixed = true) "Step\'s own rising edges";\n      Real rises "The edges: the chip\'s count, else its own";\n      discrete Real taken(start = 0, fixed = true) "The edges taken as steps";\n      discrete Real target(start = 0, fixed = false) "The field\'s position, in steps";\n      Modelica.Units.SI.Angle phi(start = 0, fixed = true) "Its rotor\'s angle";\n      Modelica.Units.SI.AngularVelocity w(start = 0, fixed = true) "Its rotor\'s speed";\n'),
     block("UltrasonicSensor", "Ultrasonic distance sensor at two pins (an HC-SR04: a pulse of some 10 us at Trig, then Echo high as long as the sound takes to the object and back, 58 us a cm): EchoDelay after a pulse at Trig, Echo goes high for 2*Distance/SoundSpeed; beyond MinRange to MaxRange, for 38 ms, as the module's timeout. Distance: the object's, in m, from the model. At an MCU block's output pin Trig takes every pulse the chip sends; Echo, at an input pin, the chip sees as the model has it at each step: the Interval is its resolution (10 us: 1.7 mm). The real module runs on 5 V: its Echo through a divider to 3.3 V, here VDD",
           par("Real", "SoundSpeed", "343", "m/s", "The speed of sound (air at 20 degC)") + par("Real", "EchoDelay", "0.00045", "s", "From the pulse at Trig to Echo's rise: the module's burst of eight 40 kHz cycles")
           + par("Real", "MinRange", "0.02", "m", "Nearer, no echo (38 ms)") + par("Real", "MaxRange", "4", "m", "Farther, no echo (38 ms)") + VDD_PAR

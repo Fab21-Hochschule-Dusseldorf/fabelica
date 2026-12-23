@@ -832,6 +832,12 @@ fn bus_devices(placed: &mut [(String, SpiceBlock)], items: &[Item], lib: &MoLib,
         seen.push((part, blk));
         let Some(&(_, kind, bus, pins, _)) = class_of(part).and_then(|c| lib.resolve(scope, c)).and_then(|q| mcu_block::BUS_DEVICES.iter().find(|d| lib.is_a(&q, d.0, 0))) else { continue };
         let gpio = |name: &str| wired.iter().find(|w| w.0 == part && w.1 == blk && w.2 == name).map(|w| w.3);
+        // (its pins at the block's output pins: the bridge drives what the chip reads there; at an input pin
+        // the model's voltage would, each step)
+        let ins = placed.iter().find(|(i, _)| i == blk).map_or(vec![], |(_, b)| b.ins.clone());
+        if let Some(&(_, _, at, n)) = wired.iter().find(|w| w.0 == part && w.1 == blk && ins.contains(&format!("GP{}", w.3))) {
+            return Err(format!("{part}: its {at} at {blk}'s input pin GP{n}: a part of a bus or a line of its own is at output pins, `out` in its .mcu.json"));
+        }
         let (bus, pins) = if bus == "pin" {
             // (a line of its own: at any pin)
             let Some(n) = gpio(pins[0]) else { return Err(format!("{part}: its {} is to be at {blk}'s pin", pins[0])) };
