@@ -99,6 +99,11 @@ pub(super) fn is_scad(uri: &str) -> bool {
 /// an OpenSCAD file's shapes (its lengths in mm, as OpenSCAD's) in convex pieces, its gaps narrower
 /// than `detail` (m, its Detail) closed (shape::closed).
 pub(super) fn fixture_file(uri: &str, detail: f64, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<FixtureFile, String> {
+    // (a STEP file: its mesh (mm) in m, as an STL file's triangles, fabelica#35)
+    if let Some(path) = super::class_file::shape_path(uri, dir, libs).ok().filter(|p| super::occ::is_step(p)) {
+        let tris = stl_triangles(&super::occ::step_stl(&path)?)?;
+        return Ok(FixtureFile::Triangles(tris.into_iter().map(|t| t.map(|v| v * 0.001)).collect()));
+    }
     if !is_scad(uri) {
         return stl_triangles(&super::class_file::shape_file(uri, dir, libs)?).map(FixtureFile::Triangles);
     }
@@ -132,6 +137,10 @@ fn scad_pieces(path: &std::path::Path, gap: f64) -> Result<(Vec<(Pose, SharedSha
 pub fn scad_look(text: &str, path: Option<&std::path::Path>, defines: &[String], mass: bool) -> Result<Vec<u8>, String> {
     // (a look of an STL file, `shape3d(file = "x.stl")`: its triangles as written (mm), its colours
     // where Magics's are in it; its mass the 3D view's of its mesh)
+    // (a STEP file's: its mesh, mm, as an STL file's, fabelica#35)
+    if let Some(p) = path.filter(|p| super::occ::is_step(p)) {
+        return stl_look(&super::occ::step_stl(p)?).map_err(|e| format!("{}: {e}", p.display()));
+    }
     if let Some(p) = path.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("stl"))) {
         // (64 MB at most, as an external shape's file (shape_file))
         if let Some(m) = std::fs::metadata(p).ok().filter(|m| m.len() > 64 << 20) {
@@ -178,7 +187,7 @@ pub fn scad_look(text: &str, path: Option<&std::path::Path>, defines: &[String],
 /// An STL file as a look (scad_look's bytes): its triangles, a binary one's colours by face where its
 /// header has `COLOR=` (Materialise Magics: 5 bits each, red lowest, the top bit clear where the face
 /// has one; set, the header's own, as three's STL loader draws a Fixture's).
-fn stl_look(bytes: &[u8]) -> Result<Vec<u8>, String> {
+pub(super) fn stl_look(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let mut tris = stl_triangles(bytes)?;
     // (a body wound inward turned outward, as a Fixture's mesh is: the view draws a look's front faces only)
     if let (true, v) = body(&tris) {

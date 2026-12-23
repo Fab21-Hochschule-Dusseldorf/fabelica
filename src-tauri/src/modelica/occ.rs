@@ -363,9 +363,69 @@ pub(super) fn mesh(s: &Shape, deflection: f64) -> Result<Vec<[[f64; 3]; 3]>, Str
     Ok(m.indices.chunks_exact(3).map(|t| t.iter().map(|i| m.vertices[*i].to_array()).collect::<Vec<_>>().try_into().unwrap_or([[0.0; 3]; 3])).collect())
 }
 
-/// An OpenSCAD file (its `defines`) written as STEP or STL, by `out`'s extension (mm, OpenSCAD's).
+/// An OpenSCAD file (its `defines`) written as STEP or STL, by `out`'s extension (mm, OpenSCAD's); a
+/// STEP file (fabelica#35) as STL, meshed, or as STEP again.
 pub fn export(path: &std::path::Path, defines: &[String], out: &std::path::Path) -> Result<String, String> {
+    if is_step(path) {
+        let s = Shape::read_step(path).map_err(|e| format!("{}: no STEP file OpenCascade reads ({e:?})", path.display()))?;
+        write_shape(&s, out)?;
+        return Ok(String::new());
+    }
     export_text(path, &super::scad::text_of(path)?, defines, out)
+}
+
+/// Whether a file is a STEP file, by its name (.step, .stp).
+pub fn is_step(path: &std::path::Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("step") || e.eq_ignore_ascii_case("stp"))
+}
+
+/// A STEP file as a binary STL (mm, its unit as OpenCascade converts it; its bodies meshed to 0.1 mm,
+/// as a CAD program's STL export), kept in fabelica's data folder by the file's path, size and time:
+/// meshed once (fabelica#35). Meshed in a process of its own, this program's `--shape-export`, as an
+/// export is: an exception OpenCascade throws, or a mesher that never ends (stopped after 10 minutes),
+/// ends that process, not this one.
+pub fn step_stl(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    use std::hash::{Hash, Hasher};
+    let m = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (path, m.len(), m.modified().ok()).hash(&mut h);
+    let dir = super::app_data().join("step-meshes");
+    let kept = dir.join(format!("{:016x}.stl", h.finish()));
+    if let Ok(b) = std::fs::read(&kept) {
+        return Ok(b);
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let (tmp, said) = (dir.join(format!("{:016x}.{}.stl", h.finish(), std::process::id())), dir.join(format!("{:016x}.{}.said", h.finish(), std::process::id())));
+    // (a test's binary has no --shape-export: meshed here)
+    let done = if cfg!(test) {
+        export(path, &[], &tmp).map(|_| ())
+    } else {
+        (|| {
+            let mut child = std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?).arg("--shape-export").arg(path).arg("--to").arg(&tmp)
+                .env("FABELICA_SAID", &said).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().map_err(|e| e.to_string())?;
+            let start = std::time::Instant::now();
+            let status = loop {
+                if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
+                    break s;
+                }
+                if start.elapsed() > std::time::Duration::from_secs(600) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("{}: not meshed after 10 minutes, stopped", path.display()));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            };
+            let said = std::fs::read_to_string(&said).unwrap_or_default().trim().to_string();
+            match (status.success(), said.is_empty()) {
+                (true, _) => Ok(()),
+                (false, true) => Err(format!("{}: its meshing ended without a word ({status})", path.display())),
+                (false, false) => Err(said),
+            }
+        })()
+    };
+    let _ = std::fs::remove_file(&said);
+    done.and_then(|()| std::fs::rename(&tmp, &kept).map_err(|e| format!("{}: {e}", kept.display()))).inspect_err(|_| _ = std::fs::remove_file(&tmp))?;
+    std::fs::read(&kept).map_err(|e| format!("{}: {e}", kept.display()))
 }
 
 /// An OpenSCAD text, a file at `path` (what it includes beside it), written as [export] writes a
@@ -380,10 +440,20 @@ pub fn export_text(path: &std::path::Path, text: &str, defines: &[String], out: 
 
 fn write(node: &Node, path: &std::path::Path, out: &std::path::Path) -> Result<(), String> {
     let s = solid(node)?.ok_or_else(|| format!("{}: no 3D shape", path.display()))?;
+    write_shape_at(&s, out, 0.01)
+}
+
+/// A shape read from a STEP file written by `out`'s extension: STL meshed to 0.1 mm, or STEP.
+fn write_shape(s: &Shape, out: &std::path::Path) -> Result<(), String> {
+    write_shape_at(s, out, 0.1)
+}
+
+/// A shape written as STEP or as STL meshed to `deflection` (mm), by `out`'s extension.
+fn write_shape_at(s: &Shape, out: &std::path::Path, deflection: f64) -> Result<(), String> {
     match out.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
         Some("step" | "stp") => s.write_step(out).map_err(|e| format!("{}: {e}", out.display()))?,
         Some("stl") => {
-            let tris = mesh(&s, 0.01)?;
+            let tris = mesh(s, deflection)?;
             let mut b = vec![0u8; 80];
             b.extend((tris.len() as u32).to_le_bytes());
             for t in &tris {
@@ -410,6 +480,35 @@ mod tests {
             let [a, b, c] = t.map(DVec3::from_array);
             a.dot(b.cross(c))
         }).sum::<f64>() / 6.0
+    }
+
+    /// A STEP file read (fabelica#35): a plate with a hole written as STEP, read back as an STL's
+    /// triangles (mm), kept by its path, size and time; its volume and its extent as the OpenSCAD's,
+    /// within the 0.1 mm the mesh is made to; a file of no STEP said.
+    #[test]
+    fn a_step_file_is_read_as_its_mesh() {
+        let dir = std::env::temp_dir().join(format!("fabelica-step-in-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let step = dir.join("plate.step");
+        write_shape(&of("difference() { cube([40, 30, 5]); translate([20, 15, -1]) cylinder(d = 10, h = 7, $fn = 64); }"), &step).unwrap();
+        assert!(is_step(&step) && is_step(std::path::Path::new("x.STP")) && !is_step(std::path::Path::new("x.stl")));
+        let tris = super::super::flow::stl_triangles(&step_stl(&step).unwrap()).unwrap();
+        let v: f64 = tris.iter().map(|t| { let [a, b, c] = t.map(|p| DVec3::new(p.x as f64, p.y as f64, p.z as f64)); a.dot(b.cross(c)) }).sum::<f64>() / 6.0;
+        let exact = 40.0 * 30.0 * 5.0 - std::f64::consts::PI * 25.0 * 5.0;
+        assert!((v - exact).abs() / exact < 0.01, "{v} against {exact}");
+        let hi = tris.iter().flatten().fold([f32::MIN; 3], |m, p| [m[0].max(p.x), m[1].max(p.y), m[2].max(p.z)]);
+        assert!((hi[0] - 40.0).abs() < 0.01 && (hi[1] - 30.0).abs() < 0.01 && (hi[2] - 5.0).abs() < 0.01, "{hi:?}");
+        // (read once: the second time the kept mesh, the same bytes)
+        assert_eq!(step_stl(&step).unwrap(), step_stl(&step).unwrap());
+        // (a Fixture's File: its triangles in m)
+        match super::super::flow::fixture_file("plate.step", 0.0, Some(&dir), &[]).unwrap() {
+            super::super::flow::FixtureFile::Triangles(t) => assert!((t.iter().flatten().map(|p| p.x).fold(f32::MIN, f32::max) - 0.04).abs() < 1e-5),
+            other => panic!("{other:?}"),
+        }
+        let bad = dir.join("bad.step");
+        std::fs::write(&bad, "ISO-10303-21; not one\n").unwrap();
+        assert!(step_stl(&bad).is_err());
+        std::fs::remove_dir_all(dir).ok();
     }
 
     /// An OpenSCAD text's solid.

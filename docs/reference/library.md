@@ -5706,7 +5706,7 @@ See example [Level control over MQTT](../examples/tanks-and-levels.md#levelcontr
 
 ## Handling
 
-A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink, a light barrier, a processing station and a filler, a star wheel and a guide rail, a proximity sensor, an inspection camera and an RFID head, a gripper that carries workpieces and sets one on another (a cap on a bottle), a fixture of one's own shape (an STL file: a CAD part), a frame's aluminium slot profiles, workpiece classes (a bottle, a cap) (the workpieces rigid bodies, run beside the model; the machines' moving parts, a cylinder's rod, a table's plate, an axis's carriage, a swivel's arm, move them where the model has them). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters.
+A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink, a light barrier, a processing station and a filler, a star wheel and a guide rail, a proximity sensor, an inspection camera and an RFID head, a gripper that carries workpieces and sets one on another (a cap on a bottle), a fixture of one's own shape (an STL or STEP file: a CAD part), a frame's aluminium slot profiles, workpiece classes (a bottle, a cap) (the workpieces rigid bodies, run beside the model; the machines' moving parts, a cylinder's rod, a table's plate, an axis's carriage, a swivel's arm, move them where the model has them). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters.
 
 | Type | Values | Description |
 |---|---|---|
@@ -6523,7 +6523,7 @@ See the examples [Bottles through a star wheel on a rotary indexing table](../ex
 
 ### Fixture
 
-`Fabelica.Handling.Fixture`: A machine's part of one's own shape for material flow: an STL file, File (modelica://Package/Resources/x.stl, file:///…), in metres in frame_a's axes, or an OpenSCAD file (x.scad, in mm), is its look and what the workpieces meet, as it is: a star wheel from CAD with its pockets, a curved guide, a chute, a dead plate. Collision Convex: in convex pieces to the physics, which takes a run's time from the triangles a workpiece has near it (a CAD part of thousands, a profile's slots, screws and chamfers): each of its parts (its triangles joined at their corners) its convex hull where it is convex, any other cut into prisms between the heights where its outline changes (a channel, a curve, a star wheel's pockets), exact where its faces stand or lie, within 0.2 mm on a slope; a part whose sections do not close (a surface, no body) its hull. Hulls: each part its hull, fastest, what is hollow filled: for what the workpieces do not come near. An OpenSCAD file's shapes go to the physics as they are, its Collision not theirs: a cube a box, a cylinder a cylinder, an extruded outline prisms of its convex pieces, a difference cut in slabs in its own frame. Its colours a binary STL's own, by face, else Color. On frame_a, moving with it where the model moves its frame (on a RotaryTable's frame_b). It has no mass.
+`Fabelica.Handling.Fixture`: A machine's part of one's own shape for material flow: an STL file, File (modelica://Package/Resources/x.stl, file:///…), in metres in frame_a's axes, a STEP file (x.step, x.stp, in mm, meshed within 0.1 mm) or an OpenSCAD file (x.scad, in mm), is its look and what the workpieces meet, as it is: a star wheel from CAD with its pockets, a curved guide, a chute, a dead plate. Collision Convex: in convex pieces to the physics, which takes a run's time from the triangles a workpiece has near it (a CAD part of thousands, a profile's slots, screws and chamfers): each of its parts (its triangles joined at their corners) its convex hull where it is convex, any other cut into prisms between the heights where its outline changes (a channel, a curve, a star wheel's pockets), exact where its faces stand or lie, within 0.2 mm on a slope; a part whose sections do not close (a surface, no body) its hull. Hulls: each part its hull, fastest, what is hollow filled: for what the workpieces do not come near. An OpenSCAD file's shapes go to the physics as they are, its Collision not theirs: a cube a box, a cylinder a cylinder, an extruded outline prisms of its convex pieces, a difference cut in slabs in its own frame. Its colours a binary STL's own, by face, else Color. On frame_a, moving with it where the model moves its frame (on a RotaryTable's frame_b). It has no mass.
 
 See the examples [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [The bottling station B1 of the model factory](../examples/stations-in-3d.md#b1station).
 
@@ -6537,7 +6537,7 @@ See the examples [A sorting line: a station, two kinds, a pusher](../examples/st
 
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
-| `File` | String | `""` |  | The STL file (in metres) or OpenSCAD file (in mm): modelica://Package/Resources/x.stl, file:///… |
+| `File` | String | `""` |  | The STL file (in metres), STEP or OpenSCAD file (in mm): modelica://Package/Resources/x.stl, file:///… |
 | `Friction` | Real | `0.3` |  | Its friction: 0.3 steel, 0.1 a guide of smooth plastic; on what it meets the lower of the two counts |
 | `Collision` | FixtureCollision | `FixtureCollision.Mesh` |  | What the workpieces meet: its triangles (Mesh), convex pieces of them (Convex, fast), or each part's hull (Hulls, fastest, hollows filled) |
 | `Detail` | Modelica.Units.SI.Length | `-1` |  | An OpenSCAD file's: the narrowest gap a workpiece goes into; holes, slots and grooves narrower are closed for the physics (a bolt hole, a profile's groove), its outer faces and wider pockets kept exact, its outlines within a fiftieth of it: far fewer pieces, a faster run. -1: a third of the narrowest workpiece's width; 0: all of it exact |
@@ -7424,7 +7424,7 @@ Preview (`Fabelica.Previews.Relay`): The coil on from 1 to 3 s with a gap of 3 m
 
 `Fabelica.Electronics.Servo`: Hobby servo (pulses of 1 to 2 ms, some 50 a second) at a pin: each pulse's width, PulseMin to PulseMax for 0 to Range degrees; Angle goes there at most Speed degrees a second (a micro servo: 60 degrees in 0.1 s). At an MCU block's output pin it takes the width of each pulse the chip sends, to the nanosecond whatever the model's Interval and the pulses' period (a PWM's, pulses a program makes itself); without pulses for 30 ms it stays where it is. Elsewhere the width is the pin's mean voltage over the last Period, its PWM's period (a moving mean: right as long as the PWM's period is Period). Position: Angle in % of Range (to a valve's or a flap's Position).
 
-See example [Room temperature: a servo on the radiator's valve](../examples/microcontrollers.md#picoroomtemperature).
+See the examples [Room temperature: a servo on the radiator's valve](../examples/microcontrollers.md#picoroomtemperature), [An ultrasonic distance sensor: trigger, echo, a gauge](../examples/microcontrollers.md#picoultrasonic).
 
 Preview (`Fabelica.Previews.Servo`): Its PWM's pulses (as the pin's mean over the period) of 1 ms, 2 ms from 0.5 s, 1.5 ms from 1 s, none from 1.5 s: 0, 180 and 90 degrees, each reached at 600 deg/s; without pulses it stays, a few degrees on.
 
@@ -7495,6 +7495,8 @@ See example [A stepper motor at STEP and DIR: each pulse counted, steps lost](..
 ### UltrasonicSensor
 
 `Fabelica.Electronics.UltrasonicSensor`: Ultrasonic distance sensor at two pins (an HC-SR04: a pulse of some 10 us at Trig, then Echo high as long as the sound takes to the object and back, 58 us a cm): EchoDelay after a pulse at Trig, Echo goes high for 2\*Distance/SoundSpeed; beyond MinRange to MaxRange, for 38 ms, as the module's timeout. Distance: the object's, in m, from the model. At an MCU block's output pin Trig takes every pulse the chip sends; Echo, at an input pin, the chip sees as the model has it at each step: the Interval is its resolution (10 us: 1.7 mm). The real module runs on 5 V: its Echo through a divider to 3.3 V, here VDD.
+
+See example [An ultrasonic distance sensor: trigger, echo, a gauge](../examples/microcontrollers.md#picoultrasonic).
 
 **Connectors**
 

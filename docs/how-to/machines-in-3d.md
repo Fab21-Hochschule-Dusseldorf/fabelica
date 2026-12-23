@@ -44,7 +44,7 @@ Each part is drawn as MultiBody describes it: a Body as a cylinder and a sphere,
 | `"cone"` | a cone | its end's diameter to its start's (0: a point) |
 | `"pipe"`, `"pipecylinder"` | a tube | its hole's diameter to its own |
 | `"spring"` | a coil | its windings |
-| `"modelica://Package/path/file.stl"`, `"file:///path/file.stl"` | the file's shape | – |
+| `"modelica://Package/path/file.stl"`, `"file:///path/file.stl"` (or `.step`) | the file's shape | – |
 
 `length`, `width` and `height` size each one, along `lengthDirection` and `widthDirection` from `r_shape`; a FixedShape needs them set even for a file.
 
@@ -55,7 +55,7 @@ Set a FixedShape's or a BodyShape's `shapeType` to a file:
 - `"modelica://MyLibrary/Resources/Shapes/piston.stl"`: in the folder of package MyLibrary, as Modelica's resources are found;
 - `"file:///Users/me/shapes/piston.stl"`: anywhere.
 
-STL (binary or text), OBJ and DXF (its 3DFACEs) are read. As Modelica says, the file's coordinates are in metres and in the part's frame: export it from your CAD program in metres, its origin where the part's frame is. With `extra = 1` the file is sized instead: its x by `length`, its y by `width`, its z by `height`.
+STL (binary or text), OBJ and DXF (its 3DFACEs) are read. As Modelica says, the file's coordinates are in metres and in the part's frame: export it from your CAD program in metres, its origin where the part's frame is. With `extra = 1` the file is sized instead: its x by `length`, its y by `width`, its z by `height`. A STEP file (`.step`, `.stp`) is read as well, its solids meshed within 0.1 mm, in the millimetres its CAD program wrote, not in metres.
 
 The part's `color` colours the whole file. A binary STL may have a colour for each face instead, as a CAD program exports a model's colours: its header's `COLOR=` and each face's 15 bits of red, green and blue (Materialise Magics's way; VisCAM's and SolidView's, without `COLOR=`, is not read); it is drawn in those, the part's `color` not laid over them. That workpieces meet a CAD shape, a star wheel, a guide, a chute, is [Bring a CAD part into the material flow](cad-in-the-material-flow.md).
 
@@ -98,7 +98,7 @@ After writing, fabelica reads the file back and checks it. For a video it compar
 
 The 3D view says why below it, and draws a stand-in:
 
-- a file that cannot be read (not there, not STL, OBJ or DXF, no faces): a pale box of the part's length, width and height;
+- a file that cannot be read (not there, not STL, OBJ, DXF or STEP, no faces): a pale box of the part's length, width and height;
 - a `shapeType` it does not know (`"1"`, an old numbered DXF): a cylinder of its size;
 - a model whose bodies have no look at all (`animation = false` everywhere): blocks at their frames, and a note that says so.
 
@@ -110,4 +110,4 @@ Its parts change as the run goes, each by expressions of the class's parameters 
 
 fabelica reads the file itself and draws it as OpenSCAD does, its `include <…>` and `use <…>` beside it; a part of a density or a mass gets its mass properties from its shapes, overlapping ones counted once. A part seen through (its `opacity`) and a file of what fabelica does not read yet (`text()`, an `import()` of anything but an STL file, a `linear_extrude` with a `twist`) OpenSCAD itself makes, built into fabelica, without the files it includes.
 
-A class's look can be an STL file too, `shape3d(file = "Housing.stl")`: its triangles as they are, in millimetres as an OpenSCAD look's, in the frame the annotation names (`frame_a` where it names none; where it names several, the whole file at each), coloured where a binary file has Magics's colours by face; its mass properties from its mesh. It is not drawn anew as it is edited, and there is nothing to export of it.
+A class's look can be an STL file too, `shape3d(file = "Housing.stl")`, or a STEP file, `shape3d(file = "Housing.step")`, meshed within 0.1 mm: its triangles as they are, in millimetres as an OpenSCAD look's, in the frame the annotation names (`frame_a` where it names none; where it names several, the whole file at each), coloured where a binary file has Magics's colours by face; its mass properties from its mesh. It is not drawn anew as it is edited, and there is nothing to export of it.

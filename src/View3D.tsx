@@ -183,7 +183,7 @@ async function readShape(uri: string): Promise<THREE.BufferGeometry> {
   // (the extension of its last part: `…/piston` has none; a path of its own as it is, a `#` in a
   // folder's name (`/Users/x/C#/plate.scad`) not a fragment, as the core's file_part has it)
   const own = /^(\/|\\\\|[a-z]:[\\/])/i.test(uri), { libraries, path } = useS.getState(), last = (own ? uri : uri.replace(/[?#].*$/, "")).toLowerCase().split(/[\\/]/).pop() ?? "", ext = last.includes(".") ? last.split(".").pop() : "";
-  if (ext !== "stl" && ext !== "obj" && ext !== "dxf" && ext !== "scad") throw new Error(`${uri}: an STL, OBJ, DXF or OpenSCAD file is drawn, ${ext ? `not .${ext}` : "and this name has no extension"}`);
+  if (ext !== "stl" && ext !== "obj" && ext !== "dxf" && ext !== "scad" && ext !== "step" && ext !== "stp") throw new Error(`${uri}: an STL, OBJ, DXF, STEP or OpenSCAD file is drawn, ${ext ? `not .${ext}` : "and this name has no extension"}`);
   // (an array's dozen of one file, a scene built anew: the core asked for each file once a minute)
   const key = JSON.stringify([uri, dirOf(path), libraries]), was = shapeFiles.get(key), now = Date.now();
   const got = was && now - was.at < 60_000 ? was.bytes : invoke<ArrayBuffer>("mo_shape_file", { uri, dir: dirOf(path), libraries });
@@ -193,8 +193,9 @@ async function readShape(uri: string): Promise<THREE.BufferGeometry> {
     setTimeout(pruneShapeFiles, 61_000);
   }
   const bytes = await got.catch((e) => (shapeFiles.get(key)?.bytes === got && shapeFiles.delete(key), Promise.reject(e)));
-  // (an OpenSCAD file: its look as the core draws it, mm, its colours and alphas exact)
-  if (ext === "scad") {
+  // (an OpenSCAD file: its look as the core draws it, mm, its colours and alphas exact; a STEP file its
+  // mesh, the core's, mm)
+  if (ext === "scad" || ext === "step" || ext === "stp") {
     const r = coreLook(bytes);
     if (!r.look) throw new Error(`${uri}: ${r.error ?? "no look"}`);
     return lookGeometry(r.look, 0.001);

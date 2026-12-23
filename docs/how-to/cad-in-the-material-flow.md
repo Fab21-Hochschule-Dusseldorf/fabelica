@@ -1,6 +1,6 @@
 # Bring a CAD part into the material flow
 
-Use this when the workpieces of a [material flow](material-flow.md) meet a shape the library's parts do not have: a star wheel with the pockets of your station, a curved guide, a chute, a dead plate. A **Fixture** (Fabelica › Handling) takes an STL file, or an OpenSCAD file, and makes it both the part's look and the body the workpieces meet, fixed or moving with a frame. The rest of the CAD model, what the workpieces never touch, can stand beside it as a look alone.
+Use this when the workpieces of a [material flow](material-flow.md) meet a shape the library's parts do not have: a star wheel with the pockets of your station, a curved guide, a chute, a dead plate. A **Fixture** (Fabelica › Handling) takes an STL or STEP file, or an OpenSCAD file, and makes it both the part's look and the body the workpieces meet, fixed or moving with a frame. The rest of the CAD model, what the workpieces never touch, can stand beside it as a look alone.
 
 The example [SortingLine](../examples/stations-in-3d.md#sortingline) has one: the pushed cubes slide down `chute.stl` into their bin.
 
@@ -12,6 +12,10 @@ The example [SortingLine](../examples/stations-in-3d.md#sortingline) has one: th
 4. Leave out what the workpieces should not meet: sensors' bodies, brackets, cables. Put them, the frame, the panels and all else into a second file, the **look alone**.
 5. Export it **level**, z up. A model turned by a fraction of a degree puts steps of a millimetre between a belt and a plate, and a turning part tilts against its axis.
 6. Leave **thin sheets** out of the file where the workpieces touch their edge, a guide ring of 2 mm, a rail's narrow face, and place a **Guide** (Fabelica › Handling) of the same radius, height and arc instead: a mesh's thin edge pushes a workpiece by its faces' ways, up and down, and tips it. Make what the workpieces stand on **one flat face**: not one with patched holes, not one with a second face laid over it.
+
+### Or take a STEP file
+
+A Fixture's `File` can as well be the **STEP file** your CAD program writes (`.step`, `.stp`), in its millimetres, its origin where the Fixture's frame will be. OpenCascade, built into fabelica, reads its solids and meshes them within 0.1 mm; the physics then takes them as an STL file's triangles, so steps 2 to 6 hold for it too. Its colours are not read: the Fixture's `Color` is its colour. Meshing a large assembly takes a while at its first run; the mesh is kept until the file changes. A STEP file can be a class's look as well, `shape3d(file = "Housing.step")`, and a FixedShape's `shapeType`.
 
 ## Or write the part in OpenSCAD
 

@@ -212,6 +212,10 @@ pub fn shape_file(uri: &str, dir: Option<&std::path::Path>, libs: &[std::path::P
         let text = super::scad::text_of(&path)?;
         return super::flow::scad_look(&text, Some(&path), &[], false);
     }
+    // (a STEP file: its mesh, mm, as a look of an STL file's: fabelica#35)
+    if super::occ::is_step(&path) {
+        return super::flow::stl_look(&super::occ::step_stl(&path)?).map_err(|e| format!("{}: {e}", path.display()));
+    }
     match std::fs::metadata(&path) {
         Ok(m) if m.len() > 64 << 20 => Err(format!("{}: {} MB, more than the 64 MB a look may have", path.display(), m.len() >> 20)),
         Ok(_) => std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display())),

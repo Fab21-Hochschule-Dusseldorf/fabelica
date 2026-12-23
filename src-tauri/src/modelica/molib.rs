@@ -883,16 +883,18 @@ impl MoLib {
         };
         // (not the bundled library's own: its copy in the app's cache is the app's, not to edit, never changing)
         // (an STL file's there too: the 3D view reads it by its path)
-        let stl = file.to_ascii_lowercase().ends_with(".stl");
+        // (or a STEP file's: its mesh, fabelica#35)
+        let lower = file.to_ascii_lowercase();
+        let stl = lower.ends_with(".stl") || lower.ends_with(".step") || lower.ends_with(".stp");
         let path = at.as_ref().filter(|p| stl || !p.starts_with(library_dir())).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         let (scad, error) = match at {
             // (no file named: said so, not the class's folder read as one)
             _ if file.is_empty() => (String::new(), format!("{q}: its shape3d names no file (shape3d(file = \"{}.scad\"))", q.rsplit('.').next().unwrap_or(q))),
             // (an OpenSCAD file, `.scad`, as the 3D view reads it again and opens it, or an STL file,
             // the look its triangles (mm), its path all the 3D view needs: no other)
-            _ if !file.to_ascii_lowercase().ends_with(".scad") && !file.to_ascii_lowercase().ends_with(".stl") => (String::new(), format!("{file}: no OpenSCAD or STL file (its name ends in .scad or .stl)")),
+            _ if !lower.ends_with(".scad") && !stl => (String::new(), format!("{file}: no OpenSCAD, STL or STEP file (its name ends in .scad, .stl, .step or .stp)")),
             // (its "text" its size and time of change: written again, drawn anew, mo_read_looks)
-            Some(p) if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("stl")) => match super::class_file::stl_stamp(&p) {
+            Some(p) if stl => match super::class_file::stl_stamp(&p) {
                 Some(stamp) => (stamp, String::new()),
                 None => (String::new(), format!("{file}: not found ({})", p.display())),
             },
