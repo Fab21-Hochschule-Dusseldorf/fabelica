@@ -262,6 +262,9 @@ fn snapshot_at(id: u64, at: Option<f64>) -> Option<Snapshot> {
 /// MCU blocks, or whose chips kept none: its state as [`snapshot`]'s.
 pub fn snapshot_with_chips(id: u64, store: Option<&std::path::Path>) -> Option<Snapshot> {
     let live = lives().into_iter().map(|x| x.1).find(|l| l.id == id).filter(|l| l.mcu.load(Ordering::SeqCst));
+    // (kept now, as asked: not a state kept before, at an earlier time, where the run did not answer
+    // in 5 s (a chip stepping slowly, restarted); then its values now, its chips from power-on)
+    let mut fresh = true;
     if let Some(l) = live.as_ref().filter(|l| !l.done.load(Ordering::SeqCst)) {
         let n = l.chips_kept.load(Ordering::SeqCst);
         l.chips_asked.store(true, Ordering::SeqCst);
@@ -269,8 +272,9 @@ pub fn snapshot_with_chips(id: u64, store: Option<&std::path::Path>) -> Option<S
         while l.chips_kept.load(Ordering::SeqCst) == n && !l.done.load(Ordering::SeqCst) && std::time::Instant::now() < until {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
+        fresh = l.chips_kept.load(Ordering::SeqCst) != n || l.done.load(Ordering::SeqCst);
     }
-    let kept = live.and_then(|l| l.chips.lock().unwrap_or_else(|e| e.into_inner()).clone());
+    let kept = live.filter(|_| fresh).and_then(|l| l.chips.lock().unwrap_or_else(|e| e.into_inner()).clone());
     let Some((t, files)) = kept.filter(|(_, f)| !f.is_empty()) else { return snapshot(id) };
     let mut snap = snapshot_at(id, Some(t))?;
     let dir = store.map(|d| d.join(".fabelica").join("chips")).unwrap_or_else(|| app_data().join("chip-snapshots"));
@@ -1288,6 +1292,12 @@ pub(super) fn show(id: u64, inst: &str, t: f64, bytes: Vec<u8>) {
     let frames = &mut rec.shown[k].1;
     let old = frames.iter().take_while(|f| f.0 <= first).count().saturating_sub(1);
     frames.drain(..old);
+    // (at most 4096 a display, some 4 MB of an OLED's: the history so far thinned to every other picture
+    // whenever it is full, a long run's whole in less detail)
+    if frames.len() >= 4096 {
+        let mut k = 0;
+        frames.retain(|_| (k += 1, k % 2 == 1).1);
+    }
     frames.push((t, bytes));
 }
 

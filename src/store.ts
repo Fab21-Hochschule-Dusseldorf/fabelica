@@ -296,9 +296,12 @@ export function saveProject(what: "coupling" | "snapshots" | "learn") {
 /** A diagram saved in a folder for the first time, or in another one: the project there gets
  *  what this window set before (library folders added to the folder's, the snapshots, the
  *  coupling where the folder has none yet), and the window what that project has. */
-export async function adoptProject() {
-  const { path, libraries } = useS.getState(), dir = isModelicaDoc(path) ? dirOf(path) : null;
+export async function adoptProject(from?: string | null) {
+  const { path, libraries, snapshots } = useS.getState(), dir = isModelicaDoc(path) ? dirOf(path) : null;
   if (!dir) return;
+  // (its snapshots' chips' states, in the folder it was in, by their places there: copied along, fabelica#18)
+  const chips = snapshots.flatMap((s) => (s.snap.chips ?? []).map((c) => c[1]));
+  if (from && from !== dir && chips.length) await invoke<string[]>("mo_adopt_chips", { from, to: dir, chips }).catch(() => []);
   // (another document in this window meanwhile: nothing of this one's is set on it or written for it)
   const same = () => useS.getState().path === path;
   const f = await projectFile(dir);

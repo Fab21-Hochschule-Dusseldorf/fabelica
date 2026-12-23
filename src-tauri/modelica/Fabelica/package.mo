@@ -8608,6 +8608,10 @@ of the modeller. Increase nPorts to add an additional port.
       when rises > pre(taken) + 0.5 then
         target = pre(target) + (if Dir > VDD/2 then 1 else -1)*(rises - pre(taken));
         taken = rises;
+      // (its chip started anew, a program saved during a run: its count from 0, its edges since then steps)
+      elsewhen rises < pre(taken) - 0.5 then
+        target = pre(target) + (if Dir > VDD/2 then 1 else -1)*rises;
+        taken = rises;
       end when;
       Steps = target;
       // (the rotor pulled towards its field's position, StepsPerRev/4 teeth: its stable points a step apart)
@@ -8646,6 +8650,11 @@ of the modeller. Increase nPorts to add an additional port.
         taken = pulses;
         start = time + EchoDelay;
         width = if Distance >= MinRange and Distance <= MaxRange then 2*Distance/SoundSpeed else 0.038;
+      // (its chip started anew, a program saved during a run: its count from 0, a new base)
+      elsewhen pulses < pre(taken) - 0.5 then
+        taken = pulses;
+        start = pre(start);
+        width = pre(width);
       end when;
       Echo = if time >= start and time < start + width then VDD else 0;
       annotation(Icon(graphics = {Line(points = {{-100, 30}, {-80, 30}}, color = {37, 99, 235}), Line(points = {{-100, -30}, {-80, -30}}, color = {37, 99, 235}), Line(points = {{100, 0}, {80, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, 30}, {-10, -20}}, lineColor = {63, 63, 70}, fillColor = {232, 232, 232}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-55, 22}, {-17, -12}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{10, 30}, {60, -20}}, lineColor = {63, 63, 70}, fillColor = {232, 232, 232}, fillPattern = FillPattern.Solid), Ellipse(extent = {{15, 22}, {53, -12}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-75, -34}, {-1.4, -58}}, textString = DynamicSelect("", String(Distance*100, format = ".1f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.4, -34}, {75, -58}}, textString = DynamicSelect("", "cm"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));

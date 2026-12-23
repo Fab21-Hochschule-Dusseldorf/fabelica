@@ -176,17 +176,20 @@ impl McuSpec {
 
 /// The modules beside a MicroPython program, put on the chip's file system before it runs (as
 /// `mpremote cp -r` would): the other `.py` files of its folder and its `.mpy` files (compiled ones,
-/// native modules from C: fabelica#25), and those of its subfolders, packages (fabelica#18), each at
-/// its path from the program's folder, so that `import pid` finds `pid.py` and `from lib import pid`
-/// `lib/pid.py` as on the board. Not a hidden folder nor `__pycache__`, at most 8 deep; at most
-/// 512 KB in all, the rest left off.
+/// native modules from C: fabelica#25), and those of its subfolders that are packages (an
+/// `__init__.py` in them) or `lib` (fabelica#18), each at its path from the program's folder, so that
+/// `import pid` finds `pid.py` and `from lib import pid` `lib/pid.py` as on the board. Not a hidden
+/// folder nor `__pycache__`, at most 8 deep; at most 512 KB in all, the rest left off.
 pub(super) fn modules(m: &McuSpec) -> Vec<std::path::PathBuf> {
     let Some(main) = &m.script else { return vec![] };
     let (mut found, mut dirs) = (vec![], main.parent().map(|d| vec![(d.to_path_buf(), 0)]).unwrap_or_default());
     while let Some((d, depth)) = dirs.pop() {
         for p in std::fs::read_dir(&d).into_iter().flatten().flatten().map(|e| e.path()) {
             let hidden = p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.') || n == "__pycache__");
-            if p.is_dir() && !hidden && depth < 8 {
+            // (a folder below it a package, `__init__.py` in it, or `lib`, MicroPython's place of modules: not
+            // a project's other programs and examples, a venv, its tests, where its program is at the top)
+            let package = p.join("__init__.py").is_file() || p.file_name().is_some_and(|n| n == "lib");
+            if p.is_dir() && !hidden && package && depth < 8 {
                 dirs.push((p, depth + 1));
             } else if p != *main && p.is_file() && p.extension().is_some_and(|x| x == "py" || x == "mpy") {
                 found.push(p);

@@ -1130,7 +1130,7 @@ const bridgeState = () => ({
   state, ended, over, ran, seen, ok, eot, early, pending: pending.slice(head),
   host: { step: host.step, size: host.size, config: host.config, found: host.found, lines: host.lines, ports: host.ports.map((p) => ({ in: p.in, out: p.out, waiting: p.waiting, fifo: p.fifo, comm: p.comm })) },
   level_in, held_in, level_loose: [...level_loose], floating: [...floating], rose, pulse, rises,
-  devices: devices.map((d) => d.s),
+  devices: devices.map((d) => ({ kind: d.kind, bus: d.bus, pins: d.pins, s: d.s })),
 });
 const saveState = (file) => {
   const fs = require('fs');
@@ -1171,7 +1171,9 @@ const restoreState = (file) => {
   b.rose.forEach((v, k) => (rose[k] = v));
   b.pulse.forEach((v, k) => (pulse[k] = { width: v.width, ended: v.ended === null ? -Infinity : v.ended }));
   b.rises.forEach((v, k) => (rises[k] = v));
-  (b.devices || []).forEach((v, k) => devices[k] && (devices[k].s = v));
+  // (a part's state where the part is the same, its kind at its bus and pins: one added, removed or wired
+  // anew since starts afresh)
+  (b.devices || []).forEach((v, k) => ((d) => d && v && v.kind === d.kind && v.bus === d.bus && String(v.pins) === String(d.pins) && (d.s = v.s))(devices[k]));
   // (its pins as the chip has them now: the counts' levels, the drive of its in pins, the record's start)
   outs.forEach((p, k) => (level[k] = mcu.gpio[p].value === 1 ? 1 : 0));
   ins.forEach((p, k) => (drive_in[k] = mcu.gpio[p].value));

@@ -363,7 +363,7 @@ async function saveNow(as: boolean): Promise<boolean> {
     if (moved) void loadSymbols(useS.getState().items).catch(() => {}).finally(refreshNets); // the new folder's symbols
     const first = prev === useS.getState().unwritten || !prev;
     useS.setState({ unwritten: null }); // (a file now: saved without asking from here on)
-    if (isModelicaDoc(path) && (moved || first)) void adoptProject(); // (its project there: what was set before, what the folder has)
+    if (isModelicaDoc(path) && (moved || first)) void adoptProject(prev ? dirOf(prev) : null); // (its project there: what was set before, what the folder has)
     refreshGit();
     return true;
   } catch (e) {

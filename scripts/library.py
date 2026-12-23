@@ -6024,6 +6024,11 @@ ULTRASONIC_EQ = '''      assert(SoundSpeed > 0 and EchoDelay >= 0 and MaxRange >
         taken = pulses;
         start = time + EchoDelay;
         width = if Distance >= MinRange and Distance <= MaxRange then 2*Distance/SoundSpeed else 0.038;
+      // (its chip started anew, a program saved during a run: its count from 0, a new base)
+      elsewhen pulses < pre(taken) - 0.5 then
+        taken = pulses;
+        start = pre(start);
+        width = pre(width);
       end when;
       Echo = if time >= start and time < start + width then VDD else 0;
 '''
@@ -6036,6 +6041,10 @@ STEPPER_EQ = '''      assert(StepsPerRev > 0 and HoldingTorque > 0 and J > 0 and
       // (each new edge a step, signed by Dir as it is then)
       when rises > pre(taken) + 0.5 then
         target = pre(target) + (if Dir > VDD/2 then 1 else -1)*(rises - pre(taken));
+        taken = rises;
+      // (its chip started anew, a program saved during a run: its count from 0, its edges since then steps)
+      elsewhen rises < pre(taken) - 0.5 then
+        target = pre(target) + (if Dir > VDD/2 then 1 else -1)*rises;
         taken = rises;
       end when;
       Steps = target;

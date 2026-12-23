@@ -395,7 +395,10 @@ pub fn step_stl(path: &std::path::Path) -> Result<Vec<u8>, String> {
         return Ok(b);
     }
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let (tmp, said) = (dir.join(format!("{:016x}.{}.stl", h.finish(), std::process::id())), dir.join(format!("{:016x}.{}.said", h.finish(), std::process::id())));
+    // (names of this meshing's own: two of one file at once, a Fixture's and the 3D view's, do not share them)
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let own = format!("{:016x}.{}.{}", h.finish(), std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
+    let (tmp, said) = (dir.join(format!("{own}.stl")), dir.join(format!("{own}.said")));
     // (a test's binary has no --shape-export: meshed here)
     let done = if cfg!(test) {
         export(path, &[], &tmp).map(|_| ())
@@ -424,7 +427,10 @@ pub fn step_stl(path: &std::path::Path) -> Result<Vec<u8>, String> {
         })()
     };
     let _ = std::fs::remove_file(&said);
-    done.and_then(|()| std::fs::rename(&tmp, &kept).map_err(|e| format!("{}: {e}", kept.display()))).inspect_err(|_| _ = std::fs::remove_file(&tmp))?;
+    // (kept as it was meshed, the other's or this one's: either's mesh the same)
+    let kept_now = done.and_then(|()| std::fs::rename(&tmp, &kept).or_else(|e| if kept.is_file() { Ok(()) } else { Err(e) }).map_err(|e| format!("{}: {e}", kept.display())));
+    let _ = std::fs::remove_file(&tmp);
+    kept_now?;
     std::fs::read(&kept).map_err(|e| format!("{}: {e}", kept.display()))
 }
 

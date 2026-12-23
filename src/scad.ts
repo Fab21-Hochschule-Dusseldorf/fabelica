@@ -203,9 +203,9 @@ export function scadPart(scad: string, defines: string[], opts: { path?: string;
   if (!p) {
     // (a mesh it cannot read, parseOff's throw, said as the part's error too)
     const wasm = (): Promise<Made> => scadOff(scad, defines).then((r) => (r.off ? { look: parseOff(r.off), ...(r.warn && { warn: r.warn }) } : { error: r.error ?? "not made" })).catch((x) => ({ error: x instanceof Error ? x.message : String(x) }));
-    // (an STL file's look, `shape3d(file = "x.stl")`: the core's always, OpenSCAD has no text of it;
-    // one the core cannot read said, not OpenSCAD's empty mesh of no text drawn for it)
-    const stl = /\.stl$/i.test(opts.path ?? "");
+    // (an STL or STEP file's look, `shape3d(file = "x.stl")`: the core's always, OpenSCAD has no text
+    // of it; one the core cannot read said, not OpenSCAD's empty mesh of no text drawn for it)
+    const stl = /\.(stl|step|stp)$/i.test(opts.path ?? "");
     // (a mass asked of shapes the core has none of (a polyhedron, an import): OpenSCAD's mesh, a union
     // in it once, not the core's look, whose overlapping shapes keep their faces; the core's where it cannot,
     // and where the file includes, uses or imports others, which OpenSCAD's worker is not given: not a

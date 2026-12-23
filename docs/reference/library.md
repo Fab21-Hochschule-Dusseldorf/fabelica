@@ -1881,7 +1881,7 @@ Preview (`Fabelica.Previews.Radiator`): Heat output over the supply temperature 
 
 `Fabelica.Thermal.Room`: Room or building zone, lumped: one temperature T, C\*dT/dt = Q + QGains - UA\*(T - TOutside); T in degC out, and as a measuring point M (for a TemperatureIndicator). At rest T = TOutside + (Q + QGains)/UA; it gets there with the time constant C/UA.
 
-See the examples [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), [Room temperature: a servo on the radiator's valve](../examples/microcontrollers.md#picoroomtemperature), [Sensors on I2C and SPI: two buses, two drivers, a plausibility check](../examples/microcontrollers.md#picobussensors).
+See the examples [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), [Room temperature: a servo on the radiator's valve](../examples/microcontrollers.md#picoroomtemperature), [Sensors on I2C and SPI: two buses, two drivers, a plausibility check](../examples/microcontrollers.md#picobussensors), [A greenhouse monitor: 1-Wire, a DHT22, a character LCD and a LED bar](../examples/microcontrollers.md#picogreenhouse).
 
 Preview (`Fabelica.Previews.Room`): A room heated by 2 kW for 12 h, then not: towards 20 K above the outside (UA 100 W/K) and back, with the time constant C/UA = 5.6 h.
 
@@ -7593,6 +7593,8 @@ See example [Sensors on I2C and SPI: two buses, two drivers, a plausibility chec
 
 `Fabelica.Electronics.MPU6050`: Accelerometer and gyroscope on I2C (an MPU6050, as on the GY-521 boards), mounted at frame_a on a body of a MultiBody model: it measures the acceleration less gravity (at rest 1 g upwards) and the angular velocity, both in frame_a's axes, its x, y and z, and its chip's temperature. Its program reads them over the chip's I2C as from the real one, with a driver for it: WHO_AM_I 0x68, asleep after its reset until PWR_MGMT_1 wakes it, +-2 to +-16 g and +-250 to +-2000 deg/s as its ACCEL_CONFIG and GYRO_CONFIG say. SDA and SCL at an MCU block's output pins of one I2C, as a BMP280's. Its filter, sample rate, FIFO and interrupts are not modelled; it has no mass.
 
+See example [A pendulum's angle on an OLED: accelerometer, gyroscope, a complementary filter](../examples/microcontrollers.md#picopendulumdisplay).
+
 **Connectors**
 
 | Connector | Kind | Unit | Open: value | Description |
@@ -7621,6 +7623,8 @@ See example [Sensors on I2C and SPI: two buses, two drivers, a plausibility chec
 
 `Fabelica.Electronics.SSD1306`: OLED display on I2C (an SSD1306 of 128 x 64 pixels, as on the 0.96-inch modules): its program draws on it as on the real one, with a driver for it (MicroPython's ssd1306 with framebuf: text, lines, show()), and what it shows is on its symbol while a run goes, at the cursor in a playback. SDA and SCL at an MCU block's output pins of one I2C, as a BMP280's. Its addressing modes, segment remap, COM scan, inverse, all-on and on/off are taken; its contrast and scrolling are not modelled.
 
+See example [A pendulum's angle on an OLED: accelerometer, gyroscope, a complementary filter](../examples/microcontrollers.md#picopendulumdisplay).
+
 **Connectors**
 
 | Connector | Kind | Unit | Open: value | Description |
@@ -7640,6 +7644,8 @@ See example [Sensors on I2C and SPI: two buses, two drivers, a plausibility chec
 
 `Fabelica.Electronics.LCD1602`: Character LCD on I2C (16 x 2 characters, an HD44780 behind a PCF8574, as the modules with an I2C backpack): its program writes to it as to the real one, with a driver for it (4-bit mode through the PCF8574's P4-P7, RS at P0, E at P2, the backlight at P3), and what it shows is on its symbol while a run goes, at the cursor in a playback: its two lines, its own characters (CGRAM), its backlight. SDA and SCL at an MCU block's output pins of one I2C, as a BMP280's. Its cursor, blinking and the PCF8574's reads are not modelled.
 
+See example [A greenhouse monitor: 1-Wire, a DHT22, a character LCD and a LED bar](../examples/microcontrollers.md#picogreenhouse).
+
 **Connectors**
 
 | Connector | Kind | Unit | Open: value | Description |
@@ -7658,6 +7664,8 @@ See example [Sensors on I2C and SPI: two buses, two drivers, a plausibility chec
 ### SevenSegment
 
 `Fabelica.Electronics.SevenSegment`: A seven-segment digit with its decimal point at output pins, a segment at each (a to g, dp), each through its resistor: lit as bright as its pin's duty (its mean voltage over VDD: a multiplexed digit lit a quarter of the time shows a quarter as bright), common cathode (a pin high lights its segment) or common anode (CommonAnode: a pin low lights it). Its symbol shows it while a run goes. Digit: the digit its lit segments make (0 to 9; -1 for none).
+
+See example [A seven-segment digit: a countdown, a point at a quarter of its duty](../examples/microcontrollers.md#picosevensegment).
 
 **Connectors**
 
@@ -7692,6 +7700,8 @@ See example [Sensors on I2C and SPI: two buses, two drivers, a plausibility chec
 
 `Fabelica.Electronics.DS18B20`: Temperature sensor on 1-Wire (a DS18B20, the usual one at the Pico, also as a cable probe): its program reads it as the real one, with MicroPython's onewire and ds18x20 (scan, convert_temp, read_temp): its ROM 0x28 with its Serial and CRC, found by SEARCH ROM; its temperature taken at a conversion's end (750 ms at 12 bits), 85 degC before the first, as the real one's. Its DQ at an MCU block's output pin, any; several on one pin, each of its own Serial. The temperature at its measuring point through a lag of T1.
 
+See example [A greenhouse monitor: 1-Wire, a DHT22, a character LCD and a LED bar](../examples/microcontrollers.md#picogreenhouse).
+
 **Connectors**
 
 | Connector | Kind | Unit | Open: value | Description |
@@ -7719,6 +7729,8 @@ See example [Sensors on I2C and SPI: two buses, two drivers, a plausibility chec
 
 `Fabelica.Electronics.DHT22`: Temperature and humidity sensor on its own one-wire protocol (a DHT22, AM2302): its program reads it as the real one, with MicroPython's dht (DHT22(pin).measure()): its answer to the start pulse, 40 bits of humidity and temperature in tenths and their checksum, timed as the real one's. Its Data at an MCU block's output pin, any. The temperature at its measuring point through a lag of T1; the relative humidity from RH.
 
+See example [A greenhouse monitor: 1-Wire, a DHT22, a character LCD and a LED bar](../examples/microcontrollers.md#picogreenhouse).
+
 **Connectors**
 
 | Connector | Kind | Unit | Open: value | Description |
@@ -7745,6 +7757,8 @@ See example [Sensors on I2C and SPI: two buses, two drivers, a plausibility chec
 ### WS2812
 
 `Fabelica.Electronics.WS2812`: Addressable RGB LEDs (WS2812, NeoPixel), Count on a strip: its program sets them as the real ones, through MicroPython's neopixel or a PIO program; each high at DIN a bit, longer than 550 ns a 1, 24 a LED (green, red, blue), a low of 50 us latches them. What they show is on its symbol while a run goes, at the cursor in a playback. Its DIN at an MCU block's output pin, any.
+
+See example [A greenhouse monitor: 1-Wire, a DHT22, a character LCD and a LED bar](../examples/microcontrollers.md#picogreenhouse).
 
 **Connectors**
 
