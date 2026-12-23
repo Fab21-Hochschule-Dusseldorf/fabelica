@@ -40,7 +40,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Learned](#automationlearned) | MLPController |
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
 | [Automation.MQTT](#automationmqtt) | Subscribe, SubscribeBoolean, Publish, PublishBoolean, Connection |
-| [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, Fab21Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Workers, Buffer, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, MobileRobot, RotaryTable, StarWheel, Fixture, Guide, LeadIn, Channel, GuideRing, Plate, Profile, WiringDuct, Tank, Fittings, Fab21 |
+| [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, Fab21Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Stopper, Workers, Buffer, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, MobileRobot, RotaryTable, StarWheel, Fixture, Guide, LeadIn, Channel, GuideRing, Plate, Profile, WiringDuct, Tank, Fittings, Fab21 |
 | [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
 ## Interfaces
@@ -6005,11 +6005,40 @@ See the examples [A sorting line: a station, two kinds, a pusher](../examples/st
 | `FlowCount` | Real |  | How many it finished (the run sets it) |
 | `FlowSetup` | Real |  | 1 while it sets up (the run sets it) |
 
+<a id="fabelica-handling-stopper"></a>
+
+### Stopper
+
+`Fabelica.Handling.Stopper`: Stopper for material flow, on a belt: while Stop is 1 it holds the workpiece whose middle reaches frame_a (those behind it wait on the running belt); Stop 0 lets it go, and while Stop is 0 the workpieces pass. One it let go is not held again. Holding: 1 while it holds one. By the model's own logic it lets the workpieces of two lines onto one belt by turns (a merge), or one at a time into a station. frame_a at its place on the belt's top, x along the belt, z up. See WorkpieceSource.
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Stop` | Boolean input |  | 1: holds the next workpiece that reaches its place; 0: lets it go |
+| `Holding` | Boolean output |  | 1: it holds a workpiece |
+| `frame_a` | MultiBody frame (a) |  | Its place on the belt's top; x along the belt, z up |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Width` | Real | `200` | mm | Across the belt: the workpieces within it are held (its look's post beside it) |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `FlowHolding` | Real |  | 1 while it holds one (the run sets it) |
+
 <a id="fabelica-handling-workers"></a>
 
 ### Workers
 
 `Fabelica.Handling.Workers`: Workers for material flow: Count workers, Pool their number. A Station whose WorkerPool is that number needs one of them for its setup and its processing: it holds its workpiece and waits while none is free, and lets the worker go when it lets the workpiece go. Free workers go to the stations in the order they asked (first come, first served); a worker is at a station as soon as it is free (no walking times). Busy: how many work now. A run's statistics give their utilization (those working, on average, over Count) and each station's share of the time waiting for a worker. Their look: Count figures beside one another along frame_a's y, frame_a at the first one's feet, z up. See Station.
+
+See example [Two stations and a buffer: blocked, starved, the throughput](../examples/stations-in-3d.md#bufferline).
 
 **Connectors**
 

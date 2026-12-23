@@ -5447,6 +5447,14 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + '      Real FlowBusy = 0 "1 while it processes (the run sets it)";\n      Real FlowDown = 0 "1 while it is down (the run sets it)";\n      Real FlowCount = 0 "How many it finished (the run sets it)";\n      Real FlowSetup = 0 "1 while it sets up (the run sets it)";\n',
           "      Busy = FlowBusy > 0.5;\n      Down = FlowDown > 0.5;\n      Count = FlowCount;\n      Setup = FlowSetup > 0.5;\n      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(rect("{{-60, 40}, {60, -20}}", fill=state("Busy")), line([(-80, -20), (80, -20)]), text("{{-80, -26}, {80, -50}}", None, VALUE, 'String(Count, format = ".0f")')), "Station")),
+    block("Stopper", "Stopper for material flow, on a belt: while Stop is 1 it holds the workpiece whose middle reaches frame_a (those behind it wait on the running belt); Stop 0 lets it go, and while Stop is 0 the workpieces pass. One it let go is not held again. Holding: 1 while it holds one. By the model's own logic it lets the workpieces of two lines onto one belt by turns (a merge), or one at a time into a station. frame_a at its place on the belt's top, x along the belt, z up. See WorkpieceSource",
+          par("Real", "Width", "200", "mm", "Across the belt: the workpieces within it are held (its look's post beside it)")
+          + rin("Stop", pin_l(0), "", "1: holds the next workpiece that reaches its place; 0: lets it go", boolean=True)
+          + rout("Holding", pin_r(0), "", "1: it holds a workpiece", boolean=True)
+          + frame("frame_a", -60, "Its place on the belt's top; x along the belt, z up")
+          + '      Real FlowHolding = 0 "1 while it holds one (the run sets it)";\n',
+          "      Holding = FlowHolding > 0.5;\n      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
+          look(block_ic(rect("{{-10, 40}, {10, -20}}", fill=state("Holding")), line([(-80, -20), (80, -20)]), rect("{{-60, 0}, {-20, -20}}")), "Stopper")),
     block("Workers", "Workers for material flow: Count workers, Pool their number. A Station whose WorkerPool is that number needs one of them for its setup and its processing: it holds its workpiece and waits while none is free, and lets the worker go when it lets the workpiece go. Free workers go to the stations in the order they asked (first come, first served); a worker is at a station as soon as it is free (no walking times). Busy: how many work now. A run's statistics give their utilization (those working, on average, over Count) and each station's share of the time waiting for a worker. Their look: Count figures beside one another along frame_a's y, frame_a at the first one's feet, z up. See Station",
           par("Integer", "Pool", "1", "", "Their number: the Stations whose WorkerPool is this take their workers from them")
           + par("Integer", "Count", "1", "", "How many workers")

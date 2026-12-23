@@ -74,6 +74,18 @@ Both stations are starved a little even with a large buffer: after each let-go t
 
 [Download BufferLine.mo](BufferLine.mo){ download="BufferLine.mo" }
 
+## Two lines merged onto one belt by turns: stoppers and the model's logic {#mergingline}
+
+![The MergingLine diagram: the world, the main belt with line A's source and stopper, line B's belt on a FixedRotation with its source and stopper, the guide and the bin, each placed by its frame; the belts' run signal; on the right the output Collected.](../img/examples/MergingLine.png)
+
+**The plant.** Two lines join: line A starts on the main belt (2 m at 200 mm/s), line B's belt meets it at a right angle at 0.85 m, its end at the main belt's side; a Guide along the far side keeps what comes from line B on the main belt. Each source lets a cube go every 5 s on average (exponential). Before the junction each line has a Stopper: while its `Stop` is 1 it holds the cube that reaches it, and those behind wait on the belt. The model's own logic (its Text) lets one go at a time: when the junction is free, `Gap` seconds after the last release, and a stopper holds one, it opens that stopper until it holds none (`openA`, `openB`); where both wait, the line whose turn it is goes (`last`, by turns). That is a PLC's job written in Modelica: a decision in a `when`, the stopper held open until the cube has left it.
+
+**Try it.** Run it with the 3D view open and watch the stoppers take turns. Plot `stopA.Holding` and `stopB.Holding`. Let both lines go faster, a cube every 3 s (`--param sourceA.Period=3 --param sourceB.Period=3`, ten seeds with `--warmup 30 --replications 10`): the junction takes at most one every 2 s, 1800 per hour, and the line finishes 1841 ± 23 per hour; the queues grow back, line B's so long that it pushes cubes off its belt, which has no guide (8 a run). Shorten the gap to 1.5 s (`--param Gap=1.5`): 2297 ± 76 per hour and no queue to the sources; look in the 3D view whether the cubes still pass the junction apart. Give line A priority instead of turns: `last = if stopA.Holding then 1 else 2`.
+
+**What you should see.** With the seed 1 in 300 s line A lets 50 go and line B 63; the bin takes 112, one is on its way at the end, none falls off. The line finishes 1344 per hour, a cube takes 13.0 s from its source to the bin.
+
+[Download MergingLine.mo](MergingLine.mo){ download="MergingLine.mo" }
+
 ## Bottles filled on a belt: a workpiece class and a filler {#bottlefilling}
 
 ![The BottleFilling diagram: the world, the source, the belt, the filler, the check barrier, the bin, the tank and the fittings under it, each placed by its frame; above them the belt's run signal and the filling logic, three expressions: the target, the valve's flow and when a bottle is full; on the right the outputs Filled and Checked.](../img/examples/BottleFilling.png)

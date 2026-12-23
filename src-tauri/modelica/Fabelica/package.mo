@@ -7494,6 +7494,20 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, 40}, {60, -20}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Busy then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Line(points = {{-80, -20}, {80, -20}}, color = {63, 63, 70}), Text(extent = {{-80, -26}, {80, -50}}, textString = DynamicSelect("", String(Count, format = ".0f")), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Station.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
     end Station;
 
+    model Stopper "Stopper for material flow, on a belt: while Stop is 1 it holds the workpiece whose middle reaches frame_a (those behind it wait on the running belt); Stop 0 lets it go, and while Stop is 0 the workpieces pass. One it let go is not held again. Holding: 1 while it holds one. By the model's own logic it lets the workpieces of two lines onto one belt by turns (a merge), or one at a time into a station. frame_a at its place on the belt's top, x along the belt, z up. See WorkpieceSource"
+      parameter Real Width(unit = "mm") = 200 "Across the belt: the workpieces within it are held (its look's post beside it)";
+      Interfaces.BooleanInput Stop "1: holds the next workpiece that reaches its place; 0: lets it go" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.BooleanOutput Holding "1: it holds a workpiece" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its place on the belt's top; x along the belt, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      Real FlowHolding = 0 "1 while it holds one (the run sets it)";
+      parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
+    equation
+      Holding = FlowHolding > 0.5;
+      frame_a.f = zeros(3);
+      frame_a.t = zeros(3);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-10, 40}, {10, -20}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Holding then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Line(points = {{-80, -20}, {80, -20}}, color = {63, 63, 70}), Rectangle(extent = {{-60, 0}, {-20, -20}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Stopper.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
+    end Stopper;
+
     model Workers "Workers for material flow: Count workers, Pool their number. A Station whose WorkerPool is that number needs one of them for its setup and its processing: it holds its workpiece and waits while none is free, and lets the worker go when it lets the workpiece go. Free workers go to the stations in the order they asked (first come, first served); a worker is at a station as soon as it is free (no walking times). Busy: how many work now. A run's statistics give their utilization (those working, on average, over Count) and each station's share of the time waiting for a worker. Their look: Count figures beside one another along frame_a's y, frame_a at the first one's feet, z up. See Station"
       parameter Integer Pool = 1 "Their number: the Stations whose WorkerPool is this take their workers from them";
       parameter Integer Count = 1 "How many workers";

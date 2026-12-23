@@ -14,6 +14,7 @@ All in the library's **Fabelica › Handling**:
 | Conveyor | carries what lies on its belt at Speed while Run | |
 | LightBarrier | sees what is in its beam | Blocked, Kind, Content |
 | Station | holds the workpiece that reaches its place for ProcessTime (Times), lets it go; fails (MTBF, MTTR); sets up for SetupTime where the workpiece's kind changes; with a WorkerPool it needs a worker of those Workers | Busy, Down, Count, Setup |
+| Stopper | holds the workpiece that reaches its place while the model's Stop is 1, lets it go at 0; one at a time into a station, two lines onto one belt by the model's logic | Holding |
 | Workers | Count workers, Pool their number: the stations of that WorkerPool share them, a free one to the station that asked first | Busy |
 | Buffer | a stretch of the belt from its frame (Length, Width): counts the workpieces on it; with a Capacity its gate holds the next at its entry while that many are on it, those behind wait on the belt | Level, Full, Count |
 | Filler | holds the workpiece that reaches its place while the model fills it (Fill, ml/s), lets it go at a rising edge of Release; with `Hold = false` it fills the one standing under it, which something else holds there (a star wheel's pocket) | Holding, Content, Kind, Count |

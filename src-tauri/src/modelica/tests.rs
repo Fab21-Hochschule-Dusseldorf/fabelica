@@ -3132,6 +3132,26 @@ fn stations_share_their_workers() {
     assert!(log.iter().any(|l| l.contains("first's WorkerPool 3 names no Workers")), "{log:?}");
 }
 
+/// Stoppers (fabelica#29, MuS V8): MergingLine's two lines onto one belt, one released at a time by
+/// the model's logic; every cube reaches the bin, none falls off. A stopper held shut holds its line:
+/// its queue grows back to its source, which waits.
+#[test]
+fn stoppers_merge_two_lines() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "MergingLine").unwrap().1;
+    let run = |text: &str| {
+        let g = super::run::Given { seed: Some(1), ..Default::default() };
+        let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &g).unwrap_or_else(|e| panic!("{e}"));
+        assert!(stopped.is_none(), "{stopped:?}");
+        (id, log, super::flow_stats(id).unwrap())
+    };
+    let n = |f: &serde_json::Value, p: &str| f.pointer(p).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+    let (id, log, f) = run(text);
+    assert!(log.iter().any(|l| l.contains("2 stoppers")) && n(&f, "/fell_off") == 0.0 && n(&f, "/taken") >= 100.0 && n(&f, "/taken") + n(&f, "/on_their_way") == n(&f, "/let_go"), "{f}");
+    assert!(trace("stopA.Holding", id, None).unwrap().unwrap().1.contains(&1.0) && trace("stopB.Holding", id, None).unwrap().unwrap().1.contains(&1.0));
+    let (_, _, shut) = run(&text.replace("stopA.Stop = not openA;", "stopA.Stop = true;"));
+    assert!(n(&shut, "/sources/sourceA/blocked") > 0.5 && n(&shut, "/sources/sourceB/blocked") < 0.1, "{shut}");
+}
+
 /// A class of workpieces and a filler (fabelica#29): bottles of `Fabelica.Handling.Bottle`, a
 /// cylinder standing, ride the belt without tipping; the filler holds each while the model's valve
 /// fills it to its target (kind 2 half), a rising edge of Release lets it go; the barrier tells what

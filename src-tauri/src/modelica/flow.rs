@@ -52,6 +52,8 @@ pub(super) enum FlowKind {
     Buffer,
     /// Workers: a pool of them, which stations of its number need for their setups and processing
     Workers,
+    /// a Stopper: holds the workpiece that reaches its place while the model's Stop is on
+    Stopper,
 }
 
 /// A part of the diagram the material flow takes (prepare.rs: top-level parts by their class).
@@ -268,7 +270,7 @@ pub struct WorkpieceClass {
 }
 
 /// The classes the material flow takes, and what each is.
-pub(super) const FLOW_CLASSES: [(&str, FlowKind); 24] = [
+pub(super) const FLOW_CLASSES: [(&str, FlowKind); 25] = [
     ("Fabelica.Handling.Conveyor", FlowKind::Conveyor),
     ("Fabelica.Handling.WorkpieceSource", FlowKind::Source),
     ("Fabelica.Handling.WorkpieceSink", FlowKind::Sink),
@@ -293,6 +295,7 @@ pub(super) const FLOW_CLASSES: [(&str, FlowKind); 24] = [
     ("Fabelica.Handling.MobileRobot", FlowKind::MobileRobot),
     ("Fabelica.Handling.Buffer", FlowKind::Buffer),
     ("Fabelica.Handling.Workers", FlowKind::Workers),
+    ("Fabelica.Handling.Stopper", FlowKind::Stopper),
 ];
 
 /// The run's input a part's output comes from: `flow__<inst>__<x>`, a source's and a sink's
@@ -323,6 +326,7 @@ pub(super) fn flow_outputs(part: &FlowPart) -> Vec<(&'static str, String)> {
         FlowKind::RotaryTable => vec![("FlowBlocked", flow_signal(&part.inst, "blocked"))],
         FlowKind::MobileRobot => vec![("FlowPresent", flow_signal(&part.inst, "present"))],
         FlowKind::Workers => vec![("FlowBusy", flow_signal(&part.inst, "busy"))],
+        FlowKind::Stopper => vec![("FlowHolding", flow_signal(&part.inst, "holding"))],
         FlowKind::Buffer => vec![("FlowLevel", flow_signal(&part.inst, "level")), ("FlowFull", flow_signal(&part.inst, "full")), ("FlowCount", flow_signal(&part.inst, "count"))],
         FlowKind::Conveyor | FlowKind::Pusher | FlowKind::LinearAxis | FlowKind::Swivel | FlowKind::StarWheel | FlowKind::Guide | FlowKind::LeadIn | FlowKind::Channel | FlowKind::GuideRing | FlowKind::Plate | FlowKind::Gripper | FlowKind::Fixture => vec![],
     }
@@ -616,6 +620,20 @@ impl Station {
     }
 }
 
+/// A stopper on a belt: holds the workpiece whose middle reaches its place (`take`) while the
+/// model's Stop is on, lets it go when it is off; those it held, not again.
+struct Stopper {
+    inst: String,
+    at: Frame,
+    across: f32,
+    /// the model's Stop as the step started
+    stop: bool,
+    holding: Option<(RigidBodyHandle, u32)>,
+    taken: std::collections::HashSet<u32>,
+    /// it held one at any of the step's substeps
+    held_seen: bool,
+}
+
 /// A pool of Workers: its number, how many, how many work now; the stations waiting for one (by
 /// their index, first come first served); after the warm-up, those working times the time.
 struct Pool {
@@ -767,6 +785,7 @@ pub(super) struct FlowSide {
     stations: Vec<Station>,
     buffers: Vec<Buffer>,
     pools: Vec<Pool>,
+    stoppers: Vec<Stopper>,
     movers: Vec<Mover>,
     fillers: Vec<Filler>,
     proximity: Vec<Proximity>,
@@ -899,7 +918,7 @@ impl FlowSide {
         let (force_send, _) = std::sync::mpsc::channel();
         let (tear_send, _) = std::sync::mpsc::channel();
         let events = ChannelEventCollector::new(collision_send, force_send, tear_send);
-        let mut side = FlowSide { asked: vec![], absent: Default::default(), deep: Default::default(), drives: vec![], record_from: None, recorded: 0, world, belts: vec![], robots: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], buffers: vec![], pools: vec![], movers: vec![], fillers: vec![], proximity: vec![], grippers: vec![], joined: Default::default(), tags: Default::default(), classes: vec![], class_of: Default::default(), contents: Default::default(), unmeasured: Default::default(), obstacles: vec![], rod_ends: Default::default(), notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, set_on: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
+        let mut side = FlowSide { asked: vec![], absent: Default::default(), deep: Default::default(), drives: vec![], record_from: None, recorded: 0, world, belts: vec![], robots: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], buffers: vec![], pools: vec![], stoppers: vec![], movers: vec![], fillers: vec![], proximity: vec![], grippers: vec![], joined: Default::default(), tags: Default::default(), classes: vec![], class_of: Default::default(), contents: Default::default(), unmeasured: Default::default(), obstacles: vec![], rod_ends: Default::default(), notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, set_on: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
         // (a Distribution's literal, as the run has its looks' values)
         let distribution = |inst: &str, n: &str| match shaped(shapes, inst).and_then(|x| x.values.iter().find(|v| v.0 == n)).and_then(|v| v.1.as_str()) {
             Some("Exponential") => 1,
@@ -1103,6 +1122,9 @@ impl FlowSide {
                     side.obstacle(&inst, "portal", &f, [-s / 2.0, -w / 2.0 - s, h], [s / 2.0, w / 2.0 + s, h + s]);
                     side.obstacle(&inst, "tool", &f, [-l / 2.0, -w / 4.0, c], [l / 2.0, w / 4.0, h]);
                     side.stations.push(Station { inst, across: mm(&p.inst, "Width", 200.0) as f32 / 2000.0, kind, mean, spread: mm(&p.inst, "Spread", 0.2), rng, mtbf, mttr: mm(&p.inst, "MTTR", 30.0).max(0.0), setup_time: mm(&p.inst, "SetupTime", 0.0).max(0.0), set_for: 1, setup_left: 0.0, pool: mm(&p.inst, "WorkerPool", 0.0).max(0.0).round() as u32, has_worker: false, at: f, holding: None, left: 0.0, leaving: None, taken: Default::default(), count: 0, down_until: None, to_failure, busy_seen: false, down_seen: false, setup_seen: false, busy: 0.0, setup: 0.0, waiting: 0.0, blocked: 0.0, starved: 0.0, down: 0.0 });
+                }
+                FlowKind::Stopper => {
+                    side.stoppers.push(Stopper { inst, across: mm(&p.inst, "Width", 200.0) as f32 / 2000.0, at: f, stop: false, holding: None, taken: Default::default(), held_seen: false });
                 }
                 FlowKind::Workers => {
                     side.pools.push(Pool { inst, number: mm(&p.inst, "Pool", 1.0).max(0.0).round() as u32, count: mm(&p.inst, "Count", 1.0).max(0.0).round() as usize, busy: 0, queue: Default::default(), busy_time: 0.0 });
@@ -1764,6 +1786,19 @@ impl Side for FlowSide {
             }
             fl.release = now;
         }
+        // (a stopper's Stop as the step starts: off, the one it holds let go)
+        for sp in self.stoppers.iter_mut() {
+            sp.stop = on(format!("{}.Stop", sp.inst));
+            if !sp.stop {
+                if let Some((h, _)) = sp.holding.take() {
+                    if let Some(b) = self.world.bodies.get_mut(h) {
+                        b.set_body_type(RigidBodyType::Dynamic, true);
+                    }
+                    // (let go at the step's start: Holding 0 over it, as a filler's)
+                    sp.held_seen = false;
+                }
+            }
+        }
         // (an RFID head's Write rising: its Value to the tag in its field as the step starts)
         for bar in self.barriers.iter_mut().filter(|b| b.what == FlowKind::Rfid) {
             let now = on(format!("{}.Write", bar.inst));
@@ -1880,6 +1915,17 @@ impl Side for FlowSide {
             }
             self.stations_step(t);
             self.buffers_step(t, t > self.from + 1e-9);
+            // (a stopper whose Stop is on takes the next that reaches its place; one taken away, a fall: none held)
+            let set_on: std::collections::HashSet<u32> = self.joined.values().flatten().map(|x| x.1).collect();
+            for sp in self.stoppers.iter_mut() {
+                if sp.holding.is_some_and(|(h, _)| !self.world.bodies.contains(h)) {
+                    sp.holding = None;
+                }
+                if sp.stop && sp.holding.is_none() {
+                    sp.holding = Self::take(&mut self.world, &self.sizes, &set_on, &mut sp.taken, &sp.at, sp.across);
+                }
+                sp.held_seen |= sp.holding.is_some();
+            }
             self.fillers_step();
             for src in &mut self.sources {
                 // (a source with a period: one asked at the start and each Period on)
@@ -2226,6 +2272,11 @@ impl Side for FlowSide {
         for pool in &self.pools {
             set(s, flow_signal(&pool.inst, "busy"), pool.busy as f64)?;
         }
+        // (a stopper holding over the step where it held one at any of its substeps)
+        for sp in &mut self.stoppers {
+            set(s, flow_signal(&sp.inst, "holding"), if sp.held_seen { 1.0 } else { 0.0 })?;
+            sp.held_seen = sp.holding.is_some();
+        }
         // (a buffer's level at the step's end; full over the step where it was at any of its substeps)
         for bf in &mut self.buffers {
             set(s, flow_signal(&bf.inst, "level"), bf.on.len() as f64)?;
@@ -2247,6 +2298,7 @@ impl Side for FlowSide {
             self.joined.values_mut().for_each(|v| v.retain(|x| x.1 != id));
             self.stations.iter_mut().for_each(|st| _ = st.taken.remove(&id));
             self.buffers.iter_mut().for_each(|bf| _ = (bf.taken.remove(&id), bf.left.remove(&id)));
+            self.stoppers.iter_mut().for_each(|sp| _ = sp.taken.remove(&id));
             self.fillers.iter_mut().for_each(|fl| _ = fl.taken.remove(&id));
         }
         Ok(())
@@ -2255,7 +2307,7 @@ impl Side for FlowSide {
     fn started(&self, from_snapshot: bool) -> Vec<String> {
         // (a snapshot holds no workpieces: from its time the belts are empty and the counts start at 0)
         let n = |k: usize, one: &str| format!("{k} {one}{}", if k == 1 { "" } else { "s" });
-        let more = [(self.stations.len(), "station"), (self.buffers.len(), "buffer"), (self.pools.iter().map(|p| p.count).sum::<usize>(), "worker"), (self.fillers.len(), "filler"), (self.movers.iter().filter(|m| m.cylinder).map(|m| &m.inst).collect::<std::collections::HashSet<_>>().len(), "cylinder"), (self.movers.iter().filter(|m| !m.cylinder).map(|m| &m.inst).chain(self.grippers.iter().map(|g| &g.inst)).collect::<std::collections::HashSet<_>>().len(), "machine part")].iter().filter(|x| x.0 > 0).map(|x| format!(", {}", n(x.0, x.1))).collect::<String>();
+        let more = [(self.stations.len(), "station"), (self.buffers.len(), "buffer"), (self.stoppers.len(), "stopper"), (self.pools.iter().map(|p| p.count).sum::<usize>(), "worker"), (self.fillers.len(), "filler"), (self.movers.iter().filter(|m| m.cylinder).map(|m| &m.inst).collect::<std::collections::HashSet<_>>().len(), "cylinder"), (self.movers.iter().filter(|m| !m.cylinder).map(|m| &m.inst).chain(self.grippers.iter().map(|g| &g.inst)).collect::<std::collections::HashSet<_>>().len(), "machine part")].iter().filter(|x| x.0 > 0).map(|x| format!(", {}", n(x.0, x.1))).collect::<String>();
         let mut said = vec![format!("material flow: Rapier, {}, {}{more}, steps of {} ms{}", n(self.belts.len(), "belt"), n(self.sources.len(), "source"), num((H * 1e4).round() / 10.0), if from_snapshot { ", from the snapshot's time with no workpieces, its counts from 0" } else { "" })];
         said.extend(self.notes.iter().cloned());
         said
