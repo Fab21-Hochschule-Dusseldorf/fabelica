@@ -1979,6 +1979,27 @@ mod tests {
         assert_eq!(topic.as_deref(), Some("{\"e/1\", \"e/2\"}"));
     }
 
+    /// Every file of the library's Resources is bundled (FABELICA_RESOURCES): the app writes only those
+    /// beside its package.mo, a look's file not among them is missing there.
+    #[test]
+    fn every_resource_is_bundled() {
+        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/modelica/Fabelica"));
+        let mut files = vec![];
+        let mut dirs = vec![root.join("Resources")];
+        while let Some(d) = dirs.pop() {
+            for e in std::fs::read_dir(&d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    dirs.push(p);
+                } else {
+                    files.push(p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+        let missing: Vec<&String> = files.iter().filter(|f| !super::FABELICA_RESOURCES.iter().any(|r| r.0 == f.as_str())).collect();
+        assert!(!files.is_empty() && missing.is_empty(), "not bundled: {missing:?}");
+    }
+
     /// The parts of a look in an array whose elements a modifier without `each` may set apart, asked
     /// each (`line[2](belt(Speed = {100, 300}))`, fabelica#41); those it cannot, once, as the first.
     #[test]

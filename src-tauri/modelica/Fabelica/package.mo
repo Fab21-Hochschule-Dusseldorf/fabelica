@@ -7489,6 +7489,27 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, 40}, {60, -20}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Busy then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Line(points = {{-80, -20}, {80, -20}}, color = {63, 63, 70}), Text(extent = {{-80, -26}, {80, -50}}, textString = DynamicSelect("", String(Count, format = ".0f")), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Station.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
     end Station;
 
+    model Buffer "Buffer for material flow, a stretch of a belt: the workpieces on it, Length along frame_a's x from frame_a (its entry, on the belt's top), within Width across, wait there in the order they came (FIFO) where something ahead holds them up (a Station, a gate further on). Level: how many are on it now (their rear edges past its entry, their middles not past its end). Capacity: at most so many; one more coming while it is full is held at its entry (a gate: those behind it wait on the belt before it) until one leaves; 0: as many as fit on its Length. Full: as many on it as its Capacity; Count: how many left it. A run's statistics give its level on average and at most, its share of the time full and the time a workpiece spent on it. frame_a at its entry on the belt's top, x along the belt, z up. See WorkpieceSource"
+      parameter Real Length(unit = "mm") = 1000 "Its stretch along the belt from frame_a";
+      parameter Real Width(unit = "mm") = 200 "Across the belt: the workpieces within it count";
+      parameter Integer Capacity = 0 "At most so many on it, the next held at its entry; 0: as many as fit on its Length";
+      Interfaces.RealOutput Level "How many are on it now" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
+      Interfaces.BooleanOutput Full "1: as many on it as its Capacity" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      Interfaces.RealOutput Count "How many left it" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its entry on the belt's top; x along the belt, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      Real FlowLevel = 0 "How many are on it (the run sets it)";
+      Real FlowFull = 0 "1 while it is full (the run sets it)";
+      Real FlowCount = 0 "How many left it (the run sets it)";
+      parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
+    equation
+      Level = FlowLevel;
+      Full = FlowFull > 0.5;
+      Count = FlowCount;
+      frame_a.f = zeros(3);
+      frame_a.t = zeros(3);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, 20}, {-40, -10}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Full then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Rectangle(extent = {{-25, 20}, {5, -10}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{20, 20}, {50, -10}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -20}, {80, -20}}, color = {63, 63, 70}), Text(extent = {{-80, -26}, {80, -50}}, textString = DynamicSelect("", String(Level, format = ".0f")), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Buffer.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
+    end Buffer;
+
     model Filler "Filling station for material flow, on a belt: the workpiece whose middle reaches frame_a is held there (as a Station's: those behind it wait) while the model fills it, Fill ml/s flowing into it (a valve's, a dosing piston's flow, of the model's own process); a rising edge of Release lets it go. Holding while it holds one, Content: what that one holds (ml), Kind: its kind, Count: how many it let go. What is more than the workpiece's Volume spills (the run's statistics say how much); one of no Volume (a cube) holds all it gets. frame_a at the place's middle on the belt's top, x along the belt, z up. See WorkpieceSource"
       parameter Real Length(unit = "mm") = 120 "Its place along the belt (its look)";
       parameter Real Width(unit = "mm") = 200 "Its frame across the belt (its look)";

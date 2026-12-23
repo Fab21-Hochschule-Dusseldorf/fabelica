@@ -3055,6 +3055,32 @@ fn a_station_processes_and_a_cylinder_sorts() {
     _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A buffer, a stretch of the belt before a slow station (fabelica#29, MuS V8): its gate holds the
+/// third while two are on it, its level never above its Capacity, full most of the time, each on it
+/// at least its length's travel; one of no Capacity counts and changes nothing of the physics.
+#[test]
+fn a_buffer_holds_its_capacity() {
+    let line = |capacity: &str| format!("model BufferLine\n  inner Modelica.Mechanics.MultiBody.World world(n = {{0, 0, -1}}) annotation(Placement(transformation(origin = {{-90, -90}}, extent = {{{{-10, -10}}, {{10, 10}}}})));\n  Fabelica.Handling.Conveyor belt(Length = 3000, Width = 150, Height = 300, Speed = 200) annotation(Placement(transformation(origin = {{-10, -20}}, extent = {{{{-12, -12}}, {{12, 12}}}})));\n  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toBelt(r = {{0, 0, 0}}, animation = false) annotation(Placement(transformation(origin = {{-10, -60}}, extent = {{{{-10, -10}}, {{10, 10}}}})));\n  Fabelica.Handling.WorkpieceSource source(Size = 50, Mass = 0.2, Period = 1) annotation(Placement(transformation(origin = {{-50, -20}}, extent = {{{{-12, -12}}, {{12, 12}}}})));\n  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toSource(r = {{0.1, 0, 0.305}}, animation = false) annotation(Placement(transformation(origin = {{-50, -60}}, extent = {{{{-10, -10}}, {{10, 10}}}})));\n{capacity}  Fabelica.Handling.Station station(ProcessTime = 5) annotation(Placement(transformation(origin = {{30, -20}}, extent = {{{{-12, -12}}, {{12, 12}}}})));\n  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toStation(r = {{2.0, 0, 0.3}}, animation = false) annotation(Placement(transformation(origin = {{30, -60}}, extent = {{{{-10, -10}}, {{10, 10}}}})));\n  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toBuffer(r = {{0.8, 0, 0.3}}, animation = false) annotation(Placement(transformation(origin = {{10, -60}}, extent = {{{{-10, -10}}, {{10, 10}}}})));\n  Modelica.Blocks.Sources.BooleanConstant run(k = true) annotation(Placement(transformation(origin = {{-50, 30}}, extent = {{{{-10, -10}}, {{10, 10}}}})));\nequation\n  connect(world.frame_b, toBelt.frame_a);\n  connect(toBelt.frame_b, belt.frame_a);\n  connect(world.frame_b, toSource.frame_a);\n  connect(toSource.frame_b, source.frame_a);\n  connect(world.frame_b, toStation.frame_a);\n  connect(toStation.frame_b, station.frame_a);\n  connect(world.frame_b, toBuffer.frame_a);\n{}  connect(run.y, belt.Run);\n  annotation(experiment(StopTime = 30, Interval = 0.1));\nend BufferLine;\n", if capacity.is_empty() { "" } else { "  connect(toBuffer.frame_b, buffer.frame_a);\n" });
+    let buffer = |c: u32| format!("  Fabelica.Handling.Buffer buffer(Length = 1000, Width = 200, Capacity = {c}) annotation(Placement(transformation(origin = {{10, 20}}, extent = {{{{-12, -12}}, {{12, 12}}}})));\n");
+    let run = |text: &str| {
+        let g = super::run::Given { seed: Some(1), ..Default::default() };
+        let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &g).unwrap_or_else(|e| panic!("{e}"));
+        assert!(stopped.is_none(), "{stopped:?}");
+        (id, log, super::flow_stats(id).unwrap())
+    };
+    let n = |f: &serde_json::Value, p: &str| f.pointer(p).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+    let (id, log, f) = run(&line(&buffer(2)));
+    assert!(log.iter().any(|l| l.starts_with("material flow: Rapier, 1 belt, 1 source, 1 station, 1 buffer")) && log.iter().any(|l| l.starts_with("material flow, buffer buffer: ")), "{log:?}");
+    let level = trace("buffer.Level", id, None).unwrap().unwrap().1;
+    assert!(level.iter().all(|x| *x <= 2.0) && level.contains(&2.0) && trace("buffer.Full", id, None).unwrap().unwrap().1.contains(&1.0), "{level:?}");
+    assert!(n(&f, "/buffers/buffer/max_level") == 2.0 && n(&f, "/buffers/buffer/full") > 0.6 && n(&f, "/buffers/buffer/passed") >= 3.0 && n(&f, "/buffers/buffer/dwell_time/mean") >= 4.9, "{f}");
+    // (no Capacity: no gate, more on it; the physics as without it)
+    let (_, _, open) = run(&line(&buffer(0)));
+    let (_, _, none) = run(&line(""));
+    assert!(n(&open, "/buffers/buffer/max_level") > 2.0 && n(&open, "/buffers/buffer/full") == 0.0, "{open}");
+    assert!(n(&open, "/let_go") == n(&none, "/let_go") && n(&open, "/stations/station/finished") == n(&none, "/stations/station/finished"), "{open} {none}");
+}
+
 /// A class of workpieces and a filler (fabelica#29): bottles of `Fabelica.Handling.Bottle`, a
 /// cylinder standing, ride the belt without tipping; the filler holds each while the model's valve
 /// fills it to its target (kind 2 half), a rising edge of Release lets it go; the barrier tells what

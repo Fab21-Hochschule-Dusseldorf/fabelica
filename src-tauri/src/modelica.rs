@@ -85,7 +85,7 @@ pub const FABELICA_LIB: &str = include_str!("../modelica/Fabelica/package.mo");
 
 /// The bundled library's files beside its package.mo (`modelica://Fabelica/Resources/…`): the looks
 /// of its Handling parts, and the palette its symbols' colors are roles of (ISA-101, #24).
-pub const FABELICA_RESOURCES: [(&str, &str); 29] = [
+pub const FABELICA_RESOURCES: [(&str, &str); 30] = [
     ("Resources/Palette/isa101.json", include_str!("../modelica/Fabelica/Resources/Palette/isa101.json")),
     ("Resources/Handling/Conveyor.scad", include_str!("../modelica/Fabelica/Resources/Handling/Conveyor.scad")),
     ("Resources/Handling/Profile.scad", include_str!("../modelica/Fabelica/Resources/Handling/Profile.scad")),
@@ -101,6 +101,7 @@ pub const FABELICA_RESOURCES: [(&str, &str); 29] = [
     ("Resources/Handling/WorkpieceSink.scad", include_str!("../modelica/Fabelica/Resources/Handling/WorkpieceSink.scad")),
     ("Resources/Handling/LightBarrier.scad", include_str!("../modelica/Fabelica/Resources/Handling/LightBarrier.scad")),
     ("Resources/Handling/Station.scad", include_str!("../modelica/Fabelica/Resources/Handling/Station.scad")),
+    ("Resources/Handling/Buffer.scad", include_str!("../modelica/Fabelica/Resources/Handling/Buffer.scad")),
     ("Resources/Handling/Bottle.scad", include_str!("../modelica/Fabelica/Resources/Handling/Bottle.scad")),
     ("Resources/Handling/Filler.scad", include_str!("../modelica/Fabelica/Resources/Handling/Filler.scad")),
     ("Resources/Handling/StarWheel.scad", include_str!("../modelica/Fabelica/Resources/Handling/StarWheel.scad")),
@@ -124,7 +125,7 @@ pub fn fabelica_files() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 72] = [
+pub const EXAMPLES: [(&str, &str); 73] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -188,6 +189,7 @@ pub const EXAMPLES: [(&str, &str); 72] = [
     ("IOLinkTank", include_str!("../../examples/IOLinkTank.mo")),
     ("WorkpieceLine", include_str!("../../examples/WorkpieceLine.mo")),
     ("SortingLine", include_str!("../../examples/SortingLine.mo")),
+    ("BufferLine", include_str!("../../examples/BufferLine.mo")),
     ("BottleFilling", include_str!("../../examples/BottleFilling.mo")),
     ("StarWheelTransfer", include_str!("../../examples/StarWheelTransfer.mo")),
     ("StarWheelEntry", include_str!("../../examples/StarWheelEntry.mo")),

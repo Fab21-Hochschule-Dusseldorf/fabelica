@@ -12,7 +12,7 @@ A physics engine, as games use, has neither problem. Its bodies come and go whil
 
 ## How the two are coupled
 
-Some of the Fabelica library's classes are parts of the material flow as well: conveyors, sources and sinks, light barriers and sensors, stations and fillers, cylinders, rotary tables, star wheels, guides, grippers, fixtures of one's own shape. Where a diagram places such a part and a WorkpieceSource, fabelica starts a Rapier world beside the model and runs both, step by step:
+Some of the Fabelica library's classes are parts of the material flow as well: conveyors, sources and sinks, light barriers and sensors, stations, buffers and fillers, cylinders, rotary tables, star wheels, guides, grippers, fixtures of one's own shape. Where a diagram places such a part and a WorkpieceSource, fabelica starts a Rapier world beside the model and runs both, step by step:
 
 - **The model drives the machine.** At each step of the run the material flow reads the model's values: which belts run, where a cylinder's rod, a table's plate, a gripper is. The machines' parts move there in the physics as bodies that nothing stops. Their drives are the model's; a machine never stalls on a workpiece.
 - **The physics moves the workpieces.** Rapier steps 240 times a second: the belts carry the workpieces by friction, they collide, wait in queues, are pushed, ride in pockets, tip over when pushed too hard. Nothing of that is written down as a rule; it is what the shapes, masses and friction give.

@@ -54,6 +54,26 @@ Stations of the library's [Handling](../reference/library.md#handling) parts: co
 
 [Download SortingLine.mo](SortingLine.mo){ download="SortingLine.mo" } and its chute, [chute.stl](chute.stl){ download="chute.stl" }, beside it
 
+## Two stations and a buffer: blocked, starved, the throughput {#bufferline}
+
+![The BufferLine diagram: the world, the source, the belt, the first station, the buffer, the second station and the bin, each placed by its frame; the belt's run signal; on the right the outputs Level, Full and Finished.](../img/examples/BufferLine.png)
+
+**The plant.** The classic of the material flow: a flow line of two stations whose times vary, and a buffer between them. A WorkpieceSource lets a cube go every second onto a belt of 1.5 m at 200 mm/s, more than the line takes: the first station never waits for work from outside. At 0.4 m the first Station holds each cube for a time drawn exponential with a mean of 2 s, at 0.9 m the second the same. Between them, from 70 mm behind the first station's place, a Buffer of 400 mm with Capacity 3: the cubes queue on it in front of the second station, and while three are on it its gate holds the next at its entry. That one stands right behind the first station, so the first station cannot let go the one after it: it is *blocked*. When the second station has emptied the buffer it waits for work: it is *starved*. The bin behind the belt's end takes them.
+
+**Try it.** Run it with the 3D view open and plot `Level` and `Full`. Then compare capacities with statistics over ten seeds: `fabelica --mo-run BufferLine.mo --warmup 30 --replications 10 --param buffer.Capacity=1`, then 3 and 6. A larger buffer decouples the two stations: the first is blocked less, the second starved less, and the line finishes more per hour; each cube spends longer in the buffer. Make the times fixed (`Times = Fabelica.Handling.Distribution.Fixed` for both): with no variation a buffer gains nothing. Make the second station slower (`ProcessTime = 2.5`): it is the bottleneck, the buffer is full most of the time, and a larger one does not help.
+
+**What you should see.** With the seed 1 in 300 s the first station finishes 120, the second 114, 1368 per hour; the first is blocked 13 % of the time, the second starved 28 %. The buffer holds 1.76 on average and is full 36 % of the time; a cube spends 4.4 s on it, 2 s of them riding its 400 mm. Over ten seeds after a warm-up of 30 s:
+
+| Capacity | per hour | first blocked | second starved | in the buffer | full | time in it |
+|---|---|---|---|---|---|---|
+| 1 | 1145 ± 44 | 29 % | 36 % | 0.85 | 85 % | 2.7 s |
+| 3 | 1340 ± 67 | 16 % | 23 % | 2.03 | 48 % | 5.5 s |
+| 6 | 1439 ± 56 | 9 % | 18 % | 3.81 | 31 % | 9.5 s |
+
+Both stations are starved a little even with a large buffer: after each let-go the next cube has to move up 50 mm, a quarter of a second at the belt's speed.
+
+[Download BufferLine.mo](BufferLine.mo){ download="BufferLine.mo" }
+
 ## Bottles filled on a belt: a workpiece class and a filler {#bottlefilling}
 
 ![The BottleFilling diagram: the world, the source, the belt, the filler, the check barrier, the bin, the tank and the fittings under it, each placed by its frame; above them the belt's run signal and the filling logic, three expressions: the target, the valve's flow and when a bottle is full; on the right the outputs Filled and Checked.](../img/examples/BottleFilling.png)

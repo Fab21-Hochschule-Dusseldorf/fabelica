@@ -14,6 +14,7 @@ All in the library's **Fabelica › Handling**:
 | Conveyor | carries what lies on its belt at Speed while Run | |
 | LightBarrier | sees what is in its beam | Blocked, Kind, Content |
 | Station | holds the workpiece that reaches its place for ProcessTime (Times), lets it go; fails (MTBF, MTTR) | Busy, Down, Count |
+| Buffer | a stretch of the belt from its frame (Length, Width): counts the workpieces on it; with a Capacity its gate holds the next at its entry while that many are on it, those behind wait on the belt | Level, Full, Count |
 | Filler | holds the workpiece that reaches its place while the model fills it (Fill, ml/s), lets it go at a rising edge of Release; with `Hold = false` it fills the one standing under it, which something else holds there (a star wheel's pocket) | Holding, Content, Kind, Count |
 | Cylinder | its rod's end, with a pusher plate (Plate), pushes what is in its way; runs out while Extend | IsExtended, IsRetracted |
 | WorkpieceSink | takes away what comes into its box, as a bin | Count |
@@ -128,6 +129,8 @@ fabelica --mo-run SortingLine.mo --warmup 10 --replications 10
 
 A station's shares of the time add up to 1: `busy` (processing), `blocked` (what it let go is held up by those ahead), `starved` (nothing to process) and `down` (failed).
 
+A buffer's `level` is how many were on it on average, `max_level` the most at once, `full` its share of the time with as many on it as its Capacity, `passed` how many left it over its end, `dwell_time` how long each of those was on it (`mean`, `max`). The workpieces on a belt keep their order: a buffer is first in, first out. Put it where something holds them up ahead, a station at its end: on a belt that runs free nothing waits, its level is the belt's speed and nothing more. Without a Capacity a queue grows back to the source; a long one pushes workpieces off the belt where no Guide or Channel keeps them on it (the log's *fell off*). A Capacity holds it at the buffer's entry instead, and the source waits (`sources`' `blocked`).
+
 `into_parts` says, for each part a workpiece went into, how deep it went (`deepest_mm`), when (`at`) and in how many steps deeper than 2 mm (`steps`). A contact gives a fraction of a millimetre; more is a workpiece pressed where it cannot be: a queue jammed in a corner, a part in its way. The log says the parts it went into deeper than 2 mm for more than a moment, three steps of 1/240 s: a single step's depth is a contact's give at an impact, or measured where two of a part's convex pieces meet.
 
 A RotaryTable stops where a workpiece holds its turn: when a part on its plate (a star wheel, a Fixture) is in a workpiece deeper than a tenth of the narrowest workpiece's width (6 mm for a bottle of 60), its `Blocked` is true and it stands, as its drive would at its torque limit, until the part is free again. A squeeze of a few millimetres, a workpiece only half in a pocket pushed into a guide ring, passes. The log says when. Without it, the wheel would turn through the workpiece.
@@ -141,6 +144,7 @@ A RotaryTable stops where a workpiece holds its turn: when a part on its plate (
 | A proximity sensor is always Present | what is within its Range behind the workpieces: the belt, the plate, a star wheel's teeth; shorten its Range or move it, or make it inductive for metal workpieces |
 | A barrier is never Blocked | its height: within the workpieces', above the belt's top; its beam across the belt, not along it (a FixedRotation turns it) |
 | A station lets the workpieces pass | its frame on the belt's top and on the belt's line; its Width covers the belt |
+| A buffer's Level stays 0 | its frame at its entry on the belt's top, x along the belt; its Width covers the belt |
 | A cylinder runs out but pushes nothing | its plate's height and size (Plate), and when it runs out: the workpiece must be in front of the plate then (a barrier upstream and a delay, its way over the belt's speed, as SortingLine's OnDelay) |
 | Workpieces stop at a part or are thrown off by it | its housing, portal or posts in their way: a barrier's post where a pusher pushes, a station narrower than the belt or its tool lower than the workpieces (`Clearance`), a cylinder too low |
 | Workpieces tip over where a belt takes them from a plate or out of a pocket | a guide that holds them high while the belt pulls them low: put the guide at the height the belt and the wheel take them, and end it where the belt has them; the workpiece's `Friction`; a step where the plate meets the belt higher than its `EdgeRadius` |

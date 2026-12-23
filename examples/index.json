@@ -66,6 +66,7 @@
     {"name": "IndexingStation", "title": "An indexing station: a rotary table on a linear axis"},
     {"name": "WorkpieceLine", "title": "A workpiece line: source, belt, light barrier, bin"},
     {"name": "SortingLine", "title": "A sorting line: a station, two kinds, a pusher"},
+    {"name": "BufferLine", "title": "Two stations and a buffer: blocked, starved, the throughput"},
     {"name": "BottleFilling", "title": "Bottles filled on a belt: a workpiece class and a filler"},
     {"name": "LabRigFilling", "title": "Bottles dosed by the lab rig as an FMU"},
     {"name": "StarWheelTransfer", "title": "Bottles through a star wheel on a rotary indexing table"},
