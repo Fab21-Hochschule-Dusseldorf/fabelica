@@ -3107,6 +3107,31 @@ fn a_station_sets_up_for_another_kind() {
     _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Workers (fabelica#29, MuS V8): BufferLine's two stations each need a worker of pool 1. With two
+/// workers neither waits and the line runs as without them; with one, both wait for it and it works
+/// nearly all the time; a WorkerPool of no Workers is said and the station works without.
+#[test]
+fn stations_share_their_workers() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "BufferLine").unwrap().1;
+    let run = |text: &str| {
+        let g = super::run::Given { seed: Some(1), warmup: 30.0, ..Default::default() };
+        let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &g).unwrap_or_else(|e| panic!("{e}"));
+        assert!(stopped.is_none(), "{stopped:?}");
+        (log, super::flow_stats(id).unwrap())
+    };
+    let n = |f: &serde_json::Value, p: &str| f.pointer(p).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+    let (log, two) = run(text);
+    assert!(log.iter().any(|l| l.contains("2 workers")) && n(&two, "/stations/first/waiting") == 0.0 && n(&two, "/stations/second/waiting") == 0.0, "{two}");
+    let (_, none) = run(&text.replace(", WorkerPool = 1)", ")"));
+    assert!(n(&two, "/stations/second/finished") == n(&none, "/stations/second/finished") && n(&none, "/workers/workers/utilization") == 0.0, "{two} {none}");
+    let (_, one) = run(&text.replace("Count = 2)", "Count = 1)"));
+    assert!(n(&one, "/workers/workers/utilization") > 0.9 && n(&one, "/stations/first/waiting") > 0.3 && n(&one, "/stations/second/finished") < 0.8 * n(&two, "/stations/second/finished"), "{one}");
+    let shares: f64 = ["busy", "setup", "waiting", "blocked", "starved", "down"].iter().map(|k| n(&one, &format!("/stations/first/{k}"))).sum();
+    assert!((shares - 1.0).abs() < 1e-6, "{one}");
+    let (log, _) = run(&text.replace("WorkerPool = 1)", "WorkerPool = 3)"));
+    assert!(log.iter().any(|l| l.contains("first's WorkerPool 3 names no Workers")), "{log:?}");
+}
+
 /// A class of workpieces and a filler (fabelica#29): bottles of `Fabelica.Handling.Bottle`, a
 /// cylinder standing, ride the belt without tipping; the filler holds each while the model's valve
 /// fills it to its target (kind 2 half), a rising edge of Release lets it go; the barrier tells what

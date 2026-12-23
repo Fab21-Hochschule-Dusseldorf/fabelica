@@ -85,7 +85,7 @@ pub const FABELICA_LIB: &str = include_str!("../modelica/Fabelica/package.mo");
 
 /// The bundled library's files beside its package.mo (`modelica://Fabelica/Resources/…`): the looks
 /// of its Handling parts, and the palette its symbols' colors are roles of (ISA-101, #24).
-pub const FABELICA_RESOURCES: [(&str, &str); 30] = [
+pub const FABELICA_RESOURCES: [(&str, &str); 31] = [
     ("Resources/Palette/isa101.json", include_str!("../modelica/Fabelica/Resources/Palette/isa101.json")),
     ("Resources/Handling/Conveyor.scad", include_str!("../modelica/Fabelica/Resources/Handling/Conveyor.scad")),
     ("Resources/Handling/Profile.scad", include_str!("../modelica/Fabelica/Resources/Handling/Profile.scad")),
@@ -102,6 +102,7 @@ pub const FABELICA_RESOURCES: [(&str, &str); 30] = [
     ("Resources/Handling/LightBarrier.scad", include_str!("../modelica/Fabelica/Resources/Handling/LightBarrier.scad")),
     ("Resources/Handling/Station.scad", include_str!("../modelica/Fabelica/Resources/Handling/Station.scad")),
     ("Resources/Handling/Buffer.scad", include_str!("../modelica/Fabelica/Resources/Handling/Buffer.scad")),
+    ("Resources/Handling/Workers.scad", include_str!("../modelica/Fabelica/Resources/Handling/Workers.scad")),
     ("Resources/Handling/Bottle.scad", include_str!("../modelica/Fabelica/Resources/Handling/Bottle.scad")),
     ("Resources/Handling/Filler.scad", include_str!("../modelica/Fabelica/Resources/Handling/Filler.scad")),
     ("Resources/Handling/StarWheel.scad", include_str!("../modelica/Fabelica/Resources/Handling/StarWheel.scad")),

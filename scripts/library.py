@@ -5438,6 +5438,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + par("Real", "Spread", "0.2", "s", "Uniform times: within ProcessTime +- Spread")
           + par("Real", "MTBF", "0", "s", "Mean operating time between failures; 0: it never fails") + par("Real", "MTTR", "30", "s", "Mean time to repair")
           + par("Real", "SetupTime", "0", "s", "Its setup for a workpiece of another kind than the one before (it starts set up for kind 1); 0: none")
+          + par("Integer", "WorkerPool", "0", "", "It needs a worker of the Workers of this Pool for its setup and its processing; 0: none")
           + par("Real", "Length", "120", "mm", "Its place along the belt (its look)") + par("Real", "Width", "200", "mm", "Its frame across the belt (its look)")
           + par("Real", "Clearance", "200", "mm", "Free height under its tool, above the belt: a workpiece taller than it hits the tool")
           + rout("Busy", pin_r(30), "", "1: processing", boolean=True) + rout("Down", pin_r(0), "", "1: failed, being repaired", boolean=True)
@@ -5446,6 +5447,14 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + '      Real FlowBusy = 0 "1 while it processes (the run sets it)";\n      Real FlowDown = 0 "1 while it is down (the run sets it)";\n      Real FlowCount = 0 "How many it finished (the run sets it)";\n      Real FlowSetup = 0 "1 while it sets up (the run sets it)";\n',
           "      Busy = FlowBusy > 0.5;\n      Down = FlowDown > 0.5;\n      Count = FlowCount;\n      Setup = FlowSetup > 0.5;\n      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(rect("{{-60, 40}, {60, -20}}", fill=state("Busy")), line([(-80, -20), (80, -20)]), text("{{-80, -26}, {80, -50}}", None, VALUE, 'String(Count, format = ".0f")')), "Station")),
+    block("Workers", "Workers for material flow: Count workers, Pool their number. A Station whose WorkerPool is that number needs one of them for its setup and its processing: it holds its workpiece and waits while none is free, and lets the worker go when it lets the workpiece go. Free workers go to the stations in the order they asked (first come, first served); a worker is at a station as soon as it is free (no walking times). Busy: how many work now. A run's statistics give their utilization (those working, on average, over Count) and each station's share of the time waiting for a worker. Their look: Count figures beside one another along frame_a's y, frame_a at the first one's feet, z up. See Station",
+          par("Integer", "Pool", "1", "", "Their number: the Stations whose WorkerPool is this take their workers from them")
+          + par("Integer", "Count", "1", "", "How many workers")
+          + rout("Busy", pin_r(0), "", "How many work now")
+          + frame("frame_a", -60, "Where they stand, z up")
+          + '      Real FlowBusy = 0 "How many work (the run sets it)";\n',
+          "      Busy = FlowBusy;\n      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
+          look(block_ic(ell("{{-12, 44}, {12, 20}}"), line([(0, 20), (0, -20)]), line([(-24, 8), (24, 8)]), line([(0, -20), (-16, -50)]), line([(0, -20), (16, -50)]), text("{{40, 10}, {96, -14}}", None, VALUE, 'String(Busy, format = ".0f")')), "Workers")),
     block("Buffer", "Buffer for material flow, a stretch of a belt: the workpieces on it, Length along frame_a's x from frame_a (its entry, on the belt's top), within Width across, wait there in the order they came (FIFO) where something ahead holds them up (a Station, a gate further on). Level: how many are on it now (their rear edges past its entry, their middles not past its end). Capacity: at most so many; one more coming while it is full is held at its entry (a gate: those behind it wait on the belt before it) until one leaves; 0: as many as fit on its Length. Full: as many on it as its Capacity; Count: how many left it. A run's statistics give its level on average and at most, its share of the time full and the time a workpiece spent on it. frame_a at its entry on the belt's top, x along the belt, z up. See WorkpieceSource",
           par("Real", "Length", "1000", "mm", "Its stretch along the belt from frame_a") + par("Real", "Width", "200", "mm", "Across the belt: the workpieces within it count")
           + par("Integer", "Capacity", "0", "", "At most so many on it, the next held at its entry; 0: as many as fit on its Length")

@@ -7470,6 +7470,7 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real MTBF(unit = "s") = 0 "Mean operating time between failures; 0: it never fails";
       parameter Real MTTR(unit = "s") = 30 "Mean time to repair";
       parameter Real SetupTime(unit = "s") = 0 "Its setup for a workpiece of another kind than the one before (it starts set up for kind 1); 0: none";
+      parameter Integer WorkerPool = 0 "It needs a worker of the Workers of this Pool for its setup and its processing; 0: none";
       parameter Real Length(unit = "mm") = 120 "Its place along the belt (its look)";
       parameter Real Width(unit = "mm") = 200 "Its frame across the belt (its look)";
       parameter Real Clearance(unit = "mm") = 200 "Free height under its tool, above the belt: a workpiece taller than it hits the tool";
@@ -7492,6 +7493,20 @@ of the modeller. Increase nPorts to add an additional port.
       frame_a.t = zeros(3);
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, 40}, {60, -20}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Busy then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Line(points = {{-80, -20}, {80, -20}}, color = {63, 63, 70}), Text(extent = {{-80, -26}, {80, -50}}, textString = DynamicSelect("", String(Count, format = ".0f")), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Station.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
     end Station;
+
+    model Workers "Workers for material flow: Count workers, Pool their number. A Station whose WorkerPool is that number needs one of them for its setup and its processing: it holds its workpiece and waits while none is free, and lets the worker go when it lets the workpiece go. Free workers go to the stations in the order they asked (first come, first served); a worker is at a station as soon as it is free (no walking times). Busy: how many work now. A run's statistics give their utilization (those working, on average, over Count) and each station's share of the time waiting for a worker. Their look: Count figures beside one another along frame_a's y, frame_a at the first one's feet, z up. See Station"
+      parameter Integer Pool = 1 "Their number: the Stations whose WorkerPool is this take their workers from them";
+      parameter Integer Count = 1 "How many workers";
+      Interfaces.RealOutput Busy "How many work now" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Where they stand, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      Real FlowBusy = 0 "How many work (the run sets it)";
+      parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
+    equation
+      Busy = FlowBusy;
+      frame_a.f = zeros(3);
+      frame_a.t = zeros(3);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-12, 44}, {12, 20}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{0, 20}, {0, -20}}, color = {63, 63, 70}), Line(points = {{-24, 8}, {24, 8}}, color = {63, 63, 70}), Line(points = {{0, -20}, {-16, -50}}, color = {63, 63, 70}), Line(points = {{0, -20}, {16, -50}}, color = {63, 63, 70}), Text(extent = {{40, 10}, {96, -14}}, textString = DynamicSelect("", String(Busy, format = ".0f")), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Workers.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
+    end Workers;
 
     model Buffer "Buffer for material flow, a stretch of a belt: the workpieces on it, Length along frame_a's x from frame_a (its entry, on the belt's top), within Width across, wait there in the order they came (FIFO) where something ahead holds them up (a Station, a gate further on). Level: how many are on it now (their rear edges past its entry, their middles not past its end). Capacity: at most so many; one more coming while it is full is held at its entry (a gate: those behind it wait on the belt before it) until one leaves; 0: as many as fit on its Length. Full: as many on it as its Capacity; Count: how many left it. A run's statistics give its level on average and at most, its share of the time full and the time a workpiece spent on it. frame_a at its entry on the belt's top, x along the belt, z up. See WorkpieceSource"
       parameter Real Length(unit = "mm") = 1000 "Its stretch along the belt from frame_a";

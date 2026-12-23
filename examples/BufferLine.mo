@@ -1,15 +1,17 @@
-model BufferLine "Two stations and a buffer between them: blocked, starved and the throughput by the buffer's capacity (material flow, MuS V8)"
+model BufferLine "Two stations and a buffer between them, each station with a worker: blocked, starved and the throughput by the buffer's capacity and the workers (material flow, MuS V8)"
   inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1}) "Gravity down along z: z up, as the Handling parts have it" annotation(Placement(transformation(origin = {-90, -90}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Handling.Conveyor belt(Length = 1500, Width = 150, Height = 300, Speed = 200) "The belt: 1.5 m at 200 mm/s" annotation(Placement(transformation(origin = {-50, -20}, extent = {{-12, -12}, {12, 12}})));
   Modelica.Mechanics.MultiBody.Parts.FixedTranslation toBelt(r = {0, 0, 0}, animation = false) "The belt's start at the origin" annotation(Placement(transformation(origin = {-50, -60}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Handling.WorkpieceSource source(Size = 50, Mass = 0.2, Period = 1) "A cube every second: more than the stations take, the line never waits for work" annotation(Placement(transformation(origin = {-80, -20}, extent = {{-12, -12}, {12, 12}})));
   Modelica.Mechanics.MultiBody.Parts.FixedTranslation toSource(r = {0.3, 0, 0.305}, animation = false) "Above the belt, 100 mm before the first station: a short queue" annotation(Placement(transformation(origin = {-80, -60}, extent = {{-10, -10}, {10, 10}})));
-  Fabelica.Handling.Station first(ProcessTime = 2, Times = Fabelica.Handling.Distribution.Exponential) "The first station: 2 s on average, exponential" annotation(Placement(transformation(origin = {-20, -20}, extent = {{-12, -12}, {12, 12}})));
+  Fabelica.Handling.Station first(ProcessTime = 2, Times = Fabelica.Handling.Distribution.Exponential, WorkerPool = 1) "The first station: 2 s on average, exponential" annotation(Placement(transformation(origin = {-20, -20}, extent = {{-12, -12}, {12, 12}})));
   Modelica.Mechanics.MultiBody.Parts.FixedTranslation toFirst(r = {0.4, 0, 0.3}, animation = false) "At 0.4 m" annotation(Placement(transformation(origin = {-20, -60}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Handling.Buffer buffer(Length = 400, Width = 200, Capacity = 3) "Between them: at most 3, the next held at its entry" annotation(Placement(transformation(origin = {10, -20}, extent = {{-12, -12}, {12, 12}})));
   Modelica.Mechanics.MultiBody.Parts.FixedTranslation toBuffer(r = {0.47, 0, 0.3}, animation = false) "Its entry 70 mm behind the first station's place, its end before the second's" annotation(Placement(transformation(origin = {10, -60}, extent = {{-10, -10}, {10, 10}})));
-  Fabelica.Handling.Station second(ProcessTime = 2, Times = Fabelica.Handling.Distribution.Exponential) "The second station: 2 s on average, exponential" annotation(Placement(transformation(origin = {40, -20}, extent = {{-12, -12}, {12, 12}})));
+  Fabelica.Handling.Station second(ProcessTime = 2, Times = Fabelica.Handling.Distribution.Exponential, WorkerPool = 1) "The second station: 2 s on average, exponential" annotation(Placement(transformation(origin = {40, -20}, extent = {{-12, -12}, {12, 12}})));
   Modelica.Mechanics.MultiBody.Parts.FixedTranslation toSecond(r = {0.9, 0, 0.3}, animation = false) "At 0.9 m" annotation(Placement(transformation(origin = {40, -60}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.Workers workers(Pool = 1, Count = 2) "Two workers, one for each station: neither waits (Count = 1: one for both)" annotation(Placement(transformation(origin = {100, -20}, extent = {{-12, -12}, {12, 12}})));
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toWorkers(r = {0.65, -1.0, 0}, animation = false) "Beside the belt, between the stations, on the floor" annotation(Placement(transformation(origin = {100, -60}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Handling.WorkpieceSink bin(Length = 300, Width = 300, Height = 200) "The bin behind the belt's end" annotation(Placement(transformation(origin = {70, -20}, extent = {{-12, -12}, {12, 12}})));
   Modelica.Mechanics.MultiBody.Parts.FixedTranslation toBin(r = {1.65, 0, 0}, animation = false) "Behind the belt's end, on the floor" annotation(Placement(transformation(origin = {70, -60}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Blocks.Sources.BooleanConstant run(k = true) "The belt runs" annotation(Placement(transformation(origin = {-80, 30}, extent = {{-10, -10}, {10, 10}})));
@@ -29,6 +31,8 @@ equation
   connect(toSecond.frame_b, second.frame_a);
   connect(world.frame_b, toBin.frame_a);
   connect(toBin.frame_b, bin.frame_a);
+  connect(world.frame_b, toWorkers.frame_a);
+  connect(toWorkers.frame_b, workers.frame_a);
   connect(run.y, belt.Run);
   connect(second.Count, Finished) annotation(Line(points = {{53.2, -23.6}, {55.5, -23.6}, {55.5, 10}, {100, 10}}));
   connect(buffer.Level, Level) annotation(Line(points = {{23.2, -16.4}, {25, -16.4}, {25, 50}, {100, 50}}));
