@@ -1153,8 +1153,9 @@ impl McuStepper {
     /// Runs the chip to `t_ns` after power-on with these inputs held; its outputs' mean voltages,
     /// then each input pin's pad, [`PAD`]'s four numbers, then each output pin's [`OUT_PAD`].
     pub(super) fn step(&mut self, t_ns: u64, ins: &[f64]) -> Result<Vec<f64>, String> {
-        // (an infinite or NaN input as a voltage beyond the rails: the pin clamps it)
-        let vs: Vec<String> = ins.iter().map(|v| v.clamp(-1e9, 1e9).to_string()).collect();
+        // (an infinite or NaN input as a voltage beyond the rails: the pin clamps it; within 1e15, a bus
+        // part's whole numbers exact, a DS18B20's 32-bit Serial)
+        let vs: Vec<String> = ins.iter().map(|v| v.clamp(-1e15, 1e15).to_string()).collect();
         let input = self.input.as_mut().ok_or("its emulator was ended")?;
         writeln!(input, "step {t_ns} {}", vs.join(" ")).map_err(|e| e.to_string())?;
         // (before its numbers, a line for each display whose picture changed: `display <k> <hex>`)

@@ -3677,11 +3677,12 @@ while True:
 "#).unwrap();
     std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "wire.py", "out": ["GP16", "GP17", "GP18", "GP19"]}).to_string()).unwrap();
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
-    let src = format!("model Wire\n  Py c {pl};\n  Fabelica.Thermal.Room warm(TemperatureStart = 21.5) {pl};\n  Fabelica.Thermal.Room cold(TemperatureStart = -10.125) {pl};\n  Fabelica.Electronics.DS18B20 a(Serial = 1, TemperatureStart = 21.5) {pl};\n  Fabelica.Electronics.DS18B20 b(Serial = 258, TemperatureStart = -10.125) {pl};\n  Fabelica.Electronics.DHT22 h(TemperatureStart = 21.5, RH = 45.6) {pl};\n  Fabelica.Electronics.WS2812 leds(Count = 3) {pl};\n  Fabelica.Electronics.WS2812 pio(Count = 3) {pl};\nequation\n  connect(c.GP16, a.DQ);\n  connect(c.GP16, b.DQ);\n  connect(c.GP17, h.Data);\n  connect(c.GP18, leds.DIN);\n  connect(c.GP19, pio.DIN);\n  connect(warm.M, a.Measure);\n  connect(cold.M, b.Measure);\n  connect(warm.M, h.Measure);\n  annotation(experiment(StopTime = 1.6, Interval = 1e-3));\nend Wire;\n");
+    let src = format!("model Wire\n  Py c {pl};\n  Fabelica.Thermal.Room warm(TemperatureStart = 21.5) {pl};\n  Fabelica.Thermal.Room cold(TemperatureStart = -10.125) {pl};\n  Fabelica.Electronics.DS18B20 a(Serial = 1, TemperatureStart = 21.5) {pl};\n  Fabelica.Electronics.DS18B20 b(Serial = 2000000001, TemperatureStart = -10.125) {pl};\n  Fabelica.Electronics.DHT22 h(TemperatureStart = 21.5, RH = 45.6) {pl};\n  Fabelica.Electronics.WS2812 leds(Count = 3) {pl};\n  Fabelica.Electronics.WS2812 pio(Count = 3) {pl};\nequation\n  connect(c.GP16, a.DQ);\n  connect(c.GP16, b.DQ);\n  connect(c.GP17, h.Data);\n  connect(c.GP18, leds.DIN);\n  connect(c.GP19, pio.DIN);\n  connect(warm.M, a.Measure);\n  connect(cold.M, b.Measure);\n  connect(warm.M, h.Measure);\n  annotation(experiment(StopTime = 1.6, Interval = 1e-3));\nend Wire;\n");
     let (id, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
     let said = |k: &str| log.iter().find_map(|l| l.strip_prefix(&format!("c: {k}")).map(str::to_string)).unwrap_or_else(|| panic!("no {k} in {log:?}"));
     // (ROM: 0x28, the serial's 4 bytes from the lowest, two of 0, the CRC)
-    assert_eq!(said("roms"), " ['28010000000000c3', '2802010000000085']".replace("c3", &format!("{:02x}", crc8(&[0x28, 1, 0, 0, 0, 0, 0]))).replace("85", &format!("{:02x}", crc8(&[0x28, 2, 1, 0, 0, 0, 0]))));
+    // (a serial of 32 bits whole, 2000000001 = 0x77359401, its lowest byte first)
+    assert_eq!(said("roms"), format!(" ['28010000000000{:02x}', '28019435770000{:02x}']", crc8(&[0x28, 1, 0, 0, 0, 0, 0]), crc8(&[0x28, 0x01, 0x94, 0x35, 0x77, 0, 0])));
     assert_eq!(said("first"), " 85.0");
     assert_eq!(said("temps"), " [-10.125, 21.5]");
     // (MicroPython's floats are single: 456 * 0.1 prints 45.600004, as on the board)

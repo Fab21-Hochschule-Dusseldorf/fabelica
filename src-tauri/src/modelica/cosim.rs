@@ -290,7 +290,9 @@ impl Side for McuSide {
         let (mut files, mut said) = (vec![], vec![]);
         // (not a chip on the network: its connections are this computer's, it starts from power-on)
         for (inst, _, chip) in self.chips.iter_mut().filter(|(_, b, _)| b.mcu.as_ref().is_none_or(|m| m.network.as_deref() != Some("nat"))) {
-            let file = dir.join(format!("{}-{run}-{}.chip", std::process::id(), inst.replace(['[', ']', ',', '.'], "_")));
+            // (each keep's own file: a snapshot copying the one before is not given this one's)
+            static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let file = dir.join(format!("{}-{run}-{}-{}.chip", std::process::id(), inst.replace(['[', ']', ',', '.'], "_"), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
             match chip.save(&file) {
                 Ok(()) => files.push((inst.clone(), file)),
                 Err(e) => said.push(format!("{inst}: its chip's state not kept: {e}")),

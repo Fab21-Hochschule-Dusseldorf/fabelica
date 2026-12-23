@@ -274,25 +274,27 @@ pub fn snapshot_with_chips(id: u64, store: Option<&std::path::Path>) -> Option<S
         }
         fresh = l.chips_kept.load(Ordering::SeqCst) != n || l.done.load(Ordering::SeqCst);
     }
-    let kept = live.filter(|_| fresh).and_then(|l| l.chips.lock().unwrap_or_else(|e| e.into_inner()).clone());
-    let Some((t, files)) = kept.filter(|(_, f)| !f.is_empty()) else { return snapshot(id) };
-    // (kept at a time not recorded, a run ended by terminate() or its sample limit: its last values, no chips)
-    let Some(mut snap) = snapshot_at(id, Some(t)) else { return snapshot(id) };
     // (the diagram's folder, else, one that cannot be written to (read-only), the app's own)
     let store = store.filter(|d| std::fs::create_dir_all(d.join(".fabelica").join("chips")).is_ok());
     let dir = store.map(|d| d.join(".fabelica").join("chips")).unwrap_or_else(|| app_data().join("chip-snapshots"));
     if std::fs::create_dir_all(&dir).is_err() {
         return snapshot(id);
     }
+    // (copied under the lock the run keeps its next states by, which removes these: of one time all)
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
-    for (inst, file) in files {
-        let name = format!("{stamp}-{}.chip", inst.replace(['[', ']', ',', '.'], "_"));
-        if std::fs::copy(&file, dir.join(&name)).is_ok() {
+    let (t, chips) = {
+        let Some(kept) = live.as_ref().filter(|_| fresh).map(|l| l.chips.lock().unwrap_or_else(|e| e.into_inner())) else { return snapshot(id) };
+        let Some((t, files)) = kept.as_ref().filter(|(_, f)| !f.is_empty()) else { return snapshot(id) };
+        let chips: Vec<(String, String)> = files.iter().filter_map(|(inst, file)| {
+            let name = format!("{stamp}-{}.chip", inst.replace(['[', ']', ',', '.'], "_"));
             // (in the diagram's folder: by its place there, the folder moved with it)
-            let at = if store.is_some() { format!(".fabelica/chips/{name}") } else { dir.join(&name).to_string_lossy().into_owned() };
-            snap.chips.push((inst, at));
-        }
-    }
+            std::fs::copy(file, dir.join(&name)).ok().map(|_| (inst.clone(), if store.is_some() { format!(".fabelica/chips/{name}") } else { dir.join(&name).to_string_lossy().into_owned() }))
+        }).collect();
+        (*t, chips)
+    };
+    // (kept at a time not recorded, a run ended by terminate() or its sample limit: its last values, no chips)
+    let Some(mut snap) = snapshot_at(id, Some(t)) else { return snapshot(id) };
+    snap.chips = chips;
     Some(snap)
 }
 
@@ -305,7 +307,13 @@ fn keep_chips(sides: &mut [Box<dyn Side>], t: f64, live: &Live) -> Vec<String> {
         files.extend(f);
         said.extend(s);
     }
-    *live.chips.lock().unwrap_or_else(|e| e.into_inner()) = Some((t, files));
+    // (each keep's files its own, the ones before removed under the lock a snapshot copies them by)
+    {
+        let mut kept = live.chips.lock().unwrap_or_else(|e| e.into_inner());
+        for (_, f) in kept.replace((t, files)).map(|k| k.1).unwrap_or_default() {
+            _ = std::fs::remove_file(f);
+        }
+    }
     live.chips_kept.fetch_add(1, Ordering::SeqCst);
     // (the kept states no run needs any more: this process's of runs no longer kept, another's (a
     // fabelica that quit) a day old)
@@ -321,6 +329,13 @@ fn keep_chips(sides: &mut [Box<dyn Side>], t: f64, live: &Live) -> Vec<String> {
             _ => false,
         };
         if gone && name.ends_with(".chip") {
+            _ = std::fs::remove_file(&f);
+        }
+    }
+    // (the snapshots' kept in the app's folder, an unsaved diagram's, which no file names: gone with their
+    // windows, a week old)
+    for f in std::fs::read_dir(app_data().join("chip-snapshots")).into_iter().flatten().flatten().map(|e| e.path()) {
+        if f.extension().is_some_and(|x| x == "chip") && std::fs::metadata(&f).and_then(|m| m.modified()).is_ok_and(|m| m.elapsed().is_ok_and(|e| e.as_secs() > 7 * 86400)) {
             _ = std::fs::remove_file(&f);
         }
     }
