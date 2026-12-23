@@ -3081,6 +3081,32 @@ fn a_buffer_holds_its_capacity() {
     assert!(n(&open, "/let_go") == n(&none, "/let_go") && n(&open, "/stations/station/finished") == n(&none, "/stations/station/finished"), "{open} {none}");
 }
 
+/// A station's setup for another kind (fabelica#29, MuS V8): SortingLine's two kinds at random,
+/// 2 s to set up at each change; its shares of the time still add up to 1; Setup and Busy together
+/// only in the step where a setup ends and the processing begins (each true over a step where it
+/// was at any of its substeps).
+#[test]
+fn a_station_sets_up_for_another_kind() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "SortingLine").unwrap().1.replace("Spread = 0.5, Width = 200)", "Spread = 0.5, Width = 200, SetupTime = 2)");
+    let dir = std::env::temp_dir().join(format!("fabelica-setup-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (_, file, body) in EXAMPLE_FILES.iter().filter(|(e, ..)| *e == "SortingLine") {
+        std::fs::write(dir.join(file), body).unwrap();
+    }
+    let g = super::run::Given { seed: Some(1), ..Default::default() };
+    let (id, _, log, stopped) = run_to_end_given(&load(&text), Some(&dir), &[], &g).unwrap_or_else(|e| panic!("{e}"));
+    assert!(stopped.is_none(), "{stopped:?}");
+    let f = super::flow_stats(id).unwrap();
+    let n = |p: &str| f.pointer(p).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+    let shares: f64 = ["busy", "setup", "blocked", "starved", "down"].iter().map(|k| n(&format!("/stations/station/{k}"))).sum();
+    assert!(n("/stations/station/setup") > 0.1 && (shares - 1.0).abs() < 1e-6 && log.iter().any(|l| l.contains("setting up")), "{f} {log:?}");
+    let (setup, busy) = (trace("station.Setup", id, None).unwrap().unwrap().1, trace("station.Busy", id, None).unwrap().unwrap().1);
+    let both = setup.iter().zip(&busy).filter(|(s, b)| **s > 0.5 && **b > 0.5).count();
+    let setups = setup.windows(2).filter(|w| w[0] < 0.5 && w[1] > 0.5).count();
+    assert!(setups > 0 && both <= setups, "{setups} setups, {both} steps both");
+    _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A class of workpieces and a filler (fabelica#29): bottles of `Fabelica.Handling.Bottle`, a
 /// cylinder standing, ride the belt without tipping; the filler holds each while the model's valve
 /// fills it to its target (kind 2 half), a rising edge of Release lets it go; the barrier tells what

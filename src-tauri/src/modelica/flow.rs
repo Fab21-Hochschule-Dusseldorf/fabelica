@@ -313,7 +313,7 @@ pub(super) fn flow_outputs(part: &FlowPart) -> Vec<(&'static str, String)> {
         FlowKind::Source | FlowKind::Sink => vec![("FlowCount", flow_signal(&part.inst, "count"))],
         FlowKind::Barrier => vec![("FlowBlocked", flow_signal(&part.inst, "blocked")), ("FlowKind", flow_signal(&part.inst, "kind")), ("FlowContent", flow_signal(&part.inst, "content"))],
         FlowKind::Filler => vec![("FlowHolding", flow_signal(&part.inst, "holding")), ("FlowContent", flow_signal(&part.inst, "content")), ("FlowKind", flow_signal(&part.inst, "kind")), ("FlowCount", flow_signal(&part.inst, "count"))],
-        FlowKind::Station => vec![("FlowBusy", flow_signal(&part.inst, "busy")), ("FlowDown", flow_signal(&part.inst, "down")), ("FlowCount", flow_signal(&part.inst, "count"))],
+        FlowKind::Station => vec![("FlowBusy", flow_signal(&part.inst, "busy")), ("FlowDown", flow_signal(&part.inst, "down")), ("FlowCount", flow_signal(&part.inst, "count")), ("FlowSetup", flow_signal(&part.inst, "setup"))],
         FlowKind::Proximity => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowDistance", flow_signal(&part.inst, "distance"))],
         FlowKind::Camera => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowKind", flow_signal(&part.inst, "kind")), ("FlowContent", flow_signal(&part.inst, "content")), ("FlowClosed", flow_signal(&part.inst, "closed"))],
         FlowKind::Rfid => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowUid", flow_signal(&part.inst, "uid")), ("FlowData", flow_signal(&part.inst, "data"))],
@@ -574,6 +574,10 @@ struct Station {
     rng: Rng,
     mtbf: f64,
     mttr: f64,
+    /// its setup for another kind (s), the kind it is set up for (1 at the start) and the setup left (s)
+    setup_time: f64,
+    set_for: u8,
+    setup_left: f64,
     /// the workpiece it holds (its body, its id) and the processing left (s); the one it let go
     /// until it is away (an edge past its place)
     holding: Option<(RigidBodyHandle, u32)>,
@@ -585,11 +589,13 @@ struct Station {
     /// down until then; the operating time to its next failure
     down_until: Option<f64>,
     to_failure: f64,
-    /// busy and down at any of the step's substeps (a processing shorter than the Interval seen too)
+    /// busy, down and setting up at any of the step's substeps (a processing shorter than the Interval seen too)
     busy_seen: bool,
     down_seen: bool,
-    /// after the warm-up: how long busy, blocked, starved, down
+    setup_seen: bool,
+    /// after the warm-up: how long busy, setting up, blocked, starved, down
     busy: f64,
+    setup: f64,
     blocked: f64,
     starved: f64,
     down: f64,
@@ -1069,7 +1075,7 @@ impl FlowSide {
                     }
                     side.obstacle(&inst, "portal", &f, [-s / 2.0, -w / 2.0 - s, h], [s / 2.0, w / 2.0 + s, h + s]);
                     side.obstacle(&inst, "tool", &f, [-l / 2.0, -w / 4.0, c], [l / 2.0, w / 4.0, h]);
-                    side.stations.push(Station { inst, across: mm(&p.inst, "Width", 200.0) as f32 / 2000.0, kind, mean, spread: mm(&p.inst, "Spread", 0.2), rng, mtbf, mttr: mm(&p.inst, "MTTR", 30.0).max(0.0), at: f, holding: None, left: 0.0, leaving: None, taken: Default::default(), count: 0, down_until: None, to_failure, busy_seen: false, down_seen: false, busy: 0.0, blocked: 0.0, starved: 0.0, down: 0.0 });
+                    side.stations.push(Station { inst, across: mm(&p.inst, "Width", 200.0) as f32 / 2000.0, kind, mean, spread: mm(&p.inst, "Spread", 0.2), rng, mtbf, mttr: mm(&p.inst, "MTTR", 30.0).max(0.0), setup_time: mm(&p.inst, "SetupTime", 0.0).max(0.0), set_for: 1, setup_left: 0.0, at: f, holding: None, left: 0.0, leaving: None, taken: Default::default(), count: 0, down_until: None, to_failure, busy_seen: false, down_seen: false, setup_seen: false, busy: 0.0, setup: 0.0, blocked: 0.0, starved: 0.0, down: 0.0 });
                 }
                 FlowKind::Buffer => {
                     let capacity = mm(&p.inst, "Capacity", 0.0).max(0.0).round() as usize;
@@ -1321,11 +1327,22 @@ impl FlowSide {
                     if let Some(got) = Self::take(&mut self.world, &self.sizes, &set_on, &mut st.taken, &st.at, st.across) {
                         st.holding = Some(got);
                         st.left = draw(&mut st.rng, st.kind, st.mean, st.spread);
+                        // (one of another kind than it is set up for: its setup first)
+                        let kind = self.kinds.get(&got.1).copied().unwrap_or(1);
+                        if kind != st.set_for {
+                            st.set_for = kind;
+                            st.setup_left = st.setup_time;
+                        }
                     }
                 }
                 Some((h, id)) => {
                     if st.down_until.is_none() {
-                        st.left -= H;
+                        // (its setup before its processing; a failure may come in either)
+                        if st.setup_left > 1e-9 {
+                            st.setup_left -= H;
+                        } else {
+                            st.left -= H;
+                        }
                         if st.mtbf > 0.0 {
                             st.to_failure -= H;
                             if st.to_failure <= 0.0 {
@@ -1333,7 +1350,7 @@ impl FlowSide {
                             }
                         }
                     }
-                    if st.left <= 1e-9 && st.down_until.is_none() {
+                    if st.left <= 1e-9 && st.setup_left <= 1e-9 && st.down_until.is_none() {
                         if let Some(b) = self.world.bodies.get_mut(h) {
                             b.set_body_type(RigidBodyType::Dynamic, true);
                         }
@@ -1349,7 +1366,9 @@ impl FlowSide {
                     st.leaving = None;
                 }
             }
-            st.busy_seen |= st.holding.is_some() && st.down_until.is_none();
+            let setting = st.holding.is_some() && st.down_until.is_none() && st.setup_left > 1e-9;
+            st.busy_seen |= st.holding.is_some() && st.down_until.is_none() && !setting;
+            st.setup_seen |= setting;
             st.down_seen |= st.down_until.is_some();
         }
     }
@@ -1526,7 +1545,7 @@ impl FlowSide {
             "barriers": self.barriers.iter().filter(|x| x.what == FlowKind::Barrier).map(|x| (x.inst.clone(), serde_json::json!({ "occupied": x.occupied / span }))).collect::<serde_json::Map<_, _>>(),
             "sinks": self.sinks.iter().enumerate().map(|(k, x)| (x.inst.clone(), serde_json::json!({ "taken": since(x.count, base.map(|b| b.3[k].0)), "kind2": since(x.kind2, base.map(|b| b.3[k].1)) }))).collect::<serde_json::Map<_, _>>(),
             "fillers": self.fillers.iter().map(|x| (x.inst.clone(), serde_json::json!({ "let_go": since(x.count, base.map(|_| x.from.0)), "spilled_ml": base.map_or(0.0, |_| x.spilled - x.from.1) }))).collect::<serde_json::Map<_, _>>(),
-            "stations": self.stations.iter().enumerate().map(|(k, x)| (x.inst.clone(), serde_json::json!({ "finished": since(x.count, base.map(|b| b.4[k])), "busy": x.busy / span, "blocked": x.blocked / span, "starved": x.starved / span, "down": x.down / span }))).collect::<serde_json::Map<_, _>>(),
+            "stations": self.stations.iter().enumerate().map(|(k, x)| (x.inst.clone(), serde_json::json!({ "finished": since(x.count, base.map(|b| b.4[k])), "busy": x.busy / span, "setup": x.setup / span, "blocked": x.blocked / span, "starved": x.starved / span, "down": x.down / span }))).collect::<serde_json::Map<_, _>>(),
             "buffers": self.buffers.iter().map(|x| {
                 let n = x.dwell.len();
                 (x.inst.clone(), serde_json::json!({ "passed": x.passed, "level": x.level_time / span, "max_level": x.max_level, "full": x.full / span, "dwell_time": { "n": n, "mean": (n > 0).then(|| x.dwell.iter().sum::<f64>() / n as f64), "max": x.dwell.iter().copied().reduce(f64::max) } }))
@@ -1915,6 +1934,7 @@ impl Side for FlowSide {
                     let held = st.leaving.and_then(|(h, _)| self.world.bodies.get(h)).is_some_and(|b| b.linvel().length() < 0.01);
                     *match (st.down_until.is_some(), st.holding.is_some(), held) {
                         (true, ..) => &mut st.down,
+                        (false, true, _) if st.setup_left > 1e-9 => &mut st.setup,
                         (false, true, _) => &mut st.busy,
                         (false, false, true) => &mut st.blocked,
                         (false, false, false) => &mut st.starved,
@@ -2124,7 +2144,10 @@ impl Side for FlowSide {
             set(s, flow_signal(&st.inst, "busy"), if st.busy_seen { 1.0 } else { 0.0 })?;
             set(s, flow_signal(&st.inst, "down"), if st.down_seen { 1.0 } else { 0.0 })?;
             set(s, flow_signal(&st.inst, "count"), st.count as f64)?;
-            st.busy_seen = st.holding.is_some() && st.down_until.is_none();
+            set(s, flow_signal(&st.inst, "setup"), if st.setup_seen { 1.0 } else { 0.0 })?;
+            let setting = st.holding.is_some() && st.down_until.is_none() && st.setup_left > 1e-9;
+            st.busy_seen = st.holding.is_some() && st.down_until.is_none() && !setting;
+            st.setup_seen = setting;
             st.down_seen = st.down_until.is_some();
         }
         // (a buffer's level at the step's end; full over the step where it was at any of its substeps)
@@ -2193,7 +2216,9 @@ impl Side for FlowSide {
         // (each station's shares of the time)
         let pc = |v: &serde_json::Value| format!("{} %", num((v.as_f64().unwrap_or(0.0) * 1000.0).round() / 10.0));
         for (inst, st) in stats["stations"].as_object().into_iter().flatten() {
-            said.push(format!("material flow, station {inst}: {} finished; busy {}, blocked {}, starved {}, down {}", st["finished"], pc(&st["busy"]), pc(&st["blocked"]), pc(&st["starved"]), pc(&st["down"])));
+            // (its setup only where it has one)
+            let setup = if st["setup"].as_f64().unwrap_or(0.0) > 0.0 { format!(", setting up {}", pc(&st["setup"])) } else { String::new() };
+            said.push(format!("material flow, station {inst}: {} finished; busy {}{setup}, blocked {}, starved {}, down {}", st["finished"], pc(&st["busy"]), pc(&st["blocked"]), pc(&st["starved"]), pc(&st["down"])));
         }
         for (inst, bf) in stats["buffers"].as_object().into_iter().flatten() {
             let dwell = bf["dwell_time"]["mean"].as_f64().map_or("none left it".to_string(), |m| format!("{} s on it on average", num((m * 1000.0).round() / 1000.0)));

@@ -7463,27 +7463,31 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, 30}, {-50, -30}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{50, 30}, {70, -30}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-50, 0}, {50, 0}}, color = {220, 38, 38}), Ellipse(extent = {{52, 8}, {68, -8}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Blocked then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/LightBarrier.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
     end LightBarrier;
 
-    model Station "Processing station for material flow, on a belt: the workpiece whose middle reaches frame_a is held there (clamped: those behind it wait on the running belt, a queue) for its processing time, ProcessTime as Times draws it (fixed, exponential with that mean, uniform within ProcessTime +- Spread), then let go; one it let go is not taken again. Failures: after an operating time drawn exponential with the mean MTBF (0: none) it is down for one drawn with the mean MTTR, its processing paused. Busy while it processes, Down while it is down, Count: how many it finished. A run's statistics give its shares of the time busy, blocked (the workpiece it let go held up by those ahead), starved (nothing to do) and down. frame_a at the place's middle on the belt's top, x along the belt, z up. See WorkpieceSource"
+    model Station "Processing station for material flow, on a belt: the workpiece whose middle reaches frame_a is held there (clamped: those behind it wait on the running belt, a queue) for its processing time, ProcessTime as Times draws it (fixed, exponential with that mean, uniform within ProcessTime +- Spread), then let go; one it let go is not taken again. Failures: after an operating time drawn exponential with the mean MTBF (0: none) it is down for one drawn with the mean MTTR, its processing paused. Setup: it starts set up for kind 1; a workpiece of the other kind (WorkpieceSource.Share2) waits SetupTime first while it sets up for that kind (0: none). Busy while it processes, Setup while it sets up, Down while it is down, Count: how many it finished. A run's statistics give its shares of the time busy, setting up, blocked (the workpiece it let go held up by those ahead), starved (nothing to do) and down. frame_a at the place's middle on the belt's top, x along the belt, z up. See WorkpieceSource"
       parameter Real ProcessTime(unit = "s") = 1 "Its processing time (the mean where Times is random)";
       parameter Distribution Times = Distribution.Fixed "Fixed, or at random: exponential, uniform";
       parameter Real Spread(unit = "s") = 0.2 "Uniform times: within ProcessTime +- Spread";
       parameter Real MTBF(unit = "s") = 0 "Mean operating time between failures; 0: it never fails";
       parameter Real MTTR(unit = "s") = 30 "Mean time to repair";
+      parameter Real SetupTime(unit = "s") = 0 "Its setup for a workpiece of another kind than the one before (it starts set up for kind 1); 0: none";
       parameter Real Length(unit = "mm") = 120 "Its place along the belt (its look)";
       parameter Real Width(unit = "mm") = 200 "Its frame across the belt (its look)";
       parameter Real Clearance(unit = "mm") = 200 "Free height under its tool, above the belt: a workpiece taller than it hits the tool";
       Interfaces.BooleanOutput Busy "1: processing" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
       Interfaces.BooleanOutput Down "1: failed, being repaired" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
       Interfaces.RealOutput Count "How many it finished" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
+      Interfaces.BooleanOutput Setup "1: setting up for another kind" annotation(Placement(transformation(extent = {{100, -60}, {120, -40}})));
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "The place's middle on the belt's top; x along the belt, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       Real FlowBusy = 0 "1 while it processes (the run sets it)";
       Real FlowDown = 0 "1 while it is down (the run sets it)";
       Real FlowCount = 0 "How many it finished (the run sets it)";
+      Real FlowSetup = 0 "1 while it sets up (the run sets it)";
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
     equation
       Busy = FlowBusy > 0.5;
       Down = FlowDown > 0.5;
       Count = FlowCount;
+      Setup = FlowSetup > 0.5;
       frame_a.f = zeros(3);
       frame_a.t = zeros(3);
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, 40}, {60, -20}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Busy then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Line(points = {{-80, -20}, {80, -20}}, color = {63, 63, 70}), Text(extent = {{-80, -26}, {80, -50}}, textString = DynamicSelect("", String(Count, format = ".0f")), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Station.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
