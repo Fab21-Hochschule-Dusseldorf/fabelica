@@ -71,6 +71,9 @@ pub(super) struct FlowPart {
     pub(super) pieces: Option<bool>,
     /// a LightBarrier's Attribute: a parameter of the workpieces' class, its Value
     pub(super) attribute: Option<String>,
+    /// the variables its class declares: the run binds only these of its outputs (a project's copy of
+    /// an older library's class has fewer: a LightBarrier's FlowValue, a Station's FlowSetup)
+    pub(super) vars: std::collections::HashSet<String>,
 }
 
 /// A Fixture's File read: an STL file's triangles, or an OpenSCAD file's shapes (fabelica#35) as
@@ -1522,7 +1525,11 @@ impl FlowSide {
                         }
                         bf.holding = None;
                     }
-                    None if bf.on.len() >= bf.capacity => bf.holding = Self::take(&mut self.world, &self.sizes, &set_on, &mut bf.taken, &bf.at, bf.across),
+                    // (not one on it already: the one that just filled it, its middle a hair past the entry, stays on it)
+                    None if bf.on.len() >= bf.capacity => {
+                        let skip: std::collections::HashSet<u32> = set_on.iter().copied().chain(bf.on.iter().map(|o| o.0)).collect();
+                        bf.holding = Self::take(&mut self.world, &self.sizes, &skip, &mut bf.taken, &bf.at, bf.across);
+                    }
                     _ => {}
                 }
             }

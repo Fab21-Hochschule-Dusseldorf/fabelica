@@ -394,18 +394,26 @@ pub fn step_stl(path: &std::path::Path) -> Result<Vec<u8>, String> {
     if let Ok(b) = std::fs::read(&kept) {
         return Ok(b);
     }
+    // (one that did not mesh, as it is now: said again, not meshed again at each run's start)
+    let failed = kept.with_extension("failed");
+    if let Ok(e) = std::fs::read_to_string(&failed) {
+        return Err(e);
+    }
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     // (names of this meshing's own: two of one file at once, a Fixture's and the 3D view's, do not share them)
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let own = format!("{:016x}.{}.{}", h.finish(), std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
     let (tmp, said) = (dir.join(format!("{own}.stl")), dir.join(format!("{own}.said")));
     // (a test's binary has no --shape-export: meshed here)
+    // (its meshing ran: what it said kept, as the file's answer; not where it did not start)
+    let mut ran = cfg!(test);
     let done = if cfg!(test) {
         export(path, &[], &tmp).map(|_| ())
     } else {
         (|| {
             let mut child = std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?).arg("--shape-export").arg(path).arg("--to").arg(&tmp)
                 .env("FABELICA_SAID", &said).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().map_err(|e| e.to_string())?;
+            ran = true;
             let start = std::time::Instant::now();
             let status = loop {
                 if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
@@ -427,6 +435,9 @@ pub fn step_stl(path: &std::path::Path) -> Result<Vec<u8>, String> {
         })()
     };
     let _ = std::fs::remove_file(&said);
+    if let (Err(e), true) = (&done, ran) {
+        let _ = std::fs::write(&failed, e);
+    }
     // (kept as it was meshed, the other's or this one's: either's mesh the same)
     let kept_now = done.and_then(|()| std::fs::rename(&tmp, &kept).or_else(|e| if kept.is_file() { Ok(()) } else { Err(e) }).map_err(|e| format!("{}: {e}", kept.display())));
     let _ = std::fs::remove_file(&tmp);

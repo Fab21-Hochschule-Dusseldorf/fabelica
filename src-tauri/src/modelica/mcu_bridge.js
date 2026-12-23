@@ -1135,6 +1135,8 @@ if (process.env.FABELICA_MCU_TTY) {
 // (its flash, once MicroPython made its file system there, is 16 MiB, nearly all of it erased).
 // `save <file>` writes one between two steps; FABELICA_MCU_STATE starts from one, the chip going on
 // where it was (no boot, no upload: its program runs on), its clock its own.
+// (the firmware's bytes' hash: a state kept with it, taken only by the same)
+const firmwareId = () => require('crypto').createHash('sha256').update(require('fs').readFileSync(fw)).digest('hex');
 const bridgeState = () => ({
   state, ended, over, ran, seen, ok, eot, early, pending: pending.slice(head),
   host: { step: host.step, size: host.size, config: host.config, found: host.found, lines: host.lines, ports: host.ports.map((p) => ({ in: p.in, out: p.out, waiting: p.waiting, fifo: p.fifo, comm: p.comm })) },
@@ -1148,7 +1150,7 @@ const saveState = (file) => {
     const size = mcu.serializeSize();
     const data = new Uint8Array(size);
     if (!mcu.serialize(data, size)) throw new Error('the emulator did not write it');
-    const meta = Buffer.from(JSON.stringify({ fabelica: 1, nanos: mcu.clock.nanos, bridge: bridgeState() }) + '\n');
+    const meta = Buffer.from(JSON.stringify({ fabelica: 1, nanos: mcu.clock.nanos, fw: firmwareId(), bridge: bridgeState() }) + '\n');
     const tmp = `${file}.${process.pid}.fabelica-tmp`;
     fs.writeFileSync(tmp, Buffer.concat([meta, require('zlib').deflateSync(Buffer.from(data.buffer, data.byteOffset, data.byteLength), { level: 1 })]));
     fs.renameSync(tmp, file);
@@ -1162,6 +1164,8 @@ const restoreState = (file) => {
   const nl = buf.indexOf(10);
   const meta = JSON.parse(buf.subarray(0, nl).toString());
   if (meta.fabelica !== 1) throw new Error(`${file} is no chip state of this fabelica's`);
+  // (a firmware rebuilt since, a C program's: its old cores and memory not run in the new one's code)
+  if (meta.fw && meta.fw !== firmwareId()) throw new Error('its state is of another firmware (rebuilt since the snapshot)');
   // (its own memory, 4-byte aligned from 0: a Buffer may be a slice of a shared one)
   const raw = require('zlib').inflateSync(buf.subarray(nl + 1)), data = new Uint8Array(raw.length);
   data.set(raw);

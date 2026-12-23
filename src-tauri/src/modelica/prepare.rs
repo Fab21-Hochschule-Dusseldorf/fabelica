@@ -919,7 +919,8 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str, bind: boo
         let detail = param("Detail").filter(|_| kind == FlowKind::Fixture);
         // (a barrier's Attribute: the name of a parameter of the workpieces' class it tells)
         let attribute = param("Attribute").filter(|a| kind == FlowKind::Barrier && !a.is_empty());
-        Some((FlowPart { inst: f.path.clone(), kind, workpiece, mesh: None, friction, pieces, attribute }, file.map(|f| (f, detail))))
+        let vars = doc.members("", &f.ty).into_iter().map(|m| m.0).collect();
+        Some((FlowPart { inst: f.path.clone(), kind, workpiece, mesh: None, friction, pieces, attribute, vars }, file.map(|f| (f, detail))))
     }).unzip();
     if !parts.iter().any(|p| p.kind == FlowKind::Source) {
         return (vec![], vec![]);
@@ -938,7 +939,7 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str, bind: boo
     if !bind {
         return (parts, vec![]);
     }
-    let outs = parts.iter().flat_map(|p| flow_outputs(p).into_iter().map(|(v, i)| (p.inst.clone(), v, i))).collect();
+    let outs = parts.iter().flat_map(|p| flow_outputs(p).into_iter().filter(|(v, _)| p.vars.is_empty() || p.vars.contains(*v)).map(|(v, i)| (p.inst.clone(), v, i))).collect();
     let raw = bind_parts(kept, outs);
     (parts, raw)
 }
