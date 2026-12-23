@@ -1172,7 +1172,8 @@ const restoreState = (file) => {
   if (meta.fabelica !== 1) throw new Error(`${file} is no chip state of this fabelica's`);
   // (a firmware rebuilt since, a C program's: its old cores and memory not run in the new one's code)
   if (meta.fw && meta.fw !== firmwareId()) throw new Error('its state is of another firmware (rebuilt since the snapshot)');
-  if (meta.program && meta.program !== programId()) throw new Error('its program or a module of it changed since the snapshot');
+  // (none, a board's, as named: a board's state not taken where a program is given now, nor the other way)
+  if ('program' in meta && (meta.program ?? null) !== (programId() ?? null)) throw new Error('its program or a module of it changed since the snapshot');
   // (its pins as they were: their counts and levels kept by their places in its lists)
   if (meta.bridge.ins && (String(meta.bridge.ins) !== String(ins) || String(meta.bridge.outs) !== String(outs))) throw new Error("its pins (its .mcu.json's in and out) changed since the snapshot");
   // (its own memory, 4-byte aligned from 0: a Buffer may be a slice of a shared one)
