@@ -813,13 +813,34 @@ fn bus_devices(placed: &mut [(String, SpiceBlock)], items: &[Item], lib: &MoLib,
         Item::Sym { sym, attrs, .. } if attrs.get("InstName").is_some_and(|n| n == inst) => Some(sym.as_str()),
         _ => None,
     });
+    // (the connection sets: a part at another's pin, a second DS18B20 at the first's DQ, an OLED's SDA
+    // at a BMP280's, wired to the block's pin as well)
+    let mut up: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+    fn root<'a>(up: &std::collections::HashMap<&'a str, &'a str>, mut x: &'a str) -> &'a str {
+        while let Some(&n) = up.get(x) {
+            x = n;
+        }
+        x
+    }
+    for it in items {
+        if let Item::Conn { a, b, .. } = it {
+            let (ra, rb) = (root(&up, a), root(&up, b));
+            if ra != rb {
+                up.insert(ra, rb);
+            }
+        }
+    }
+    let ends: std::collections::BTreeSet<&str> = items.iter().flat_map(|it| match it { Item::Conn { a, b, .. } => vec![a.as_str(), b.as_str()], _ => vec![] }).collect();
+    // (an MCU block's pin: the block, the GPIO)
+    fn pin_of<'a>(e: &'a str, placed: &[(String, SpiceBlock)]) -> Option<(&'a str, u32)> {
+        let (blk, p) = e.split_once('.')?;
+        p.strip_prefix("GP").and_then(|n| n.parse::<u32>().ok()).filter(|_| placed.iter().any(|(i, b)| i == blk && b.mcu.is_some())).map(|n| (blk, n))
+    }
     // (the part, its block, its pin there, the GPIO)
     let mut wired: Vec<(&str, &str, &str, u32)> = vec![];
-    for it in items {
-        let Item::Conn { a, b, .. } = it else { continue };
-        for (pin, other) in [(a, b), (b, a)] {
-            let (Some((blk, p)), Some((part, at))) = (pin.split_once('.'), other.split_once('.')) else { continue };
-            if let Some(n) = p.strip_prefix("GP").and_then(|n| n.parse::<u32>().ok()).filter(|_| placed.iter().any(|(i, b)| i == blk && b.mcu.is_some())) {
+    for (pin, (blk, n)) in ends.iter().filter_map(|&e| Some((e, pin_of(e, placed)?))) {
+        for &other in ends.iter().filter(|e| pin_of(e, placed).is_none() && root(&up, e) == root(&up, pin)) {
+            if let Some((part, at)) = other.split_once('.') {
                 wired.push((part, blk, at, n));
             }
         }

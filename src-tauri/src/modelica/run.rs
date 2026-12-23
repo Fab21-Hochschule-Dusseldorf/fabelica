@@ -325,7 +325,8 @@ fn keep_chips(sides: &mut [Box<dyn Side>], t: f64, live: &Live) -> Vec<String> {
         let old = std::fs::metadata(&f).and_then(|m| m.modified()).is_ok_and(|m| m.elapsed().is_ok_and(|e| e.as_secs() > 86400));
         let gone = match (pid, run) {
             (Some(p), Some(r)) if p == std::process::id() => !ids.contains(&r),
-            (Some(_), Some(_)) => old,
+            // (another fabelica's: once it has quit, a day old; one still open keeps its run's states)
+            (Some(p), Some(_)) => old && !super::fmu_block::alive(p),
             _ => false,
         };
         if gone && name.ends_with(".chip") {
@@ -1127,6 +1128,10 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 if due > now {
                     // (in short naps: a stop, a pause, another pace are taken at once, not after a long step)
                     while !live.stop.load(Ordering::SeqCst) && !live.paused.load(Ordering::SeqCst) && *live.pace.lock().unwrap_or_else(|e| e.into_inner()) == pace {
+                        // (a snapshot's chips asked for while it waits for its next step: kept at once, nothing changed since)
+                        if live.chips_asked.swap(false, Ordering::SeqCst) {
+                            said.extend(keep_chips(&mut sides, s.time(), &live));
+                        }
                         let left = due.saturating_duration_since(std::time::Instant::now());
                         if left.is_zero() {
                             break;

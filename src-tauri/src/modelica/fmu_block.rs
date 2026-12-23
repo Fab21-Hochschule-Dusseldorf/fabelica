@@ -851,7 +851,7 @@ fn sweep() {
 }
 
 /// Whether a process of that id runs (one of another user's too).
-fn alive(pid: u32) -> bool {
+pub(super) fn alive(pid: u32) -> bool {
     #[cfg(unix)]
     {
         // (signal 0: none sent, only asked; EPERM, another user's, runs)

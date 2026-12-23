@@ -3628,7 +3628,7 @@ fn a_seven_segment_shows_its_digit() {
 }
 
 /// Parts of a line of their own (fabelica#16), read with MicroPython's own modules: two DS18B20s on
-/// one pin, found by onewire's scan (SEARCH ROM), 85 degC before a conversion, their temperatures to
+/// one pin (the second wired to the first's DQ), found by onewire's scan (SEARCH ROM), 85 degC before a conversion, their temperatures to
 /// 1/16 K after one; a DHT22's temperature and humidity (dht); three WS2812s set by neopixel and
 /// three by a PIO program, their colours the strips' pictures. Needs FABELICA_MPY_FIRMWARE.
 #[test]
@@ -3677,7 +3677,7 @@ while True:
 "#).unwrap();
     std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "wire.py", "out": ["GP16", "GP17", "GP18", "GP19"]}).to_string()).unwrap();
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
-    let src = format!("model Wire\n  Py c {pl};\n  Fabelica.Thermal.Room warm(TemperatureStart = 21.5) {pl};\n  Fabelica.Thermal.Room cold(TemperatureStart = -10.125) {pl};\n  Fabelica.Electronics.DS18B20 a(Serial = 1, TemperatureStart = 21.5) {pl};\n  Fabelica.Electronics.DS18B20 b(Serial = 2000000001, TemperatureStart = -10.125) {pl};\n  Fabelica.Electronics.DHT22 h(TemperatureStart = 21.5, RH = 45.6) {pl};\n  Fabelica.Electronics.WS2812 leds(Count = 3) {pl};\n  Fabelica.Electronics.WS2812 pio(Count = 3) {pl};\nequation\n  connect(c.GP16, a.DQ);\n  connect(c.GP16, b.DQ);\n  connect(c.GP17, h.Data);\n  connect(c.GP18, leds.DIN);\n  connect(c.GP19, pio.DIN);\n  connect(warm.M, a.Measure);\n  connect(cold.M, b.Measure);\n  connect(warm.M, h.Measure);\n  annotation(experiment(StopTime = 1.6, Interval = 1e-3));\nend Wire;\n");
+    let src = format!("model Wire\n  Py c {pl};\n  Fabelica.Thermal.Room warm(TemperatureStart = 21.5) {pl};\n  Fabelica.Thermal.Room cold(TemperatureStart = -10.125) {pl};\n  Fabelica.Electronics.DS18B20 a(Serial = 1, TemperatureStart = 21.5) {pl};\n  Fabelica.Electronics.DS18B20 b(Serial = 2000000001, TemperatureStart = -10.125) {pl};\n  Fabelica.Electronics.DHT22 h(TemperatureStart = 21.5, RH = 45.6) {pl};\n  Fabelica.Electronics.WS2812 leds(Count = 3) {pl};\n  Fabelica.Electronics.WS2812 pio(Count = 3) {pl};\nequation\n  connect(c.GP16, a.DQ);\n  connect(a.DQ, b.DQ);\n  connect(c.GP17, h.Data);\n  connect(c.GP18, leds.DIN);\n  connect(c.GP19, pio.DIN);\n  connect(warm.M, a.Measure);\n  connect(cold.M, b.Measure);\n  connect(warm.M, h.Measure);\n  annotation(experiment(StopTime = 1.6, Interval = 1e-3));\nend Wire;\n");
     let (id, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
     let said = |k: &str| log.iter().find_map(|l| l.strip_prefix(&format!("c: {k}")).map(str::to_string)).unwrap_or_else(|| panic!("no {k} in {log:?}"));
     // (ROM: 0x28, the serial's 4 bytes from the lowest, two of 0, the CRC)

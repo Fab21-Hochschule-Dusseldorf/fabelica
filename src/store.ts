@@ -299,11 +299,13 @@ export function saveProject(what: "coupling" | "snapshots" | "learn") {
 export async function adoptProject(from?: string | null) {
   const { path, libraries, snapshots } = useS.getState(), dir = isModelicaDoc(path) ? dirOf(path) : null;
   if (!dir) return;
-  // (its snapshots' chips' states, in the folder it was in, by their places there: copied along, fabelica#18)
-  const chips = snapshots.flatMap((s) => (s.snap.chips ?? []).map((c) => c[1]));
-  if (from && from !== dir && chips.length) await invoke<string[]>("mo_adopt_chips", { from, to: dir, chips }).catch(() => []);
   // (another document in this window meanwhile: nothing of this one's is set on it or written for it)
   const same = () => useS.getState().path === path;
+  // (its snapshots' chips' states copied along, fabelica#18: those in the folder it was in, by their places
+  // there; those kept in the app's folder, an unsaved diagram's, by their places in this one now)
+  const chips = snapshots.flatMap((s) => (s.snap.chips ?? []).map((c) => c[1]));
+  const moved = new Map(chips.length ? await invoke<[string, string][]>("mo_adopt_chips", { from: from ?? dir, to: dir, chips }).catch(() => []) : []);
+  if (moved.size && same()) useS.setState({ snapshots: useS.getState().snapshots.map((s) => (s.snap.chips ? { ...s, snap: { ...s.snap, chips: s.snap.chips.map(([i, f]): [string, string] => [i, moved.get(f) ?? f]) } } : s)) });
   const f = await projectFile(dir);
   if (!same()) return;
   if (f.coupling) useS.setState({ coupling: migrated(f.coupling) });

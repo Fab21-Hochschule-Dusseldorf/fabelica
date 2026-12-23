@@ -1336,17 +1336,27 @@ async fn project_update(app: tauri::AppHandle, dir: String, key: String, value: 
 }
 
 /// A diagram saved into another folder (`to`) for the first time or anew: its snapshots' chips' states
-/// (fabelica#18), `.fabelica/chips/<name>` as `from` has them, copied there, where the snapshots find
-/// them now; one there already kept. The copies that failed.
+/// (fabelica#18) copied into its `.fabelica/chips`, those `from` has there (`.fabelica/chips/<name>`) and
+/// those kept in the app's folder (an unsaved diagram's, by their full paths); one there already kept.
+/// Each copied chip's name in the snapshots now, (as it was, as it is), its place in `to`.
 #[tauri::command]
-fn mo_adopt_chips(from: String, to: String, chips: Vec<String>) -> Vec<String> {
-    let (from, to) = (std::path::Path::new(&from), std::path::Path::new(&to));
-    chips.iter().filter(|c| c.starts_with(".fabelica/chips/") && !c.contains("..")).filter_map(|c| {
-        let (src, dst) = (from.join(c), to.join(c));
-        if dst.exists() || !src.is_file() {
+fn mo_adopt_chips(from: String, to: String, chips: Vec<String>) -> Vec<(String, String)> {
+    let (from, to, own) = (std::path::Path::new(&from), std::path::Path::new(&to), modelica::app_data().join("chip-snapshots"));
+    chips.iter().filter_map(|c| {
+        let p = std::path::Path::new(c);
+        let (src, rel) = if c.starts_with(".fabelica/chips/") && !c.contains("..") {
+            (from.join(c), c.clone())
+        } else if p.parent() == Some(own.as_path()) {
+            (p.to_path_buf(), format!(".fabelica/chips/{}", p.file_name()?.to_string_lossy()))
+        } else {
             return None;
+        };
+        let dst = to.join(&rel);
+        if !dst.exists() {
+            std::fs::create_dir_all(dst.parent()?).ok()?;
+            std::fs::copy(&src, &dst).ok()?;
         }
-        dst.parent().map(std::fs::create_dir_all).transpose().and_then(|_| std::fs::copy(&src, &dst)).err().map(|e| format!("{c}: {e}"))
+        Some((c.clone(), rel))
     }).collect()
 }
 
