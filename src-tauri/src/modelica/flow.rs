@@ -1504,15 +1504,22 @@ impl FlowSide {
             let (o, x, z, held) = (bf.at.at, bf.at.x, bf.at.z, bf.holding.map(|h| h.1));
             // (each workpiece on it now; and of those on it before, those whose middles are past its end)
             let (mut now, mut past): (Vec<u32>, Vec<u32>) = (vec![], vec![]);
+            // (and those that left it over its end not yet gone on from there: counted once, not again as they
+            // rock at its end; gone on, a pallet's next lap is counted again)
+            let mut at_end = std::collections::HashSet::new();
             for (_, b) in self.world.bodies.iter() {
                 let (id, d) = (b.user_data as u32, b.translation() - o);
                 let (along, size) = (d.dot(x), self.sizes.get(&id).copied().unwrap_or(0.05));
+                if bf.left.contains(&id) && along > bf.length - size && along < bf.length + 2.0 * size {
+                    at_end.insert(id);
+                }
                 if id != 0 && Some(id) != held && !set_on.contains(&id) && along >= size / 2.0 - 1e-4 && along < bf.length && (d - x * along - z * d.dot(z)).length() < bf.across && d.dot(z) > -0.01 && d.dot(z) < 0.3 {
                     now.push(id);
                 } else if along >= bf.length && bf.on.iter().any(|o| o.0 == id) {
                     past.push(id);
                 }
             }
+            bf.left.retain(|id| at_end.contains(id));
             // (one that left it over its end; one gone otherwise, pushed off its side, taken up, set on
             // another: not counted)
             for (_, since) in bf.on.iter().filter(|(id, _)| past.contains(id) && bf.left.insert(*id)) {
@@ -1575,6 +1582,14 @@ impl FlowSide {
     /// `across`, at the belt's top), made kinematic where it is: those behind it wait on the belt.
     fn take(world: &mut PhysicsWorld, sizes: &std::collections::HashMap<u32, f32>, set_on: &std::collections::HashSet<u32>, taken: &mut std::collections::HashSet<u32>, at: &Frame, across: f32) -> Option<(RigidBodyHandle, u32)> {
         let (o, x, z) = (at.at, at.x, at.z);
+        // (one taken and let go is not taken again while it is there; gone on, a length past the place or off
+        // it, it is again: a pallet's next lap on a loop, a workpiece brought back)
+        let here: std::collections::HashSet<u32> = world.bodies.iter().filter_map(|(_, b)| {
+            let (id, d) = (b.user_data as u32, b.translation() - o);
+            let (along, size) = (d.dot(x), sizes.get(&id).copied().unwrap_or(0.05));
+            (taken.contains(&id) && along.abs() < size && (d - x * along - z * d.dot(z)).length() < 2.0 * across + size).then_some(id)
+        }).collect();
+        taken.retain(|id| here.contains(id));
         let (h, id) = world.bodies.iter().find(|(_, b)| {
             let id = b.user_data as u32;
             let d = b.translation() - o;

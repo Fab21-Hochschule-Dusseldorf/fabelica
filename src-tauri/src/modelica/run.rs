@@ -1164,8 +1164,9 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             return; // (given up by the watchdog: said already)
         }
         // (its chips' states at its end, kept for a snapshot taken after it: fabelica#18; some 0.1 s a chip.
-        // What it says not said: a chip not kept now ended before, which the run said then)
-        if live.mcu.load(Ordering::SeqCst) {
+        // What it says not said: a chip not kept now ended before, which the run said then. Not after an
+        // error: its chips may have stepped past the model's last sample, a snapshot of them out of step)
+        if live.mcu.load(Ordering::SeqCst) && error.is_none() {
             keep_chips(&mut sides, s.time(), &live);
         }
         // (the sides' last lines, all they said; what they hold let go before it counts as over: a
