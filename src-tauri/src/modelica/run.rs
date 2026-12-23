@@ -288,7 +288,7 @@ pub fn snapshot_with_chips(id: u64, store: Option<&std::path::Path>) -> Option<S
         let chips: Vec<(String, String)> = files.iter().filter_map(|(inst, file)| {
             let name = format!("{stamp}-{}.chip", inst.replace(['[', ']', ',', '.'], "_"));
             // (in the diagram's folder: by its place there, the folder moved with it)
-            std::fs::copy(file, dir.join(&name)).ok().map(|_| (inst.clone(), if store.is_some() { format!(".fabelica/chips/{name}") } else { dir.join(&name).to_string_lossy().into_owned() }))
+            copy_fresh(file, &dir.join(&name)).ok().map(|_| (inst.clone(), if store.is_some() { format!(".fabelica/chips/{name}") } else { dir.join(&name).to_string_lossy().into_owned() }))
         }).collect();
         (*t, chips)
     };
@@ -296,6 +296,13 @@ pub fn snapshot_with_chips(id: u64, store: Option<&std::path::Path>) -> Option<S
     let Some(mut snap) = snapshot_at(id, Some(t)) else { return snapshot(id) };
     snap.chips = chips;
     Some(snap)
+}
+
+/// A file copied, its copy's time now (macOS keeps the original's: a snapshot's chip copied from a state
+/// kept hours ago would look as old to main.rs prune_chips, which spares only the young it finds unnamed).
+pub fn copy_fresh(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    std::fs::copy(from, to)?;
+    std::fs::File::options().write(true).open(to)?.set_modified(std::time::SystemTime::now())
 }
 
 /// The sides' chips' states kept at time `t` (a snapshot's, [`snapshot_with_chips`]), in `live`; what

@@ -3753,6 +3753,21 @@ fn a_stepper_goes_on_from_a_snapshot() {
     assert!(last.t == 2.0 && (on("m.Steps") - steps).abs() <= 1.0 && (on("m.Angle") - angle).abs() < 1.9, "from the snapshot {} steps at {} deg, in one run {steps} at {angle}", on("m.Steps"), on("m.Angle"));
 }
 
+/// A chip's state copied for a snapshot is of its copy's time (fabelica#18): not the hours-old state's,
+/// which macOS's copy keeps, and a folder's pruning of unnamed old ones would take.
+#[test]
+fn a_copied_chip_state_is_of_now() {
+    let dir = std::env::temp_dir().join(format!("fabelica-fresh-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (old, new) = (dir.join("old.chip"), dir.join("new.chip"));
+    std::fs::write(&old, b"state").unwrap();
+    std::fs::File::options().write(true).open(&old).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(86400)).unwrap();
+    copy_fresh(&old, &new).unwrap();
+    let age = std::fs::metadata(&new).unwrap().modified().unwrap().elapsed().unwrap_or_default();
+    assert!(age.as_secs() < 60 && std::fs::read(&new).unwrap() == b"state", "{age:?}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// A MicroPython program's packages, subfolders beside it (fabelica#18): each module goes onto the
 /// chip's file system at its path from the program's folder, its folders made first; `from lib
 /// import pid` and a package two deep import as on the board, and a traceback names the module as

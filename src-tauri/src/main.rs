@@ -1354,7 +1354,7 @@ fn mo_adopt_chips(from: String, to: String, chips: Vec<String>) -> Vec<(String, 
         let dst = to.join(&rel);
         if !dst.exists() {
             std::fs::create_dir_all(dst.parent()?).ok()?;
-            std::fs::copy(&src, &dst).ok()?;
+            modelica::copy_fresh(&src, &dst).ok()?;
         }
         Some((c.clone(), rel))
     }).collect()
