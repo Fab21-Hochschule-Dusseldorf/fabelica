@@ -139,7 +139,7 @@ export interface State {
   /** Snapshots of Modelica runs (a model's state at a time), and the one the next run starts
    *  from (an index; null: from the model's start values). */
   // ponytail: kept while the document is open; a project's folder will hold them
-  snapshots: { name: string; snap: { t: number; values: [string, number][] } }[];
+  snapshots: { name: string; snap: { t: number; values: [string, number][]; /** its MCU blocks' chips' states, each block's file */ chips?: [string, string][] } }[];
   /** this diagram's training task for its learned controller (its project's fabelica.json, learn) */
   learn: LearnTask | null;
   /** the linear analysis: its operating points' linearizations, the inputs and outputs added */
@@ -1270,7 +1270,8 @@ export const clock = (t: number) => {
 /** The latest run's state now, kept as a snapshot named by its time. */
 export async function moSnapshot() {
   const run = get().mo?.id;
-  const snap = run == null ? null : await invoke<State["snapshots"][number]["snap"] | null>("mo_snapshot", { run });
+  // (its MCU blocks' chips too, beside the diagram, fabelica#18)
+  const snap = run == null ? null : await invoke<State["snapshots"][number]["snap"] | null>("mo_snapshot", { run, dir: dirOf(get().path) });
   if (!snap || get().mo?.id !== run) return;
   const name = clock(snap.t);
   set({ snapshots: [...get().snapshots, { name: `Snapshot ${name}`, snap }] });

@@ -33,6 +33,11 @@ pub(super) trait Side {
     fn finish(&mut self) -> Vec<String> {
         self.said()
     }
+    /// Its states kept at model time `t` of run `run` (an MCU block's chip's, fabelica#18): each
+    /// one's name and file, and what is said of it (one not kept, why).
+    fn keep(&mut self, _t: f64, _run: u64) -> (Vec<(String, std::path::PathBuf)>, Vec<String>) {
+        (vec![], vec![])
+    }
 }
 
 /// The SPICE blocks of a run: ngspice's co-simulation of their deck (all blocks in one).
@@ -91,6 +96,8 @@ pub(super) struct McuSide {
     /// the run: a program printing every millisecond would else fill the log, and the window)
     pub(super) heard: Vec<String>,
     pub(super) heard_n: usize,
+    /// the blocks whose chips went on from a snapshot's state (fabelica#18), not from power-on
+    pub(super) restored: Vec<String>,
 }
 
 /// A chip's files as last seen: their times and sizes.
@@ -103,16 +110,40 @@ impl McuSide {
     /// they need fetched before (Node.js, a firmware). Watched as a loading: an emulator that does
     /// not answer is given up, and ended. A class's port and flash its first chip's, held till the
     /// run ends, not a preview's.
-    pub(super) fn start(mcus: &[(String, SpiceBlock, std::path::PathBuf)], node: &std::path::Path, id: u64, t0: f64, preview: bool, live: &Live) -> Result<McuSide, String> {
+    /// `states`: a snapshot's chips (fabelica#18), each block's state's file: that chip goes on from
+    /// it, its clock its own (its power-on that long before `t0`); one whose state is not taken
+    /// starts from power-on, said why.
+    pub(super) fn start(mcus: &[(String, SpiceBlock, std::path::PathBuf)], node: &std::path::Path, id: u64, t0: f64, preview: bool, live: &Live, states: &[(String, std::path::PathBuf)]) -> Result<McuSide, String> {
         let named: Vec<u16> = mcus.iter().filter_map(|(_, b, _)| b.mcu.as_ref()?.port).collect();
-        let mut side = McuSide { chips: vec![], held: vec![], node: node.to_path_buf(), id, named, stamps: vec![], looked: std::time::Instant::now(), heard: vec![], heard_n: 0 };
+        let mut side = McuSide { chips: vec![], held: vec![], node: node.to_path_buf(), id, named, stamps: vec![], looked: std::time::Instant::now(), heard: vec![], heard_n: 0, restored: vec![] };
+        live.mcu.store(!mcus.is_empty() && !preview, std::sync::atomic::Ordering::SeqCst);
         live.loading(true);
         live.watch(t0, None);
         let started = mcus.iter().try_for_each(|(inst, b, fw)| {
             live.watch(t0, Some(Busy::Chip(inst.clone())));
             let m = b.mcu.as_ref().ok_or("no MCU block")?;
             let keep = !preview && mcu_block::Kept::take(&m.flash, id).map(|k| side.held.push(k)).is_some();
-            let chip = McuStepper::start(inst, m, fw, node, id, t0, keep, &side.named)?;
+            // (from its snapshot's state, where it has one that is taken; else from power-on)
+            let state = states.iter().find(|s| s.0 == *inst).map(|s| s.1.clone());
+            let chip = match state.map(|f| mcu_block::state_nanos(&f).map(|n| (f, n))) {
+                Some(Ok((f, nanos))) => match McuStepper::start_from(inst, m, fw, node, id, t0 - nanos as f64 * 1e-9, keep, &side.named, Some(&f)) {
+                    Ok(c) => {
+                        side.restored.push(inst.clone());
+                        c
+                    }
+                    Err(e) => {
+                        let c = McuStepper::start(inst, m, fw, node, id, t0, keep, &side.named)?;
+                        c.tell(format!("its chip's state in the snapshot not taken ({e}): from power-on"));
+                        c
+                    }
+                },
+                Some(Err(e)) => {
+                    let c = McuStepper::start(inst, m, fw, node, id, t0, keep, &side.named)?;
+                    c.tell(format!("its chip's state in the snapshot not read ({e}): from power-on"));
+                    c
+                }
+                None => McuStepper::start(inst, m, fw, node, id, t0, keep, &side.named)?,
+            };
             // (a board's or a port's chip without them: said, another of its class holds them)
             if !preview && !keep && m.script.is_none() {
                 chip.tell("another chip of its class holds its flash and its USB port: this one starts with an empty file system and serves none".into());
@@ -235,7 +266,30 @@ impl Side for McuSide {
     }
 
     fn started(&self, from_snapshot: bool) -> Vec<String> {
-        self.chips.iter().map(|(inst, _, chip)| format!("MCU block {inst}: {} on rp2350js{}", chip.firmware.display(), if from_snapshot { ", from power-on at the snapshot's time" } else { "" })).collect()
+        self.chips.iter().map(|(inst, _, chip)| format!("MCU block {inst}: {} on rp2350js{}", chip.firmware.display(), match (from_snapshot, self.restored.contains(inst)) {
+            (true, true) => ", going on from its state in the snapshot",
+            (true, false) => ", from power-on at the snapshot's time",
+            _ => "",
+        })).collect()
+    }
+
+    // (each chip's state into fabelica's data folder, one file of each block for this window's runs:
+    // the next one's replaces it; a snapshot copies it, `snapshot_with_chips`)
+    fn keep(&mut self, _t: f64, run: u64) -> (Vec<(String, std::path::PathBuf)>, Vec<String>) {
+        let dir = app_data().join("chip-states");
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            return (vec![], vec![format!("the MCU blocks' chips not kept: {}: {e}", dir.display())]);
+        }
+        let (mut files, mut said) = (vec![], vec![]);
+        // (not a chip on the network: its connections are this computer's, it starts from power-on)
+        for (inst, _, chip) in self.chips.iter_mut().filter(|(_, b, _)| b.mcu.as_ref().is_none_or(|m| m.network.as_deref() != Some("nat"))) {
+            let file = dir.join(format!("{}-{run}-{}.chip", std::process::id(), inst.replace(['[', ']', ',', '.'], "_")));
+            match chip.save(&file) {
+                Ok(()) => files.push((inst.clone(), file)),
+                Err(e) => said.push(format!("{inst}: its chip's state not kept: {e}")),
+            }
+        }
+        (files, said)
     }
 
     // (its chips' last lines, all they said; then their classes' ports and flashes free before the

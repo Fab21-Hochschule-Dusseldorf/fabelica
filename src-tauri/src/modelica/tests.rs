@@ -3469,6 +3469,76 @@ fn an_mcu_block_s_program_imports_its_packages() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// An MCU block's chip in a snapshot (fabelica#18): a run to 1 s, its snapshot with its chip's state
+/// (kept at the run's end, beside the diagram); a run on from it to 1.5 s goes on with the chip
+/// where it was, no boot: its program's prints those of one run through to 1.5 s after 1 s, its pin
+/// as that run's. A snapshot whose chip's state is gone: that chip from power-on, said. Needs
+/// FABELICA_MPY_FIRMWARE.
+#[test]
+fn an_mcu_block_goes_on_from_a_snapshot() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("an_mcu_block_goes_on_from_a_snapshot: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-snap-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("count.py"), "from machine import Pin\nimport time\np = Pin(16, Pin.OUT)\nn = 0\nwhile True:\n    n += 1\n    p.toggle()\n    if n % 20 == 0:\n        print('n', n)\n    time.sleep_ms(10)\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "count.py", "out": ["GP16"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let until = |t: &str| format!("model M\n  Py c {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP16, Y);\n  annotation(experiment(StopTime = {t}, Interval = 1e-3));\nend M;\n");
+    let prints = |log: &[String]| log.iter().filter(|l| l.starts_with("c: n ")).cloned().collect::<Vec<_>>();
+    // (one run through, to compare with)
+    let (whole, _, log) = simulate_in(&load(&until("1.5")), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    let all = prints(&log);
+    let whole_y = trace("Y", whole, None).unwrap().unwrap();
+    // (a run to 1 s, its snapshot with its chip)
+    let (id, _, _) = simulate_in(&load(&until("1.0")), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    let snap = snapshot_with_chips(id, Some(&dir)).expect("a snapshot");
+    assert!(snap.t == 1.0 && snap.chips.len() == 1 && dir.join(&snap.chips[0].1).is_file(), "{:?}", snap.chips);
+    // (on from it)
+    let on = |snap: Snapshot| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let st = start(&load(&until("1.5")), Some(&dir), &[], 0.0, false, Some(snap), move |t| void(tx.send(t))).unwrap_or_else(|e| panic!("{e}"));
+        let mut said = st.log.clone();
+        for t in rx.iter() {
+            said.extend(t.log.clone());
+            if t.done {
+                assert!(t.error.is_none(), "{:?}", t.error);
+                break;
+            }
+        }
+        (st.id, said)
+    };
+    let (id2, log2) = on(snap.clone());
+    let after = prints(&log2);
+    assert!(log2.iter().any(|l| l.contains("MCU block c:") && l.contains("going on from its state in the snapshot")), "{log2:?}");
+    assert!(!after.is_empty() && after.len() < all.len() && all.ends_with(&after) && !log2.iter().any(|l| l.contains("MicroPython v")), "{after:?} of {all:?}");
+    // (its pin as the whole run's, step by step after 1 s)
+    let (t2, y2) = trace("Y", id2, None).unwrap().unwrap();
+    let k = whole_y.0.iter().position(|t| *t >= t2[0] - 1e-9).unwrap();
+    assert!(y2.iter().zip(&whole_y.1[k..]).all(|(a, b)| (a - b).abs() < 1e-9), "its pin");
+    // (a snapshot of a run under way, paced: its chip kept after the step it was at, the model's
+    // values at that step)
+    let (tx, rx) = std::sync::mpsc::channel();
+    let st = start(&load(&until("5")), Some(&dir), &[], 1.0, false, None, move |t| void(tx.send(t))).unwrap_or_else(|e| panic!("{e}"));
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let live = snapshot_with_chips(st.id, Some(&dir)).expect("a snapshot under way");
+    stop_run(st.id);
+    for t in rx.iter() {
+        if t.done {
+            break;
+        }
+    }
+    assert!(live.t > 0.0 && live.t < 5.0 && live.chips.len() == 1 && dir.join(&live.chips[0].1).is_file(), "{} {:?}", live.t, live.chips);
+    assert!(mcu_block::state_nanos(&dir.join(&live.chips[0].1)).is_ok_and(|n| (n as f64 * 1e-9 - live.t).abs() < 1e-6), "its chip's time is the snapshot's");
+    // (its state gone: from power-on, said)
+    let mut lost = snap;
+    lost.chips[0].1 = ".fabelica/chips/gone.chip".into();
+    let (_, log3) = on(lost);
+    assert!(log3.iter().any(|l| l.contains("from power-on")), "{log3:?}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// A MicroPython program in a folder of its own with a module beside it: the module goes onto
 /// the chip's file system first, `import pid` finds it, and a traceback names both files as the
 /// diagram's folder has them (a link in the window's log).

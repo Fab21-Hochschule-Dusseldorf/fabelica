@@ -92,10 +92,12 @@ In **Real time**, while a run goes or after it, click **Snapshot** (the camera) 
 
 The snapshots are kept per diagram in its folder's `fabelica.json`, once the diagram is saved there; a diagram not saved yet keeps them until its first save.
 
+A diagram with [MCU blocks](microcontroller.md) keeps their chips too: each chip's state (its cores, its memory, its flash where its program wrote it, its USB serial) in a file of its own in the folder's `.fabelica/chips`, some 400 KB. A snapshot taken while the run goes is of the end of the step under way, the model's values and the chips' alike. A snapshot deleted takes its chips' files with it.
+
 ## Start a run from a snapshot
 
 1. In **Simulate** or **Real time**, choose a snapshot in the list next to the clock (**from the start** is the model's own start). It is there once the diagram has a snapshot, and cannot be changed while a run goes.
-2. Run. The run starts at the snapshot's time: the model's states (levels, temperatures, a drive's position) take the snapshot's values, the rest follows from them, and the diagram's input signals are as they were.
+2. Run. The run starts at the snapshot's time: the model's states (levels, temperatures, a drive's position) take the snapshot's values, the rest follows from them, and the diagram's input signals are as they were. An MCU block's chip goes on where it was: its program runs on, without booting again, its clock its own; the Log says *going on from its state in the snapshot*. A chip whose state is not there (the snapshot taken on another computer, its file deleted) or not taken (another firmware) starts from power-on, said in the Log.
 
 In **Simulate** the snapshot must lie before the StopTime; one at or past it is refused with a message in the **Log**.
 

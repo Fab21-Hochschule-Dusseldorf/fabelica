@@ -1315,13 +1315,34 @@ async fn project_update(app: tauri::AppHandle, dir: String, key: String, value: 
     if library_own(std::path::Path::new(&dir)) {
         return Ok(());
     }
-    let libraries = key == "libraries";
+    let (libraries, snapshots) = (key == "libraries", key == "snapshots");
+    let folder = dir.clone();
     blocking(move || project_change(std::path::Path::new(&dir), |p| project_merge(p, key, value, file))).await??;
+    // (the chips' states no snapshot of the folder's diagrams names any more: gone, fabelica#18)
+    if snapshots {
+        blocking(move || prune_chips(std::path::Path::new(&folder))).await?;
+    }
     // (the project's libraries: another window of the folder reads them anew, once they are written)
     if libraries {
         let _ = app.emit("libraries-changed", ());
     }
     Ok(())
+}
+
+/// The MCU blocks' chips' states in `dir`'s `.fabelica/chips` that none of the folder's diagrams'
+/// snapshots in its fabelica.json names (one deleted, fabelica#18): removed. None read: none removed.
+fn prune_chips(dir: &std::path::Path) {
+    let chips = dir.join(".fabelica").join("chips");
+    let Ok(listed) = std::fs::read_dir(&chips) else { return };
+    let Some(p) = std::fs::read(modelica::project_file(dir)).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) else { return };
+    let named: std::collections::HashSet<String> = p["snapshots"].as_object().into_iter().flat_map(|o| o.values()).filter_map(|v| v.as_array()).flatten()
+        .filter_map(|s| s["snap"]["chips"].as_array()).flatten().filter_map(|c| c.get(1)?.as_str().map(str::to_string)).collect();
+    for f in listed.flatten().map(|e| e.path()) {
+        let name = f.file_name().map(|n| format!(".fabelica/chips/{}", n.to_string_lossy())).unwrap_or_default();
+        if name.ends_with(".chip") && !named.contains(&name) {
+            _ = std::fs::remove_file(&f);
+        }
+    }
 }
 
 /// A folder of a library that is kept as it came (the MSL, a library installed from GitHub): no
@@ -1389,10 +1410,13 @@ async fn mo_copy_fabelica_lib(app: tauri::AppHandle, path: String, to: String) -
     Ok(())
 }
 
-/// Run `run`'s state now (if it is the latest): what a later run can start from.
+/// Run `run`'s state now (if it is the latest): what a later run can start from. `chips`: its MCU
+/// blocks' chips too (fabelica#18), kept in `dir`'s `.fabelica/chips` (the diagram's folder; none:
+/// fabelica's data folder); not for a linearization's operating point.
 #[tauri::command]
-async fn mo_snapshot(run: u64) -> Option<modelica::Snapshot> {
-    blocking(move || modelica::snapshot(run)).await.ok().flatten() // (not on the main thread: a trace may hold the run's record)
+async fn mo_snapshot(run: u64, dir: Option<String>, chips: Option<bool>) -> Option<modelica::Snapshot> {
+    // (not on the main thread: a trace may hold the run's record, a run under way is waited for)
+    blocking(move || if chips.unwrap_or(true) { modelica::snapshot_with_chips(run, dir.as_deref().map(std::path::Path::new)) } else { modelica::snapshot(run) }).await.ok().flatten()
 }
 #[tauri::command]
 fn mo_pace(pace: f64, run: u64) {

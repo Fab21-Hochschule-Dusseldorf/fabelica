@@ -28,7 +28,9 @@
 //! UDP go out on its sockets. Their answers come in real time: a run with a network is for the
 //! paced mode.
 // ponytail: RP2350's Arm core only; outputs are means over the step (edge by edge, for a SPICE
-// circuit's PWM, is the next step); a run from a snapshot starts the chip from power-on.
+// circuit's PWM, is the next step). A run from a snapshot goes on with the chip where it was (its
+// state and the bridge's, fabelica#18), but a chip on the network, whose connections are this
+// computer's: from power-on.
 
 use super::*;
 use std::io::{BufRead, Write};
@@ -109,6 +111,16 @@ pub(super) fn pad_signals(inst: &str, b: &SpiceBlock) -> Vec<(String, f64)> {
 /// [`pad_signals`].
 pub(super) fn reply_signals(inst: &str, b: &SpiceBlock) -> Vec<String> {
     b.outs.iter().map(|p| signal(inst, p)).chain(pad_signals(inst, b).into_iter().map(|x| x.0)).collect()
+}
+
+/// How long the chip had run when its state in `file` was kept (fabelica#18), in ns of its own clock:
+/// the state's first line's.
+pub(super) fn state_nanos(file: &std::path::Path) -> Result<u64, String> {
+    let f = std::fs::File::open(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let mut line = String::new();
+    std::io::BufReader::new(std::io::Read::take(f, 1 << 20)).read_line(&mut line).map_err(|e| e.to_string())?;
+    let v: serde_json::Value = serde_json::from_str(&line).map_err(|_| format!("{} is no chip's state", file.display()))?;
+    v.get("nanos").and_then(|n| n.as_f64()).filter(|n| *n >= 0.0).map(|n| n as u64).ok_or_else(|| format!("{} is no chip's state", file.display()))
 }
 
 /// The RP2350's steppings an MCU block can be: A4 (made since 2025, the default) and A2 (the first
@@ -940,6 +952,13 @@ impl McuStepper {
     /// the last to end would write its flash over the other's), not a preview's.
     /// `avoid`: the ports other blocks of the run name, which one that names none does not take.
     pub(super) fn start(inst: &str, m: &McuSpec, firmware: &std::path::Path, node: &std::path::Path, run: u64, born: f64, keep: bool, avoid: &[u16]) -> Result<McuStepper, String> {
+        Self::start_from(inst, m, firmware, node, run, born, keep, avoid, None)
+    }
+
+    /// [`start`](Self::start) from a state the chip was in (a snapshot's, fabelica#18): its program
+    /// going on where it was, its clock its own; `born` then that long before the snapshot's time.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn start_from(inst: &str, m: &McuSpec, firmware: &std::path::Path, node: &std::path::Path, run: u64, born: f64, keep: bool, avoid: &[u16], state: Option<&std::path::Path>) -> Result<McuStepper, String> {
         // (the bridge, its network module and the emulator as files, so the one requires the
         // others: in the user's own data folder, not a temporary one other users share; each
         // written where it is not as this build has it, aside and renamed: blocks starting at once
@@ -983,6 +1002,7 @@ impl McuStepper {
             .env("FABELICA_MCU_VCD", if m.vcd { m.dir.join(format!("{inst}.vcd")).into_os_string() } else { Default::default() })
             .env("FABELICA_MCU_AVOID", avoid.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(","))
             .env("FABELICA_MCU_FLASH", if m.script.is_none() && keep { m.flash.as_os_str() } else { std::ffi::OsStr::new("") })
+            .env("FABELICA_MCU_STATE", state.map_or(std::ffi::OsStr::new(""), |s| s.as_os_str()))
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped())
             .spawn().map_err(|e| format!("MCU block {inst}: {}: {e}", node.display()))?;
         let (Some(input), Some(output), Some(err)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else { return Err(format!("MCU block {inst}: no pipes to node")) };
@@ -1008,6 +1028,17 @@ impl McuStepper {
         match me.line().map_err(|e| format!("MCU block {inst}: {e}"))?.as_str() {
             "ready" => Ok(me),
             other => Err(format!("MCU block {inst}: the emulator did not start ({other})")),
+        }
+    }
+
+    /// Its chip's state written to `file` between two steps (a snapshot's, fabelica#18): its own and
+    /// its bridge's, as [`start_from`](Self::start_from) takes them.
+    pub(super) fn save(&mut self, file: &std::path::Path) -> Result<(), String> {
+        let input = self.input.as_mut().ok_or("its emulator was ended")?;
+        writeln!(input, "save {}", file.display()).map_err(|e| e.to_string())?;
+        match self.line()?.as_str() {
+            "saved" => Ok(()),
+            other => Err(other.strip_prefix("not saved: ").unwrap_or(other).to_string()),
         }
     }
 

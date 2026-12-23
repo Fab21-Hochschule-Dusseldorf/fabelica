@@ -60,6 +60,13 @@ pub struct Live {
     abandoned: AtomicBool,
     /// its SPICE blocks are being loaded, before its first step: watched as a step is
     loading: AtomicBool,
+    /// its MCU blocks' chips (fabelica#18): it has some; their states asked for, to be kept after
+    /// the step under way (a snapshot's); the last ones kept, each block's file, and at what time,
+    /// and how many times they were kept
+    pub(super) mcu: AtomicBool,
+    chips_asked: AtomicBool,
+    chips: Mutex<Option<(f64, Vec<(String, std::path::PathBuf)>)>>,
+    chips_kept: std::sync::atomic::AtomicU64,
 }
 
 /// What the watchdog is told of the side stepped beside the model while it starts or steps:
@@ -224,14 +231,89 @@ pub fn run_stats(id: u64) -> Option<RunStats> {
 pub struct Snapshot {
     pub t: f64,
     pub values: Vec<(String, f64)>,
+    /// its MCU blocks' chips as they were then (fabelica#18): each block's state, a file (relative to
+    /// the diagram's folder where it is in it); one not there, its chip from power-on
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chips: Vec<(String, String)>,
 }
 
 /// Run `id`'s state as last recorded (while it runs: now), if it is the latest run.
 pub fn snapshot(id: u64) -> Option<Snapshot> {
+    snapshot_at(id, None)
+}
+
+/// Run `id`'s state as recorded at time `at` (none: its last), if it is the latest run and has it.
+fn snapshot_at(id: u64, at: Option<f64>) -> Option<Snapshot> {
     let run = RUN.lock().unwrap_or_else(|e| e.into_inner());
     let rec = record(&run, id)?;
-    let t = *rec.time.last()?;
-    Some(Snapshot { t, values: rec.names.iter().zip(&rec.cols).filter_map(|(n, c)| c.last().filter(|v| v.is_finite()).map(|v| (n.clone(), *v))).collect() })
+    let k = match at {
+        None => rec.time.len().checked_sub(1)?,
+        Some(t) => rec.time.iter().rposition(|x| (x - t).abs() <= near(t))?,
+    };
+    Some(Snapshot { t: rec.time[k], values: rec.names.iter().zip(&rec.cols).filter_map(|(n, c)| c.get(k).filter(|v| v.is_finite()).map(|v| (n.clone(), *v))).collect(), chips: vec![] })
+}
+
+/// Run `id`'s state with its MCU blocks' chips (fabelica#18): a run under way asked for its chips'
+/// states after the step it is at (a paused one's at once; at most 5 s waited), one over takes those
+/// kept at its end; the model's values at their time, the chips' files copied into `store` (a
+/// diagram's folder's `.fabelica/chips`, else fabelica's data folder), named afresh. A run without
+/// MCU blocks, or whose chips kept none: its state as [`snapshot`]'s.
+pub fn snapshot_with_chips(id: u64, store: Option<&std::path::Path>) -> Option<Snapshot> {
+    let live = lives().into_iter().map(|x| x.1).find(|l| l.id == id).filter(|l| l.mcu.load(Ordering::SeqCst));
+    if let Some(l) = live.as_ref().filter(|l| !l.done.load(Ordering::SeqCst)) {
+        let n = l.chips_kept.load(Ordering::SeqCst);
+        l.chips_asked.store(true, Ordering::SeqCst);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while l.chips_kept.load(Ordering::SeqCst) == n && !l.done.load(Ordering::SeqCst) && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    let kept = live.and_then(|l| l.chips.lock().unwrap_or_else(|e| e.into_inner()).clone());
+    let Some((t, files)) = kept.filter(|(_, f)| !f.is_empty()) else { return snapshot(id) };
+    let mut snap = snapshot_at(id, Some(t))?;
+    let dir = store.map(|d| d.join(".fabelica").join("chips")).unwrap_or_else(|| app_data().join("chip-snapshots"));
+    std::fs::create_dir_all(&dir).ok()?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    for (inst, file) in files {
+        let name = format!("{stamp}-{}.chip", inst.replace(['[', ']', ',', '.'], "_"));
+        if std::fs::copy(&file, dir.join(&name)).is_ok() {
+            // (in the diagram's folder: by its place there, the folder moved with it)
+            let at = if store.is_some() { format!(".fabelica/chips/{name}") } else { dir.join(&name).to_string_lossy().into_owned() };
+            snap.chips.push((inst, at));
+        }
+    }
+    Some(snap)
+}
+
+/// The sides' chips' states kept at time `t` (a snapshot's, [`snapshot_with_chips`]), in `live`; what
+/// they said of it.
+fn keep_chips(sides: &mut [Box<dyn Side>], t: f64, live: &Live) -> Vec<String> {
+    let (mut files, mut said) = (vec![], vec![]);
+    for side in sides.iter_mut() {
+        let (f, s) = side.keep(t, live.id);
+        files.extend(f);
+        said.extend(s);
+    }
+    *live.chips.lock().unwrap_or_else(|e| e.into_inner()) = Some((t, files));
+    live.chips_kept.fetch_add(1, Ordering::SeqCst);
+    // (the kept states no run needs any more: this process's of runs no longer kept, another's (a
+    // fabelica that quit) a day old)
+    let ids: Vec<u64> = lives().iter().map(|x| x.1.id).collect();
+    for f in std::fs::read_dir(app_data().join("chip-states")).into_iter().flatten().flatten().map(|e| e.path()) {
+        let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut w = name.split('-');
+        let (pid, run) = (w.next().and_then(|x| x.parse::<u32>().ok()), w.next().and_then(|x| x.parse::<u64>().ok()));
+        let old = std::fs::metadata(&f).and_then(|m| m.modified()).is_ok_and(|m| m.elapsed().is_ok_and(|e| e.as_secs() > 86400));
+        let gone = match (pid, run) {
+            (Some(p), Some(r)) if p == std::process::id() => !ids.contains(&r),
+            (Some(_), Some(_)) => old,
+            _ => false,
+        };
+        if gone && name.ends_with(".chip") {
+            _ = std::fs::remove_file(&f);
+        }
+    }
+    said
 }
 
 pub struct Started {
@@ -462,6 +544,11 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     }
     // (from where it starts: StartTime, or the snapshot's time)
     let begin = from.as_ref().map_or(t_start, |f| f.t);
+    // (the snapshot's chips, each block's state's file: one by its place in the diagram's folder there)
+    let states: Vec<(String, std::path::PathBuf)> = from.as_ref().map_or(vec![], |f| f.chips.iter().map(|(i, p)| {
+        let p = std::path::PathBuf::from(p);
+        (i.clone(), if p.is_relative() { dir.map_or(p.clone(), |d| d.join(&p)) } else { p })
+    }).collect());
     if !endless && (stop - begin) / dt > MAX_SAMPLES as f64 {
         return Err(format!("experiment: {} steps (from {begin} s to StopTime {stop}, Interval {dt}) are too many", ((stop - begin) / dt) as u64));
     }
@@ -490,7 +577,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     // (ids of their own, apart from ngspice's: a run here leaves ngspice's latest results valid)
     static IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1 << 40);
     let id = IDS.fetch_add(1, Ordering::SeqCst);
-    let live = Arc::new(Live { id, stop: AtomicBool::new(false), paused: AtomicBool::new(false), done: AtomicBool::new(false), pace: Mutex::new(pace.max(0.0)), pending: Mutex::new(vec![]), stepping: Mutex::new(None), abandoned: AtomicBool::new(false), loading: AtomicBool::new(false) });
+    let live = Arc::new(Live { id, stop: AtomicBool::new(false), paused: AtomicBool::new(false), done: AtomicBool::new(false), pace: Mutex::new(pace.max(0.0)), pending: Mutex::new(vec![]), stepping: Mutex::new(None), abandoned: AtomicBool::new(false), loading: AtomicBool::new(false), mcu: AtomicBool::new(false), chips_asked: AtomicBool::new(false), chips: Mutex::new(None), chips_kept: std::sync::atomic::AtomicU64::new(0) });
     let (ready, started) = std::sync::mpsc::channel::<Result<(Vec<String>, Vec<String>, Vec<Shaped>, Option<[f64; 3]>), String>>();
     let signals: Vec<Signal> = sigs.iter().map(|s| s.0.clone()).collect();
     let me = live.clone();
@@ -709,7 +796,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // (the MCU blocks' chips, each in its emulator's process, from power-on: McuSide::start)
         if let Some(node) = &node {
             phase("mcu");
-            let started = McuSide::start(&mcus, node, id, t0, preview, &live);
+            let started = McuSide::start(&mcus, node, id, t0, preview, &live, &states);
             if live.abandoned.load(Ordering::SeqCst) {
                 return; // (given up meanwhile: said already)
             }
@@ -899,6 +986,10 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         let mut ei = 0usize;
         while !live.stop.load(Ordering::SeqCst) && !live.abandoned.load(Ordering::SeqCst) && (endless || (k as f64) < steps) {
             if live.paused.load(Ordering::SeqCst) {
+                // (a snapshot's chips asked for while paused: kept at once)
+                if live.chips_asked.swap(false, Ordering::SeqCst) {
+                    said.extend(keep_chips(&mut sides, s.time(), &live));
+                }
                 std::thread::sleep(std::time::Duration::from_millis(20));
                 due = std::time::Instant::now();
                 // (an input set while paused shows at once)
@@ -997,6 +1088,10 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             if error.is_some() {
                 break;
             }
+            // (a snapshot's chips asked for: kept now, at this step's end, the time recorded last)
+            if live.chips_asked.swap(false, Ordering::SeqCst) {
+                said.extend(keep_chips(&mut sides, s.time(), &live));
+            }
             let pace = *live.pace.lock().unwrap_or_else(|e| e.into_inner());
             if pace <= 0.0 {
                 due = std::time::Instant::now(); // (unpaced: paced later, from then on, no overrun counted for the time before)
@@ -1024,6 +1119,10 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         }
         if live.abandoned.load(Ordering::SeqCst) {
             return; // (given up by the watchdog: said already)
+        }
+        // (its chips' states at its end, kept for a snapshot taken after it: fabelica#18)
+        if live.mcu.load(Ordering::SeqCst) {
+            said.extend(keep_chips(&mut sides, s.time(), &live));
         }
         // (the sides' last lines, all they said; what they hold let go before it counts as over: a
         // run started at once, waiting for that, takes them)

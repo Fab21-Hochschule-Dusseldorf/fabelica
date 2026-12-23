@@ -251,6 +251,6 @@ What to expect:
 - The first run needs the Internet, once, for Node.js (where the computer has none) and MicroPython ([What it needs](#what-it-needs)).
 - Only signals cross, as with a [SPICE block](spice-in-modelica.md): an output is a mean over the step, an input read at its start ([Edges in microseconds](#edges-in-microseconds)).
 - One terminal at a time on a block's USB serial, as on a serial port.
-- A run from a snapshot starts the chip from power-on.
+- A run from a snapshot goes on with the chip where it was ([Start a run from a snapshot](run-and-snapshots.md#start-a-run-from-a-snapshot)), but for a Pico 2 W on the network: its connections are this computer's, so its chip starts from power-on.
 - The network takes no connections from outside: the chip connects, nothing connects to it.
 - MicroPython's network stack holds little: data a program has not read yet on two or three connections can leave no room for the next one, as on the board.

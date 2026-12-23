@@ -679,6 +679,63 @@ if (process.env.FABELICA_MCU_TTY) {
   tty.on('data', (buf) => toChip(Array.from(buf), mine));
   tty.on('error', () => {});
 }
+// A snapshot's chip (fabelica#18): its state, rp2350js's own (serialize: its cores, its peripherals,
+// its RAM; its flash and PSRAM where something wrote them), and this bridge's beside it (the USB host's
+// enumeration, the REPL's run, the pins' counts), in a file: a JSON line, then the chip's bytes deflated
+// (its flash, once MicroPython made its file system there, is 16 MiB, nearly all of it erased).
+// `save <file>` writes one between two steps; FABELICA_MCU_STATE starts from one, the chip going on
+// where it was (no boot, no upload: its program runs on), its clock its own.
+const bridgeState = () => ({
+  state, ended, over, ran, seen, ok, eot, early, pending: pending.slice(head),
+  host: { step: host.step, size: host.size, config: host.config, found: host.found, lines: host.lines, ports: host.ports.map((p) => ({ in: p.in, out: p.out, waiting: p.waiting, fifo: p.fifo, comm: p.comm })) },
+  level_in, held_in, level_loose: [...level_loose], floating: [...floating], rose, pulse, rises,
+});
+const saveState = (file) => {
+  const fs = require('fs');
+  try {
+    if (vnet) throw new Error("a chip on a network keeps no state: its connections are this computer's");
+    const size = mcu.serializeSize();
+    const data = new Uint8Array(size);
+    if (!mcu.serialize(data, size)) throw new Error('the emulator did not write it');
+    const meta = Buffer.from(JSON.stringify({ fabelica: 1, nanos: mcu.clock.nanos, bridge: bridgeState() }) + '\n');
+    const tmp = `${file}.${process.pid}.fabelica-tmp`;
+    fs.writeFileSync(tmp, Buffer.concat([meta, require('zlib').deflateSync(Buffer.from(data.buffer, data.byteOffset, data.byteLength), { level: 1 })]));
+    fs.renameSync(tmp, file);
+    process.stdout.write('saved\n');
+  } catch (e) {
+    process.stdout.write(`not saved: ${String(e.message).replace(/\n/g, ' ')}\n`);
+  }
+};
+const restoreState = (file) => {
+  const buf = require('fs').readFileSync(file);
+  const nl = buf.indexOf(10);
+  const meta = JSON.parse(buf.subarray(0, nl).toString());
+  if (meta.fabelica !== 1) throw new Error(`${file} is no chip state of this fabelica's`);
+  // (its own memory, 4-byte aligned from 0: a Buffer may be a slice of a shared one)
+  const raw = require('zlib').inflateSync(buf.subarray(nl + 1)), data = new Uint8Array(raw.length);
+  data.set(raw);
+  if (!mcu.unserialize(data, data.length)) throw new Error('its state was not taken: of another firmware, or of another emulator');
+  const b = meta.bridge;
+  ({ state, ended, over, ran, seen, ok, eot } = b);
+  early = b.early;
+  pending = b.pending;
+  head = 0;
+  Object.assign(host, { step: b.host.step, size: b.host.size, config: b.host.config, found: b.host.found, lines: b.host.lines });
+  b.host.ports.forEach((q, k) => Object.assign(host.port(k), q));
+  b.level_in.forEach((v, k) => (level_in[k] = v));
+  b.held_in.forEach((v, k) => (held_in[k] = v));
+  b.level_loose.forEach(([p, v]) => level_loose.set(p, v));
+  b.floating.forEach((p) => floating.add(p));
+  b.rose.forEach((v, k) => (rose[k] = v));
+  b.pulse.forEach((v, k) => (pulse[k] = { width: v.width, ended: v.ended === null ? -Infinity : v.ended }));
+  b.rises.forEach((v, k) => (rises[k] = v));
+  // (its pins as the chip has them now: the counts' levels, the drive of its in pins, the record's start)
+  outs.forEach((p, k) => (level[k] = mcu.gpio[p].value === 1 ? 1 : 0));
+  ins.forEach((p, k) => (drive_in[k] = mcu.gpio[p].value));
+  if (vcd) for (let p = 0; p < 30; p++) { const g = mcu.gpio[p]; vcd.first[p] = vcd.last[p] = (g.outputEnable ? g.outputValue : g.rawInputValue) ? 1 : 0; }
+  note(`its chip goes on from its state at ${(meta.nanos / 1e9).toFixed(6)} s of its own (a snapshot's)`);
+};
+if (process.env.FABELICA_MCU_STATE) restoreState(process.env.FABELICA_MCU_STATE);
 process.stdout.write('ready\n');
 require('readline')
   .createInterface({ input: process.stdin })
@@ -690,6 +747,7 @@ require('readline')
 let steps = Promise.resolve();
 async function step(line) {
   const w = line.split(' ');
+  if (w[0] === 'save') return saveState(line.slice(5));
   if (w[0] !== 'step') return;
   ins.forEach((p, k) => {
     const v = Number(w[2 + k]) || 0; // (NaN: 0)

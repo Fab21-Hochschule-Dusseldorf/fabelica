@@ -127,7 +127,7 @@ export function LinearPanel({ detached }: { detached?: boolean } = {}) {
     try {
       // (the operating point: the run's state now, a snapshot taken, or the model's start)
       const now = how === "now" || how === "trim-now";
-      const op = typeof how === "number" ? snapshots[how]?.snap : now && mo ? await invoke<{ t: number; values: [string, number][] } | null>("mo_snapshot", { run: mo.id }) : null;
+      const op = typeof how === "number" ? snapshots[how]?.snap : now && mo ? await invoke<{ t: number; values: [string, number][] } | null>("mo_snapshot", { run: mo.id, chips: false }) : null;
       if (now && !op) throw new Error("no run to linearize: start one (Real time or Simulate) and drive it where you want it");
       const r = await invoke<LinResult>("mo_linearize", { items, dir: dirOf(path), libraries, op, trim: how === "trim-now" || how === "trim-start", inputs, outputs });
       const label = typeof how === "number" ? `${snapshots[how].name} · ${r.label}` : r.label;
