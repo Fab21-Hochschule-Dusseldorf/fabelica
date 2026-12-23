@@ -41,7 +41,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
 | [Automation.MQTT](#automationmqtt) | Subscribe, SubscribeBoolean, Publish, PublishBoolean, Connection |
 | [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, Fab21Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Stopper, Workers, Buffer, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, MobileRobot, RotaryTable, StarWheel, Fixture, Guide, LeadIn, Channel, GuideRing, Plate, Profile, WiringDuct, Tank, Fittings, Fab21 |
-| [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
+| [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, Stepper, PWMDriver |
 
 ## Interfaces
 
@@ -7455,6 +7455,40 @@ Preview (`Fabelica.Previews.Servo`): Its PWM's pulses (as the pin's mean over th
 | `ChipPulse` | Real |  | Width of the last pulse its chip sent, in s, where it ended within 30 ms, else 0 (a run gives it where Pin is an MCU block's output pin); -1 elsewhere: the pin's mean |
 | `Pulse` | Real | s | The pulse width: the chip's last, else from the pin's mean over the last Period |
 | `Target` | Real | deg | The angle its pulses ask for |
+
+<a id="fabelica-electronics-stepper"></a>
+
+### Stepper
+
+`Fabelica.Electronics.Stepper`: Stepper motor with its driver (STEP/DIR, full steps): each rising edge at Step turns its field by a step, 360/StepsPerRev degrees, Dir high (above VDD/2) forwards, low backwards. Its rotor follows the field with its inertia J, pulled by HoldingTorque times the sine of the angle between them (StepsPerRev/4 rotor teeth, a hybrid stepper's 50 for 200 steps), damped by Damping; a load on its flange (an inertia, a friction) turns with it. Pulses too fast for the rotor's acceleration, or a load too heavy, and it falls behind by more than two steps: it loses steps, its Angle no longer the steps commanded. At an MCU block's output pin Step takes every edge the chip sends, to the nanosecond whatever the model's Interval; elsewhere it counts the model's own edges of Step. Steps: the steps commanded; Angle: the rotor's, in degrees.
+
+See example [A stepper motor at STEP and DIR: each pulse counted, steps lost](../examples/microcontrollers.md#picostepper).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `Step` | Real input | V | `0` | STEP: each rising edge one step (an MCU block's output pin, through its voltage) |
+| `Dir` | Real input | V | `0` | DIR: high forwards, low backwards |
+| `flange` | `Modelica.Mechanics.Rotational.Interfaces.Flange_b` |  |  | Its shaft, for a load |
+| `Angle` | Real output | deg |  | Its rotor's angle in degrees |
+| `Steps` | Real output |  |  | The steps commanded, forwards less backwards |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `StepsPerRev` | Integer | `200` |  | Full steps a turn (1.8 degrees: 200) |
+| `HoldingTorque` | Real | `0.4` | N.m | Its holding torque (a NEMA 17's: some 0.4 N.m) |
+| `J` | Real | `5.7e-6` | kg.m2 | Its rotor's inertia (a NEMA 17's: 57 g.cm2) |
+| `Damping` | Real | `2e-3` | N.m.s/rad | Its damping, the magnetic and the bearings' |
+| `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `ChipRises` | Real |  | How many times its chip raised Step since power-on (a run gives it where Step is an MCU block's output pin); -1 elsewhere: Step's own edges counted |
 
 <a id="fabelica-electronics-pwmdriver"></a>
 

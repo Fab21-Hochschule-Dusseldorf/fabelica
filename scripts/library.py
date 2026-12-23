@@ -6013,6 +6013,24 @@ NTC_EQ = '''      assert(T1 > 0, "NTC: T1 is to be above 0");
 SENSOR_VARS = '''      Real T(unit = "degC", start = TemperatureStart) "The sensor's temperature, lagged";
       Real R(unit = "Ohm") "Its resistance";
 '''
+STEPPER_EQ = '''      assert(StepsPerRev > 0 and HoldingTorque > 0 and J > 0 and Damping >= 0, "Stepper: StepsPerRev, HoldingTorque and J above 0, Damping not below 0");
+      // (its edges: the chip's count where it gives one, else Step's own rising through VDD/2)
+      when Step > VDD/2 then
+        counted = pre(counted) + 1;
+      end when;
+      rises = if ChipRises >= 0 then ChipRises else counted;
+      // (each new edge a step, signed by Dir as it is then)
+      when rises > pre(taken) + 0.5 then
+        target = pre(target) + (if Dir > VDD/2 then 1 else -1)*(rises - pre(taken));
+        taken = rises;
+      end when;
+      Steps = target;
+      // (the rotor pulled towards its field's position, StepsPerRev/4 teeth: its stable points a step apart)
+      J*der(w) = -HoldingTorque*sin(StepsPerRev/4*(phi - 2*Modelica.Constants.pi*target/StepsPerRev)) - Damping*w + flange.tau;
+      der(phi) = w;
+      flange.phi = phi;
+      Angle = phi*180/Modelica.Constants.pi;
+'''
 SERVO_EQ = '''      assert(Period > 0 and PulseMax > PulseMin and Range > 0 and Speed > 0, "Servo: Period, Range, Speed above 0, PulseMax above PulseMin");
       der(integral) = Pin;
       past.u = integral;
@@ -6165,6 +6183,18 @@ parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'
           chip_ic(rect("{{-60, 20}, {20, -30}}", fill=STEEL), ell("{{-10, 10}, {10, -10}}"), line([(0, 0), (40, 40)], thick="0.8"),
                   live("{{-75, -34}, {75, -58}}", 'String(Angle, format = ".0f") + " °"')),
           protected='      Real integral(start = 0) "The pin\'s voltage, integrated (V.s)";\n      Modelica.Blocks.Nonlinear.FixedDelay past(delayTime = Period) "The integral a Period ago";\n'),
+    block("Stepper", "Stepper motor with its driver (STEP/DIR, full steps): each rising edge at Step turns its field by a step, 360/StepsPerRev degrees, Dir high (above VDD/2) forwards, low backwards. Its rotor follows the field with its inertia J, pulled by HoldingTorque times the sine of the angle between them (StepsPerRev/4 rotor teeth, a hybrid stepper's 50 for 200 steps), damped by Damping; a load on its flange (an inertia, a friction) turns with it. Pulses too fast for the rotor's acceleration, or a load too heavy, and it falls behind by more than two steps: it loses steps, its Angle no longer the steps commanded. At an MCU block's output pin Step takes every edge the chip sends, to the nanosecond whatever the model's Interval; elsewhere it counts the model's own edges of Step. Steps: the steps commanded; Angle: the rotor's, in degrees",
+          par("Integer", "StepsPerRev", "200", "", "Full steps a turn (1.8 degrees: 200)") + par("Real", "HoldingTorque", "0.4", "N.m", "Its holding torque (a NEMA 17's: some 0.4 N.m)")
+          + par("Real", "J", "5.7e-6", "kg.m2", "Its rotor's inertia (a NEMA 17's: 57 g.cm2)") + par("Real", "Damping", "2e-3", "N.m.s/rad", "Its damping, the magnetic and the bearings'") + VDD_PAR
+          + rin("Step", pin_l(30), "V", "STEP: each rising edge one step (an MCU block's output pin, through its voltage)", start="0")
+          + rin("Dir", pin_l(-30), "V", "DIR: high forwards, low backwards", start="0")
+          + '      Modelica.Mechanics.Rotational.Interfaces.Flange_b flange "Its shaft, for a load" annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));\n'
+          + rout("Angle", pin_r(40), "deg", "Its rotor's angle in degrees") + rout("Steps", pin_r(-40), "", "The steps commanded, forwards less backwards")
+          + '      Real ChipRises = -1 "How many times its chip raised Step since power-on (a run gives it where Step is an MCU block\'s output pin); -1 elsewhere: Step\'s own edges counted";\n',
+          STEPPER_EQ,
+          chip_ic(line([(35, 0), (100, 0)], thick="1.5"), ell("{{-35, 35}, {35, -35}}", fill=STEEL), ell("{{-8, 8}, {8, -8}}"), line([(0, 0), (0, 30)], thick="0.8"),
+                  live("{{-75, -40}, {75, -58}}", 'String(Steps, format = ".0f") + " steps"')),
+          protected='      discrete Real counted(start = 0, fixed = true) "Step\'s own rising edges";\n      Real rises "The edges: the chip\'s count, else its own";\n      discrete Real taken(start = 0, fixed = true) "The edges taken as steps";\n      discrete Real target(start = 0, fixed = true) "The field\'s position, in steps";\n      Modelica.Units.SI.Angle phi(start = 0, fixed = true) "Its rotor\'s angle";\n      Modelica.Units.SI.AngularVelocity w(start = 0, fixed = true) "Its rotor\'s speed";\n'),
     block("PWMDriver", "MOSFET power stage at a PWM pin (a logic-level MOSFET switching a load from its own supply, a flyback diode across a motor): the load gets the pin's duty, its mean voltage over VDD. P = duty*Load in kW, a heater's mean power (to a heater's Power); Speed, a DC motor's or a pump's in %, follows duty*100 through a lag of TMotor (to a pump's Speed)",
           par("Real", "Load", "0.05", "kW", "Power of the load at full duty, in kW") + par("Real", "TMotor", "0.5", "s", "Time constant of a motor's speed, above 0") + VDD_PAR
           + PIN_IN + rout("P", pin_r(40), "kW", "Mean power of the load in kW (a heater's)") + rout("Speed", pin_r(-40), "%", "Speed of a motor or pump in % (to a pump's Speed)")

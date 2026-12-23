@@ -756,7 +756,8 @@ pub(super) struct LinPlan {
 /// connected to the pin, its `ChipPull`, `ChipHigh`, `ChipLow` and `ChipDrive` the run's inputs
 /// `spice__<block>__<pin>__<pull|high|low|drive>`, which the chip's bridge gives each step; a
 /// PushButton its `ChipPull`. A Servo whose Pin an output pin feeds takes the width of the pin's
-/// last pulse, `ChipPulse` ([`mcu_block::OUT_PAD`], fabelica#27). The pin's own pull and drive need
+/// last pulse, `ChipPulse`, a Stepper whose Step one feeds its count of rises, `ChipRises`
+/// ([`mcu_block::OUT_PAD`], fabelica#27). The pin's own pull and drive need
 /// no wire, as on the board.
 // ponytail: a part at two blocks' pins takes the first one's
 fn chip_pulls(kept: &mut [Item], items: &[Item], dir: Option<&std::path::Path>, lib: &MoLib, scope: &str) {
@@ -770,21 +771,27 @@ fn chip_pulls(kept: &mut [Item], items: &[Item], dir: Option<&std::path::Path>, 
     });
     // (what of the pad a part takes: a GPIOPin all of it, a PushButton its pull)
     let takes = |part: &str| class_of(part).and_then(|c| lib.resolve(scope, c)).map_or(0, |q| if lib.is_a(&q, "Fabelica.Electronics.GPIOPin", 0) { mcu_block::PAD.len() } else if lib.is_a(&q, "Fabelica.Electronics.PushButton", 0) { 1 } else { 0 });
-    let servo = |part: &str| class_of(part).and_then(|c| lib.resolve(scope, c)).is_some_and(|q| lib.is_a(&q, "Fabelica.Electronics.Servo", 0));
+    let is = |part: &str, class: &str| class_of(part).and_then(|c| lib.resolve(scope, c)).is_some_and(|q| lib.is_a(&q, class, 0));
     let mut given: Vec<(String, Vec<(String, String)>)> = vec![];
     for it in items {
         let Item::Conn { a, b, .. } = it else { continue };
         for (pin, other) in [(a, b), (b, a)] {
-            let (Some((blk, p)), Some((part, "Pin"))) = (pin.split_once('.'), other.split_once('.')) else { continue };
-            if given.iter().any(|g| g.0 == part) {
+            let (Some((blk, p)), Some((part, at))) = (pin.split_once('.'), other.split_once('.')) else { continue };
+            if !matches!(at, "Pin" | "Step") || given.iter().any(|g| g.0 == part) {
                 continue;
             }
             let block = class_of(blk).and_then(|c| blocks.iter().find(|x| x.class == c));
             let n = takes(part);
-            if block.is_some_and(|x| x.ins.iter().any(|i| i == p)) && n > 0 {
+            let out = |k: usize| mcu_block::OUT_PAD[k..=k].iter().map(|(x, _, var)| (var.to_string(), format!("{}__{x}", signal(blk, p)))).collect();
+            if block.is_some_and(|x| x.ins.iter().any(|i| i == p)) && n > 0 && at == "Pin" {
                 given.push((part.to_string(), mcu_block::PAD[..n].iter().map(|(x, _, var)| (var.to_string(), format!("{}__{x}", signal(blk, p)))).collect()));
-            } else if block.is_some_and(|x| x.outs.iter().any(|o| o == p)) && servo(part) {
-                given.push((part.to_string(), mcu_block::OUT_PAD.iter().map(|(x, _, var)| (var.to_string(), format!("{}__{x}", signal(blk, p)))).collect()));
+            } else if block.is_some_and(|x| x.outs.iter().any(|o| o == p)) {
+                // (a Servo's Pin takes the last pulse's width, a Stepper's Step its count of rises)
+                if at == "Pin" && is(part, "Fabelica.Electronics.Servo") {
+                    given.push((part.to_string(), out(0)));
+                } else if at == "Step" && is(part, "Fabelica.Electronics.Stepper") {
+                    given.push((part.to_string(), out(1)));
+                }
             }
         }
     }

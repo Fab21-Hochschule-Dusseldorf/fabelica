@@ -10,7 +10,8 @@
 //   holds the pin), the share of the step the chip drove it high, the share it drove it low (an
 //   output, an open drain's low), and its drive strength (0 to 3: 2, 4, 8, 12 mA);
 // - for each out pin the width of its last pulse in s, where it ended within the last 30 ms, else 0
-//   (fabelica#27, a servo takes it).
+//   (fabelica#27, a servo takes it), and how many times it rose since power-on (a stepper's driver
+//   counts them).
 // A pin nothing in the model is at reads its own pull, as on the board: floating, the mains, 50 Hz.
 // UART0 and the USB port go to stderr (fabelica: the run's log).
 // With a script (MicroPython firmware): a USB host on the chip's port waits for the REPL's
@@ -520,13 +521,14 @@ const since = outs.map(() => 0);
 const high = outs.map(() => 0);
 const rose = outs.map(() => null);
 const pulse = outs.map(() => ({ width: 0, ended: -Infinity }));
+const rises = outs.map(() => 0);
 outs.forEach((p, k) =>
   mcu.gpio[p].addListener((s) => {
     const now = mcu.clock.nanos;
     if (level[k]) high[k] += now - since[k];
     const was = level[k];
     level[k] = s === 1 ? 1 : 0;
-    if (!was && level[k]) rose[k] = now;
+    if (!was && level[k]) (rose[k] = now), rises[k]++;
     if (was && !level[k] && rose[k] !== null) pulse[k] = { width: now - rose[k], ended: now };
     since[k] = now;
   })
@@ -733,6 +735,6 @@ async function step(line) {
     const share = (t, st) => (span > 0 ? t / span : drive_in[k] === st ? 1 : 0);
     return [pullOf(g, level_in[k]) + (held_in[k] ? 4 : 0), share(high_in[k], 1), share(low_in[k], 0), g.driveStrength];
   });
-  const pulses = outs.map((_, k) => (now - pulse[k].ended <= 30e6 ? pulse[k].width / 1e9 : 0));
+  const pulses = outs.flatMap((_, k) => [now - pulse[k].ended <= 30e6 ? pulse[k].width / 1e9 : 0, rises[k]]);
   process.stdout.write(v.concat(pads, pulses).join(' ') + '\n');
 }

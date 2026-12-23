@@ -89,9 +89,11 @@ pub const PAD: [(&str, f64, &str); 4] = [("pull", 2.0, "ChipPull"), ("high", 0.0
 
 /// What an MCU block's bridge says of each output pin after a step, after [`PAD`] (fabelica#27): the
 /// width of its last pulse in s, where it ended within the last 30 ms, else 0, to the nanosecond
-/// whatever the model's step; the run's input `spice__<block>__<pin>__pulse`, and the variable of the
-/// part at the pin that takes it (a Servo's, prepare.rs).
-pub const OUT_PAD: [(&str, f64, &str); 1] = [("pulse", 0.0, "ChipPulse")];
+/// whatever the model's step (a Servo's); how many times it rose since power-on (a Stepper's, its
+/// pulses at STEP, none lost between the model's steps); the run's inputs
+/// `spice__<block>__<pin>__<pulse|rises>`, and the variables of the parts at the pin that take them
+/// (prepare.rs).
+pub const OUT_PAD: [(&str, f64, &str); 2] = [("pulse", 0.0, "ChipPulse"), ("rises", 0.0, "ChipRises")];
 
 /// An MCU block's pads and pulses as the run's inputs, with their values until the chip says: each
 /// input pin's [`PAD`], then each output pin's [`OUT_PAD`], `spice__<inst>__<pin>__<suffix>`. The

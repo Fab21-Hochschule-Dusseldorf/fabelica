@@ -180,3 +180,14 @@ The model steps every microsecond, and the block records its pins as a logic ana
 
 [Download PicoLatency.mo](PicoLatency.mo){ download="PicoLatency.mo" }, its [LatencyPico.mcu.json](LatencyPico.mcu.json){ download="LatencyPico.mcu.json" } and its program [latency/main.py](latency/main.py){ download="main.py" }: the program in a folder `latency` beside the other two.
 
+## A stepper motor at STEP and DIR: each pulse counted, steps lost {#picostepper}
+
+![The PicoStepper diagram: a Pico 2 whose GP2 and GP3 drive a stepper's Step and Dir, the stepper turning a pulley; on the right the outputs Commanded, Turned and StepMean](../img/examples/PicoStepper.png)
+
+**The plant.** A stepper motor with its driver (`Fabelica.Electronics.Stepper`, a NEMA 17's values, 200 steps a turn) at GP2 (STEP) and GP3 (DIR) of a Pico 2, a pulley on its shaft of three and a half times its rotor's inertia. Each rising edge at STEP turns its field a step; its rotor follows with its inertia, pulled towards the field by its holding torque. The program (`stepper/main.py`) sends three turns: 200 steps forwards at 400 a second, 200 back at 2000 a second at once, 200 forwards with a ramp from 400 to 2000 a second. Each pulse is 5 µs long: the block counts every rising edge the chip sends, to the nanosecond, whatever the model's Interval (`ChipRises`); a model of the pins' mean voltages would see almost nothing of them (`StepMean`).
+
+**Try it.** Run it in **Simulate** and plot `Commanded` and `Turned` together, then `StepMean`. Lengthen the ramp in the program (`min(k, 100)` and `/ 100` to 150) or shorten it, give the pulley more inertia (`J = 1e-4`) or the motor less torque (`HoldingTorque = 0.2`), and see where it loses steps.
+
+**What you should see.** The first turn: `Turned` follows `Commanded` to 200. The second: `Commanded` falls to 0, `Turned` stays at about 196: started at 2000 steps a second, the rotor cannot catch up with its field and loses nearly every step. The third, with its ramp: `Commanded` rises to 200 again and `Turned` with it, by all its 200 steps, to 408: it follows, 208 steps off what was commanded, a whole number of four steps (a stepper's rotor stands only where its field is, or four steps from there). `StepMean` stays near 0 V.
+
+[Download PicoStepper.mo](PicoStepper.mo){ download="PicoStepper.mo" }, its [StepperPico.mcu.json](StepperPico.mcu.json){ download="StepperPico.mcu.json" } and its program [stepper/main.py](stepper/main.py){ download="main.py" }: the program in a folder `stepper` beside the other two.

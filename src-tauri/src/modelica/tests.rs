@@ -3362,6 +3362,44 @@ fn a_servo_takes_each_pulse_the_chip_sends() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A stepper without a chip counts its Step's own rising edges (fabelica#27): at 500 steps a second
+/// its rotor follows, at 3333 from standstill it loses nearly every step.
+#[test]
+fn a_stepper_follows_or_loses_its_steps() {
+    let run = |period: &str| {
+        let src = format!("model StepTest\n  Modelica.Blocks.Sources.Pulse clock(amplitude = 3.3, width = 50, period = {period}, nperiod = 200) annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));\n  Modelica.Blocks.Sources.Constant forwards(k = 3.3) annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));\n  Fabelica.Electronics.Stepper motor annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));\n  Modelica.Mechanics.Rotational.Components.Inertia load(J = 1e-5) annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));\nequation\n  connect(clock.y, motor.Step);\n  connect(forwards.y, motor.Dir);\n  connect(motor.flange, load.flange_a);\n  annotation(experiment(StopTime = 0.6, Interval = 5e-5));\nend StepTest;\n");
+        let at = run_at(&src);
+        (at("motor.Steps", 0.6), at("motor.Angle", 0.6) / 1.8)
+    };
+    let (steps, turned) = run("2e-3");
+    assert!(steps == 199.0 && (turned - steps).abs() < 0.5, "500 a second: {steps} commanded, {turned} turned");
+    let (steps, turned) = run("3e-4");
+    assert!(steps == 199.0 && turned.abs() < 20.0, "3333 a second: {steps} commanded, {turned} turned");
+}
+
+/// A stepper at an MCU block's output pin takes every rising edge the chip sends (fabelica#27):
+/// pulses of 5 µs, far shorter than the model's step of 1 ms, 150 forwards and 50 back, are 100
+/// steps, the rotor 180 degrees on. Needs FABELICA_MPY_FIRMWARE.
+#[test]
+fn a_stepper_takes_each_edge_the_chip_sends() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("a_stepper_takes_each_edge_the_chip_sends: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-stepper-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("steps.py"), "from machine import Pin\nimport time\ns = Pin(16, Pin.OUT, value=0)\nd = Pin(17, Pin.OUT, value=1)\ndef go(n):\n    for _ in range(n):\n        s.value(1)\n        time.sleep_us(5)\n        s.value(0)\n        time.sleep_us(2000)\ngo(150)\nd.value(0)\ntime.sleep_ms(5)\ngo(50)\nprint('steps sent')\nwhile True:\n    time.sleep_ms(10)\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "steps.py", "out": ["GP16", "GP17"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model StepperPulses\n  Py c {pl};\n  Fabelica.Electronics.Stepper motor {pl};\nequation\n  connect(c.GP16, motor.Step);\n  connect(c.GP17, motor.Dir);\n  annotation(experiment(StopTime = 0.9, Interval = 1e-3));\nend StepperPulses;\n");
+    let (id, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().any(|x| x == "c: steps sent"), "{log:?}");
+    let last = |n: &str| *trace(n, id, None).unwrap().unwrap().1.last().unwrap();
+    let (steps, angle) = (last("motor.Steps"), last("motor.Angle"));
+    assert!(steps == 100.0 && (angle - 180.0).abs() < 2.0, "{steps} steps, {angle} degrees");
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// A MicroPython program in a folder of its own with a module beside it: the module goes onto
 /// the chip's file system first, `import pid` finds it, and a traceback names both files as the
 /// diagram's folder has them (a link in the window's log).

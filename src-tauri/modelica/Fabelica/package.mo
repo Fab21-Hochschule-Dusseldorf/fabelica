@@ -8578,6 +8578,46 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(Icon(graphics = {Line(points = {{-100, 0}, {-80, 0}}, color = {37, 99, 235}), Line(points = {{100, 40}, {80, 40}}, color = {37, 99, 235}), Line(points = {{100, -40}, {80, -40}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, 20}, {20, -30}}, lineColor = {63, 63, 70}, fillColor = {232, 232, 232}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-10, 10}, {10, -10}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{0, 0}, {40, 40}}, color = {63, 63, 70}, thickness = 0.8), Text(extent = {{-75, -34}, {-1.4, -58}}, textString = DynamicSelect("", String(Angle, format = ".0f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.4, -34}, {75, -58}}, textString = DynamicSelect("", "°"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
     end Servo;
 
+    model Stepper "Stepper motor with its driver (STEP/DIR, full steps): each rising edge at Step turns its field by a step, 360/StepsPerRev degrees, Dir high (above VDD/2) forwards, low backwards. Its rotor follows the field with its inertia J, pulled by HoldingTorque times the sine of the angle between them (StepsPerRev/4 rotor teeth, a hybrid stepper's 50 for 200 steps), damped by Damping; a load on its flange (an inertia, a friction) turns with it. Pulses too fast for the rotor's acceleration, or a load too heavy, and it falls behind by more than two steps: it loses steps, its Angle no longer the steps commanded. At an MCU block's output pin Step takes every edge the chip sends, to the nanosecond whatever the model's Interval; elsewhere it counts the model's own edges of Step. Steps: the steps commanded; Angle: the rotor's, in degrees"
+      parameter Integer StepsPerRev = 200 "Full steps a turn (1.8 degrees: 200)";
+      parameter Real HoldingTorque(unit = "N.m") = 0.4 "Its holding torque (a NEMA 17's: some 0.4 N.m)";
+      parameter Real J(unit = "kg.m2") = 5.7e-6 "Its rotor's inertia (a NEMA 17's: 57 g.cm2)";
+      parameter Real Damping(unit = "N.m.s/rad") = 2e-3 "Its damping, the magnetic and the bearings'";
+      parameter Real VDD(unit = "V") = 3.3 "Supply voltage of the microcontroller and its circuit (the Pico's 3V3)";
+      Interfaces.RealInput Step(unit = "V", start = 0) "STEP: each rising edge one step (an MCU block's output pin, through its voltage)" annotation(Placement(transformation(extent = {{-120, 20}, {-100, 40}})));
+      Interfaces.RealInput Dir(unit = "V", start = 0) "DIR: high forwards, low backwards" annotation(Placement(transformation(extent = {{-120, -40}, {-100, -20}})));
+      Modelica.Mechanics.Rotational.Interfaces.Flange_b flange "Its shaft, for a load" annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+      Interfaces.RealOutput Angle(unit = "deg") "Its rotor's angle in degrees" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+      Interfaces.RealOutput Steps "The steps commanded, forwards less backwards" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+      Real ChipRises = -1 "How many times its chip raised Step since power-on (a run gives it where Step is an MCU block's output pin); -1 elsewhere: Step's own edges counted";
+    protected
+      discrete Real counted(start = 0, fixed = true) "Step's own rising edges";
+      Real rises "The edges: the chip's count, else its own";
+      discrete Real taken(start = 0, fixed = true) "The edges taken as steps";
+      discrete Real target(start = 0, fixed = true) "The field's position, in steps";
+      Modelica.Units.SI.Angle phi(start = 0, fixed = true) "Its rotor's angle";
+      Modelica.Units.SI.AngularVelocity w(start = 0, fixed = true) "Its rotor's speed";
+    equation
+      assert(StepsPerRev > 0 and HoldingTorque > 0 and J > 0 and Damping >= 0, "Stepper: StepsPerRev, HoldingTorque and J above 0, Damping not below 0");
+      // (its edges: the chip's count where it gives one, else Step's own rising through VDD/2)
+      when Step > VDD/2 then
+        counted = pre(counted) + 1;
+      end when;
+      rises = if ChipRises >= 0 then ChipRises else counted;
+      // (each new edge a step, signed by Dir as it is then)
+      when rises > pre(taken) + 0.5 then
+        target = pre(target) + (if Dir > VDD/2 then 1 else -1)*(rises - pre(taken));
+        taken = rises;
+      end when;
+      Steps = target;
+      // (the rotor pulled towards its field's position, StepsPerRev/4 teeth: its stable points a step apart)
+      J*der(w) = -HoldingTorque*sin(StepsPerRev/4*(phi - 2*Modelica.Constants.pi*target/StepsPerRev)) - Damping*w + flange.tau;
+      der(phi) = w;
+      flange.phi = phi;
+      Angle = phi*180/Modelica.Constants.pi;
+      annotation(Icon(graphics = {Line(points = {{-100, 30}, {-80, 30}}, color = {37, 99, 235}), Line(points = {{-100, -30}, {-80, -30}}, color = {37, 99, 235}), Line(points = {{100, 40}, {80, 40}}, color = {37, 99, 235}), Line(points = {{100, -40}, {80, -40}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{35, 0}, {100, 0}}, color = {63, 63, 70}, thickness = 1.5), Ellipse(extent = {{-35, 35}, {35, -35}}, lineColor = {63, 63, 70}, fillColor = {232, 232, 232}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-8, 8}, {8, -8}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{0, 0}, {0, 30}}, color = {63, 63, 70}, thickness = 0.8), Text(extent = {{-75, -40}, {-1.1, -58}}, textString = DynamicSelect("", String(Steps, format = ".0f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.1, -40}, {75, -58}}, textString = DynamicSelect("", "steps"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end Stepper;
+
     model PWMDriver "MOSFET power stage at a PWM pin (a logic-level MOSFET switching a load from its own supply, a flyback diode across a motor): the load gets the pin's duty, its mean voltage over VDD. P = duty*Load in kW, a heater's mean power (to a heater's Power); Speed, a DC motor's or a pump's in %, follows duty*100 through a lag of TMotor (to a pump's Speed)"
       parameter Real Load(unit = "kW") = 0.05 "Power of the load at full duty, in kW";
       parameter Real TMotor(unit = "s") = 0.5 "Time constant of a motor's speed, above 0";
