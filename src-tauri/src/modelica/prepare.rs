@@ -803,6 +803,58 @@ fn chip_pulls(kept: &mut [Item], items: &[Item], dir: Option<&std::path::Path>, 
     }
 }
 
+/// The parts at MCU blocks' I2C and SPI pins (fabelica#16, [`mcu_block::BUS_DEVICES`]), on their
+/// block's instance: each one's bus by the GPIOs its pins are wired to, as the RP2350 has them (I2C0's
+/// SDA at GP0, 4, 8, …, I2C1's at GP2, 6, 10, …, each one's SCL one above; SPI0 at GP0–7 and 16–23,
+/// SPI1 at GP8–15 and 24–29, in fours: RX, CSn, SCK, TX); a pin at a GPIO of no such function, or
+/// at another bus than its others, said.
+fn bus_devices(placed: &mut [(String, SpiceBlock)], items: &[Item], lib: &MoLib, scope: &str) -> Result<(), String> {
+    let class_of = |inst: &str| items.iter().find_map(|it| match it {
+        Item::Sym { sym, attrs, .. } if attrs.get("InstName").is_some_and(|n| n == inst) => Some(sym.as_str()),
+        _ => None,
+    });
+    // (the part, its block, its pin there, the GPIO)
+    let mut wired: Vec<(&str, &str, &str, u32)> = vec![];
+    for it in items {
+        let Item::Conn { a, b, .. } = it else { continue };
+        for (pin, other) in [(a, b), (b, a)] {
+            let (Some((blk, p)), Some((part, at))) = (pin.split_once('.'), other.split_once('.')) else { continue };
+            if let Some(n) = p.strip_prefix("GP").and_then(|n| n.parse::<u32>().ok()).filter(|_| placed.iter().any(|(i, b)| i == blk && b.mcu.is_some())) {
+                wired.push((part, blk, at, n));
+            }
+        }
+    }
+    let mut seen: Vec<(&str, &str)> = vec![];
+    for &(part, blk, _, _) in &wired {
+        if seen.contains(&(part, blk)) {
+            continue;
+        }
+        seen.push((part, blk));
+        let Some(&(_, kind, spi, pins, _)) = class_of(part).and_then(|c| lib.resolve(scope, c)).and_then(|q| mcu_block::BUS_DEVICES.iter().find(|d| lib.is_a(&q, d.0, 0))) else { continue };
+        let gpio = |name: &str| wired.iter().find(|w| w.0 == part && w.1 == blk && w.2 == name).map(|w| w.3);
+        let (bus, pins) = if spi {
+            // (SCK and CS needed; SDI where wired: SCK and SDI at their functions of one SPI)
+            let (Some(sck), Some(cs)) = (gpio("SCK"), gpio("CS")) else { return Err(format!("{part}: its SCK and CS are to be at {blk}'s pins")) };
+            for (k, name) in pins[..2].iter().enumerate() {
+                if let Some(n) = gpio(name).filter(|n| n % 4 != 2 + k as u32 || (n >> 3) & 1 != (sck >> 3) & 1) {
+                    return Err(format!("{part}: its {name} at GP{n}: not the {} of SPI{} (SPI0 at GP0–7 and GP16–23, SPI1 at GP8–15 and GP24–29, each four RX, CSn, SCK, TX: SCK at GP2, 6, 10, …, SDI at the TX one above)", ["SCK", "TX"][k], (sck >> 3) & 1));
+                }
+            }
+            ((sck >> 3) & 1, vec![cs])
+        } else {
+            let (Some(sda), Some(scl)) = (gpio("SDA"), gpio("SCL")) else { return Err(format!("{part}: its SDA and SCL are to be at {blk}'s pins")) };
+            if sda % 2 != 0 || scl % 2 != 1 || (scl >> 1) & 1 != (sda >> 1) & 1 {
+                return Err(format!("{part}: SDA at GP{sda}, SCL at GP{scl}: no I2C's pair (I2C0: SDA at GP0, 4, 8, …, SCL at GP1, 5, 9, …; I2C1: SDA at GP2, 6, 10, …, SCL at GP3, 7, 11, …)"));
+            }
+            ((sda >> 1) & 1, vec![sda, scl])
+        };
+        if let Some(m) = placed.iter_mut().find(|(i, _)| i == blk).and_then(|(_, b)| b.mcu.as_mut()) {
+            m.devices.push(mcu_block::BusDevice { inst: part.to_string(), kind, bus, pins });
+        }
+    }
+    Ok(())
+}
+
 /// The diagram's material flow parts (fabelica#29, [`super::flow`]) at any depth of its model (a
 /// factory of stations, each a model of its parts): each component of a Handling class Rapier takes
 /// ([`FLOW_CLASSES`]) by its path (`a5.filler`, `robot[2].gripper`), where the model has a source (else
@@ -1092,10 +1144,12 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     // the diagram's SPICE blocks: for each, model variables of its own at the top level, which
     // the co-simulation reads (the block's inputs) and sets (its outputs)
     let known = spice_blocks(dir);
-    let placed: Vec<(String, SpiceBlock)> = items.iter().filter_map(|it| match it {
+    let mut placed: Vec<(String, SpiceBlock)> = items.iter().filter_map(|it| match it {
         Item::Sym { sym, attrs, .. } => known.iter().find(|b| b.class == *sym).map(|b| (attrs.get("InstName").cloned().unwrap_or_default(), b.clone())),
         _ => None,
     }).collect();
+    // (the parts at its chip's I2C and SPI pins, fabelica#16)
+    bus_devices(&mut placed, items, &all, &scope0)?;
     // (each block's class once: two blocks of one schematic are two instances of it)
     let mut stubs = if library { String::new() } else { forced_classes };
     for (k, (_, b)) in placed.iter().enumerate() {
@@ -1219,6 +1273,11 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
         // fabelica#28; at the start the RP2350's after its reset)
         if b.mcu.is_some() {
             decls.extend(mcu_block::pad_signals(inst, b).into_iter().map(|(n, v)| format!("input Real {n}(start = {v});")));
+        }
+        // (the values of the parts at its I2C and SPI pins its bridge reads, fabelica#16)
+        for (n, var) in b.mcu.iter().flat_map(|m| &m.devices).flat_map(|d| d.values(inst)) {
+            decls.push(format!("output Real {n};"));
+            eqs.push(format!("{n} = {var};"));
         }
     }
     // (the parts whose class has a 3D look, anywhere in the model: their parameters as the compiled

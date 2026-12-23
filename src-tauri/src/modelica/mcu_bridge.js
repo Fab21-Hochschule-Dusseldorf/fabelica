@@ -1,7 +1,7 @@
 // fabelica's MCU block engine (mcu_block.rs): an RP2350 in rp2350js, stepped on a line protocol.
 //   node mcu_bridge.js <rp2350js.cjs | rp2350js's dist/cjs/index.js> <firmware .uf2/.hex> <in pins> <out pins> <script.py|-> <network: nat|-> [module.py...]
 // pins: GPIO numbers, comma-separated, "-" for none. It answers "ready", then each line
-//   step <t_ns> <v_in...>
+//   step <t_ns> <v_in...> <device values...>
 // runs the chip to t_ns after power-on, the inputs held over the step (an ADC pin's, GP26-GP29,
 // its voltage converted; any other's a logic level, above VDD/2 high), and answers:
 // - each out pin's mean voltage over the step;
@@ -540,6 +540,164 @@ outs.forEach((p, k) =>
     since[k] = now;
   })
 );
+// Bus devices (fabelica#16): the model's parts at the chip's I2C or SPI pins, each a device here
+// that answers the chip's transfers as the real one would, from its values the model gives each
+// step after the in pins' voltages. FABELICA_MCU_DEVICES: [{kind, bus, pins}], in the step's order:
+// bus the I2C or SPI block's number, pins an I2C device's SDA and SCL, an SPI device's chip select
+// (low: it is selected).
+// BMP280 (I2C): pressure and temperature, its values [address, T in degC, p in Pa]; its
+// calibration the datasheet's example, its raw readings found for the model's values by the
+// datasheet's compensation (in floating point: an integer driver's within 0.01 K and 1 Pa).
+const BMP_CAL = [27504, 26435, -1000, 36477, -10685, 3024, 2855, 140, -7, 15500, -14600, 6000]; // dig_T1..T3, P1..P9
+const bmpCal = Buffer.alloc(24);
+BMP_CAL.forEach((v, k) => (k === 0 || k === 3 ? bmpCal.writeUInt16LE(v, 2 * k) : bmpCal.writeInt16LE(v, 2 * k)));
+const bmpFine = (adc) => {
+  const [T1, T2, T3] = BMP_CAL, a = adc / 16384 - T1 / 1024, b = adc / 131072 - T1 / 8192;
+  return a * T2 + b * b * T3;
+};
+const bmpP = (adc, fine) => {
+  const [, , , P1, P2, P3, P4, P5, P6, P7, P8, P9] = BMP_CAL;
+  let v1 = fine / 2 - 64000, v2 = (v1 * v1 * P6) / 32768;
+  v2 = (v2 + v1 * P5 * 2) / 4 + P4 * 65536;
+  v1 = (1 + (P3 * v1 * v1 / 524288 + P2 * v1) / 524288 / 32768) * P1;
+  const p = ((1048576 - adc - v2 / 4096) * 6250) / v1;
+  return p + (P9 * p * p / 2147483648 + p * P8 / 32768 + P7) / 16;
+};
+// (the 20-bit reading whose value is nearest above x: f rising, or falling with `down`)
+const raw = (f, x, down) => {
+  let lo = 0, hi = 0xfffff;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (down ? f(m) > x : f(m) < x) lo = m + 1;
+    else hi = m;
+  }
+  return lo;
+};
+const bmpMeasure = (d) => {
+  const T = Math.max(-40, Math.min(85, d.v[1] || 0)), p = Math.max(30000, Math.min(110000, d.v[2] || 0));
+  d.s.adcT = raw((a) => bmpFine(a) / 5120, T, false);
+  const fine = bmpFine(d.s.adcT);
+  d.s.adcP = raw((a) => bmpP(a, fine), p, true);
+};
+const raw3 = (a, k) => [a >> 12, (a >> 4) & 0xff, (a & 0xf) << 4][k];
+// MAX31865 (SPI): an RTD's converter, its value [R/RRef]; its 15-bit reading at a 1-shot
+// conversion (bias on) or at each read in its auto mode; fault thresholds and status not modelled.
+const DEVICE = {
+  bmp280: {
+    values: 3, i2c: true,
+    start: () => ({ ptr: 0, reg: false, ctrl: 0, config: 0, adcT: 0x80000, adcP: 0x80000 }),
+    address: (d) => d.v[0],
+    // (a read in its normal mode: a measurement just made)
+    connect: (d, read) => (d.s.reg = !read, read && (d.s.ctrl & 3) === 3 && bmpMeasure(d)),
+    // (written: a register, then its value, pairs; a measurement in its forced mode, then it sleeps)
+    write: (d, b) => {
+      if (d.s.reg) return void ((d.s.ptr = b), (d.s.reg = false));
+      d.s.reg = true;
+      if (d.s.ptr === 0xf4) {
+        d.s.ctrl = b;
+        if ((b & 3) === 1 || (b & 3) === 2) bmpMeasure(d), (d.s.ctrl &= ~3);
+      }
+      if (d.s.ptr === 0xf5) d.s.config = b;
+      if (d.s.ptr === 0xe0 && b === 0xb6) Object.assign(d.s, DEVICE.bmp280.start());
+    },
+    read: (d) => {
+      const r = d.s.ptr++;
+      if (r >= 0x88 && r < 0xa0) return bmpCal[r - 0x88];
+      if (r >= 0xf7 && r <= 0xf9) return raw3(d.s.adcP, r - 0xf7);
+      if (r >= 0xfa && r <= 0xfc) return raw3(d.s.adcT, r - 0xfa);
+      return { 0xd0: 0x58, 0xf4: d.s.ctrl, 0xf5: d.s.config }[r] ?? 0;
+    },
+  },
+  max31865: {
+    values: 1, i2c: false,
+    start: () => ({ ptr: -1, write: false, config: 0, rtd: 0, th: [0xff, 0xff, 0, 0] }),
+    // (a byte at CS low: the first its address, bit 7 a write, the rest its registers' from there)
+    xfer: (d, b) => {
+      const s = d.s, convert = () => (s.rtd = Math.max(0, Math.min(32767, Math.round((d.v[0] || 0) * 32768))) << 1);
+      if (s.ptr < 0) {
+        s.write = !!(b & 0x80);
+        s.ptr = b & 0x7f;
+        return 0;
+      }
+      const r = s.ptr++ & 7;
+      if (s.write) {
+        // (its 1-shot and fault-clear bits clear themselves; a 1-shot with the bias on converts)
+        if (r === 0) (s.config = b & ~0x22), (b & 0xa0) === 0xa0 && convert();
+        if (r >= 3 && r <= 6) s.th[r - 3] = b;
+        return 0;
+      }
+      if (r === 1 && (s.config & 0xc0) === 0xc0) convert();
+      return [s.config, s.rtd >> 8, s.rtd & 0xff, ...s.th, 0][r];
+    },
+  },
+};
+const devices = JSON.parse(process.env.FABELICA_MCU_DEVICES || '[]').map((d) => ({ ...d, v: [], s: DEVICE[d.kind].start() }));
+for (const n of [0, 1]) {
+  const i2c = mcu.i2c[n], spi = mcu.spi[n];
+  let at = null; // (the device addressed)
+  if (devices.some((d) => DEVICE[d.kind].i2c && d.bus === n)) {
+    i2c.onConnect = (addr, mode) => {
+      at = devices.find((d) => DEVICE[d.kind].i2c && d.bus === n && DEVICE[d.kind].address(d) === addr) || null;
+      if (at) DEVICE[at.kind].connect(at, mode === 1);
+      i2c.completeConnect(!!at);
+    };
+    i2c.onWriteByte = (b) => (DEVICE[at.kind].write(at, b), i2c.completeWrite(true));
+    i2c.onReadByte = () => i2c.completeRead(DEVICE[at.kind].read(at));
+    i2c.onStop = () => ((at = null), i2c.completeStop());
+  }
+  const mine = devices.filter((d) => !DEVICE[d.kind].i2c && d.bus === n);
+  if (mine.length) spi.onTransmit = (b) => {
+    const d = mine.find((x) => mcu.gpio[x.pins[0]].value === 0);
+    spi.completeTransmit(d ? DEVICE[d.kind].xfer(d, b) : 0);
+  };
+  // (its CS high: the transfer over, the next byte an address)
+  for (const d of mine) mcu.gpio[d.pins[0]].addListener((s) => s === 1 && (d.s.ptr = -1));
+}
+// An I2C device's lines bit by bit, where the chip's I2C block is not on them: MicroPython's scan()
+// (a write of no bytes, which the RP2350's I2C cannot make: bit-banged on the pins), a SoftI2C. Both
+// lines pulled up, as on the breakout boards: high but where the chip or the device pulls them low.
+// The device answers as over the I2C block: its address acknowledged, its bytes taken, read out.
+for (const key of new Set(devices.filter((d) => DEVICE[d.kind].i2c).map((d) => d.pins.join()))) {
+  const [sda, scl] = key.split(',').map(Number), bus = devices.find((d) => d.pins.join() === key).bus;
+  const line = [1, 1], set = [null, null];
+  // (phase: 0 none, 1 its address, 2 written to, 3 read; n: the byte's bits so far, 9 its ACK's clock)
+  let phase = 0, n = 0, bits = 0, pull = 0, at = null, read = false, byte = 0, acked = false;
+  const show = () => [sda, scl].forEach((p, k) => {
+    const v = k === 0 ? line[0] && !pull : line[1];
+    if (v !== set[k]) (set[k] = v), mcu.gpio[p].setInputValue(!!v);
+  });
+  const bit = () => (pull = (byte >> (7 - n)) & 1 ? 0 : 1, n++);
+  mcu.gpio[sda].addListener((s) => {
+    const was = line[0];
+    line[0] = s === 0 ? 0 : 1;
+    if (line[1] && was && !line[0]) (phase = 1), (n = bits = pull = 0); // (a START, or a repeated one)
+    else if (line[1] && !was && line[0]) (phase = pull = 0), (at = null); // (a STOP)
+    show();
+  });
+  mcu.gpio[scl].addListener((s) => {
+    const was = line[1];
+    line[1] = s === 0 ? 0 : 1;
+    if (!was && line[1]) {
+      if ((phase === 1 || phase === 2) && n < 8) (bits = (bits << 1) | line[0]), n++;
+      if (phase === 3 && n === 9) acked = !line[0];
+    } else if (was && !line[1]) {
+      if (phase === 1 && n === 8) {
+        at = devices.find((d) => DEVICE[d.kind].i2c && d.bus === bus && DEVICE[d.kind].address(d) === bits >> 1) || null;
+        if (!at) phase = 0;
+        else (read = !!(bits & 1)), DEVICE[at.kind].connect(at, read), (pull = 1), (n = 9);
+      } else if (phase === 2 && n === 8) DEVICE[at.kind].write(at, bits), (pull = 1), (n = 9);
+      else if ((phase === 1 || phase === 2) && n === 9) {
+        pull = n = bits = 0;
+        if (read) (phase = 3), (byte = DEVICE[at.kind].read(at)), bit();
+        else phase = 2;
+      } else if (phase === 3 && n < 8) bit();
+      else if (phase === 3 && n === 8) (pull = 0), (n = 9), (acked = false);
+      else if (phase === 3 && n === 9) acked ? ((n = 0), (byte = DEVICE[at.kind].read(at)), bit()) : (phase = pull = 0);
+    }
+    show();
+  });
+  show();
+}
 // The USB serial on localhost by RFC 2217 (fabelica#14): a telnet server that takes the options a
 // serial port's client asks for (pyserial's, mpremote's: binary, suppress go ahead, echo, COM port)
 // and answers each COM port setting as taken (its code + 100, its value); one terminal at a time.
@@ -689,6 +847,7 @@ const bridgeState = () => ({
   state, ended, over, ran, seen, ok, eot, early, pending: pending.slice(head),
   host: { step: host.step, size: host.size, config: host.config, found: host.found, lines: host.lines, ports: host.ports.map((p) => ({ in: p.in, out: p.out, waiting: p.waiting, fifo: p.fifo, comm: p.comm })) },
   level_in, held_in, level_loose: [...level_loose], floating: [...floating], rose, pulse, rises,
+  devices: devices.map((d) => d.s),
 });
 const saveState = (file) => {
   const fs = require('fs');
@@ -729,6 +888,7 @@ const restoreState = (file) => {
   b.rose.forEach((v, k) => (rose[k] = v));
   b.pulse.forEach((v, k) => (pulse[k] = { width: v.width, ended: v.ended === null ? -Infinity : v.ended }));
   b.rises.forEach((v, k) => (rises[k] = v));
+  (b.devices || []).forEach((v, k) => devices[k] && (devices[k].s = v));
   // (its pins as the chip has them now: the counts' levels, the drive of its in pins, the record's start)
   outs.forEach((p, k) => (level[k] = mcu.gpio[p].value === 1 ? 1 : 0));
   ins.forEach((p, k) => (drive_in[k] = mcu.gpio[p].value));
@@ -759,6 +919,9 @@ async function step(line) {
     if (on !== level_in[k]) (level_in[k] = on), mcu.gpio[p].setInputValue(on);
     held_in[k] = E9 && mcu.gpio[p].inputEnable && (held_in[k] ? v >= 0.8 : v > 1);
   });
+  // (then each bus device's values, fabelica#16)
+  let next = 2 + ins.length;
+  for (const d of devices) d.v = w.slice(next, (next += DEVICE[d.kind].values)).map(Number);
   loose.forEach(loosen);
   const from = mcu.clock.nanos;
   outs.forEach((_, k) => {

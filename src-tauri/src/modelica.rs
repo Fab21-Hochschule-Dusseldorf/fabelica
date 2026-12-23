@@ -127,7 +127,7 @@ pub fn fabelica_files() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 77] = [
+pub const EXAMPLES: [(&str, &str); 78] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -205,6 +205,7 @@ pub const EXAMPLES: [(&str, &str); 77] = [
     ("PipeTemperature", include_str!("../../examples/PipeTemperature.mo")),
     ("PicoStepper", include_str!("../../examples/PicoStepper.mo")),
     ("PicoUltrasonic", include_str!("../../examples/PicoUltrasonic.mo")),
+    ("PicoBusSensors", include_str!("../../examples/PicoBusSensors.mo")),
 ];
 
 /// The files an example needs beside it, (example, file, text) each, written to the folder it
@@ -212,7 +213,7 @@ pub const EXAMPLES: [(&str, &str); 77] = [
 /// project's settings (a learned controller's training task), its MCU blocks' descriptions and
 /// programs (a program in a folder of its own: the other .py files of its folder go onto the chip),
 /// its superstate's class (a class of the diagram's folder).
-pub const EXAMPLE_FILES: [(&str, &str, &str); 47] = [
+pub const EXAMPLE_FILES: [(&str, &str, &str); 51] = [
     ("SortingLine", "chute.stl", include_str!("../../examples/chute.stl")),
     ("PipeTemperature", "Pipe.mo", include_str!("../../examples/Pipe.mo")),
     ("PipeTemperature", "PipeCell.scad", include_str!("../../examples/PipeCell.scad")),
@@ -260,6 +261,10 @@ pub const EXAMPLE_FILES: [(&str, &str, &str); 47] = [
     ("PicoStepper", "stepper/main.py", include_str!("../../examples/stepper/main.py")),
     ("PicoUltrasonic", "UltrasonicPico.mcu.json", include_str!("../../examples/UltrasonicPico.mcu.json")),
     ("PicoUltrasonic", "ultrasonic/main.py", include_str!("../../examples/ultrasonic/main.py")),
+    ("PicoBusSensors", "BusPico.mcu.json", include_str!("../../examples/BusPico.mcu.json")),
+    ("PicoBusSensors", "bus/main.py", include_str!("../../examples/bus/main.py")),
+    ("PicoBusSensors", "bus/bmp280.py", include_str!("../../examples/bus/bmp280.py")),
+    ("PicoBusSensors", "bus/max31865.py", include_str!("../../examples/bus/max31865.py")),
 ];
 
 /// The files an example needs beside it that are no text, as [EXAMPLE_FILES]: its FMU blocks' FMUs.

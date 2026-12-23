@@ -1,9 +1,9 @@
 #!/bin/sh
 # The MCU blocks' RP2350 emulator (src-tauri/src/modelica/mcu_block.rs): rp2350js at the commit
 # below with fabelica's fixes (scripts/rp2350js.patch: the double coprocessor, the FPU and its
-# lazy context, Thumb-2 gaps, PWM, ADC, the QSPI flash, DMA, the Pico 2 W's CYW43), built and
-# bundled into the one file the app carries, src-tauri/src/modelica/rp2350js.cjs. Run it after
-# changing the patch (needs git, node and npm):
+# lazy context, Thumb-2 gaps, PWM, ADC, the QSPI flash, DMA, the Pico 2 W's CYW43, I2C after a
+# NACK), built and bundled into the one file the app carries, src-tauri/src/modelica/rp2350js.cjs.
+# Run it after changing the patch (needs git, node and npm):
 #   scripts/rp2350js.sh
 # The workflow mcu-check (.github/workflows/mcu-check.yml, started by hand: before a release, after
 # a change to the patch or to the versions pinned) checks that the bundle is what this makes.

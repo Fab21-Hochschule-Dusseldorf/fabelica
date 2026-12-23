@@ -535,7 +535,7 @@ var require_i2c = __commonJS({
         this.abortSource &= ~TX_FLUSH_CNT_MASK;
         this.abortSource |= reason | this.txFIFO.itemCount << TX_FLUSH_CNT_SHIFT;
         this.txFIFO.reset();
-        this.setInterrupts(R_TX_ABRT);
+        this.setInterrupts(R_TX_ABRT | R_TX_EMPTY);
       }
       nextCommand() {
         const enabled = this.enable & ENABLE;

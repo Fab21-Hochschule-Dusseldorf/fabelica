@@ -6056,7 +6056,7 @@ SERVO_EQ = '''      assert(Period > 0 and PulseMax > PulseMin and Range > 0 and 
       der(Angle) = noEvent(if (ChipPulse < -0.5 and time < past.delayTime) or Pulse < 0.9*PulseMin then 0 else max(-Speed, min(Speed, (Target - Angle)/0.01)));
       Position = 100*Angle/Range;
 '''
-parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'s, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop\'s shunt) and what an output pin drives (LED, relay module, hobby servo, MOSFET power stage). Pin in V; an output pin\'s mean voltage over a model step taken as the duty of a 3.3 V push-pull source"', [
+parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'s, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop\'s shunt) and what an output pin drives (LED, relay module, hobby servo, MOSFET power stage); sensors on the chip\'s I2C and SPI (BMP280, MAX31865), which its program reads as the real ones. Pin in V; an output pin\'s mean voltage over a model step taken as the duty of a 3.3 V push-pull source"', [
     'type PullResistor = enumeration(None "None: the pin floats unless its circuit drives it", Up "Pin.PULL_UP: to VDD", Down "Pin.PULL_DOWN: to ground") "A GPIO\'s pull resistor, as its program sets it";\n',
     block("GPIOOutput", "Output pin as its circuit sees it: the push-pull stage of an MCU block's output pin, its voltage Pin (GPn, in V) behind its output resistance R, between p and n (n the circuit's ground, the Pico's GND). A circuit of Modelica.Electrical.Analog's parts behind it; with a model step short against its time constants (Simulate, Interval 1 us) each edge of a PWM is there, with a long one the step's mean",
           par("Real", "R", "50.0", "Ohm", "Output resistance: the RP2350's at its drive strength of 4 mA (MicroPython's default) about 50 Ohm, at 12 mA about 17 Ohm")
@@ -6220,6 +6220,29 @@ parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'
           chip_ic(rect("{{-60, 30}, {-10, -20}}", fill=STEEL), ell("{{-55, 22}, {-17, -12}}"), rect("{{10, 30}, {60, -20}}", fill=STEEL), ell("{{15, 22}, {53, -12}}"),
                   live("{{-75, -34}, {75, -58}}", 'String(Distance*100, format = ".1f") + " cm"')),
           protected='      discrete Real counted(start = 0, fixed = true) "Trig\'s own pulses, at their ends";\n      Real pulses "Its pulses: the chip\'s count, else its own";\n      discrete Real taken(start = 0, fixed = true) "The pulses answered";\n      discrete Real start(start = -1, fixed = true) "When its echo rises";\n      discrete Real width(start = 0, fixed = true) "How long its echo is high";\n'),
+    block("BMP280", "Barometric pressure and temperature sensor on I2C (a BMP280, as on the common breakout boards): its program reads it over the chip's I2C as the real one, with a driver for it (chip id 0x58, its calibration words, forced and normal mode), the absolute pressure and the temperature at its measuring point, the temperature through a lag of T1. SDA and SCL at an MCU block's output pins of one I2C (I2C0: SDA at GP0, 4, 8, ..., SCL at GP1, 5, 9, ...; I2C1: SDA at GP2, 6, 10, ..., SCL at GP3, 7, 11, ...): the chip's I2C carries the readings, not the pins' voltages. Its calibration is the datasheet's example; oversampling and filter are taken, not modelled",
+          par("Integer", "Address", "118", "", "Its I2C address: 118 (0x76, its SDO at ground) or 119 (0x77, at VDD)") + LAG + M_SENSE
+          + rin("SDA", pin_l(20), "V", "Its I2C data line: at an MCU block's output pin, an I2C's SDA", start="0")
+          + rin("SCL", pin_l(-20), "V", "Its I2C clock: at an MCU block's output pin, the same I2C's SCL", start="0")
+          + '      Real T(unit = "degC", start = TemperatureStart) "Its temperature, lagged";\n      Real P(unit = "Pa") "The absolute pressure it measures";\n',
+          '''      assert(T1 > 0, "BMP280: T1 is to be above 0");
+      T1*der(T) = Measure.T - T;
+      P = Measure.p*1e5;
+''',
+          chip_ic(text("{{-70, 50}, {70, 22}}", "BMP280"), live("{{-75, 12}, {75, -8}}", 'String(T, format = ".1f") + " °C"'), live("{{-75, -14}, {75, -34}}", 'String(P/100, format = ".1f") + " hPa"'))),
+    block("MAX31865", "RTD converter on SPI (a MAX31865, as on the breakout boards for a PT100 or a PT1000): its RTD at its measuring point, through a lag of T1, R after IEC 60751 as the PT1000's, in a ratio to its reference resistor RRef; its program reads the ratio over the chip's SPI as from the real one, 15 bits, R/RRef*32768, with a driver for it (a 1-shot conversion with the bias on, or its auto mode). SCK, SDI and CS at an MCU block's output pins: SCK at an SPI's SCK (SPI0: GP2, 6, 18, 22; SPI1: GP10, 14, 26), SDI at its TX (one above), CS at any. The chip's SPI carries the reading, not the pins' voltages: its SDO, at the SPI's RX on the board (two below SCK), needs no wire here. Its fault detection is not modelled",
+          par("Real", "R0", "1000.0", "Ohm", "Its RTD's resistance at 0 degC: 1000 (PT1000), 100 (PT100)") + par("Real", "RRef", "4300.0", "Ohm", "Its reference resistor: 4300 on the PT1000 boards, 430 on the PT100 ones") + LAG + M_SENSE
+          + rin("SCK", pin_l(40), "V", "Its SPI clock: at an MCU block's output pin, an SPI's SCK", start="0")
+          + rin("SDI", pin_l(0), "V", "Its data in: at an MCU block's output pin, the SPI's TX", start="0")
+          + rin("CS", pin_l(-40), "V", "Its chip select, low while the chip talks to it: at an MCU block's output pin", start="3.3")
+          + SENSOR_VARS + '      Real Ratio "R/RRef: what it converts";\n',
+          '''      assert(T1 > 0 and RRef > 0, "MAX31865: T1 and RRef are to be above 0");
+      T1*der(T) = Measure.T - T;
+      R = R0*(1 + 3.9083e-3*T - 5.775e-7*T^2 + noEvent(if T < 0 then -4.183e-12*(T - 100)*T^3 else 0));
+      Ratio = R/RRef;
+''',
+          chip_ic(text("{{-70, 50}, {70, 22}}", "MAX31865"), resistor(-30, 2, 30, -10), line([(-50, -4), (-30, -4)]), line([(30, -4), (50, -4)]),
+                  live("{{-75, -20}, {75, -40}}", 'String(T, format = ".1f") + " °C"'))),
     block("PWMDriver", "MOSFET power stage at a PWM pin (a logic-level MOSFET switching a load from its own supply, a flyback diode across a motor): the load gets the pin's duty, its mean voltage over VDD. P = duty*Load in kW, a heater's mean power (to a heater's Power); Speed, a DC motor's or a pump's in %, follows duty*100 through a lag of TMotor (to a pump's Speed)",
           par("Real", "Load", "0.05", "kW", "Power of the load at full duty, in kW") + par("Real", "TMotor", "0.5", "s", "Time constant of a motor's speed, above 0") + VDD_PAR
           + PIN_IN + rout("P", pin_r(40), "kW", "Mean power of the load in kW (a heater's)") + rout("Speed", pin_r(-40), "%", "Speed of a motor or pump in % (to a pump's Speed)")

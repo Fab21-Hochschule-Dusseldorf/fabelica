@@ -3416,6 +3416,21 @@ index a9a3c35..a179f50 100644
  const CHn_CTRL_TRIG_WC_MASK = READ_ERROR | WRITE_ERROR;
  
  // Which transfer function fire() uses — resolved once when CTRL is written
+diff --git a/src/peripherals/i2c.ts b/src/peripherals/i2c.ts
+index 011069b..9be744e 100644
+--- a/src/peripherals/i2c.ts
++++ b/src/peripherals/i2c.ts
+@@ -225,7 +225,9 @@ export class RPI2C<ChipType extends IRPChip = IRPChip>
+     this.abortSource &= ~TX_FLUSH_CNT_MASK;
+     this.abortSource |= reason | (this.txFIFO.itemCount << TX_FLUSH_CNT_SHIFT);
+     this.txFIFO.reset();
+-    this.setInterrupts(R_TX_ABRT);
++    // (its TX FIFO flushed: empty, as TX_EMPTY says on the chip; the SDK waits for it after an
++    // address or a byte not acknowledged, else times out: ETIMEDOUT where the board says EIO)
++    this.setInterrupts(R_TX_ABRT | R_TX_EMPTY);
+   }
+ 
+   protected nextCommand() {
 diff --git a/src/peripherals/io_qspi_rp2350.ts b/src/peripherals/io_qspi_rp2350.ts
 index 185f180..2755803 100644
 --- a/src/peripherals/io_qspi_rp2350.ts

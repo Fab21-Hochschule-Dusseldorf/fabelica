@@ -3440,6 +3440,82 @@ fn an_ultrasonic_sensor_answers_its_chip() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// Parts on the chip's I2C and SPI (fabelica#16): a MicroPython program reads a BMP280 at I2C0 (GP4,
+/// GP5) as from the real one, its id, its calibration and a reading in normal mode, worked out by
+/// the datasheet's integer compensation: the room's temperature within 0.01 K, its pressure within
+/// 1 Pa; and a MAX31865 at SPI0 (SCK GP18, TX GP19, CS GP17; its RX GP16 no pin of the block's) by a 1-shot conversion: the
+/// PT1000's resistance at that temperature within a step of its 15 bits. A SoftI2C on the same pins
+/// (bit by bit) finds and reads it too. SDA at an SCL's pin is refused, said. Needs FABELICA_MPY_FIRMWARE.
+#[test]
+fn bus_parts_answer_the_chip() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("bus_parts_answer_the_chip: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-bus-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("bus.py"), r#"from machine import I2C, SPI, Pin
+import struct, time
+i2c = I2C(0, sda=Pin(4), scl=Pin(5), freq=400000)
+print('scan', i2c.scan(), i2c.readfrom_mem(0x76, 0xD0, 1)[0])
+try:
+    i2c.readfrom_mem(0x77, 0xD0, 1)
+except OSError as e:
+    print('absent', e.errno)
+T1, T2, T3, P1, P2, P3, P4, P5, P6, P7, P8, P9 = struct.unpack('<HhhHhhhhhhhh', i2c.readfrom_mem(0x76, 0x88, 24))
+i2c.writeto_mem(0x76, 0xF4, bytes([0x27]))
+time.sleep_ms(10)
+d = i2c.readfrom_mem(0x76, 0xF7, 6)
+ap = (d[0] << 12) | (d[1] << 4) | (d[2] >> 4)
+at = (d[3] << 12) | (d[4] << 4) | (d[5] >> 4)
+v1 = (((at >> 3) - (T1 << 1)) * T2) >> 11
+v2 = (((((at >> 4) - T1) * ((at >> 4) - T1)) >> 12) * T3) >> 14
+tf = v1 + v2
+v1 = tf - 128000
+v2 = v1 * v1 * P6 + ((v1 * P5) << 17) + (P4 << 35)
+v1 = ((((v1 * v1 * P3) >> 8) + ((v1 * P2) << 12) + (1 << 47)) * P1) >> 33
+p = ((((1048576 - ap) << 31) - v2) * 3125) // v1
+p = ((p + ((P9 * (p >> 13) * (p >> 13)) >> 25) + ((P8 * p) >> 19)) >> 8) + (P7 << 4)
+print('bmp %.2f %.1f' % (((tf * 5 + 128) >> 8) / 100, p / 256))
+spi = SPI(0, baudrate=1000000, polarity=0, phase=1, sck=Pin(18), mosi=Pin(19), miso=Pin(16))
+cs = Pin(17, Pin.OUT, value=1)
+def wr(r, v):
+    cs(0); spi.write(bytes([0x80 | r, v])); cs(1)
+def rd(r, n):
+    cs(0); spi.write(bytes([r])); b = spi.read(n); cs(1); return b
+wr(0, 0x80)
+time.sleep_ms(10)
+wr(0, 0xA0)
+time.sleep_ms(65)
+b = rd(0, 3)
+print('rtd %d %.3f' % (b[0], (((b[1] << 8) | b[2]) >> 1) / 32768 * 4300))
+from machine import SoftI2C
+s = SoftI2C(sda=Pin(4), scl=Pin(5))
+s.writeto_mem(0x76, 0xF5, bytes([0x10]))
+print('soft', s.scan(), list(s.readfrom_mem(0x76, 0x88, 3)), s.readfrom_mem(0x76, 0xF5, 1)[0])
+while True:
+    time.sleep_ms(10)
+"#).unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "bus.py", "out": ["GP4", "GP5", "GP17", "GP18", "GP19"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = |sda: &str, scl: &str| format!("model Bus\n  Py c {pl};\n  Fabelica.Thermal.Room room(TemperatureStart = 23.4) {pl};\n  Fabelica.Electronics.BMP280 baro(TemperatureStart = 23.4) {pl};\n  Fabelica.Electronics.MAX31865 rtd(TemperatureStart = 23.4) {pl};\nequation\n  connect(c.{sda}, baro.SDA);\n  connect(c.{scl}, baro.SCL);\n  connect(room.M, baro.Measure);\n  connect(room.M, rtd.Measure);\n  connect(c.GP18, rtd.SCK);\n  connect(c.GP19, rtd.SDI);\n  connect(c.GP17, rtd.CS);\n  annotation(experiment(StopTime = 0.6, Interval = 1e-3));\nend Bus;\n");
+    let (_, _, log) = simulate_in(&load(&src("GP4", "GP5")), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    let said = |k: &str| log.iter().find_map(|l| l.strip_prefix(&format!("c: {k} ")).map(str::to_string)).unwrap_or_else(|| panic!("no {k} in {log:?}"));
+    assert_eq!(said("scan"), "[118] 88");
+    // (an address no part has: not acknowledged, EIO, as on the board)
+    assert_eq!(said("absent"), "5");
+    let bmp: Vec<f64> = said("bmp").split(' ').map(|x| x.parse().unwrap()).collect();
+    assert!((bmp[0] - 23.4).abs() < 0.015 && (bmp[1] - 101325.0).abs() < 1.0, "{bmp:?}");
+    let rtd: Vec<f64> = said("rtd").split(' ').map(|x| x.parse().unwrap()).collect();
+    let r = 1000.0 * (1.0 + 3.9083e-3 * 23.4 - 5.775e-7 * 23.4 * 23.4);
+    assert!(rtd[0] == 128.0 && (rtd[1] - r).abs() < 4300.0 / 32768.0, "{rtd:?} {r}");
+    // (a SoftI2C's, bit by bit on the pins: its address, a byte written, three read out)
+    assert_eq!(said("soft"), "[118] [112, 107, 67] 16");
+    let e = simulate_in(&load(&src("GP5", "GP4")), Some(&dir)).err().unwrap_or_default();
+    assert!(e.contains("baro: SDA at GP5, SCL at GP4: no I2C's pair"), "{e}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// A MicroPython program's packages, subfolders beside it (fabelica#18): each module goes onto the
 /// chip's file system at its path from the program's folder, its folders made first; `from lib
 /// import pid` and a package two deep import as on the board, and a traceback names the module as

@@ -182,7 +182,8 @@ impl Side for McuSide {
         for k in 0..self.chips.len() {
             let (inst, b, chip) = &mut self.chips[k];
             live.watch(s.time(), Some(Busy::Chip(inst.clone())));
-            let ins: Vec<f64> = b.ins.iter().map(|p| s.get(&signal(inst, p)).ok().flatten().unwrap_or(0.0)).collect();
+            // (then the values of the parts at its I2C and SPI pins, fabelica#16)
+            let ins: Vec<f64> = b.ins.iter().map(|p| signal(inst, p)).chain(b.mcu.iter().flat_map(|m| &m.devices).flat_map(|d| d.values(inst)).map(|v| v.0)).map(|n| s.get(&n).ok().flatten().unwrap_or(0.0)).collect();
             match chip.step(((to - chip.born) * 1e9).round() as u64, &ins) {
                 Ok(outs) => {
                     // (its out pins' voltages, then each in pin's pad, then each out pin's pulse, McuStepper::step)

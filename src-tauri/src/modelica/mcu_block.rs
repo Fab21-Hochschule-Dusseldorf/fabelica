@@ -79,6 +79,38 @@ pub struct McuSpec {
     /// `"vcd": true`: its pins recorded as a logic analyzer does, each level change to 10 ns,
     /// into `<instance>.vcd` beside it when a run ends (PulseView, GTKWave; fabelica#25)
     pub vcd: bool,
+    /// the parts at its I2C and SPI pins in the diagram, this instance's (prepare.rs, fabelica#16)
+    pub devices: Vec<BusDevice>,
+}
+
+/// A part at an MCU block's I2C or SPI pins (fabelica#16): a device model in its bridge answers the
+/// chip's transfers, from the part's values the run gives each step after the in pins' voltages.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BusDevice {
+    /// the part, `baro`
+    pub inst: String,
+    /// one of [`BUS_DEVICES`]' kinds
+    pub kind: &'static str,
+    /// the chip's I2C or SPI block, 0 or 1
+    pub bus: u32,
+    /// its GPIOs the bridge watches: an I2C device's SDA and SCL, an SPI device's chip select
+    pub pins: Vec<u32>,
+}
+
+/// The parts a bridge has a device model of (fabelica#16): their class, the bridge's kind, SPI
+/// (else I2C), their pins (I2C: SDA, SCL; SPI: SCK, SDI the chip's TX, CS), and the
+/// variables the run gives the bridge each step, in its order.
+pub const BUS_DEVICES: [(&str, &str, bool, &[&str], &[&str]); 2] = [
+    ("Fabelica.Electronics.BMP280", "bmp280", false, &["SDA", "SCL"], &["Address", "T", "P"]),
+    ("Fabelica.Electronics.MAX31865", "max31865", true, &["SCK", "SDI", "CS"], &["Ratio"]),
+];
+
+impl BusDevice {
+    /// The run's outputs the bridge reads it by, `spice__<block>__<part>__<var>`, with its variables.
+    pub(super) fn values(&self, block: &str) -> Vec<(String, String)> {
+        let vars = BUS_DEVICES.iter().find(|d| d.1 == self.kind).map_or(&[][..], |d| d.4);
+        vars.iter().map(|v| (signal(block, &format!("{}__{v}", self.inst)), format!("{}.{v}", self.inst))).collect()
+    }
 }
 
 /// What an MCU block's bridge says of each input pin's pad after a step (fabelica#28), in its order:
@@ -293,6 +325,7 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
             debugger,
             stepping,
             vcd: v.get("vcd").and_then(|x| x.as_bool()).unwrap_or(false),
+            devices: vec![],
         }),
     })
 }
@@ -1003,6 +1036,7 @@ impl McuStepper {
             .env("FABELICA_MCU_AVOID", avoid.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(","))
             .env("FABELICA_MCU_FLASH", if m.script.is_none() && keep { m.flash.as_os_str() } else { std::ffi::OsStr::new("") })
             .env("FABELICA_MCU_STATE", state.map_or(std::ffi::OsStr::new(""), |s| s.as_os_str()))
+            .env("FABELICA_MCU_DEVICES", serde_json::Value::from(m.devices.iter().map(|d| serde_json::json!({"kind": d.kind, "bus": d.bus, "pins": d.pins})).collect::<Vec<_>>()).to_string())
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped())
             .spawn().map_err(|e| format!("MCU block {inst}: {}: {e}", node.display()))?;
         let (Some(input), Some(output), Some(err)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else { return Err(format!("MCU block {inst}: no pipes to node")) };

@@ -203,3 +203,22 @@ The model steps every microsecond, and the block records its pins as a logic ana
 **What you should see.** The log's measurements follow the object, 10.3 cm at the nearest and 60.3 cm at the farthest (the object 10.0 and 60.0 cm); `Shown` lags `Actual` by the 50 ms between measurements and the servo's way.
 
 [Download PicoUltrasonic.mo](PicoUltrasonic.mo){ download="PicoUltrasonic.mo" }, its [UltrasonicPico.mcu.json](UltrasonicPico.mcu.json){ download="UltrasonicPico.mcu.json" } and its program [ultrasonic/main.py](ultrasonic/main.py){ download="main.py" }: the program in a folder `ultrasonic` beside the other two.
+
+## Sensors on I2C and SPI: two buses, two drivers, a plausibility check {#picobussensors}
+
+![The PicoBusSensors diagram: a Pico 2 whose GP4 and GP5 go to a BMP280's SDA and SCL, GP10, GP11 and GP13 to a MAX31865's SCK, SDI and CS, GP16 to a heater's MOSFET stage; the heater warms a room whose measuring point both sensors take](../img/examples/PicoBusSensors.png)
+
+**The plant.** A room of 200 kJ/K, losing 50 W/K to the outside at 5 °C, heated by an electric heater of 1.5 kW behind a MOSFET stage at GP16 of a Pico 2. Two sensors measure it, both read over a bus:
+- a BMP280 on I2C0 (`Fabelica.Electronics.BMP280`, SDA at GP4, SCL at GP5, its address 0x76), its temperature with a lag of 60 s;
+- a PT1000 through a MAX31865 on SPI1 (`Fabelica.Electronics.MAX31865`, SCK at GP10, its SDI at the SPI's TX, GP11, CS at GP13, a 4300 Ω reference), with a lag of 30 s.
+
+The program (`bus/main.py`) reads them with two small drivers beside it: `bus/bmp280.py` (the chip's id, its calibration words, the datasheet's integer formulas) and `bus/max31865.py` (a 1-shot conversion, 15 bits of the resistance, Callendar–Van Dusen solved for the temperature). Every second a PI controller sets the heater's PWM on the BMP280's temperature, its set point 21 °C. Where the two sensors differ by more than 1 K, it switches the heater off: a plausibility check.
+
+**Try it.** Run it in **Simulate**; the log has `I2C devices: ['0x76']` from `i2c.scan()`, then both temperatures every two minutes. Plot `TRoom`, `air.T` and `rtd.T`. Then:
+- Put a PT100 on the board (`rtd.R0 = 100`): the driver, made for a PT1000, reads −221.5 °C; the check switches the heater off and says why.
+- Set the BMP280's address to 0x77 (`air.Address = 119`): the scan finds `0x77`, the driver nothing at 0x76, and the program stops with `OSError: [Errno 5] EIO`.
+- Raise `QGains` in **Real time** and watch the controller back off.
+
+**What you should see.** The room warms from 15 °C to 21 °C in about 40 minutes and stays there, the heater at about 53 %: the loss of 16 K × 50 W/K, 0.8 kW. The two sensors agree to some hundredths of a kelvin, the PT1000's in steps of about 0.034 K, a step of the MAX31865's 15 bits (0.13 Ω). The pressure reads 1013.2 hPa, the room's.
+
+[Download PicoBusSensors.zip](PicoBusSensors.zip){ download="PicoBusSensors.zip" }: the diagram, [PicoBusSensors.mo](PicoBusSensors.mo){ download="PicoBusSensors.mo" }, its [BusPico.mcu.json](BusPico.mcu.json){ download="BusPico.mcu.json" } and the folder `bus` with the program and its two drivers.

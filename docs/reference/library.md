@@ -41,7 +41,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
 | [Automation.MQTT](#automationmqtt) | Subscribe, SubscribeBoolean, Publish, PublishBoolean, Connection |
 | [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, Fab21Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Stopper, Workers, Buffer, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, MobileRobot, RotaryTable, StarWheel, Fixture, Guide, LeadIn, Channel, GuideRing, Plate, Profile, WiringDuct, Tank, Fittings, Fab21 |
-| [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, Stepper, UltrasonicSensor, PWMDriver |
+| [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, Stepper, UltrasonicSensor, BMP280, MAX31865, PWMDriver |
 
 ## Interfaces
 
@@ -6921,7 +6921,7 @@ See the examples [Bottles filled on a belt: a workpiece class and a filler](../e
 
 ## Electronics
 
-What sits at a microcontroller's pins (an MCU block's, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop's shunt) and what an output pin drives (LED, relay module, hobby servo, MOSFET power stage). Pin in V; an output pin's mean voltage over a model step taken as the duty of a 3.3 V push-pull source.
+What sits at a microcontroller's pins (an MCU block's, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop's shunt) and what an output pin drives (LED, relay module, hobby servo, MOSFET power stage); sensors on the chip's I2C and SPI (BMP280, MAX31865), which its program reads as the real ones. Pin in V; an output pin's mean voltage over a model step taken as the duty of a 3.3 V push-pull source.
 
 | Type | Values | Description |
 |---|---|---|
@@ -7521,6 +7521,67 @@ See example [An ultrasonic distance sensor: trigger, echo, a gauge](../examples/
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `ChipRises` | Real |  | How many times its chip raised Trig since power-on (a run gives it where Trig is an MCU block's output pin); -1 elsewhere: Trig's own pulses counted |
+
+<a id="fabelica-electronics-bmp280"></a>
+
+### BMP280
+
+`Fabelica.Electronics.BMP280`: Barometric pressure and temperature sensor on I2C (a BMP280, as on the common breakout boards): its program reads it over the chip's I2C as the real one, with a driver for it (chip id 0x58, its calibration words, forced and normal mode), the absolute pressure and the temperature at its measuring point, the temperature through a lag of T1. SDA and SCL at an MCU block's output pins of one I2C (I2C0: SDA at GP0, 4, 8, ..., SCL at GP1, 5, 9, ...; I2C1: SDA at GP2, 6, 10, ..., SCL at GP3, 7, 11, ...): the chip's I2C carries the readings, not the pins' voltages. Its calibration is the datasheet's example; oversampling and filter are taken, not modelled.
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `Measure` | measuring point (in) |  |  | Measuring point the sensor is at (a tank's, a room's, a line's) |
+| `SDA` | Real input | V | `0` | Its I2C data line: at an MCU block's output pin, an I2C's SDA |
+| `SCL` | Real input | V | `0` | Its I2C clock: at an MCU block's output pin, the same I2C's SCL |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Address` | Integer | `118` |  | Its I2C address: 118 (0x76, its SDO at ground) or 119 (0x77, at VDD) |
+| `T1` | Real | `2.0` | s | Time constant of the sensor's lag (in water some seconds, in air a minute), above 0 |
+| `TemperatureStart` | Real | `20.0` | degC | Its temperature at the start: as the plant's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `T` | Real | degC | Its temperature, lagged |
+| `P` | Real | Pa | The absolute pressure it measures |
+
+<a id="fabelica-electronics-max31865"></a>
+
+### MAX31865
+
+`Fabelica.Electronics.MAX31865`: RTD converter on SPI (a MAX31865, as on the breakout boards for a PT100 or a PT1000): its RTD at its measuring point, through a lag of T1, R after IEC 60751 as the PT1000's, in a ratio to its reference resistor RRef; its program reads the ratio over the chip's SPI as from the real one, 15 bits, R/RRef\*32768, with a driver for it (a 1-shot conversion with the bias on, or its auto mode). SCK, SDI and CS at an MCU block's output pins: SCK at an SPI's SCK (SPI0: GP2, 6, 18, 22; SPI1: GP10, 14, 26), SDI at its TX (one above), CS at any. The chip's SPI carries the reading, not the pins' voltages: its SDO, at the SPI's RX on the board (two below SCK), needs no wire here. Its fault detection is not modelled.
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `Measure` | measuring point (in) |  |  | Measuring point the sensor is at (a tank's, a room's, a line's) |
+| `SCK` | Real input | V | `0` | Its SPI clock: at an MCU block's output pin, an SPI's SCK |
+| `SDI` | Real input | V | `0` | Its data in: at an MCU block's output pin, the SPI's TX |
+| `CS` | Real input | V | `3.3` | Its chip select, low while the chip talks to it: at an MCU block's output pin |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `R0` | Real | `1000.0` | Ohm | Its RTD's resistance at 0 degC: 1000 (PT1000), 100 (PT100) |
+| `RRef` | Real | `4300.0` | Ohm | Its reference resistor: 4300 on the PT1000 boards, 430 on the PT100 ones |
+| `T1` | Real | `2.0` | s | Time constant of the sensor's lag (in water some seconds, in air a minute), above 0 |
+| `TemperatureStart` | Real | `20.0` | degC | Its temperature at the start: as the plant's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `T` | Real | degC | The sensor's temperature, lagged |
+| `R` | Real | Ohm | Its resistance |
+| `Ratio` | Real |  | R/RRef: what it converts |
 
 <a id="fabelica-electronics-pwmdriver"></a>
 

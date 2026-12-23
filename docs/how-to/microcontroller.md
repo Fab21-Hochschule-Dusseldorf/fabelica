@@ -109,6 +109,19 @@ A `GPIOPin` at an input pin is the whole pin as its circuit sees it: what the pr
 - **The drive strength.** After its reset a pin has 4 mA, MicroPython's too. MicroPython for the RP2350 has no `drive=`: set it in the pin's pads register, bits 5 and 4, `mem32[0x40038004 + 4 * n]`. A C program has `gpio_set_drive_strength`.
 - **A step's mean.** The pin drives the share of the model's step it was an output, high or low: a PWM with a step longer than its period is its mean. What the program reads after it lets go of a pin is the circuit's voltage at the next step.
 
+## Sensors on I2C and SPI
+
+A library part with a bus, a `BMP280` on I2C or a `MAX31865` on SPI, answers the program as the real one does: its registers, its calibration, its conversions, read with a driver for it. What it measures comes from the model, a measuring point as for the analog sensors. The chip's I2C or SPI carries its readings, not the pins' voltages.
+
+1. In the block's `.mcu.json`, list the part's bus pins under **out**: an I2C's SDA and SCL; an SPI's SCK, its TX (the part's SDI) and a pin for the part's CS.
+2. Connect the part's pins to them. The run takes the bus from the pins, as the RP2350 has them, and refuses a pin of another function, saying which:
+    - `SDA` and `SCL` at one I2C's: I2C0 SDA at GP0, 4, 8, …, SCL at GP1, 5, 9, …; I2C1 SDA at GP2, 6, 10, …, SCL at GP3, 7, 11, ….
+    - `SCK` at an SPI's SCK (SPI0: GP2, 6, 18, 22; SPI1: GP10, 14, 26), `SDI` at its TX one above, `CS` at any output pin.
+3. The SPI's RX, where the part's SDO goes on the board (two below SCK), needs no wire: name it in the program, `miso=Pin(12)`, as on the board.
+4. Talk to it as on the board: `I2C(0, sda=Pin(4), scl=Pin(5))` and `readfrom_mem`; `SPI(1, …)` and a `Pin` as its chip select. `i2c.scan()` finds a part at its address, a `SoftI2C` on the same pins reads it too, and an address no part has raises `OSError` 5 (EIO).
+
+Several parts share an I2C at different addresses (a BMP280's `Address`, 0x76 or 0x77), or an SPI with a CS each. A reading is there at once: a conversion's time and the bus's clock are not modelled. The example [PicoBusSensors](../examples/microcontrollers.md#picobussensors) has one of each, with drivers beside its program.
+
 ## Develop in VS Code
 
 The diagram's folder is the program's project: open it in VS Code and keep the diagram running in fabelica's **Real time** beside it.
@@ -251,6 +264,7 @@ What to expect:
 - The first run needs the Internet, once, for Node.js (where the computer has none) and MicroPython ([What it needs](#what-it-needs)).
 - Only signals cross, as with a [SPICE block](spice-in-modelica.md): an output is a mean over the step, an input read at its start ([Edges in microseconds](#edges-in-microseconds)).
 - One terminal at a time on a block's USB serial, as on a serial port.
+- Parts on I2C and SPI: a BMP280 and a MAX31865 so far ([fabelica#16](https://github.com/Fab21-Hochschule-Dusseldorf/fabelica/issues/16)), their readings at once, their faults not modelled ([Sensors on I2C and SPI](#sensors-on-i2c-and-spi)).
 - A run from a snapshot goes on with the chip where it was ([Start a run from a snapshot](run-and-snapshots.md#start-a-run-from-a-snapshot)), but for a Pico 2 W on the network: its connections are this computer's, so its chip starts from power-on.
 - The network takes no connections from outside: the chip connects, nothing connects to it.
 - MicroPython's network stack holds little: data a program has not read yet on two or three connections can leave no room for the next one, as on the board.

@@ -31,7 +31,7 @@ STYLE = re.compile(r"(?:url\(\s*[\"']?|@import\s+[\"'])((?:https?:)?//[^\"')]+)"
 SERVED = {DOCS / "examples" / p.name: p for x in ("*.mo", "*.apc", "*.csv", "*.asc", "*.scad", "*.stl", "*.mcu.json") for p in (ROOT / "examples").glob(x)}
 SERVED |= {DOCS / "examples" / p.parent.name / p.name: p for p in (ROOT / "examples").glob("*/main.py")}
 # (an example with files of its own beside it as one archive, docs_hooks.py's ZIPS)
-SERVED |= {DOCS / "examples" / f"{name}.zip": ROOT / "examples" / f"{name}.mo" for name in ("B1Station", "LabRigFilling")}
+SERVED |= {DOCS / "examples" / f"{name}.zip": ROOT / "examples" / f"{name}.mo" for name in ("B1Station", "LabRigFilling", "PicoBusSensors")}
 
 
 def pages():
