@@ -108,7 +108,8 @@ fn pin_at(file: &str, items: &[Item], lib: &MoLib, r: &str) -> ((i32, i32), (f64
     // (as the app looks it up: within the diagram's model, whose own classes the pendulum's parts are)
     let d = lib.symbol_in(file, sym).unwrap_or_else(|| panic!("symbol {sym}"));
     let (pin, el) = pin.split_once('[').map_or((pin, None), |(n, i)| (n, i.trim_end_matches(']').parse::<usize>().ok()));
-    let p = d.pins.iter().find(|p| p.name == pin).unwrap_or_else(|| panic!("{r}"));
+    // (a connector its class has only on a condition, a Revolute's axis with useAxisFlange: where it is drawn then)
+    let p = d.pins.iter().chain(&d.cond_pins).find(|p| p.name == pin).unwrap_or_else(|| panic!("{r}"));
     // (a vector without heights of its own, a step chain's Transition[i]: spread evenly over
     // its size, as the canvas places them)
     let size = || attrs.get("Modifiers").and_then(|m| m.split(", ").find_map(|m| m.strip_prefix(&format!("{} = ", p.dim))).and_then(|n| n.parse::<f64>().ok()))
@@ -3514,6 +3515,196 @@ while True:
     let e = simulate_in(&load(&src("GP5", "GP4")), Some(&dir)).err().unwrap_or_default();
     assert!(e.contains("baro: SDA at GP5, SCL at GP4: no I2C's pair"), "{e}");
     std::fs::remove_dir_all(dir).ok();
+}
+
+/// An MPU6050 on I2C1 (GP2, GP3), mounted on the World (fabelica#16): WHO_AM_I 0x68, zeros while it
+/// sleeps after its reset; woken, its scales set by one write of two registers in a row (+-2000
+/// deg/s, +-4 g), it reads 1 g upwards along y (the World's g_n: 8192 at +-4 g), no rate, and its
+/// 25 degC as (25 - 36.53)*340. Needs FABELICA_MPY_FIRMWARE.
+#[test]
+fn an_mpu6050_feels_gravity() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("an_mpu6050_feels_gravity: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-imu-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("imu.py"), "from machine import I2C, Pin\nimport struct, time\ni2c = I2C(1, sda=Pin(2), scl=Pin(3))\nprint('who', i2c.readfrom_mem(0x68, 0x75, 1)[0], struct.unpack('>hhh', i2c.readfrom_mem(0x68, 0x3B, 6)))\ni2c.writeto_mem(0x68, 0x6B, b'\\x00')\ni2c.writeto_mem(0x68, 0x1B, b'\\x18\\x08')\nprint('imu', list(struct.unpack('>hhhhhhh', i2c.readfrom_mem(0x68, 0x3B, 14))))\nwhile True:\n    time.sleep_ms(10)\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "imu.py", "out": ["GP2", "GP3"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model Imu\n  inner Modelica.Mechanics.MultiBody.World world {pl};\n  Py c {pl};\n  Fabelica.Electronics.MPU6050 imu {pl};\nequation\n  connect(c.GP2, imu.SDA);\n  connect(c.GP3, imu.SCL);\n  connect(world.frame_b, imu.frame_a);\n  annotation(experiment(StopTime = 0.4, Interval = 1e-3));\nend Imu;\n");
+    let (_, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    let said = |k: &str| log.iter().find_map(|l| l.strip_prefix(&format!("c: {k} ")).map(str::to_string)).unwrap_or_else(|| panic!("no {k} in {log:?}"));
+    assert_eq!(said("who"), "104 (0, 0, 0)");
+    assert_eq!(said("imu"), format!("[0, 8192, 0, {}, 0, 0, 0]", ((25.0 - 36.53) * 340.0_f64).round()));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// Displays on I2C (fabelica#16): a MicroPython program draws on an SSD1306 (0x3C) as its driver does,
+/// framebuf's text and a pixel sent in horizontal addressing, and writes to an LCD1602 behind a
+/// PCF8574 (0x27) in 4-bit mode, a line, a character of its own (CGRAM) and two more; the run keeps
+/// what each shows: the OLED's pixels upright (segment remap and COM scan as the driver sets them),
+/// the LCD's two lines, its flags (backlight, on) and its own character's rows. Needs
+/// FABELICA_MPY_FIRMWARE.
+#[test]
+fn displays_show_what_the_chip_draws() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("displays_show_what_the_chip_draws: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-disp-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("disp.py"), r#"from machine import I2C, Pin
+import framebuf, time
+i2c = I2C(0, sda=Pin(4), scl=Pin(5), freq=400000)
+print('scan', i2c.scan())
+for c in (0xAE, 0x20, 0x00, 0x40, 0xA1, 0xA8, 63, 0xC8, 0xD3, 0, 0xDA, 0x12, 0xD5, 0x80, 0xD9, 0xF1, 0xDB, 0x30, 0x81, 0xFF, 0xA4, 0xA6, 0x8D, 0x14, 0xAF):
+    i2c.writeto(0x3C, bytes([0x80, c]))
+buf = bytearray(1024)
+fb = framebuf.FrameBuffer(buf, 128, 64, framebuf.MONO_VLSB)
+fb.text('Hi', 0, 0, 1)
+fb.pixel(127, 63, 1)
+for c in (0x21, 0, 127, 0x22, 0, 7):
+    i2c.writeto(0x3C, bytes([0x80, c]))
+i2c.writevto(0x3C, (b'\x40', buf))
+def nib(n, rs):
+    b = (n << 4) | 8 | rs
+    i2c.writeto(0x27, bytes([b | 4]))
+    i2c.writeto(0x27, bytes([b]))
+def cmd(c, rs=0):
+    nib(c >> 4, rs)
+    nib(c & 15, rs)
+for n in (3, 3, 3, 2):
+    nib(n, 0)
+    time.sleep_ms(5)
+for c in (0x28, 0x0C, 0x01, 0x06):
+    cmd(c)
+    time.sleep_ms(2)
+cmd(0x40)
+for r in (0, 10, 31, 31, 14, 4, 0, 0):
+    cmd(r, 1)
+cmd(0x80)
+for ch in b'Hello':
+    cmd(ch, 1)
+cmd(0xC3)
+for ch in b'\x0042':
+    cmd(ch, 1)
+print('drawn')
+while True:
+    time.sleep_ms(10)
+"#).unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "disp.py", "out": ["GP4", "GP5"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model Disp\n  Py c {pl};\n  Fabelica.Electronics.SSD1306 oled {pl};\n  Fabelica.Electronics.LCD1602 lcd {pl};\nequation\n  connect(c.GP4, oled.SDA);\n  connect(c.GP5, oled.SCL);\n  connect(c.GP4, lcd.SDA);\n  connect(c.GP5, lcd.SCL);\n  annotation(experiment(StopTime = 0.6, Interval = 1e-3));\nend Disp;\n");
+    let (id, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().any(|l| l == "c: scan [39, 60]") && log.iter().any(|l| l == "c: drawn"), "{log:?}");
+    let got = shown(id, &["oled".into(), "lcd".into()], None);
+    let (oled, lcd) = (got[0].clone().expect("the OLED's picture"), got[1].clone().expect("the LCD's picture"));
+    // (the OLED: on; its pixels where the program set them, the corner's at the bottom right, Hi's in the top left 16 x 8)
+    let px = |x: usize, y: usize| (oled[2 + y * 16 + x / 8] >> (7 - x % 8)) & 1 == 1;
+    assert_eq!((oled[0], oled[1], oled.len()), (1, 1, 1026));
+    assert!(px(127, 63) && (0..128).all(|x| (0..64).all(|y| !px(x, y) || (x, y) == (127, 63) || (x < 16 && y < 8))), "{oled:?}");
+    // (framebuf's H and i, row by row: 0x66 with 0x7E across, and i's dot, a gap, its stem)
+    assert_eq!((0..8).map(|y| [oled[2 + y * 16], oled[3 + y * 16]]).collect::<Vec<_>>(), [[102, 24], [102, 0], [102, 24], [126, 24], [102, 24], [102, 24], [102, 24], [0, 0]]);
+    // (the LCD: backlight and on, its lines, its own character 0 at the second line's fourth place)
+    assert_eq!(&lcd[..2], &[2, 3]);
+    assert_eq!(String::from_utf8_lossy(&lcd[2..34]), "Hello              \u{0}42          ");
+    assert_eq!(&lcd[34..42], &[0, 10, 31, 31, 14, 4, 0, 0]);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A seven-segment digit at pins (fabelica#16): a, b and c high on a common cathode make a 7, each lit
+/// fully, g at half its duty half as bright; on a common anode the pins low make the digit (a, b, d, e,
+/// g low: a 2), none lit none (-1).
+#[test]
+fn a_seven_segment_shows_its_digit() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let pins = |v: [f64; 8]| ["a", "b", "c", "d", "e", "f", "g", "dp"].iter().zip(v).map(|(s, x)| format!("{s} = {x}")).collect::<Vec<_>>().join(", ");
+    let src = format!("model Seg\n  Fabelica.Electronics.SevenSegment k({}) {pl};\n  Fabelica.Electronics.SevenSegment ca(CommonAnode = true, {}) {pl};\n  Fabelica.Electronics.SevenSegment off({}) {pl};\n  annotation(experiment(StopTime = 0.1, Interval = 0.05));\nend Seg;\n",
+        pins([3.3, 3.3, 3.3, 0.0, 0.0, 0.0, 1.65, 0.0]), pins([0.0, 0.0, 3.3, 0.0, 0.0, 3.3, 0.0, 3.3]), pins([0.0; 8]));
+    let (id, _, _) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    let v: Vec<f64> = pick(id, &["k.Digit", "k.Lit[1]", "k.Lit[7]", "ca.Digit", "off.Digit"].map(String::from), None).into_iter().map(|x| x.expect("recorded")).collect();
+    assert_eq!(v, [7.0, 1.0, 0.5, 2.0, -1.0]);
+}
+
+/// Parts of a line of their own (fabelica#16), read with MicroPython's own modules: two DS18B20s on
+/// one pin, found by onewire's scan (SEARCH ROM), 85 degC before a conversion, their temperatures to
+/// 1/16 K after one; a DHT22's temperature and humidity (dht); three WS2812s set by neopixel and
+/// three by a PIO program, their colours the strips' pictures. Needs FABELICA_MPY_FIRMWARE.
+#[test]
+fn one_wire_parts_answer_the_chip() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("one_wire_parts_answer_the_chip: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-wire-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("wire.py"), r#"from machine import Pin
+import onewire, ds18x20, dht, neopixel, time
+ds = ds18x20.DS18X20(onewire.OneWire(Pin(16)))
+roms = ds.scan()
+print('roms', sorted(bytes(r).hex() for r in roms))
+print('first', ds.read_temp(roms[0]))
+ds.convert_temp()
+time.sleep_ms(750)
+print('temps', sorted(ds.read_temp(r) for r in roms))
+d = dht.DHT22(Pin(17))
+d.measure()
+print('dht', d.temperature(), d.humidity())
+np = neopixel.NeoPixel(Pin(18), 3)
+np[0] = (255, 0, 0)
+np[1] = (0, 128, 0)
+np[2] = (1, 2, 3)
+np.write()
+import rp2, array
+@rp2.asm_pio(sideset_init=rp2.PIO.OUT_LOW, out_shiftdir=rp2.PIO.SHIFT_LEFT, autopull=True, pull_thresh=24)
+def ws2812():
+    wrap_target()
+    label("bitloop")
+    out(x, 1).side(0)[2]
+    jmp(not_x, "do_zero").side(1)[1]
+    jmp("bitloop").side(1)[4]
+    label("do_zero")
+    nop().side(0)[4]
+    wrap()
+sm = rp2.StateMachine(0, ws2812, freq=8_000_000, sideset_base=Pin(19))
+sm.active(1)
+sm.put(array.array("I", [0x00ff00 << 8, 0x800000 << 8, 0x020103 << 8]), 0)
+time.sleep_ms(5)
+print('np')
+while True:
+    time.sleep_ms(10)
+"#).unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "wire.py", "out": ["GP16", "GP17", "GP18", "GP19"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model Wire\n  Py c {pl};\n  Fabelica.Thermal.Room warm(TemperatureStart = 21.5) {pl};\n  Fabelica.Thermal.Room cold(TemperatureStart = -10.125) {pl};\n  Fabelica.Electronics.DS18B20 a(Serial = 1, TemperatureStart = 21.5) {pl};\n  Fabelica.Electronics.DS18B20 b(Serial = 258, TemperatureStart = -10.125) {pl};\n  Fabelica.Electronics.DHT22 h(TemperatureStart = 21.5, RH = 45.6) {pl};\n  Fabelica.Electronics.WS2812 leds(Count = 3) {pl};\n  Fabelica.Electronics.WS2812 pio(Count = 3) {pl};\nequation\n  connect(c.GP16, a.DQ);\n  connect(c.GP16, b.DQ);\n  connect(c.GP17, h.Data);\n  connect(c.GP18, leds.DIN);\n  connect(c.GP19, pio.DIN);\n  connect(warm.M, a.Measure);\n  connect(cold.M, b.Measure);\n  connect(warm.M, h.Measure);\n  annotation(experiment(StopTime = 1.6, Interval = 1e-3));\nend Wire;\n");
+    let (id, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    let said = |k: &str| log.iter().find_map(|l| l.strip_prefix(&format!("c: {k}")).map(str::to_string)).unwrap_or_else(|| panic!("no {k} in {log:?}"));
+    // (ROM: 0x28, the serial's 4 bytes from the lowest, two of 0, the CRC)
+    assert_eq!(said("roms"), " ['28010000000000c3', '2802010000000085']".replace("c3", &format!("{:02x}", crc8(&[0x28, 1, 0, 0, 0, 0, 0]))).replace("85", &format!("{:02x}", crc8(&[0x28, 2, 1, 0, 0, 0, 0]))));
+    assert_eq!(said("first"), " 85.0");
+    assert_eq!(said("temps"), " [-10.125, 21.5]");
+    // (MicroPython's floats are single: 456 * 0.1 prints 45.600004, as on the board)
+    let dht: Vec<f64> = said("dht").split_whitespace().map(|x| x.parse().unwrap()).collect();
+    assert!((dht[0] - 21.5).abs() < 1e-6 && (dht[1] - 45.6).abs() < 1e-4, "{dht:?}");
+    assert_eq!(said("np"), "");
+    // (the same colours by neopixel's bitstream and by a PIO program, MicroPython's rp2 example)
+    for strip in shown(id, &["leds".into(), "pio".into()], None) {
+        assert_eq!(strip.as_deref(), Some(&[3, 3, 255, 0, 0, 0, 128, 0, 1, 2, 3][..]));
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// Dallas/Maxim's CRC-8 of a 1-Wire ROM (x^8 + x^5 + x^4 + 1, its lowest bit first), as the test's.
+fn crc8(bytes: &[u8]) -> u8 {
+    bytes.iter().fold(0u8, |mut c, &b| {
+        let mut b = b;
+        for _ in 0..8 {
+            c = if (c ^ b) & 1 == 1 { (c >> 1) ^ 0x8c } else { c >> 1 };
+            b >>= 1;
+        }
+        c
+    })
 }
 
 /// A MicroPython program's packages, subfolders beside it (fabelica#18): each module goes onto the
@@ -8705,7 +8896,7 @@ fn every_example_is_indexed_and_in_the_manual() {
 /// Traces of array elements, as rumoca names them (`z[1]`), in arithmetic too.
 #[test]
 fn traces_take_subscripts() {
-    let rec = Record { id: 0, time: vec![0.0, 1.0], names: vec!["z[1]".into(), "p.T[2,3]".into()], cols: vec![vec![1.0, 2.0], vec![3.0, 4.0]], inputs: vec![] };
+    let rec = Record { id: 0, time: vec![0.0, 1.0], names: vec!["z[1]".into(), "p.T[2,3]".into()], cols: vec![vec![1.0, 2.0], vec![3.0, 4.0]], inputs: vec![], shown: vec![] };
     let calc = |e: &str| { let mut c = Calc { src: e, t: lex(e), i: 0, rec: &rec, from: 0 }; c.sum().map(|v| match v { Val::Series(s) => s, Val::Num(x) => vec![x] }) };
     assert_eq!(calc("z[1] * 2 + p.T[2, 3]"), Ok(vec![5.0, 8.0]));
     assert!(calc("z[2]").is_err() && calc("z[1").is_err());

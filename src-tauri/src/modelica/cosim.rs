@@ -186,6 +186,12 @@ impl Side for McuSide {
             let ins: Vec<f64> = b.ins.iter().map(|p| signal(inst, p)).chain(b.mcu.iter().flat_map(|m| &m.devices).flat_map(|d| d.values(inst)).map(|v| v.0)).map(|n| s.get(&n).ok().flatten().unwrap_or(0.0)).collect();
             match chip.step(((to - chip.born) * 1e9).round() as u64, &ins) {
                 Ok(outs) => {
+                    // (its displays' pictures where they changed, as of the step's end, fabelica#16)
+                    for (k, bytes) in chip.shown.drain(..) {
+                        if let Some(d) = b.mcu.as_ref().and_then(|m| m.devices.get(k)) {
+                            super::run::show(self.id, &d.inst, to, bytes);
+                        }
+                    }
                     // (its out pins' voltages, then each in pin's pad, then each out pin's pulse, McuStepper::step)
                     let at = signal(inst, "");
                     for (n, v) in mcu_block::reply_signals(inst, b).into_iter().zip(outs) {

@@ -69,7 +69,7 @@ export interface SymbolDef {
 /** A shape of a Modelica icon (modelica.rs): `line`/`poly` points, `rect`/`ellipse`/`text` the two
  *  corners of their extent, in symbol coordinates. */
 export interface MoShape {
-  k: "line" | "poly" | "rect" | "ellipse" | "text";
+  k: "line" | "poly" | "rect" | "ellipse" | "text" | "image";
   p: number[];
   stroke?: [number, number, number];
   fill?: [number, number, number];
@@ -91,6 +91,8 @@ export interface MoShape {
   /** a value's unit drawn with its number as one text (see pairTexts): its string and color, and
    *  where the two meet */
   unit?: { text: string; stroke?: [number, number, number]; at: number };
+  /** an image's picture (a display's, screens.ts): its data URL */
+  src?: string;
 }
 
 /** A model or subcircuit in the indexed libraries (library.rs). */

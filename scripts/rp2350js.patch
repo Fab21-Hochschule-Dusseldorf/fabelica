@@ -3797,10 +3797,21 @@ index 1c1ffcb..6348f37 100644
      s.u32array(this.regs, REG_WORDS);
    }
 diff --git a/src/peripherals/ppb_rp2350.ts b/src/peripherals/ppb_rp2350.ts
-index d24c2a2..35be45c 100644
+index d24c2a2..9370918 100644
 --- a/src/peripherals/ppb_rp2350.ts
 +++ b/src/peripherals/ppb_rp2350.ts
-@@ -98,8 +98,8 @@ const NVIC_ICPR0 = 0x180;
+@@ -33,7 +33,9 @@ import { SaveStateStream } from '../utils/save-state';
+ // from 0xe0000000, NOT the 12-bit-only offset used by the RP2040 PPB.
+ // This keeps DWT (0xe0001000) from aliasing with NVIC (0xe000e100).
+ const NVIC_BASE = 0x000e100;
+-const SYSTICK_BASE = 0x000e010;
++// (0xE000E000: its registers' offsets, CSR 0x10 to CALIB 0x1C, are from there. 0xE010 put them all
++// 16 bytes too high, SYST_CVR read at 0xE000E028: SysTick unreachable, MicroPython's bitstream untimed)
++const SYSTICK_BASE = 0x000e000;
+ const SCB_BASE = 0x000ed00;
+ 
+ // SCB register offsets.
+@@ -98,8 +100,8 @@ const NVIC_ICPR0 = 0x180;
  const NVIC_ICPR1 = 0x184;
  const NVIC_IABR0 = 0x200;
  const NVIC_IABR1 = 0x204;
@@ -3811,7 +3822,7 @@ index d24c2a2..35be45c 100644
  
  // ICSR bits.
  const ICSR_NMIPENDSET = 1 << 31;
-@@ -236,6 +236,18 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+@@ -236,6 +238,18 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
      this.coreState = [this.makeCoreState(0), this.makeCoreState(1)];
    }
  
@@ -3830,7 +3841,7 @@ index d24c2a2..35be45c 100644
    /** Retunes both cores' SysTick timers after a clk_sys change. */
    setSystickFrequency(frequency: number) {
      this.coreState[0].systickTimer.frequency = frequency;
-@@ -287,7 +299,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+@@ -287,7 +301,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
        cpacr: 0,
        shpr2: 0,
        shpr3: 0,
@@ -3839,7 +3850,7 @@ index d24c2a2..35be45c 100644
        fpcar: 0,
        fpdscr: 0,
        dcpHalves: new Uint32Array(16),
-@@ -700,7 +712,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+@@ -700,7 +714,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
      st.cpacr = s.i32(st.cpacr);
      st.shpr2 = s.i32(st.shpr2);
      st.shpr3 = s.i32(st.shpr3);

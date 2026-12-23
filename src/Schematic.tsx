@@ -5,6 +5,7 @@ import { useShallow } from "zustand/react/shallow";
 import { Maximize, Minus, Plus } from "lucide-react";
 import type { Item, MoShape, Shape, SymbolDef } from "./types";
 import { dynamicRefs, dynamicShapes, evalMo, hasVisibility, paramsOf, parseMo } from "./moexpr";
+import { screenShape } from "./screens";
 import { invoke } from "@tauri-apps/api/core";
 import { message } from "@tauri-apps/plugin-dialog";
 import {
@@ -188,6 +189,7 @@ function moEl(m: MoShape, key: number | string, upright?: string, dom?: string, 
     case "poly": return <polygon key={key} points={pts(m.p)} {...s} />;
     case "rect": return <rect key={key} x={Math.min(x1, x2)} y={Math.min(y1, y2)} width={Math.abs(x2 - x1)} height={Math.abs(y2 - y1)} rx={m.r} {...s} />;
     case "ellipse": return <ellipse key={key} cx={(x1 + x2) / 2} cy={(y1 + y2) / 2} rx={Math.abs(x2 - x1) / 2} ry={Math.abs(y2 - y1) / 2} {...s} />;
+    case "image": return <image key={key} href={m.src} x={Math.min(x1, x2)} y={Math.min(y1, y2)} width={Math.abs(x2 - x1)} height={Math.abs(y2 - y1)} preserveAspectRatio="none" style={{ imageRendering: "pixelated" }} />;
     case "text": {
       // (at least 9 px on screen: the part's size --s and the zoom --k, set where it is drawn)
       const fs = Math.min(Math.abs(y2 - y1) * 0.7, 14);
@@ -817,16 +819,21 @@ export const Schematic = memo(function Schematic() {
   const pickNames = useMemo(() => [...new Set([...refs, ...lineNames])], [refs, lineNames]);
   // (the symbols' and the lines' values: one question for both)
   const { v: live } = usePick(run, pickNames, going, prefix);
+  // (what the MCU blocks' displays show, the parts' pictures over their screens: fabelica#16)
+  const partKey = useMemo(() => (animated && run != null ? items.flatMap((it) => (it.t === "sym" && it.attrs.InstName ? [it.attrs.InstName] : [])).join("\n") : ""), [animated, run, items]);
+  const partNames = useMemo(() => (partKey ? partKey.split("\n") : []), [partKey]);
+  const { v: screens } = usePick<number[]>(run, partNames, going, prefix, "mo_displays");
   const moving = useMemo(() => {
-    if (!animated || !Object.keys(live).length) return null;
+    if (!animated || !(Object.keys(live).length || Object.keys(screens).length)) return null;
     const out = new Map<string, MoShape[]>();
     for (const it of items) {
       const def = it.t === "sym" ? defOf(lib, it) : undefined;
       const s = it.t === "sym" && def ? dynamicShapes(it, def, live) : undefined;
-      if (s && it.t === "sym") out.set(it.attrs.InstName ?? "", s);
+      const screen = it.t === "sym" ? screenShape(screens[it.attrs.InstName ?? ""], def?.mo) : null;
+      if (it.t === "sym" && (s || (screen && def?.mo))) out.set(it.attrs.InstName ?? "", screen ? [...(s ?? def!.mo!), screen] : s!);
     }
     return out;
-  }, [animated, live, items, lib]);
+  }, [animated, live, screens, items, lib]);
   // (the heat lines' temperatures over the run, their colors' scale: once it is over or paused, every
   // few seconds while it goes; a scan of all it recorded, not with each value)
   const tempKey = lineKey ? [...new Set([...connShapes].flatMap(([it, c]) => (it.t === "conn" && c.domain === "heat" ? [`${it.a}.T`, `${it.b}.T`] : [])))].join("\n") : "";

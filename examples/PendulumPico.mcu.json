@@ -1,0 +1,8 @@
+{
+  "board": "Pico 2",
+  "firmware": "MicroPython",
+  "program": "pendulum/main.py",
+  "network": "none",
+  "in": [],
+  "out": ["GP4", "GP5", "GP6", "GP7"]
+}

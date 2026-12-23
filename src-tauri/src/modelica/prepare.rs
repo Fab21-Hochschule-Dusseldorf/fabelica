@@ -21,7 +21,7 @@ pub(crate) fn signal_class(sym: &str) -> bool {
 /// An input's start that is no plain number (`273.15 + 60`): worked out, numbers and arithmetic;
 /// one naming a parameter is refused (as 0 it would start the plant elsewhere than the model says).
 pub(crate) fn signals(items: &[Item]) -> Result<Vec<(Signal, f64)>, String> {
-    let none = Record { id: 0, time: vec![0.0], names: vec![], cols: vec![], inputs: vec![] };
+    let none = Record { id: 0, time: vec![0.0], names: vec![], cols: vec![], inputs: vec![], shown: vec![] };
     items.iter().filter_map(|it| match it {
         Item::Sym { sym, attrs, .. } if signal_class(sym) => {
             let name = attrs.get("InstName")?.clone();
@@ -803,8 +803,8 @@ fn chip_pulls(kept: &mut [Item], items: &[Item], dir: Option<&std::path::Path>, 
     }
 }
 
-/// The parts at MCU blocks' I2C and SPI pins (fabelica#16, [`mcu_block::BUS_DEVICES`]), on their
-/// block's instance: each one's bus by the GPIOs its pins are wired to, as the RP2350 has them (I2C0's
+/// The parts at MCU blocks' I2C and SPI pins and of a line of their own at a pin (fabelica#16,
+/// [`mcu_block::BUS_DEVICES`]), on their block's instance: each one's bus by the GPIOs its pins are wired to, as the RP2350 has them (I2C0's
 /// SDA at GP0, 4, 8, …, I2C1's at GP2, 6, 10, …, each one's SCL one above; SPI0 at GP0–7 and 16–23,
 /// SPI1 at GP8–15 and 24–29, in fours: RX, CSn, SCK, TX); a pin at a GPIO of no such function, or
 /// at another bus than its others, said.
@@ -830,9 +830,13 @@ fn bus_devices(placed: &mut [(String, SpiceBlock)], items: &[Item], lib: &MoLib,
             continue;
         }
         seen.push((part, blk));
-        let Some(&(_, kind, spi, pins, _)) = class_of(part).and_then(|c| lib.resolve(scope, c)).and_then(|q| mcu_block::BUS_DEVICES.iter().find(|d| lib.is_a(&q, d.0, 0))) else { continue };
+        let Some(&(_, kind, bus, pins, _)) = class_of(part).and_then(|c| lib.resolve(scope, c)).and_then(|q| mcu_block::BUS_DEVICES.iter().find(|d| lib.is_a(&q, d.0, 0))) else { continue };
         let gpio = |name: &str| wired.iter().find(|w| w.0 == part && w.1 == blk && w.2 == name).map(|w| w.3);
-        let (bus, pins) = if spi {
+        let (bus, pins) = if bus == "pin" {
+            // (a line of its own: at any pin)
+            let Some(n) = gpio(pins[0]) else { return Err(format!("{part}: its {} is to be at {blk}'s pin", pins[0])) };
+            (0, vec![n])
+        } else if bus == "spi" {
             // (SCK and CS needed; SDI where wired: SCK and SDI at their functions of one SPI)
             let (Some(sck), Some(cs)) = (gpio("SCK"), gpio("CS")) else { return Err(format!("{part}: its SCK and CS are to be at {blk}'s pins")) };
             for (k, name) in pins[..2].iter().enumerate() {

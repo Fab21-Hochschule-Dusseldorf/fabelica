@@ -109,18 +109,36 @@ A `GPIOPin` at an input pin is the whole pin as its circuit sees it: what the pr
 - **The drive strength.** After its reset a pin has 4 mA, MicroPython's too. MicroPython for the RP2350 has no `drive=`: set it in the pin's pads register, bits 5 and 4, `mem32[0x40038004 + 4 * n]`. A C program has `gpio_set_drive_strength`.
 - **A step's mean.** The pin drives the share of the model's step it was an output, high or low: a PWM with a step longer than its period is its mean. What the program reads after it lets go of a pin is the circuit's voltage at the next step.
 
-## Sensors on I2C and SPI
+## Sensors and displays on I2C, SPI and one wire
 
-A library part with a bus, a `BMP280` on I2C or a `MAX31865` on SPI, answers the program as the real one does: its registers, its calibration, its conversions, read with a driver for it. What it measures comes from the model, a measuring point as for the analog sensors. The chip's I2C or SPI carries its readings, not the pins' voltages.
+Library parts with a bus answer the program as the real ones do: their registers, their calibration, their conversions, read and written with a driver for them. What a sensor measures comes from the model, a measuring point as for the analog sensors, or a body's motion. A display shows on its symbol what the program draws, in **Simulate** at the cursor, in **Real time** as it goes.
 
-1. In the block's `.mcu.json`, list the part's bus pins under **out**: an I2C's SDA and SCL; an SPI's SCK, its TX (the part's SDI) and a pin for the part's CS.
+| Part | Bus | What | MicroPython |
+|---|---|---|---|
+| `BMP280` | I2C, 0x76 or 0x77 | pressure and temperature | a driver of its own: its calibration words, the datasheet's formulas |
+| `MPU6050` | I2C, 0x68 or 0x69 | acceleration less gravity and angular velocity, at its `frame_a` on a MultiBody body | `readfrom_mem(0x68, 0x3B, 14)` |
+| `SSD1306` | I2C, 0x3C or 0x3D | OLED, 128 x 64 pixels | `framebuf`, a driver as micropython-lib's `ssd1306` |
+| `LCD1602` | I2C, 0x27 or 0x3F | 16 x 2 characters, an HD44780 behind a PCF8574 | 4-bit mode, its own characters (CGRAM) |
+| `MAX31865` | SPI | a PT100's or PT1000's resistance, 15 bits | 1-shot conversions |
+| `DS18B20` | 1-Wire | temperature, 1/16 K | `onewire`, `ds18x20`: scan, `convert_temp`, `read_temp` |
+| `DHT22` | its own one-wire protocol | temperature and humidity | `dht.DHT22(pin).measure()` |
+| `WS2812` | its own one-wire protocol | a strip of RGB LEDs | `neopixel`, or a PIO program |
+| `SevenSegment` | a pin each | a digit, its brightness the pins' duty | `Pin(n, Pin.OUT)`, `PWM` ([PicoSevenSegment](../examples/microcontrollers.md#picosevensegment)) |
+
+1. In the block's `.mcu.json`, list the part's pins under **out**: an I2C's SDA and SCL; an SPI's SCK, its TX (the part's SDI) and a pin for the part's CS; a one-wire part's data pin.
 2. Connect the part's pins to them. The run takes the bus from the pins, as the RP2350 has them, and refuses a pin of another function, saying which:
     - `SDA` and `SCL` at one I2C's: I2C0 SDA at GP0, 4, 8, …, SCL at GP1, 5, 9, …; I2C1 SDA at GP2, 6, 10, …, SCL at GP3, 7, 11, ….
-    - `SCK` at an SPI's SCK (SPI0: GP2, 6, 18, 22; SPI1: GP10, 14, 26), `SDI` at its TX one above, `CS` at any output pin.
-3. The SPI's RX, where the part's SDO goes on the board (two below SCK), needs no wire: name it in the program, `miso=Pin(12)`, as on the board.
-4. Talk to it as on the board: `I2C(0, sda=Pin(4), scl=Pin(5))` and `readfrom_mem`; `SPI(1, …)` and a `Pin` as its chip select. `i2c.scan()` finds a part at its address, a `SoftI2C` on the same pins reads it too, and an address no part has raises `OSError` 5 (EIO).
+    - `SCK` at an SPI's SCK (SPI0: GP2, 6, 18, 22; SPI1: GP10, 14, 26), `SDI` at its TX one above, `CS` at any output pin. The SPI's RX, where the part's SDO goes on the board (two below SCK), needs no wire: name it in the program, `miso=Pin(12)`, as on the board.
+    - A one-wire part's `DQ`, `Data` or `DIN` at any output pin; several DS18B20s on one pin, each of its own `Serial`.
+3. Talk to it as on the board: `I2C(0, sda=Pin(4), scl=Pin(5))` and `readfrom_mem`; `SPI(1, …)` and a `Pin` as its chip select; MicroPython's own `onewire`, `ds18x20`, `dht` and `neopixel`. `i2c.scan()` finds a part at its address, a `SoftI2C` on the same pins reads it too, and an address no part has raises `OSError` 5 (EIO).
 
-Several parts share an I2C at different addresses (a BMP280's `Address`, 0x76 or 0x77), or an SPI with a CS each. A reading is there at once: a conversion's time and the bus's clock are not modelled. The example [PicoBusSensors](../examples/microcontrollers.md#picobussensors) has one of each, with drivers beside its program.
+Several parts share an I2C at different addresses (a part's `Address`), or an SPI with a CS each. An I2C or SPI part's reading is there at once: a conversion's time and the bus's clock are not modelled; a DS18B20's conversion and a DHT22's answer are timed as the real ones'.
+
+![The PicoPendulumDisplay diagram in Real time: the SSD1306's symbol shows what the Pico draws, the filter's and the accelerometer's angles and the pendulum](../img/mcu-displays/oled.png)
+
+![The PicoGreenhouse diagram in Real time: the LCD1602's symbol shows Air 17.0 °C 65 % and Soil 15.2 °C, the WS2812 strip three LEDs lit](../img/mcu-displays/lcd-leds.png)
+
+The examples [PicoBusSensors](../examples/microcontrollers.md#picobussensors), [PicoPendulumDisplay](../examples/microcontrollers.md#picopendulumdisplay) and [PicoGreenhouse](../examples/microcontrollers.md#picogreenhouse) have them, with drivers beside their programs.
 
 ## Develop in VS Code
 
@@ -264,7 +282,7 @@ What to expect:
 - The first run needs the Internet, once, for Node.js (where the computer has none) and MicroPython ([What it needs](#what-it-needs)).
 - Only signals cross, as with a [SPICE block](spice-in-modelica.md): an output is a mean over the step, an input read at its start ([Edges in microseconds](#edges-in-microseconds)).
 - One terminal at a time on a block's USB serial, as on a serial port.
-- Parts on I2C and SPI: a BMP280 and a MAX31865 so far ([fabelica#16](https://github.com/Fab21-Hochschule-Dusseldorf/fabelica/issues/16)), their readings at once, their faults not modelled ([Sensors on I2C and SPI](#sensors-on-i2c-and-spi)).
+- Parts on a bus: those of the table ([Sensors and displays](#sensors-and-displays-on-i2c-spi-and-one-wire)); an I2C or SPI part's reading at once, a MAX31865's faults, an OLED's scrolling and an LCD's cursor not modelled.
 - A run from a snapshot goes on with the chip where it was ([Start a run from a snapshot](run-and-snapshots.md#start-a-run-from-a-snapshot)), but for a Pico 2 W on the network: its connections are this computer's, so its chip starts from power-on.
 - The network takes no connections from outside: the chip connects, nothing connects to it.
 - MicroPython's network stack holds little: data a program has not read yet on two or three connections can leave no room for the next one, as on the board.

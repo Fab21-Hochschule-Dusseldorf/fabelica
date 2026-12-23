@@ -222,3 +222,43 @@ The program (`bus/main.py`) reads them with two small drivers beside it: `bus/bm
 **What you should see.** The room warms from 15 °C to 21 °C in about 40 minutes and stays there, the heater at about 53 %: the loss of 16 K × 50 W/K, 0.8 kW. The two sensors agree to some hundredths of a kelvin, the PT1000's in steps of about 0.034 K, a step of the MAX31865's 15 bits (0.13 Ω). The pressure reads 1013.2 hPa, the room's.
 
 [Download PicoBusSensors.zip](PicoBusSensors.zip){ download="PicoBusSensors.zip" }: the diagram, [PicoBusSensors.mo](PicoBusSensors.mo){ download="PicoBusSensors.mo" }, its [BusPico.mcu.json](BusPico.mcu.json){ download="BusPico.mcu.json" } and the folder `bus` with the program and its two drivers.
+
+## A pendulum's angle on an OLED: accelerometer, gyroscope, a complementary filter {#picopendulumdisplay}
+
+![The PicoPendulumDisplay diagram: a Pico 2 whose GP4 and GP5 go to an SSD1306's SDA and SCL, GP6 and GP7 to an MPU6050's; the MPU6050 at the tip of a pendulum, a bar on a revolute joint with a damper](../img/examples/PicoPendulumDisplay.png)
+
+**The plant.** A pendulum, a steel bar of 30 cm on a revolute joint with a little friction, hanging and given 4 rad/s at the start. At its tip an MPU6050 (`Fabelica.Electronics.MPU6050`, on I2C1: SDA at GP6, SCL at GP7) measures what the tip feels: its acceleration less gravity, and its angular velocity. An SSD1306 OLED (`Fabelica.Electronics.SSD1306`, on I2C0: SDA at GP4, SCL at GP5) shows what the program draws. The program (`pendulum/main.py`, its drivers `mpu6050.py` and `ssd1306.py` beside it) works out the angle from the vertical two ways:
+- from the accelerometer alone, the direction of gravity: right at rest;
+- with a complementary filter: the gyroscope's rate integrated over each cycle as it was, blended with 1 % of the accelerometer's angle so that it does not drift.
+
+Twenty times a second it draws both and the pendulum at the filter's angle.
+
+**Try it.** Run it in **Real time** and watch the OLED on its symbol; plot `Angle`, the angle as it is. The log has both angles every half second, with the time. Change the filter's share `K` in the program to 0.9 and to 1.0. Take the gyroscope's time step as fixed, `dt = 0.01`, though the cycle with a picture takes longer.
+
+**What you should see.** The accelerometer's angle is about half the true one, of the other sign, as long as the pendulum swings: the tip's own acceleration is in what it measures. The filter starts off (its first angle the accelerometer's, taken while it swings) and after some 5 s follows `Angle` within 1 to 2 degrees, the swing dying away. With `K = 1` it keeps its first error; with 0.9 it is pulled towards the accelerometer's wrong angle.
+
+[Download PicoPendulumDisplay.zip](PicoPendulumDisplay.zip){ download="PicoPendulumDisplay.zip" }: the diagram, [PicoPendulumDisplay.mo](PicoPendulumDisplay.mo){ download="PicoPendulumDisplay.mo" }, its [PendulumPico.mcu.json](PendulumPico.mcu.json){ download="PendulumPico.mcu.json" } and the folder `pendulum` with the program and its two drivers.
+
+## A greenhouse monitor: 1-Wire, a DHT22, a character LCD and a LED bar {#picogreenhouse}
+
+![The PicoGreenhouse diagram: a Pico 2 whose GP16 goes to a DS18B20, GP17 to a DHT22, GP18 to a WS2812 strip, GP26 and GP27 to an LCD1602; the sensors' measuring points a greenhouse's, its outside and sun two sines](../img/examples/PicoGreenhouse.png)
+
+**The plant.** A greenhouse of 300 kJ/K, losing 150 W/K to the outside, in a day of an hour: the outside from 5 to 15 °C, the sun through the glass up to 1.5 kW. A DHT22 (`Fabelica.Electronics.DHT22`, at GP17) measures the air, its humidity from `RH`; a DS18B20 probe (`Fabelica.Electronics.DS18B20`, 1-Wire at GP16) the soil, which follows the air in some ten minutes. Every 10 s the program (`greenhouse/main.py`, its LCD driver `lcd1602.py` beside it) reads them with MicroPython's own `dht`, `onewire` and `ds18x20`, writes both on an LCD1602 (`Fabelica.Electronics.LCD1602`, on I2C1: SDA at GP26, SCL at GP27), and lights a LED of eight WS2812s (`Fabelica.Electronics.WS2812`, at GP18, set by `neopixel`) for each 5 °C of the air, from blue to red.
+
+**Try it.** Run it in **Real time** at 50 × and watch the LCD and the LEDs on their symbols; move `RH`. In the program, read the probe without its 750 ms first: the reading before its first conversion is 85 °C, as a DS18B20's after power-on. Put a second probe on GP16 with another `Serial`: `probe.scan()` finds both.
+
+**What you should see.** The air follows the outside and the sun, from 10 °C in the morning to 17 °C after noon; the soil lags it by some ten minutes, below it as the air warms and above it in the evening. The LCD shows both, the bar three LEDs at noon.
+
+[Download PicoGreenhouse.zip](PicoGreenhouse.zip){ download="PicoGreenhouse.zip" }: the diagram, [PicoGreenhouse.mo](PicoGreenhouse.mo){ download="PicoGreenhouse.mo" }, its [GreenhousePico.mcu.json](GreenhousePico.mcu.json){ download="GreenhousePico.mcu.json" } and the folder `greenhouse` with the program and its LCD driver.
+
+## A seven-segment digit: a countdown, a point at a quarter of its duty {#picosevensegment}
+
+![The PicoSevenSegment diagram: a Pico 2 whose GP0 to GP7 go to a seven-segment digit's a to g and its decimal point; on the right the output Digit](../img/examples/PicoSevenSegment.png)
+
+**The plant.** A common-cathode seven-segment digit (`Fabelica.Electronics.SevenSegment`), its segments a to g at GP0 to GP6 of a Pico 2 and its decimal point at GP7, each through its resistor. The program (`sevenseg/main.py`) counts down from 9 to 0, a digit a second, and again: each digit a pattern of the seven segments, a the lowest bit. The point is a PWM of 1 kHz at a quarter of its duty. Each segment is lit as bright as its pin's duty over the model's step; `Digit` is the digit its lit segments make.
+
+**Try it.** Run it in **Real time** and watch the digit on its symbol; plot `Digit` and `digit.Lit[8]`, the point's brightness. Set the point's duty to a half (`65535 // 2`). Make it common anode (`digit.CommonAnode = true`): every pattern shows inverted, until the program writes `1 - bit`. Multiplex it: switch the segments off for three quarters of each millisecond, as four digits would share them, and see the digit a quarter as bright.
+
+**What you should see.** `Digit` steps from 9 down to 0 once a second and starts again; `digit.Lit[8]` stays at 0.25. Segment a is dark for 1 and 4 only.
+
+[Download PicoSevenSegment.mo](PicoSevenSegment.mo){ download="PicoSevenSegment.mo" }, its [SevenSegmentPico.mcu.json](SevenSegmentPico.mcu.json){ download="SevenSegmentPico.mcu.json" } and its program [sevenseg/main.py](sevenseg/main.py){ download="main.py" }: the program in a folder `sevenseg` beside the other two.

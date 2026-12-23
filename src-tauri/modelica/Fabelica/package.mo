@@ -8204,7 +8204,7 @@ of the modeller. Increase nPorts to add an additional port.
     end Fab21;
   end Handling;
 
-  package Electronics "What sits at a microcontroller's pins (an MCU block's, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop's shunt) and what an output pin drives (LED, relay module, hobby servo, MOSFET power stage); sensors on the chip's I2C and SPI (BMP280, MAX31865), which its program reads as the real ones. Pin in V; an output pin's mean voltage over a model step taken as the duty of a 3.3 V push-pull source"
+  package Electronics "What sits at a microcontroller's pins (an MCU block's, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop's shunt) and what an output pin drives (LED, seven-segment digit, relay module, hobby servo, MOSFET power stage); sensors and displays on the chip's I2C, SPI and one-wire lines (BMP280, MAX31865, MPU6050, DS18B20, DHT22, SSD1306, LCD1602, WS2812), which its program talks to as to the real ones, a display's picture on its symbol. Pin in V; an output pin's mean voltage over a model step taken as the duty of a 3.3 V push-pull source"
     type PullResistor = enumeration(None "None: the pin floats unless its circuit drives it", Up "Pin.PULL_UP: to VDD", Down "Pin.PULL_DOWN: to ground") "A GPIO's pull resistor, as its program sets it";
 
     model GPIOOutput "Output pin as its circuit sees it: the push-pull stage of an MCU block's output pin, its voltage Pin (GPn, in V) behind its output resistance R, between p and n (n the circuit's ground, the Pico's GND). A circuit of Modelica.Electrical.Analog's parts behind it; with a model step short against its time constants (Simulate, Interval 1 us) each edge of a PWM is there, with a long one the step's mean"
@@ -8686,6 +8686,98 @@ of the modeller. Increase nPorts to add an additional port.
       Ratio = R/RRef;
       annotation(Icon(graphics = {Line(points = {{0, 90}, {0, 60}}, color = {37, 99, 235}), Line(points = {{-100, 40}, {-80, 40}}, color = {37, 99, 235}), Line(points = {{-100, 0}, {-80, 0}}, color = {37, 99, 235}), Line(points = {{-100, -40}, {-80, -40}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-70, 50}, {70, 22}}, textString = "MAX31865"), Rectangle(extent = {{-30, 2}, {30, -10}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-50, -4}, {-30, -4}}, color = {63, 63, 70}), Line(points = {{30, -4}, {50, -4}}, color = {63, 63, 70}), Text(extent = {{-75, -20}, {-1.2, -40}}, textString = DynamicSelect("", String(T, format = ".1f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.2, -20}, {75, -40}}, textString = DynamicSelect("", "°C"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, -64}, {150, -94}}, textString = "%name")}));
     end MAX31865;
+
+    model MPU6050 "Accelerometer and gyroscope on I2C (an MPU6050, as on the GY-521 boards), mounted at frame_a on a body of a MultiBody model: it measures the acceleration less gravity (at rest 1 g upwards) and the angular velocity, both in frame_a's axes, its x, y and z, and its chip's temperature. Its program reads them over the chip's I2C as from the real one, with a driver for it: WHO_AM_I 0x68, asleep after its reset until PWR_MGMT_1 wakes it, +-2 to +-16 g and +-250 to +-2000 deg/s as its ACCEL_CONFIG and GYRO_CONFIG say. SDA and SCL at an MCU block's output pins of one I2C, as a BMP280's. Its filter, sample rate, FIFO and interrupts are not modelled; it has no mass"
+      parameter Integer Address = 104 "Its I2C address: 104 (0x68, its AD0 at ground) or 105 (0x69, at VDD)";
+      parameter Real Temperature(unit = "degC") = 25 "Its chip's temperature";
+      Interfaces.RealInput SDA(unit = "V", start = 0) "Its I2C data line: at an MCU block's output pin, an I2C's SDA" annotation(Placement(transformation(extent = {{-120, 10}, {-100, 30}})));
+      Interfaces.RealInput SCL(unit = "V", start = 0) "Its I2C clock: at an MCU block's output pin, the same I2C's SCL" annotation(Placement(transformation(extent = {{-120, -30}, {-100, -10}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Where it is mounted: its axes the sensor's x, y and z" annotation(Placement(transformation(extent = {{-12, -72}, {12, -48}})));
+      outer Modelica.Mechanics.MultiBody.World world;
+      Real A[3](each unit = "m/s2") "Its acceleration less gravity, in its axes: what it measures";
+      Real W[3](each unit = "rad/s") "Its angular velocity, in its axes";
+    protected
+      Real v[3](each unit = "m/s") "Its velocity, in the world's axes";
+    equation
+      frame_a.f = zeros(3);
+      frame_a.t = zeros(3);
+      v = der(frame_a.r_0);
+      A = Modelica.Mechanics.MultiBody.Frames.resolve2(frame_a.R, der(v) - world.gravityAcceleration(frame_a.r_0));
+      W = Modelica.Mechanics.MultiBody.Frames.angularVelocity2(frame_a.R);
+      annotation(Icon(graphics = {Line(points = {{-100, 20}, {-80, 20}}, color = {37, 99, 235}), Line(points = {{-100, -20}, {-80, -20}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-70, 50}, {70, 22}}, textString = "MPU6050"), Line(points = {{-30, -30}, {30, -30}}, color = {63, 63, 70}), Line(points = {{-30, -30}, {-30, 15}}, color = {63, 63, 70}), Line(points = {{-30, -30}, {-5, -10}}, color = {63, 63, 70}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end MPU6050;
+
+    model SSD1306 "OLED display on I2C (an SSD1306 of 128 x 64 pixels, as on the 0.96-inch modules): its program draws on it as on the real one, with a driver for it (MicroPython's ssd1306 with framebuf: text, lines, show()), and what it shows is on its symbol while a run goes, at the cursor in a playback. SDA and SCL at an MCU block's output pins of one I2C, as a BMP280's. Its addressing modes, segment remap, COM scan, inverse, all-on and on/off are taken; its contrast and scrolling are not modelled"
+      parameter Integer Address = 60 "Its I2C address: 60 (0x3C) or 61 (0x3D)";
+      Interfaces.RealInput SDA(unit = "V", start = 0) "Its I2C data line: at an MCU block's output pin, an I2C's SDA" annotation(Placement(transformation(extent = {{-120, 10}, {-100, 30}})));
+      Interfaces.RealInput SCL(unit = "V", start = 0) "Its I2C clock: at an MCU block's output pin, the same I2C's SCL" annotation(Placement(transformation(extent = {{-120, -30}, {-100, -10}})));
+    equation
+      annotation(Icon(graphics = {Line(points = {{-100, 20}, {-80, 20}}, color = {37, 99, 235}), Line(points = {{-100, -20}, {-80, -20}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-72, 37}, {72, -37}}, lineColor = {5, 7, 10}, fillColor = {5, 7, 10}, fillPattern = FillPattern.Solid), Text(extent = {{-70, -42}, {70, -56}}, textString = "SSD1306"), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end SSD1306;
+
+    model LCD1602 "Character LCD on I2C (16 x 2 characters, an HD44780 behind a PCF8574, as the modules with an I2C backpack): its program writes to it as to the real one, with a driver for it (4-bit mode through the PCF8574's P4-P7, RS at P0, E at P2, the backlight at P3), and what it shows is on its symbol while a run goes, at the cursor in a playback: its two lines, its own characters (CGRAM), its backlight. SDA and SCL at an MCU block's output pins of one I2C, as a BMP280's. Its cursor, blinking and the PCF8574's reads are not modelled"
+      parameter Integer Address = 39 "Its I2C address: 39 (0x27, a PCF8574's with A0-A2 high), 63 (0x3F, a PCF8574A's)";
+      Interfaces.RealInput SDA(unit = "V", start = 0) "Its I2C data line: at an MCU block's output pin, an I2C's SDA" annotation(Placement(transformation(extent = {{-120, 10}, {-100, 30}})));
+      Interfaces.RealInput SCL(unit = "V", start = 0) "Its I2C clock: at an MCU block's output pin, the same I2C's SCL" annotation(Placement(transformation(extent = {{-120, -30}, {-100, -10}})));
+    equation
+      annotation(Icon(graphics = {Line(points = {{-100, 20}, {-80, 20}}, color = {37, 99, 235}), Line(points = {{-100, -20}, {-80, -20}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-79, 19}, {79, -19}}, lineColor = {40, 50, 30}, fillColor = {86, 101, 44}, fillPattern = FillPattern.Solid), Text(extent = {{-70, 50}, {70, 30}}, textString = "LCD1602"), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end LCD1602;
+
+    model SevenSegment "A seven-segment digit with its decimal point at output pins, a segment at each (a to g, dp), each through its resistor: lit as bright as its pin's duty (its mean voltage over VDD: a multiplexed digit lit a quarter of the time shows a quarter as bright), common cathode (a pin high lights its segment) or common anode (CommonAnode: a pin low lights it). Its symbol shows it while a run goes. Digit: the digit its lit segments make (0 to 9; -1 for none)"
+      parameter Boolean CommonAnode = false "Common anode: a segment lit while its pin is low; false: common cathode, lit while high";
+      parameter Real VDD(unit = "V") = 3.3 "Supply voltage of the microcontroller and its circuit (the Pico's 3V3)";
+      Interfaces.RealInput a(unit = "V", start = 0) "Segment a's pin: at an MCU block's output pin" annotation(Placement(transformation(extent = {{-120, 60}, {-100, 80}})));
+      Interfaces.RealInput b(unit = "V", start = 0) "Segment b's pin: at an MCU block's output pin" annotation(Placement(transformation(extent = {{-120, 40}, {-100, 60}})));
+      Interfaces.RealInput c(unit = "V", start = 0) "Segment c's pin: at an MCU block's output pin" annotation(Placement(transformation(extent = {{-120, 20}, {-100, 40}})));
+      Interfaces.RealInput d(unit = "V", start = 0) "Segment d's pin: at an MCU block's output pin" annotation(Placement(transformation(extent = {{-120, 0}, {-100, 20}})));
+      Interfaces.RealInput e(unit = "V", start = 0) "Segment e's pin: at an MCU block's output pin" annotation(Placement(transformation(extent = {{-120, -20}, {-100, 0}})));
+      Interfaces.RealInput f(unit = "V", start = 0) "Segment f's pin: at an MCU block's output pin" annotation(Placement(transformation(extent = {{-120, -40}, {-100, -20}})));
+      Interfaces.RealInput g(unit = "V", start = 0) "Segment g's pin: at an MCU block's output pin" annotation(Placement(transformation(extent = {{-120, -60}, {-100, -40}})));
+      Interfaces.RealInput dp(unit = "V", start = 0) "Segment dp's pin: at an MCU block's output pin" annotation(Placement(transformation(extent = {{-120, -80}, {-100, -60}})));
+      Real Lit[8] "Each segment's brightness, 0 to 1: a, b, c, d, e, f, g, dp";
+      Real Digit "The digit its lit segments make (each above half its brightness): 0 to 9, -1 for none";
+    protected
+      parameter Real codes[10] = {63, 6, 91, 79, 102, 109, 125, 7, 127, 111} "The digits 0 to 9 as their segments a to g, a the lowest bit";
+      Real P "Its lit segments a to g as bits, a the lowest";
+    equation
+      Lit = {noEvent(min(max(if CommonAnode then 1 - a/VDD else a/VDD, 0), 1)), noEvent(min(max(if CommonAnode then 1 - b/VDD else b/VDD, 0), 1)), noEvent(min(max(if CommonAnode then 1 - c/VDD else c/VDD, 0), 1)), noEvent(min(max(if CommonAnode then 1 - d/VDD else d/VDD, 0), 1)), noEvent(min(max(if CommonAnode then 1 - e/VDD else e/VDD, 0), 1)), noEvent(min(max(if CommonAnode then 1 - f/VDD else f/VDD, 0), 1)), noEvent(min(max(if CommonAnode then 1 - g/VDD else g/VDD, 0), 1)), noEvent(min(max(if CommonAnode then 1 - dp/VDD else dp/VDD, 0), 1))};
+      P = sum(if noEvent(Lit[i] > 0.5) then 2^(i - 1) else 0 for i in 1:7);
+      Digit = sum(if noEvent(abs(P - codes[k]) < 0.5) then k else 0 for k in 1:10) - 1;
+      annotation(Icon(graphics = {Line(points = {{-100, 70}, {-80, 70}}, color = {37, 99, 235}), Line(points = {{-100, 50}, {-80, 50}}, color = {37, 99, 235}), Line(points = {{-100, 30}, {-80, 30}}, color = {37, 99, 235}), Line(points = {{-100, 10}, {-80, 10}}, color = {37, 99, 235}), Line(points = {{-100, -10}, {-80, -10}}, color = {37, 99, 235}), Line(points = {{-100, -30}, {-80, -30}}, color = {37, 99, 235}), Line(points = {{-100, -50}, {-80, -50}}, color = {37, 99, 235}), Line(points = {{-100, -70}, {-80, -70}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 90}, {80, -90}}, lineColor = {28, 28, 30}, fillColor = {28, 28, 30}, fillPattern = FillPattern.Solid), Polygon(points = {{-28, 72}, {28, 72}, {34, 66}, {28, 60}, {-28, 60}, {-34, 66}}, lineColor = {28, 28, 30}, fillColor = DynamicSelect({70, 30, 30}, {70 + 185*Lit[1], 30 + 20*Lit[1], 30 + 20*Lit[1]}), fillPattern = FillPattern.Solid), Polygon(points = {{40, 60}, {46, 54}, {46, 6}, {40, 0}, {34, 6}, {34, 54}}, lineColor = {28, 28, 30}, fillColor = DynamicSelect({70, 30, 30}, {70 + 185*Lit[2], 30 + 20*Lit[2], 30 + 20*Lit[2]}), fillPattern = FillPattern.Solid), Polygon(points = {{40, 0}, {46, -6}, {46, -54}, {40, -60}, {34, -54}, {34, -6}}, lineColor = {28, 28, 30}, fillColor = DynamicSelect({70, 30, 30}, {70 + 185*Lit[3], 30 + 20*Lit[3], 30 + 20*Lit[3]}), fillPattern = FillPattern.Solid), Polygon(points = {{-28, -60}, {28, -60}, {34, -66}, {28, -72}, {-28, -72}, {-34, -66}}, lineColor = {28, 28, 30}, fillColor = DynamicSelect({70, 30, 30}, {70 + 185*Lit[4], 30 + 20*Lit[4], 30 + 20*Lit[4]}), fillPattern = FillPattern.Solid), Polygon(points = {{-40, 0}, {-34, -6}, {-34, -54}, {-40, -60}, {-46, -54}, {-46, -6}}, lineColor = {28, 28, 30}, fillColor = DynamicSelect({70, 30, 30}, {70 + 185*Lit[5], 30 + 20*Lit[5], 30 + 20*Lit[5]}), fillPattern = FillPattern.Solid), Polygon(points = {{-40, 60}, {-34, 54}, {-34, 6}, {-40, 0}, {-46, 6}, {-46, 54}}, lineColor = {28, 28, 30}, fillColor = DynamicSelect({70, 30, 30}, {70 + 185*Lit[6], 30 + 20*Lit[6], 30 + 20*Lit[6]}), fillPattern = FillPattern.Solid), Polygon(points = {{-28, 6}, {28, 6}, {34, 0}, {28, -6}, {-28, -6}, {-34, 0}}, lineColor = {28, 28, 30}, fillColor = DynamicSelect({70, 30, 30}, {70 + 185*Lit[7], 30 + 20*Lit[7], 30 + 20*Lit[7]}), fillPattern = FillPattern.Solid), Ellipse(extent = {{52, -60}, {64, -72}}, lineColor = {28, 28, 30}, fillColor = DynamicSelect({70, 30, 30}, {70 + 185*Lit[8], 30 + 20*Lit[8], 30 + 20*Lit[8]}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 124}, {150, 94}}, textString = "%name")}));
+    end SevenSegment;
+
+    model DS18B20 "Temperature sensor on 1-Wire (a DS18B20, the usual one at the Pico, also as a cable probe): its program reads it as the real one, with MicroPython's onewire and ds18x20 (scan, convert_temp, read_temp): its ROM 0x28 with its Serial and CRC, found by SEARCH ROM; its temperature taken at a conversion's end (750 ms at 12 bits), 85 degC before the first, as the real one's. Its DQ at an MCU block's output pin, any; several on one pin, each of its own Serial. The temperature at its measuring point through a lag of T1"
+      parameter Integer Serial = 1 "Its serial number, part of its ROM: different for each sensor on one pin";
+      parameter Real T1(unit = "s") = 2.0 "Time constant of the sensor's lag (in water some seconds, in air a minute), above 0";
+      parameter Real TemperatureStart(unit = "degC") = 20.0 "Its temperature at the start: as the plant's";
+      Interfaces.MeasureIn Measure "Measuring point the sensor is at (a tank's, a room's, a line's)" annotation(Placement(transformation(origin = {0, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.RealInput DQ(unit = "V", start = 3.3) "Its 1-Wire data line: at an MCU block's output pin" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Real T(unit = "degC", start = TemperatureStart) "Its temperature, lagged";
+    equation
+      assert(T1 > 0, "DS18B20: T1 is to be above 0");
+      T1*der(T) = Measure.T - T;
+      annotation(Icon(graphics = {Line(points = {{0, 90}, {0, 60}}, color = {37, 99, 235}), Line(points = {{-100, 0}, {-80, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-70, 50}, {70, 22}}, textString = "DS18B20"), Text(extent = {{-75, 0}, {-1.2, -20}}, textString = DynamicSelect("", String(T, format = ".1f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.2, 0}, {75, -20}}, textString = DynamicSelect("", "°C"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, -64}, {150, -94}}, textString = "%name")}));
+    end DS18B20;
+
+    model DHT22 "Temperature and humidity sensor on its own one-wire protocol (a DHT22, AM2302): its program reads it as the real one, with MicroPython's dht (DHT22(pin).measure()): its answer to the start pulse, 40 bits of humidity and temperature in tenths and their checksum, timed as the real one's. Its Data at an MCU block's output pin, any. The temperature at its measuring point through a lag of T1; the relative humidity from RH"
+      parameter Real T1(unit = "s") = 2.0 "Time constant of the sensor's lag (in water some seconds, in air a minute), above 0";
+      parameter Real TemperatureStart(unit = "degC") = 20.0 "Its temperature at the start: as the plant's";
+      Interfaces.MeasureIn Measure "Measuring point the sensor is at (a tank's, a room's, a line's)" annotation(Placement(transformation(origin = {0, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.RealInput Data(unit = "V", start = 3.3) "Its data line: at an MCU block's output pin" annotation(Placement(transformation(extent = {{-120, 10}, {-100, 30}})));
+      Interfaces.RealInput RH(unit = "%", start = 50) "The relative humidity in % where it is" annotation(Placement(transformation(extent = {{-120, -30}, {-100, -10}})));
+      Real T(unit = "degC", start = TemperatureStart) "Its temperature, lagged";
+    equation
+      assert(T1 > 0, "DHT22: T1 is to be above 0");
+      T1*der(T) = Measure.T - T;
+      annotation(Icon(graphics = {Line(points = {{0, 90}, {0, 60}}, color = {37, 99, 235}), Line(points = {{-100, 20}, {-80, 20}}, color = {37, 99, 235}), Line(points = {{-100, -20}, {-80, -20}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-70, 50}, {70, 22}}, textString = "DHT22"), Text(extent = {{-75, 8}, {-1.2, -12}}, textString = DynamicSelect("", String(T, format = ".1f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.2, 8}, {75, -12}}, textString = DynamicSelect("", "°C"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-75, -16}, {-1.2, -36}}, textString = DynamicSelect("", String(RH, format = ".0f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.2, -16}, {75, -36}}, textString = DynamicSelect("", "%"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, -64}, {150, -94}}, textString = "%name")}));
+    end DHT22;
+
+    model WS2812 "Addressable RGB LEDs (WS2812, NeoPixel), Count on a strip: its program sets them as the real ones, through MicroPython's neopixel or a PIO program; each high at DIN a bit, longer than 550 ns a 1, 24 a LED (green, red, blue), a low of 50 us latches them. What they show is on its symbol while a run goes, at the cursor in a playback. Its DIN at an MCU block's output pin, any"
+      parameter Integer Count = 8 "Its LEDs, 1 to 64";
+      Interfaces.RealInput DIN(unit = "V", start = 0) "Its data in: at an MCU block's output pin" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+    equation
+      annotation(Icon(graphics = {Line(points = {{-100, 0}, {-80, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-77, 12}, {77, -12}}, lineColor = {28, 28, 30}, fillColor = {28, 28, 30}, fillPattern = FillPattern.Solid), Text(extent = {{-70, 50}, {70, 22}}, textString = "WS2812"), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end WS2812;
 
     model PWMDriver "MOSFET power stage at a PWM pin (a logic-level MOSFET switching a load from its own supply, a flyback diode across a motor): the load gets the pin's duty, its mean voltage over VDD. P = duty*Load in kW, a heater's mean power (to a heater's Power); Speed, a DC motor's or a pump's in %, follows duty*100 through a lag of TMotor (to a pump's Speed)"
       parameter Real Load(unit = "kW") = 0.05 "Power of the load at full duty, in kW";

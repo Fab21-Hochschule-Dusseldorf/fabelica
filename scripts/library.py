@@ -6056,7 +6056,7 @@ SERVO_EQ = '''      assert(Period > 0 and PulseMax > PulseMin and Range > 0 and 
       der(Angle) = noEvent(if (ChipPulse < -0.5 and time < past.delayTime) or Pulse < 0.9*PulseMin then 0 else max(-Speed, min(Speed, (Target - Angle)/0.01)));
       Position = 100*Angle/Range;
 '''
-parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'s, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop\'s shunt) and what an output pin drives (LED, relay module, hobby servo, MOSFET power stage); sensors on the chip\'s I2C and SPI (BMP280, MAX31865), which its program reads as the real ones. Pin in V; an output pin\'s mean voltage over a model step taken as the duty of a 3.3 V push-pull source"', [
+parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'s, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop\'s shunt) and what an output pin drives (LED, seven-segment digit, relay module, hobby servo, MOSFET power stage); sensors and displays on the chip\'s I2C, SPI and one-wire lines (BMP280, MAX31865, MPU6050, DS18B20, DHT22, SSD1306, LCD1602, WS2812), which its program talks to as to the real ones, a display\'s picture on its symbol. Pin in V; an output pin\'s mean voltage over a model step taken as the duty of a 3.3 V push-pull source"', [
     'type PullResistor = enumeration(None "None: the pin floats unless its circuit drives it", Up "Pin.PULL_UP: to VDD", Down "Pin.PULL_DOWN: to ground") "A GPIO\'s pull resistor, as its program sets it";\n',
     block("GPIOOutput", "Output pin as its circuit sees it: the push-pull stage of an MCU block's output pin, its voltage Pin (GPn, in V) behind its output resistance R, between p and n (n the circuit's ground, the Pico's GND). A circuit of Modelica.Electrical.Analog's parts behind it; with a model step short against its time constants (Simulate, Interval 1 us) each edge of a PWM is there, with a long one the step's mean",
           par("Real", "R", "50.0", "Ohm", "Output resistance: the RP2350's at its drive strength of 4 mA (MicroPython's default) about 50 Ohm, at 12 mA about 17 Ohm")
@@ -6243,6 +6243,76 @@ parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'
 ''',
           chip_ic(text("{{-70, 50}, {70, 22}}", "MAX31865"), resistor(-30, 2, 30, -10), line([(-50, -4), (-30, -4)]), line([(30, -4), (50, -4)]),
                   live("{{-75, -20}, {75, -40}}", 'String(T, format = ".1f") + " °C"'))),
+    block("MPU6050", "Accelerometer and gyroscope on I2C (an MPU6050, as on the GY-521 boards), mounted at frame_a on a body of a MultiBody model: it measures the acceleration less gravity (at rest 1 g upwards) and the angular velocity, both in frame_a's axes, its x, y and z, and its chip's temperature. Its program reads them over the chip's I2C as from the real one, with a driver for it: WHO_AM_I 0x68, asleep after its reset until PWR_MGMT_1 wakes it, +-2 to +-16 g and +-250 to +-2000 deg/s as its ACCEL_CONFIG and GYRO_CONFIG say. SDA and SCL at an MCU block's output pins of one I2C, as a BMP280's. Its filter, sample rate, FIFO and interrupts are not modelled; it has no mass",
+          par("Integer", "Address", "104", "", "Its I2C address: 104 (0x68, its AD0 at ground) or 105 (0x69, at VDD)") + par("Real", "Temperature", "25", "degC", "Its chip's temperature")
+          + rin("SDA", pin_l(20), "V", "Its I2C data line: at an MCU block's output pin, an I2C's SDA", start="0")
+          + rin("SCL", pin_l(-20), "V", "Its I2C clock: at an MCU block's output pin, the same I2C's SCL", start="0")
+          + frame("frame_a", 0, "Where it is mounted: its axes the sensor's x, y and z")
+          + '      outer Modelica.Mechanics.MultiBody.World world;\n'
+          + '      Real A[3](each unit = "m/s2") "Its acceleration less gravity, in its axes: what it measures";\n'
+          + '      Real W[3](each unit = "rad/s") "Its angular velocity, in its axes";\n',
+          '''      frame_a.f = zeros(3);
+      frame_a.t = zeros(3);
+      v = der(frame_a.r_0);
+      A = Modelica.Mechanics.MultiBody.Frames.resolve2(frame_a.R, der(v) - world.gravityAcceleration(frame_a.r_0));
+      W = Modelica.Mechanics.MultiBody.Frames.angularVelocity2(frame_a.R);
+''',
+          chip_ic(text("{{-70, 50}, {70, 22}}", "MPU6050"), line([(-30, -30), (30, -30)]), line([(-30, -30), (-30, 15)]), line([(-30, -30), (-5, -10)])),
+          protected='      Real v[3](each unit = "m/s") "Its velocity, in the world\'s axes";\n'),
+    block("SSD1306", "OLED display on I2C (an SSD1306 of 128 x 64 pixels, as on the 0.96-inch modules): its program draws on it as on the real one, with a driver for it (MicroPython's ssd1306 with framebuf: text, lines, show()), and what it shows is on its symbol while a run goes, at the cursor in a playback. SDA and SCL at an MCU block's output pins of one I2C, as a BMP280's. Its addressing modes, segment remap, COM scan, inverse, all-on and on/off are taken; its contrast and scrolling are not modelled",
+          par("Integer", "Address", "60", "", "Its I2C address: 60 (0x3C) or 61 (0x3D)")
+          + rin("SDA", pin_l(20), "V", "Its I2C data line: at an MCU block's output pin, an I2C's SDA", start="0")
+          + rin("SCL", pin_l(-20), "V", "Its I2C clock: at an MCU block's output pin, the same I2C's SCL", start="0"),
+          "",
+          chip_ic(rect("{{-72, 37}, {72, -37}}", fill="{5, 7, 10}", line="{5, 7, 10}"), text("{{-70, -42}, {70, -56}}", "SSD1306"))),
+    block("LCD1602", "Character LCD on I2C (16 x 2 characters, an HD44780 behind a PCF8574, as the modules with an I2C backpack): its program writes to it as to the real one, with a driver for it (4-bit mode through the PCF8574's P4-P7, RS at P0, E at P2, the backlight at P3), and what it shows is on its symbol while a run goes, at the cursor in a playback: its two lines, its own characters (CGRAM), its backlight. SDA and SCL at an MCU block's output pins of one I2C, as a BMP280's. Its cursor, blinking and the PCF8574's reads are not modelled",
+          par("Integer", "Address", "39", "", "Its I2C address: 39 (0x27, a PCF8574's with A0-A2 high), 63 (0x3F, a PCF8574A's)")
+          + rin("SDA", pin_l(20), "V", "Its I2C data line: at an MCU block's output pin, an I2C's SDA", start="0")
+          + rin("SCL", pin_l(-20), "V", "Its I2C clock: at an MCU block's output pin, the same I2C's SCL", start="0"),
+          "",
+          chip_ic(rect("{{-79, 19}, {79, -19}}", fill="{86, 101, 44}", line="{40, 50, 30}"), text("{{-70, 50}, {70, 30}}", "LCD1602"))),
+    block("SevenSegment", "A seven-segment digit with its decimal point at output pins, a segment at each (a to g, dp), each through its resistor: lit as bright as its pin's duty (its mean voltage over VDD: a multiplexed digit lit a quarter of the time shows a quarter as bright), common cathode (a pin high lights its segment) or common anode (CommonAnode: a pin low lights it). Its symbol shows it while a run goes. Digit: the digit its lit segments make (0 to 9; -1 for none)",
+          par("Boolean", "CommonAnode", "false", "", "Common anode: a segment lit while its pin is low; false: common cathode, lit while high") + VDD_PAR
+          + "".join(rin(s, "{{-120, %d}, {-100, %d}}" % (y - 10, y + 10), "V", "Segment %s's pin: at an MCU block's output pin" % s, start="0") for s, y in zip(["a", "b", "c", "d", "e", "f", "g", "dp"], range(70, -71, -20)))
+          + '      Real Lit[8] "Each segment\'s brightness, 0 to 1: a, b, c, d, e, f, g, dp";\n      Real Digit "The digit its lit segments make (each above half its brightness): 0 to 9, -1 for none";\n',
+          '      Lit = {' + ', '.join('noEvent(min(max(if CommonAnode then 1 - %s/VDD else %s/VDD, 0), 1))' % (u, u) for u in ["a", "b", "c", "d", "e", "f", "g", "dp"]) + '};\n'
+          + '''      P = sum(if noEvent(Lit[i] > 0.5) then 2^(i - 1) else 0 for i in 1:7);
+      Digit = sum(if noEvent(abs(P - codes[k]) < 0.5) then k else 0 for k in 1:10) - 1;
+''',
+          icon(rect("{{-80, 90}, {80, -90}}", fill="{28, 28, 30}", line="{28, 28, 30}"),
+               *[poly(p, fill="DynamicSelect({70, 30, 30}, {70 + 185*Lit[%d], 30 + 20*Lit[%d], 30 + 20*Lit[%d]})" % (k, k, k), line="{28, 28, 30}") for k, p in
+                 [(1, [(-28, 72), (28, 72), (34, 66), (28, 60), (-28, 60), (-34, 66)]),
+                  (2, [(40, 60), (46, 54), (46, 6), (40, 0), (34, 6), (34, 54)]),
+                  (3, [(40, 0), (46, -6), (46, -54), (40, -60), (34, -54), (34, -6)]),
+                  (4, [(-28, -60), (28, -60), (34, -66), (28, -72), (-28, -72), (-34, -66)]),
+                  (5, [(-40, 0), (-34, -6), (-34, -54), (-40, -60), (-46, -54), (-46, -6)]),
+                  (6, [(-40, 60), (-34, 54), (-34, 6), (-40, 0), (-46, 6), (-46, 54)]),
+                  (7, [(-28, 6), (28, 6), (34, 0), (28, -6), (-28, -6), (-34, 0)])]],
+               ell("{{52, -60}, {64, -72}}", fill="DynamicSelect({70, 30, 30}, {70 + 185*Lit[8], 30 + 20*Lit[8], 30 + 20*Lit[8]})", line="{28, 28, 30}"),
+               name("{{-150, 135}, {150, 95}}")),
+          protected='      parameter Real codes[10] = {63, 6, 91, 79, 102, 109, 125, 7, 127, 111} "The digits 0 to 9 as their segments a to g, a the lowest bit";\n      Real P "Its lit segments a to g as bits, a the lowest";\n'),
+    block("DS18B20", "Temperature sensor on 1-Wire (a DS18B20, the usual one at the Pico, also as a cable probe): its program reads it as the real one, with MicroPython's onewire and ds18x20 (scan, convert_temp, read_temp): its ROM 0x28 with its Serial and CRC, found by SEARCH ROM; its temperature taken at a conversion's end (750 ms at 12 bits), 85 degC before the first, as the real one's. Its DQ at an MCU block's output pin, any; several on one pin, each of its own Serial. The temperature at its measuring point through a lag of T1",
+          par("Integer", "Serial", "1", "", "Its serial number, part of its ROM: different for each sensor on one pin") + LAG + M_SENSE
+          + rin("DQ", pin_l(0), "V", "Its 1-Wire data line: at an MCU block's output pin", start="3.3")
+          + '      Real T(unit = "degC", start = TemperatureStart) "Its temperature, lagged";\n',
+          '''      assert(T1 > 0, "DS18B20: T1 is to be above 0");
+      T1*der(T) = Measure.T - T;
+''',
+          chip_ic(text("{{-70, 50}, {70, 22}}", "DS18B20"), live("{{-75, 0}, {75, -20}}", 'String(T, format = ".1f") + " °C"'))),
+    block("DHT22", "Temperature and humidity sensor on its own one-wire protocol (a DHT22, AM2302): its program reads it as the real one, with MicroPython's dht (DHT22(pin).measure()): its answer to the start pulse, 40 bits of humidity and temperature in tenths and their checksum, timed as the real one's. Its Data at an MCU block's output pin, any. The temperature at its measuring point through a lag of T1; the relative humidity from RH",
+          LAG + M_SENSE
+          + rin("Data", pin_l(20), "V", "Its data line: at an MCU block's output pin", start="3.3")
+          + rin("RH", pin_l(-20), "%", "The relative humidity in % where it is", start="50")
+          + '      Real T(unit = "degC", start = TemperatureStart) "Its temperature, lagged";\n',
+          '''      assert(T1 > 0, "DHT22: T1 is to be above 0");
+      T1*der(T) = Measure.T - T;
+''',
+          chip_ic(text("{{-70, 50}, {70, 22}}", "DHT22"), live("{{-75, 8}, {75, -12}}", 'String(T, format = ".1f") + " °C"'), live("{{-75, -16}, {75, -36}}", 'String(RH, format = ".0f") + " %"'))),
+    block("WS2812", "Addressable RGB LEDs (WS2812, NeoPixel), Count on a strip: its program sets them as the real ones, through MicroPython's neopixel or a PIO program; each high at DIN a bit, longer than 550 ns a 1, 24 a LED (green, red, blue), a low of 50 us latches them. What they show is on its symbol while a run goes, at the cursor in a playback. Its DIN at an MCU block's output pin, any",
+          par("Integer", "Count", "8", "", "Its LEDs, 1 to 64")
+          + rin("DIN", pin_l(0), "V", "Its data in: at an MCU block's output pin", start="0"),
+          "",
+          chip_ic(rect("{{-77, 12}, {77, -12}}", fill="{28, 28, 30}", line="{28, 28, 30}"), text("{{-70, 50}, {70, 22}}", "WS2812"))),
     block("PWMDriver", "MOSFET power stage at a PWM pin (a logic-level MOSFET switching a load from its own supply, a flyback diode across a motor): the load gets the pin's duty, its mean voltage over VDD. P = duty*Load in kW, a heater's mean power (to a heater's Power); Speed, a DC motor's or a pump's in %, follows duty*100 through a lag of TMotor (to a pump's Speed)",
           par("Real", "Load", "0.05", "kW", "Power of the load at full duty, in kW") + par("Real", "TMotor", "0.5", "s", "Time constant of a motor's speed, above 0") + VDD_PAR
           + PIN_IN + rout("P", pin_r(40), "kW", "Mean power of the load in kW (a heater's)") + rout("Speed", pin_r(-40), "%", "Speed of a motor or pump in % (to a pump's Speed)")

@@ -23,7 +23,7 @@ from mkdocs.exceptions import PluginError
 from mkdocs.structure.files import File
 
 # (an example with files of its own beside it: what goes into its archive, examples/<name>.zip)
-ZIPS = {"B1Station": ("B1Station.mo", "B1.mo", "Resources"), "LabRigFilling": ("LabRigFilling.mo", "LabRig.fmu"), "PicoBusSensors": ("PicoBusSensors.mo", "BusPico.mcu.json", "bus")}
+ZIPS = {"B1Station": ("B1Station.mo", "B1.mo", "Resources"), "LabRigFilling": ("LabRigFilling.mo", "LabRig.fmu"), "PicoBusSensors": ("PicoBusSensors.mo", "BusPico.mcu.json", "bus"), "PicoPendulumDisplay": ("PicoPendulumDisplay.mo", "PendulumPico.mcu.json", "pendulum"), "PicoGreenhouse": ("PicoGreenhouse.mo", "GreenhousePico.mcu.json", "greenhouse")}
 SHOWN = re.compile(r'src="(?:\.\./)*videos/([\w-]+)\.mp4"')
 state = {"command": "build", "wanted": set()}
 

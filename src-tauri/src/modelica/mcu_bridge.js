@@ -582,7 +582,257 @@ const bmpMeasure = (d) => {
 const raw3 = (a, k) => [a >> 12, (a >> 4) & 0xff, (a & 0xf) << 4][k];
 // MAX31865 (SPI): an RTD's converter, its value [R/RRef]; its 15-bit reading at a 1-shot
 // conversion (bias on) or at each read in its auto mode; fault thresholds and status not modelled.
+// SSD1306 (I2C): a 128 x 64 OLED, its values [address]. Each write a control byte (Co: one byte, then
+// another control byte; D/C: data or commands), its commands with their arguments, its data into its
+// RAM's pages at its pointer (horizontal, vertical or page addressing). Its picture (kind 1): on, then
+// 64 rows of 16 bytes as it shows them (the leftmost pixel in a byte's top bit): its pages turned by its
+// segment remap (A0/A1) and COM scan (C0/C8), inverted (A7), all on (A5); its scrolling not modelled.
+const OLED_ARGS = { 0x20: 1, 0x21: 2, 0x22: 2, 0x26: 6, 0x27: 6, 0x29: 5, 0x2a: 5, 0x81: 1, 0x8d: 1, 0xa3: 2, 0xa8: 1, 0xad: 1, 0xd3: 1, 0xd5: 1, 0xd9: 1, 0xda: 1, 0xdb: 1 };
+const oledCmd = (s, b) => {
+  s.cmd.push(b);
+  if (s.cmd.length <= (OLED_ARGS[s.cmd[0]] || 0)) return;
+  const [c, x, y] = s.cmd;
+  s.cmd = [];
+  const seen = (k, v) => s[k] !== v && ((s[k] = v), (s.shown = true));
+  if (c === 0xae || c === 0xaf) seen('on', c === 0xaf);
+  else if (c === 0xa6 || c === 0xa7) seen('inv', c === 0xa7);
+  else if (c === 0xa4 || c === 0xa5) seen('all', c === 0xa5);
+  else if (c === 0xa0 || c === 0xa1) seen('remap', c === 0xa1);
+  else if (c === 0xc0 || c === 0xc8) seen('com', c === 0xc8);
+  else if (c === 0xa8) seen('mux', x & 63);
+  else if (c === 0x20) s.mode = x & 3;
+  else if (c === 0x21) (s.col = [x & 127, y & 127]), (s.at[1] = x & 127);
+  else if (c === 0x22) (s.page = [x & 7, y & 7]), (s.at[0] = x & 7);
+  else if (c >= 0xb0 && c <= 0xb7) s.at[0] = c & 7;
+  else if (c <= 0x0f) s.at[1] = (s.at[1] & 0xf0) | c;
+  else if (c <= 0x1f) s.at[1] = ((c & 7) << 4) | (s.at[1] & 0x0f);
+};
+const oledData = (s, b) => {
+  const [p, c] = s.at;
+  if (s.ram[p * 128 + c] !== b) (s.ram[p * 128 + c] = b), (s.shown = true);
+  if (s.mode === 0) c < s.col[1] ? s.at[1]++ : ((s.at[1] = s.col[0]), (s.at[0] = p < s.page[1] ? p + 1 : s.page[0]));
+  else if (s.mode === 1) p < s.page[1] ? s.at[0]++ : ((s.at[0] = s.page[0]), (s.at[1] = c < s.col[1] ? c + 1 : s.col[0]));
+  else s.at[1] = (c + 1) & 127;
+};
+// LCD1602 (I2C): a 16 x 2 character LCD, an HD44780 behind a PCF8574 (P0 RS, P1 RW, P2 E, P3 the
+// backlight, P4-P7 D4-D7), its values [address]: a nibble at each fall of E, 8-bit mode after its reset
+// (its high nibble alone) until a function set says 4 bits. Its picture (kind 2): its flags (1 the
+// backlight, 2 the display on), its two lines' 16 characters as they show (its display shift), its 8
+// characters of its own, 8 rows of 5 bits each (CGRAM); its cursor and blink not drawn.
+const lcdNext = (a, up) => (up ? (a === 0x27 ? 0x40 : a === 0x67 ? 0 : a + 1) : a === 0x40 ? 0x27 : a === 0 ? 0x67 : a - 1);
+const lcdCmd = (s, v) => {
+  if (v & 0x80) (s.addr = v & 0x7f), (s.cg = false);
+  else if (v & 0x40) (s.addr = v & 0x3f), (s.cg = true);
+  else if (v & 0x20) (s.wide = !!(v & 0x10)), (s.half = -1);
+  else if (v & 0x10) v & 8 ? ((s.shift += v & 4 ? -1 : 1), (s.shown = true)) : (s.addr = lcdNext(s.addr, !!(v & 4)));
+  else if (v & 8) (s.on = !!(v & 4)), (s.shown = true);
+  else if (v & 4) s.inc = !!(v & 2);
+  else if (v & 3) {
+    if (v & 1) s.ddram.fill(0x20), (s.inc = true);
+    (s.addr = 0), (s.shift = 0), (s.cg = false), (s.shown = true);
+  }
+};
+// One-wire lines (fabelica#16): a pin a part pulls low as the chip does, a DS18B20's 1-Wire, a
+// DHT22's data line: high where none pulls (pulled up, as on the boards), and what the chip reads
+// there. Its parts hear each edge the chip makes, and when (a slot's width), and answer in time by
+// the chip's clock (its alarms, which an idle chip's step does not skip).
+const wires = new Map();
+const wire = (p) => {
+  if (wires.has(p)) return wires.get(p);
+  const w = { low: false, pulls: new Set(), set: null, fell: 0, on: [] };
+  w.show = () => {
+    const v = !w.low && !w.pulls.size;
+    if (v !== w.set) (w.set = v), mcu.gpio[p].setInputValue(v);
+  };
+  mcu.gpio[p].addListener((st) => {
+    const was = w.low, now = mcu.clock.nanos;
+    w.low = st === 0;
+    if (w.low && !was) w.fell = now;
+    if (w.low !== was) w.on.forEach((f) => f(w.low, now));
+    w.show();
+  });
+  wires.set(p, w);
+  w.show();
+  return w;
+};
+const pull = (w, who, on) => (on ? w.pulls.add(who) : w.pulls.delete(who), w.show());
+const later = (ns, f) => mcu.clock.createAlarm({ fire: f }).schedule(ns);
+const crc8 = (bytes) => bytes.reduce((c, b) => {
+  for (let i = 0; i < 8; i++, b >>= 1) c = (c ^ b) & 1 ? (c >> 1) ^ 0x8c : c >> 1;
+  return c;
+}, 0);
+// DS18B20 (1-Wire): a temperature, its values [serial, T in degC]; its ROM 0x28, its serial's 4 bytes and
+// two of 0, its CRC. A reset (the chip's low of 400 us and more): its presence pulse, then a ROM
+// command (SKIP, READ, MATCH, SEARCH), a function (CONVERT T, READ and WRITE SCRATCHPAD, READ POWER
+// SUPPLY). A bit written: the chip's low shorter than 15 us a 1; one read: a 0 held low 30 us from the
+// chip's edge. Its temperature taken at a conversion's end (750 ms at 12 bits, 94 at 9), 85 degC
+// before the first, as the real one's.
+const dsRom = (d) => {
+  const n = Math.max(0, Math.round(d.v[0] || 0)), rom = [0x28, n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff, 0, 0];
+  return rom.concat(crc8(rom));
+};
+const dsSend = (s, bytes, then) => Object.assign(s, { mode: 'send', tx: bytes.flatMap((b) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => (b >> i) & 1)), then });
+const dsByte = (d, b) => {
+  const s = d.s, rom = dsRom(d);
+  if (s.want === 'rom') {
+    if (b === 0xcc) s.want = 'fn';
+    else if (b === 0x33) dsSend(s, rom, 'fn');
+    else if (b === 0x55) (s.want = 'match'), (s.got = []);
+    else if (b === 0xf0) Object.assign(s, { mode: 'search', k: 0, phase: 0 });
+    else s.mode = 'idle';
+  } else if (s.want === 'match') {
+    s.got.push(b);
+    if (s.got.length === 8) s.got.every((x, i) => x === rom[i]) ? (s.want = 'fn') : (s.mode = 'idle');
+  } else if (s.want === 'fn') {
+    if (b === 0x44) {
+      const res = (s.pad[4] >> 5) & 3;
+      later([93.75e6, 187.5e6, 375e6, 750e6][res], () => {
+        const raw = Math.round(Math.max(-55, Math.min(125, d.v[1] || 0)) * 16) & ~((1 << (3 - res)) - 1) & 0xffff;
+        (s.pad[0] = raw & 0xff), (s.pad[1] = raw >> 8);
+      });
+      s.mode = 'idle';
+    } else if (b === 0xbe) dsSend(s, s.pad.concat(crc8(s.pad)), null);
+    else if (b === 0x4e) (s.want = 'write'), (s.got = []);
+    else if (b === 0xb4) dsSend(s, [0xff], null);
+    else s.mode = 'idle';
+  } else if (s.want === 'write') {
+    s.got.push(b);
+    if (s.got.length === 3) (s.pad[2] = s.got[0]), (s.pad[3] = s.got[1]), (s.pad[4] = (s.got[2] & 0x60) | 0x1f), (s.mode = 'idle');
+  }
+};
+const dsEdge = (d, w, low, now) => {
+  const s = d.s, rom = () => dsRom(d), bit = (k) => (rom()[k >> 3] >> (k & 7)) & 1;
+  const zero = () => (pull(w, d, true), later(30e3, () => pull(w, d, false)));
+  // (a slot starts at the chip's low: a bit it reads, a 0, held low; it ends as the chip lets go)
+  if (low) {
+    if (s.mode === 'send' && !s.tx[0]) zero();
+    else if (s.mode === 'search' && s.phase < 2 && (bit(s.k) ^ s.phase) === 0) zero();
+    return;
+  }
+  const width = now - w.fell;
+  if (width > 400e3) {
+    Object.assign(s, { mode: 'recv', want: 'rom', rx: 0, n: 0, tx: [] });
+    return void (later(20e3, () => pull(w, d, true)), later(140e3, () => pull(w, d, false)));
+  }
+  const one = width < 15e3 ? 1 : 0;
+  if (s.mode === 'send') {
+    s.tx.shift();
+    if (!s.tx.length) Object.assign(s, { mode: s.then ? 'recv' : 'idle', want: s.then, rx: 0, n: 0 });
+  } else if (s.mode === 'search') {
+    // (its bit and its complement read, then the chip's choice written: on where it is its bit)
+    if (s.phase < 2) return void s.phase++;
+    if (one !== bit(s.k)) return void (s.mode = 'idle');
+    s.phase = 0;
+    if (++s.k === 64) Object.assign(s, { mode: 'recv', want: 'fn', rx: 0, n: 0 });
+  } else if (s.mode === 'recv') {
+    s.rx |= one << s.n;
+    if (++s.n === 8) {
+      const b = s.rx;
+      (s.rx = 0), (s.n = 0);
+      dsByte(d, b);
+    }
+  }
+};
+// DHT22 (its own one-wire protocol): temperature and humidity, its values [T in degC, RH in %]. The
+// chip's low of 800 us and more, then released: 30 us later its answer, low 80 us, high 80 us, then 40
+// bits, each low 50 us and high 26 us (0) or 70 us (1), humidity and temperature in tenths (the
+// temperature's sign its top bit) and their checksum, then low 50 us.
+const dhtAnswer = (d, w) => {
+  const rh = Math.round(Math.max(0, Math.min(100, d.v[1] || 0)) * 10), t = Math.round(Math.max(-40, Math.min(80, d.v[0] || 0)) * 10);
+  const bytes = [rh >> 8, rh & 0xff, (t < 0 ? 0x80 : 0) | (Math.abs(t) >> 8), Math.abs(t) & 0xff];
+  bytes.push(bytes.reduce((a, b) => a + b, 0) & 0xff);
+  let at = 30e3;
+  const step = (low, ns) => (later(at, () => pull(w, d, low)), (at += ns));
+  step(true, 80e3), step(false, 80e3);
+  for (const b of bytes) for (let i = 7; i >= 0; i--) step(true, 50e3), step(false, (b >> i) & 1 ? 70e3 : 26e3);
+  step(true, 50e3), step(false, 0);
+};
+// WS2812 (its one-wire protocol, a strip of Count LEDs): each high of the chip's at DIN a bit, longer
+// than 550 ns a 1; 24 a LED, green, red, blue, its highest bit first; a low of 50 us and more latches
+// them. Its picture (kind 3): the count, then red, green and blue of each LED.
+const wsLatch = (d) => {
+  const s = d.s, n = Math.max(1, Math.min(64, Math.round(d.v[0] || 1)));
+  if (!s.bits.length) return;
+  const byte = (k) => s.bits.slice(8 * k, 8 * k + 8).reduce((a, b) => (a << 1) | b, 0);
+  for (let k = 0; k < n && 24 * k + 24 <= s.bits.length; k++) [s.leds[3 * k], s.leds[3 * k + 1], s.leds[3 * k + 2]] = [byte(3 * k + 1), byte(3 * k), byte(3 * k + 2)];
+  (s.bits = []), (s.shown = true);
+};
 const DEVICE = {
+  ds18b20: {
+    values: 2, pin: true,
+    start: () => ({ mode: 'idle', want: null, rx: 0, n: 0, tx: [], then: null, got: [], k: 0, phase: 0, pad: [0x50, 0x05, 0x4b, 0x46, 0x7f, 0xff, 0x0c, 0x10] }),
+    setup: (d) => ((w) => w.on.push((low, now) => dsEdge(d, w, low, now)))(wire(d.pins[0])),
+  },
+  dht22: {
+    values: 2, pin: true,
+    start: () => ({}),
+    setup: (d) => ((w) => w.on.push((low, now) => !low && now - w.fell > 800e3 && dhtAnswer(d, w)))(wire(d.pins[0])),
+  },
+  ws2812: {
+    values: 1, pin: true,
+    start: () => ({ shown: true, bits: [], high: false, rose: 0, fell: 0, leds: [] }),
+    setup: (d) => mcu.gpio[d.pins[0]].addListener((st) => {
+      const s = d.s, now = mcu.clock.nanos, high = st === 1;
+      if (high && !s.high) (now - s.fell > 50e3 && wsLatch(d)), (s.rose = now);
+      else if (!high && s.high) s.bits.push(now - s.rose > 550 ? 1 : 0), (s.fell = now);
+      s.high = high;
+    }),
+    // (a latch the chip's last low makes, seen at the step's end)
+    tick: (d, now) => !d.s.high && now - d.s.fell > 50e3 && wsLatch(d),
+    picture: (d) => {
+      const n = Math.max(1, Math.min(64, Math.round(d.v[0] || 1)));
+      return [3, n, ...Array.from({ length: 3 * n }, (_, k) => d.s.leds[k] || 0)];
+    },
+  },
+  ssd1306: {
+    values: 1, i2c: true,
+    start: () => ({ shown: true, ram: new Array(1024).fill(0), ctl: -1, co: false, dc: false, cmd: [], mode: 2, col: [0, 127], page: [0, 7], at: [0, 0], on: false, inv: false, all: false, remap: false, com: false, mux: 63 }),
+    address: (d) => d.v[0],
+    connect: (d) => (d.s.ctl = -1),
+    write: (d, b) => {
+      const s = d.s;
+      if (s.ctl < 0) return void ((s.co = !!(b & 0x80)), (s.dc = !!(b & 0x40)), (s.ctl = 0));
+      s.dc ? oledData(s, b) : oledCmd(s, b);
+      if (s.co) s.ctl = -1;
+    },
+    read: () => 0,
+    picture: (d) => {
+      const s = d.s, out = new Array(2 + 1024).fill(0);
+      (out[0] = 1), (out[1] = s.on ? 1 : 0);
+      if (s.on) for (let y = 0; y <= s.mux; y++) for (let x = 0; x < 128; x++) {
+        const col = s.remap ? x : 127 - x, row = s.com ? y : s.mux - y;
+        if ((s.all || (s.ram[(row >> 3) * 128 + col] >> (row & 7)) & 1) ^ s.inv) out[2 + y * 16 + (x >> 3)] |= 0x80 >> (x & 7);
+      }
+      return out;
+    },
+  },
+  lcd1602: {
+    values: 1, i2c: true,
+    start: () => ({ shown: true, port: 0, ddram: new Array(128).fill(0x20), cgram: new Array(64).fill(0), wide: true, half: -1, addr: 0, cg: false, inc: true, on: false, shift: 0 }),
+    address: (d) => d.v[0],
+    connect: () => {},
+    write: (d, b) => {
+      const s = d.s, fell = s.port & 4 && !(b & 4);
+      if ((s.port ^ b) & 8) s.shown = true;
+      s.port = b;
+      if (!fell || b & 2) return;
+      const nib = b >> 4;
+      if (s.wide) return void (b & 1 || lcdCmd(s, nib << 4));
+      if (s.half < 0) return void (s.half = nib);
+      const v = (s.half << 4) | nib;
+      s.half = -1;
+      if (!(b & 1)) return lcdCmd(s, v);
+      if (s.cg) (s.cgram[s.addr & 63] = v & 0x1f), (s.addr = (s.addr + (s.inc ? 1 : -1)) & 63);
+      else (s.ddram[s.addr] = v), (s.addr = lcdNext(s.addr, s.inc));
+      s.shown = true;
+    },
+    read: (d) => d.s.port,
+    picture: (d) => {
+      const s = d.s, out = [2, (s.port & 8 ? 1 : 0) | (s.on ? 2 : 0)];
+      for (const base of [0, 0x40]) for (let c = 0; c < 16; c++) out.push(s.ddram[base + ((((c + s.shift) % 40) + 40) % 40)]);
+      return out.concat(s.cgram);
+    },
+  },
   bmp280: {
     values: 3, i2c: true,
     start: () => ({ ptr: 0, reg: false, ctrl: 0, config: 0, adcT: 0x80000, adcP: 0x80000 }),
@@ -608,8 +858,40 @@ const DEVICE = {
       return { 0xd0: 0x58, 0xf4: d.s.ctrl, 0xf5: d.s.config }[r] ?? 0;
     },
   },
+  // MPU6050 (I2C): acceleration and angular velocity, its values [address, ax, ay, az in m/s2 less
+  // gravity, wx, wy, wz in rad/s, T in degC]; asleep after its reset (PWR_MGMT_1 0x40), its readings
+  // taken at a read's start as its ACCEL_CONFIG and GYRO_CONFIG scale them; written registers in a row
+  mpu6050: {
+    values: 8, i2c: true,
+    start: () => ({ ptr: 0, reg: false, r: Object.assign(new Array(128).fill(0), { 0x6b: 0x40, 0x75: 0x68 }) }),
+    address: (d) => d.v[0],
+    connect: (d, read) => {
+      d.s.reg = !read;
+      const r = d.s.r;
+      if (!read || r[0x6b] & 0x40) return;
+      const put = (at, x) => {
+        const v = Math.max(-32768, Math.min(32767, Math.round(x || 0))) & 0xffff;
+        (r[at] = v >> 8), (r[at + 1] = v & 0xff);
+      };
+      const g = 16384 >> ((r[0x1c] >> 3) & 3), w = [131, 65.5, 32.8, 16.4][(r[0x1b] >> 3) & 3];
+      for (let k = 0; k < 3; k++) put(0x3b + 2 * k, (d.v[1 + k] / 9.80665) * g), put(0x43 + 2 * k, ((d.v[4 + k] * 180) / Math.PI) * w);
+      put(0x41, ((d.v[7] ?? 25) - 36.53) * 340);
+    },
+    write: (d, b) => {
+      if (d.s.reg) return void ((d.s.ptr = b & 0x7f), (d.s.reg = false));
+      const at = d.s.ptr;
+      d.s.ptr = (at + 1) & 0x7f;
+      if (at === 0x6b && b & 0x80) d.s.r = DEVICE.mpu6050.start().r; // (DEVICE_RESET)
+      else if (at !== 0x75 && (at < 0x3b || at > 0x60)) d.s.r[at] = b;
+    },
+    read: (d) => {
+      const at = d.s.ptr;
+      d.s.ptr = (at + 1) & 0x7f;
+      return d.s.r[at];
+    },
+  },
   max31865: {
-    values: 1, i2c: false,
+    values: 1, spi: true,
     start: () => ({ ptr: -1, write: false, config: 0, rtd: 0, th: [0xff, 0xff, 0, 0] }),
     // (a byte at CS low: the first its address, bit 7 a write, the rest its registers' from there)
     xfer: (d, b) => {
@@ -645,7 +927,7 @@ for (const n of [0, 1]) {
     i2c.onReadByte = () => i2c.completeRead(DEVICE[at.kind].read(at));
     i2c.onStop = () => ((at = null), i2c.completeStop());
   }
-  const mine = devices.filter((d) => !DEVICE[d.kind].i2c && d.bus === n);
+  const mine = devices.filter((d) => DEVICE[d.kind].spi && d.bus === n);
   if (mine.length) spi.onTransmit = (b) => {
     const d = mine.find((x) => mcu.gpio[x.pins[0]].value === 0);
     spi.completeTransmit(d ? DEVICE[d.kind].xfer(d, b) : 0);
@@ -653,6 +935,7 @@ for (const n of [0, 1]) {
   // (its CS high: the transfer over, the next byte an address)
   for (const d of mine) mcu.gpio[d.pins[0]].addListener((s) => s === 1 && (d.s.ptr = -1));
 }
+for (const d of devices) DEVICE[d.kind].setup?.(d);
 // An I2C device's lines bit by bit, where the chip's I2C block is not on them: MicroPython's scan()
 // (a write of no bytes, which the RP2350's I2C cannot make: bit-banged on the pins), a SoftI2C. Both
 // lines pulled up, as on the breakout boards: high but where the chip or the device pulls them low.
@@ -964,5 +1247,8 @@ async function step(line) {
     return [pullOf(g, level_in[k]) + (held_in[k] ? 4 : 0), share(high_in[k], 1), share(low_in[k], 0), g.driveStrength];
   });
   const pulses = outs.flatMap((_, k) => [now - pulse[k].ended <= 30e6 ? pulse[k].width / 1e9 : 0, rises[k]]);
+  devices.forEach((d) => DEVICE[d.kind].tick?.(d, now));
+  // (each display's picture where it changed, before the numbers: fabelica#16)
+  devices.forEach((d, k) => d.s.shown && DEVICE[d.kind].picture && ((d.s.shown = false), process.stdout.write(`display ${k} ${Buffer.from(DEVICE[d.kind].picture(d)).toString('hex')}\n`)));
   process.stdout.write(v.concat(pads, pulses).join(' ') + '\n');
 }

@@ -99,6 +99,9 @@
     {"name": "PicoLatency", "title": "Latency and jitter of a pin interrupt: a logic analyzer"},
     {"name": "PicoStepper", "title": "A stepper motor at STEP and DIR: each pulse counted, steps lost"},
     {"name": "PicoUltrasonic", "title": "An ultrasonic distance sensor: trigger, echo, a gauge"},
-    {"name": "PicoBusSensors", "title": "Sensors on I2C and SPI: two buses, two drivers, a plausibility check"}
+    {"name": "PicoBusSensors", "title": "Sensors on I2C and SPI: two buses, two drivers, a plausibility check"},
+    {"name": "PicoPendulumDisplay", "title": "A pendulum's angle on an OLED: accelerometer, gyroscope, a complementary filter"},
+    {"name": "PicoGreenhouse", "title": "A greenhouse monitor: 1-Wire, a DHT22, a character LCD and a LED bar"},
+    {"name": "PicoSevenSegment", "title": "A seven-segment digit: a countdown, a point at a quarter of its duty"}
   ]}
 ]

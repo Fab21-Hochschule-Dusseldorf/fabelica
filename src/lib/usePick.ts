@@ -6,9 +6,10 @@ import { useS } from "../store";
  *  cursor moves and, while the run goes, every 250 ms. One question at a time, the next once it is
  *  answered (with the cursor then): a playback moving it every 40 ms is not torn down before an answer
  *  comes, and questions do not pile up. `at`: the cursor the values are of. `prefix`: the names are
- *  asked for under it (Open instance: a component's), given back without it. */
-export function usePick(run: number | null, names: string[], going: boolean, prefix = "") {
-  const [got, setGot] = useState<{ v: Record<string, number>; at: number | null }>({ v: {}, at: null });
+ *  asked for under it (Open instance: a component's), given back without it. `cmd`: what is asked
+ *  (`mo_displays`: the displays' pictures, fabelica#16). */
+export function usePick<T = number>(run: number | null, names: string[], going: boolean, prefix = "", cmd = "mo_pick") {
+  const [got, setGot] = useState<{ v: Record<string, T>; at: number | null }>({ v: {}, at: null });
   const of = useRef(run);
   useEffect(() => {
     // (another run: not the values of the one before meanwhile; other names, a pause: those kept till answered)
@@ -19,7 +20,7 @@ export function usePick(run: number | null, names: string[], going: boolean, pre
       if (asking) return void (again = true);
       asking = true;
       const at = useS.getState().at;
-      void invoke<(number | null)[]>("mo_pick", { run, names: prefix ? names.map((n) => prefix + n) : names, at })
+      void invoke<(T | null)[]>(cmd, { run, names: prefix ? names.map((n) => prefix + n) : names, at })
         .then((v) => on && setGot({ v: Object.fromEntries(names.flatMap((n, k) => (v[k] == null ? [] : [[n, v[k]!]]))), at }), () => {})
         .finally(() => ((asking = false), on && again && ((again = false), get())));
     };
@@ -32,6 +33,6 @@ export function usePick(run: number | null, names: string[], going: boolean, pre
     const moved = useS.subscribe(() => ((s) => (s.at !== at || (!!s.mo?.paused && s.mo.t !== t)) && ((at = s.at), (t = s.mo?.t), get()))(useS.getState()));
     const every = going ? setInterval(get, 250) : undefined;
     return () => ((on = false), moved(), clearInterval(every));
-  }, [run, names, going, prefix]);
+  }, [run, names, going, prefix, cmd]);
   return got;
 }

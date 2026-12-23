@@ -41,7 +41,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
 | [Automation.MQTT](#automationmqtt) | Subscribe, SubscribeBoolean, Publish, PublishBoolean, Connection |
 | [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, Fab21Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Stopper, Workers, Buffer, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, MobileRobot, RotaryTable, StarWheel, Fixture, Guide, LeadIn, Channel, GuideRing, Plate, Profile, WiringDuct, Tank, Fittings, Fab21 |
-| [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, Stepper, UltrasonicSensor, BMP280, MAX31865, PWMDriver |
+| [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, Stepper, UltrasonicSensor, BMP280, MAX31865, MPU6050, SSD1306, LCD1602, SevenSegment, DS18B20, DHT22, WS2812, PWMDriver |
 
 ## Interfaces
 
@@ -1881,7 +1881,7 @@ Preview (`Fabelica.Previews.Radiator`): Heat output over the supply temperature 
 
 `Fabelica.Thermal.Room`: Room or building zone, lumped: one temperature T, C\*dT/dt = Q + QGains - UA\*(T - TOutside); T in degC out, and as a measuring point M (for a TemperatureIndicator). At rest T = TOutside + (Q + QGains)/UA; it gets there with the time constant C/UA.
 
-See the examples [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), [Room temperature: a servo on the radiator's valve](../examples/microcontrollers.md#picoroomtemperature).
+See the examples [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), [Room temperature: a servo on the radiator's valve](../examples/microcontrollers.md#picoroomtemperature), [Sensors on I2C and SPI: two buses, two drivers, a plausibility check](../examples/microcontrollers.md#picobussensors).
 
 Preview (`Fabelica.Previews.Room`): A room heated by 2 kW for 12 h, then not: towards 20 K above the outside (UA 100 W/K) and back, with the time constant C/UA = 5.6 h.
 
@@ -6921,7 +6921,7 @@ See the examples [Bottles filled on a belt: a workpiece class and a filler](../e
 
 ## Electronics
 
-What sits at a microcontroller's pins (an MCU block's, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop's shunt) and what an output pin drives (LED, relay module, hobby servo, MOSFET power stage); sensors on the chip's I2C and SPI (BMP280, MAX31865), which its program reads as the real ones. Pin in V; an output pin's mean voltage over a model step taken as the duty of a 3.3 V push-pull source.
+What sits at a microcontroller's pins (an MCU block's, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop's shunt) and what an output pin drives (LED, seven-segment digit, relay module, hobby servo, MOSFET power stage); sensors and displays on the chip's I2C, SPI and one-wire lines (BMP280, MAX31865, MPU6050, DS18B20, DHT22, SSD1306, LCD1602, WS2812), which its program talks to as to the real ones, a display's picture on its symbol. Pin in V; an output pin's mean voltage over a model step taken as the duty of a 3.3 V push-pull source.
 
 | Type | Values | Description |
 |---|---|---|
@@ -7528,6 +7528,8 @@ See example [An ultrasonic distance sensor: trigger, echo, a gauge](../examples/
 
 `Fabelica.Electronics.BMP280`: Barometric pressure and temperature sensor on I2C (a BMP280, as on the common breakout boards): its program reads it over the chip's I2C as the real one, with a driver for it (chip id 0x58, its calibration words, forced and normal mode), the absolute pressure and the temperature at its measuring point, the temperature through a lag of T1. SDA and SCL at an MCU block's output pins of one I2C (I2C0: SDA at GP0, 4, 8, ..., SCL at GP1, 5, 9, ...; I2C1: SDA at GP2, 6, 10, ..., SCL at GP3, 7, 11, ...): the chip's I2C carries the readings, not the pins' voltages. Its calibration is the datasheet's example; oversampling and filter are taken, not modelled.
 
+See example [Sensors on I2C and SPI: two buses, two drivers, a plausibility check](../examples/microcontrollers.md#picobussensors).
+
 **Connectors**
 
 | Connector | Kind | Unit | Open: value | Description |
@@ -7557,6 +7559,8 @@ See example [An ultrasonic distance sensor: trigger, echo, a gauge](../examples/
 
 `Fabelica.Electronics.MAX31865`: RTD converter on SPI (a MAX31865, as on the breakout boards for a PT100 or a PT1000): its RTD at its measuring point, through a lag of T1, R after IEC 60751 as the PT1000's, in a ratio to its reference resistor RRef; its program reads the ratio over the chip's SPI as from the real one, 15 bits, R/RRef\*32768, with a driver for it (a 1-shot conversion with the bias on, or its auto mode). SCK, SDI and CS at an MCU block's output pins: SCK at an SPI's SCK (SPI0: GP2, 6, 18, 22; SPI1: GP10, 14, 26), SDI at its TX (one above), CS at any. The chip's SPI carries the reading, not the pins' voltages: its SDO, at the SPI's RX on the board (two below SCK), needs no wire here. Its fault detection is not modelled.
 
+See example [Sensors on I2C and SPI: two buses, two drivers, a plausibility check](../examples/microcontrollers.md#picobussensors).
+
 **Connectors**
 
 | Connector | Kind | Unit | Open: value | Description |
@@ -7583,13 +7587,184 @@ See example [An ultrasonic distance sensor: trigger, echo, a gauge](../examples/
 | `R` | Real | Ohm | Its resistance |
 | `Ratio` | Real |  | R/RRef: what it converts |
 
+<a id="fabelica-electronics-mpu6050"></a>
+
+### MPU6050
+
+`Fabelica.Electronics.MPU6050`: Accelerometer and gyroscope on I2C (an MPU6050, as on the GY-521 boards), mounted at frame_a on a body of a MultiBody model: it measures the acceleration less gravity (at rest 1 g upwards) and the angular velocity, both in frame_a's axes, its x, y and z, and its chip's temperature. Its program reads them over the chip's I2C as from the real one, with a driver for it: WHO_AM_I 0x68, asleep after its reset until PWR_MGMT_1 wakes it, +-2 to +-16 g and +-250 to +-2000 deg/s as its ACCEL_CONFIG and GYRO_CONFIG say. SDA and SCL at an MCU block's output pins of one I2C, as a BMP280's. Its filter, sample rate, FIFO and interrupts are not modelled; it has no mass.
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `SDA` | Real input | V | `0` | Its I2C data line: at an MCU block's output pin, an I2C's SDA |
+| `SCL` | Real input | V | `0` | Its I2C clock: at an MCU block's output pin, the same I2C's SCL |
+| `frame_a` | MultiBody frame (a) |  |  | Where it is mounted: its axes the sensor's x, y and z |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Address` | Integer | `104` |  | Its I2C address: 104 (0x68, its AD0 at ground) or 105 (0x69, at VDD) |
+| `Temperature` | Real | `25` | degC | Its chip's temperature |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `A[3]` | Real | m/s2 | Its acceleration less gravity, in its axes: what it measures |
+| `W[3]` | Real | rad/s | Its angular velocity, in its axes |
+
+<a id="fabelica-electronics-ssd1306"></a>
+
+### SSD1306
+
+`Fabelica.Electronics.SSD1306`: OLED display on I2C (an SSD1306 of 128 x 64 pixels, as on the 0.96-inch modules): its program draws on it as on the real one, with a driver for it (MicroPython's ssd1306 with framebuf: text, lines, show()), and what it shows is on its symbol while a run goes, at the cursor in a playback. SDA and SCL at an MCU block's output pins of one I2C, as a BMP280's. Its addressing modes, segment remap, COM scan, inverse, all-on and on/off are taken; its contrast and scrolling are not modelled.
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `SDA` | Real input | V | `0` | Its I2C data line: at an MCU block's output pin, an I2C's SDA |
+| `SCL` | Real input | V | `0` | Its I2C clock: at an MCU block's output pin, the same I2C's SCL |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Address` | Integer | `60` |  | Its I2C address: 60 (0x3C) or 61 (0x3D) |
+
+<a id="fabelica-electronics-lcd1602"></a>
+
+### LCD1602
+
+`Fabelica.Electronics.LCD1602`: Character LCD on I2C (16 x 2 characters, an HD44780 behind a PCF8574, as the modules with an I2C backpack): its program writes to it as to the real one, with a driver for it (4-bit mode through the PCF8574's P4-P7, RS at P0, E at P2, the backlight at P3), and what it shows is on its symbol while a run goes, at the cursor in a playback: its two lines, its own characters (CGRAM), its backlight. SDA and SCL at an MCU block's output pins of one I2C, as a BMP280's. Its cursor, blinking and the PCF8574's reads are not modelled.
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `SDA` | Real input | V | `0` | Its I2C data line: at an MCU block's output pin, an I2C's SDA |
+| `SCL` | Real input | V | `0` | Its I2C clock: at an MCU block's output pin, the same I2C's SCL |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Address` | Integer | `39` |  | Its I2C address: 39 (0x27, a PCF8574's with A0-A2 high), 63 (0x3F, a PCF8574A's) |
+
+<a id="fabelica-electronics-sevensegment"></a>
+
+### SevenSegment
+
+`Fabelica.Electronics.SevenSegment`: A seven-segment digit with its decimal point at output pins, a segment at each (a to g, dp), each through its resistor: lit as bright as its pin's duty (its mean voltage over VDD: a multiplexed digit lit a quarter of the time shows a quarter as bright), common cathode (a pin high lights its segment) or common anode (CommonAnode: a pin low lights it). Its symbol shows it while a run goes. Digit: the digit its lit segments make (0 to 9; -1 for none).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `a` | Real input | V | `0` | Segment a's pin: at an MCU block's output pin |
+| `b` | Real input | V | `0` | Segment b's pin: at an MCU block's output pin |
+| `c` | Real input | V | `0` | Segment c's pin: at an MCU block's output pin |
+| `d` | Real input | V | `0` | Segment d's pin: at an MCU block's output pin |
+| `e` | Real input | V | `0` | Segment e's pin: at an MCU block's output pin |
+| `f` | Real input | V | `0` | Segment f's pin: at an MCU block's output pin |
+| `g` | Real input | V | `0` | Segment g's pin: at an MCU block's output pin |
+| `dp` | Real input | V | `0` | Segment dp's pin: at an MCU block's output pin |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `CommonAnode` | Boolean | `false` |  | Common anode: a segment lit while its pin is low; false: common cathode, lit while high |
+| `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Lit[8]` | Real |  | Each segment's brightness, 0 to 1: a, b, c, d, e, f, g, dp |
+| `Digit` | Real |  | The digit its lit segments make (each above half its brightness): 0 to 9, -1 for none |
+
+<a id="fabelica-electronics-ds18b20"></a>
+
+### DS18B20
+
+`Fabelica.Electronics.DS18B20`: Temperature sensor on 1-Wire (a DS18B20, the usual one at the Pico, also as a cable probe): its program reads it as the real one, with MicroPython's onewire and ds18x20 (scan, convert_temp, read_temp): its ROM 0x28 with its Serial and CRC, found by SEARCH ROM; its temperature taken at a conversion's end (750 ms at 12 bits), 85 degC before the first, as the real one's. Its DQ at an MCU block's output pin, any; several on one pin, each of its own Serial. The temperature at its measuring point through a lag of T1.
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `Measure` | measuring point (in) |  |  | Measuring point the sensor is at (a tank's, a room's, a line's) |
+| `DQ` | Real input | V | `3.3` | Its 1-Wire data line: at an MCU block's output pin |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Serial` | Integer | `1` |  | Its serial number, part of its ROM: different for each sensor on one pin |
+| `T1` | Real | `2.0` | s | Time constant of the sensor's lag (in water some seconds, in air a minute), above 0 |
+| `TemperatureStart` | Real | `20.0` | degC | Its temperature at the start: as the plant's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `T` | Real | degC | Its temperature, lagged |
+
+<a id="fabelica-electronics-dht22"></a>
+
+### DHT22
+
+`Fabelica.Electronics.DHT22`: Temperature and humidity sensor on its own one-wire protocol (a DHT22, AM2302): its program reads it as the real one, with MicroPython's dht (DHT22(pin).measure()): its answer to the start pulse, 40 bits of humidity and temperature in tenths and their checksum, timed as the real one's. Its Data at an MCU block's output pin, any. The temperature at its measuring point through a lag of T1; the relative humidity from RH.
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `Measure` | measuring point (in) |  |  | Measuring point the sensor is at (a tank's, a room's, a line's) |
+| `Data` | Real input | V | `3.3` | Its data line: at an MCU block's output pin |
+| `RH` | Real input | % | `50` | The relative humidity in % where it is |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `T1` | Real | `2.0` | s | Time constant of the sensor's lag (in water some seconds, in air a minute), above 0 |
+| `TemperatureStart` | Real | `20.0` | degC | Its temperature at the start: as the plant's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `T` | Real | degC | Its temperature, lagged |
+
+<a id="fabelica-electronics-ws2812"></a>
+
+### WS2812
+
+`Fabelica.Electronics.WS2812`: Addressable RGB LEDs (WS2812, NeoPixel), Count on a strip: its program sets them as the real ones, through MicroPython's neopixel or a PIO program; each high at DIN a bit, longer than 550 ns a 1, 24 a LED (green, red, blue), a low of 50 us latches them. What they show is on its symbol while a run goes, at the cursor in a playback. Its DIN at an MCU block's output pin, any.
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `DIN` | Real input | V | `0` | Its data in: at an MCU block's output pin |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Count` | Integer | `8` |  | Its LEDs, 1 to 64 |
+
 <a id="fabelica-electronics-pwmdriver"></a>
 
 ### PWMDriver
 
 `Fabelica.Electronics.PWMDriver`: MOSFET power stage at a PWM pin (a logic-level MOSFET switching a load from its own supply, a flyback diode across a motor): the load gets the pin's duty, its mean voltage over VDD. P = duty\*Load in kW, a heater's mean power (to a heater's Power); Speed, a DC motor's or a pump's in %, follows duty\*100 through a lag of TMotor (to a pump's Speed).
 
-See example [Level control: PWM pump and pressure sensor](../examples/microcontrollers.md#picolevelcontrol).
+See the examples [Level control: PWM pump and pressure sensor](../examples/microcontrollers.md#picolevelcontrol), [Sensors on I2C and SPI: two buses, two drivers, a plausibility check](../examples/microcontrollers.md#picobussensors).
 
 Preview (`Fabelica.Previews.PWMDriver`): Duty 50 % from 1 s, 100 % from 3 s, a 50 W load: its power at once, a motor's speed through its lag of 0.5 s.
 

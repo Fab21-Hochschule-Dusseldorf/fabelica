@@ -15,6 +15,8 @@ pub(super) struct Record {
     /// the inputs set during the run: a value set takes effect at the step's start, the sample
     /// before the one that first shows it
     pub(super) inputs: Vec<String>,
+    /// what the MCU blocks' displays showed (fabelica#16): each part's pictures, each from its time on
+    pub(super) shown: Vec<(String, Vec<(f64, Vec<u8>)>)>,
 }
 /// The runs' results (while one runs: so far), each with whose it is: the latest of each owner, read
 /// by its id.
@@ -926,7 +928,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 c.push(col_input.get(k).copied().flatten().and_then(|i| inputs.get(i)).map(|i| i.1).or_else(|| all.get(k).copied().flatten()).or_else(|| s.get(name).ok().flatten()).unwrap_or(f64::NAN));
             }
         };
-        let mut rec = Record { id, time: vec![], names: names.clone(), cols: names.iter().map(|_| vec![]).collect(), inputs: inputs.iter().map(|i| i.0.clone()).collect() };
+        let mut rec = Record { id, time: vec![], names: names.clone(), cols: names.iter().map(|_| vec![]).collect(), inputs: inputs.iter().map(|i| i.0.clone()).collect(), shown: vec![] };
         sample(&s, &mut rec, &inputs);
         {
             let mut run = RUN.lock().unwrap_or_else(|e| e.into_inner());
@@ -1271,6 +1273,33 @@ pub fn values(id: u64, inst: &str, at: Option<f64>) -> Vec<(String, f64)> {
     // medium states; the Variables panel has them)
     let shown = |n: &str| !n.split('.').any(|s| s.split('[').next().is_some_and(|s| s.ends_with("_outflow") || s == "state_a" || s == "state_b"));
     rec.names.iter().zip(&rec.cols).filter(|(n, _)| own(n) && shown(n)).filter_map(|(n, c)| sample(rec, at, c).map(|v| (n.clone(), v))).collect()
+}
+
+/// A display's picture in run `id` from time `t` on (fabelica#16, [`super::cosim::McuSide`]): one before
+/// the run's first sample now (an endless run drops its oldest) kept as what it showed then.
+pub(super) fn show(id: u64, inst: &str, t: f64, bytes: Vec<u8>) {
+    let mut run = RUN.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(rec) = run.iter_mut().map(|r| &mut r.1).find(|r| r.id == id) else { return };
+    let first = rec.time.first().copied().unwrap_or(f64::NEG_INFINITY);
+    let k = match rec.shown.iter().position(|s| s.0 == inst) {
+        Some(k) => k,
+        None => (rec.shown.push((inst.to_string(), vec![])), rec.shown.len() - 1).1,
+    };
+    let frames = &mut rec.shown[k].1;
+    let old = frames.iter().take_while(|f| f.0 <= first).count().saturating_sub(1);
+    frames.drain(..old);
+    frames.push((t, bytes));
+}
+
+/// What the displays `insts` showed in run `id` at time `at` (none: last), their pictures' bytes.
+pub fn shown(id: u64, insts: &[String], at: Option<f64>) -> Vec<Option<Vec<u8>>> {
+    let run = RUN.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(rec) = record(&run, id) else { return vec![None; insts.len()] };
+    insts.iter().map(|i| {
+        let frames = &rec.shown.iter().find(|s| &s.0 == i)?.1;
+        let k = at.map_or(frames.len(), |t| frames.partition_point(|f| f.0 <= t + near(t)));
+        frames.get(k.checked_sub(1)?).map(|f| f.1.clone())
+    }).collect()
 }
 
 /// The run's values of `names` at time `at` (none: the last; a running diagram's dynamic graphics:
@@ -1977,7 +2006,7 @@ pub(super) fn text_inputs(src: &str) -> Vec<String> {
 /// An expression of `time` at time `t` (a command line's input, `--set NAME=EXPR`): its value, 1 or
 /// 0 where it is a comparison.
 pub(super) fn at_time(e: &str, t: f64) -> Result<f64, String> {
-    let rec = Record { id: 0, time: vec![t], names: vec!["time".into()], cols: vec![vec![t]], inputs: vec![] };
+    let rec = Record { id: 0, time: vec![t], names: vec!["time".into()], cols: vec![vec![t]], inputs: vec![], shown: vec![] };
     let mut c = Calc { src: e, t: lex(e), i: 0, rec: &rec, from: 0 };
     let v = c.logic()?;
     if c.i < c.t.len() {
@@ -2013,7 +2042,7 @@ mod at_time {
     /// What a playback shows at a time: the sample recorded last at or before it.
     #[test]
     fn a_sample_at_a_time_is_the_last_at_or_before_it() {
-        let rec = super::Record { id: 0, time: vec![0.0, 0.5, 1.0], names: vec![], cols: vec![], inputs: vec![] };
+        let rec = super::Record { id: 0, time: vec![0.0, 0.5, 1.0], names: vec![], cols: vec![], inputs: vec![], shown: vec![] };
         let s = |t| super::sample(&rec, t, &[10.0, 20.0, 30.0]);
         assert_eq!([s(None), s(Some(-1.0)), s(Some(0.0)), s(Some(0.7)), s(Some(1.0)), s(Some(9.0))], [Some(30.0), Some(10.0), Some(10.0), Some(20.0), Some(30.0), Some(30.0)]);
         // (a column a step short while it runs: its last; a rounding below a sample: that sample)

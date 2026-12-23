@@ -97,19 +97,26 @@ pub struct BusDevice {
     pub pins: Vec<u32>,
 }
 
-/// The parts a bridge has a device model of (fabelica#16): their class, the bridge's kind, SPI
-/// (else I2C), their pins (I2C: SDA, SCL; SPI: SCK, SDI the chip's TX, CS), and the
-/// variables the run gives the bridge each step, in its order.
-pub const BUS_DEVICES: [(&str, &str, bool, &[&str], &[&str]); 2] = [
-    ("Fabelica.Electronics.BMP280", "bmp280", false, &["SDA", "SCL"], &["Address", "T", "P"]),
-    ("Fabelica.Electronics.MAX31865", "max31865", true, &["SCK", "SDI", "CS"], &["Ratio"]),
+/// The parts a bridge has a device model of (fabelica#16): their class, the bridge's kind, their bus
+/// ("i2c", "spi", "pin": a line of their own at one pin), their pins (I2C: SDA, SCL; SPI: SCK, SDI the
+/// chip's TX, CS; a line: its one), and the variables the run gives the bridge each step, in its order.
+pub const BUS_DEVICES: [(&str, &str, &str, &[&str], &[&str]); 8] = [
+    ("Fabelica.Electronics.BMP280", "bmp280", "i2c", &["SDA", "SCL"], &["Address", "T", "P"]),
+    ("Fabelica.Electronics.MAX31865", "max31865", "spi", &["SCK", "SDI", "CS"], &["Ratio"]),
+    ("Fabelica.Electronics.MPU6050", "mpu6050", "i2c", &["SDA", "SCL"], &["Address", "A[1]", "A[2]", "A[3]", "W[1]", "W[2]", "W[3]", "Temperature"]),
+    ("Fabelica.Electronics.SSD1306", "ssd1306", "i2c", &["SDA", "SCL"], &["Address"]),
+    ("Fabelica.Electronics.LCD1602", "lcd1602", "i2c", &["SDA", "SCL"], &["Address"]),
+    ("Fabelica.Electronics.DS18B20", "ds18b20", "pin", &["DQ"], &["Serial", "T"]),
+    ("Fabelica.Electronics.DHT22", "dht22", "pin", &["Data"], &["T", "RH"]),
+    ("Fabelica.Electronics.WS2812", "ws2812", "pin", &["DIN"], &["Count"]),
 ];
 
 impl BusDevice {
-    /// The run's outputs the bridge reads it by, `spice__<block>__<part>__<var>`, with its variables.
+    /// The run's outputs the bridge reads it by, `spice__<block>__<part>__<var>` (an element `A[1]` as
+    /// `A_1`), with its variables.
     pub(super) fn values(&self, block: &str) -> Vec<(String, String)> {
         let vars = BUS_DEVICES.iter().find(|d| d.1 == self.kind).map_or(&[][..], |d| d.4);
-        vars.iter().map(|v| (signal(block, &format!("{}__{v}", self.inst)), format!("{}.{v}", self.inst))).collect()
+        vars.iter().map(|v| (signal(block, &format!("{}__{}", self.inst, v.replace('[', "_").replace(']', ""))), format!("{}.{v}", self.inst))).collect()
     }
 }
 
@@ -500,6 +507,9 @@ pub(super) struct McuStepper {
     /// its USB serial as a terminal device of this computer too, while it serves it ([`Tty`])
     #[cfg(unix)]
     tty: Option<Tty>,
+    /// what its displays show, each where it changed in the last step: the device's index in its
+    /// [`McuSpec::devices`], its picture's bytes (fabelica#16)
+    pub(super) shown: Vec<(usize, Vec<u8>)>,
 }
 
 /// The chip's USB serial as a terminal device of this computer too (macOS, Linux): a pseudo-terminal,
@@ -1052,7 +1062,7 @@ impl McuStepper {
         if let Some(t) = &tty {
             LINKS.lock().unwrap_or_else(|e| e.into_inner()).push((run, t.link.clone(), t.device.clone()));
         }
-        let mut me = McuStepper { child, input: Some(input), output: std::io::BufReader::new(output), said, reader: Some(reader), firmware: firmware.to_path_buf(), files, born, keep, #[cfg(unix)] tty };
+        let mut me = McuStepper { child, input: Some(input), output: std::io::BufReader::new(output), said, reader: Some(reader), firmware: firmware.to_path_buf(), files, born, keep, #[cfg(unix)] tty, shown: vec![] };
         #[cfg(unix)]
         if let Some(t) = &me.tty {
             me.tell(format!("USB serial on {} too ({}): mpremote connect {} repl", t.link.display(), t.device, t.link.display()));
@@ -1144,7 +1154,15 @@ impl McuStepper {
         let vs: Vec<String> = ins.iter().map(|v| v.clamp(-1e9, 1e9).to_string()).collect();
         let input = self.input.as_mut().ok_or("its emulator was ended")?;
         writeln!(input, "step {t_ns} {}", vs.join(" ")).map_err(|e| e.to_string())?;
-        self.line()?.split_whitespace().map(|v| v.parse::<f64>().map_err(|e| e.to_string())).collect()
+        // (before its numbers, a line for each display whose picture changed: `display <k> <hex>`)
+        loop {
+            let line = self.line()?;
+            let Some((k, hex)) = line.strip_prefix("display ").and_then(|r| r.split_once(' ')) else {
+                return line.split_whitespace().map(|v| v.parse::<f64>().map_err(|e| e.to_string())).collect();
+            };
+            let bytes = (0..hex.len() / 2).filter_map(|i| u8::from_str_radix(hex.get(2 * i..2 * i + 2)?, 16).ok()).collect();
+            self.shown.push((k.parse().map_err(|_| format!("its bridge said {line:.40}"))?, bytes));
+        }
     }
 }
 
