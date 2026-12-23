@@ -1,0 +1,8 @@
+{
+  "board": "Pico 2",
+  "firmware": "MicroPython",
+  "program": "ultrasonic/main.py",
+  "network": "none",
+  "in": ["GP17"],
+  "out": ["GP16", "GP18"]
+}

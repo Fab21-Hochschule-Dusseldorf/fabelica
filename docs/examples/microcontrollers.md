@@ -191,3 +191,15 @@ The model steps every microsecond, and the block records its pins as a logic ana
 **What you should see.** The first turn: `Turned` follows `Commanded` to 200. The second: `Commanded` falls to 0, `Turned` stays at about 196: started at 2000 steps a second, the rotor cannot catch up with its field and loses nearly every step. The third, with its ramp: `Commanded` rises to 200 again and `Turned` with it, by all its 200 steps, to 408: it follows, 208 steps off what was commanded, a whole number of four steps (a stepper's rotor stands only where its field is, or four steps from there). `StepMean` stays near 0 V.
 
 [Download PicoStepper.mo](PicoStepper.mo){ download="PicoStepper.mo" }, its [StepperPico.mcu.json](StepperPico.mcu.json){ download="StepperPico.mcu.json" } and its program [stepper/main.py](stepper/main.py){ download="main.py" }: the program in a folder `stepper` beside the other two.
+
+## An ultrasonic distance sensor: trigger, echo, a gauge {#picoultrasonic}
+
+![The PicoUltrasonic diagram: a Pico 2 whose GP16 triggers the ultrasonic sensor, its echo back at GP17, the object's distance a sine into the sensor, a servo at GP18 as the gauge; on the right the outputs Actual and Shown](../img/examples/PicoUltrasonic.png)
+
+**The plant.** An ultrasonic distance sensor (`Fabelica.Electronics.UltrasonicSensor`, an HC-SR04's timing) at a Pico 2: its Trig at GP16, its Echo at GP17. The object's distance is the model's, a sine from 10 to 60 cm and back in 2 s. Every 50 ms the program (`ultrasonic/main.py`) sends a pulse of 10 µs, measures the echo's length with `time_pulse_us`, 58 µs a cm, and shows the distance on a servo at GP18 as a gauge, 0 to 100 cm over 0 to 180°. The sensor takes every pulse the chip sends at Trig; its echo rises 0.45 ms after it and is high for the sound's way there and back. The chip sees its input pin as the model has it at each step: the model steps every 10 µs, so the echo's length is right to 10 µs, 1.7 mm.
+
+**Try it.** Run it in **Simulate** and plot `Actual` and `Shown` together; the log has each measurement. Set the Interval to 1e-4: the run is faster and each measurement up to 1.7 cm off. Move the object beyond 4 m (`object.offset = 5`): no echo within the program's 30 ms, it reads 0. Set `sensor.SoundSpeed` to 331, air at 0 °C: everything reads 3.6 % farther.
+
+**What you should see.** The log's measurements follow the object, 10.3 cm at the nearest and 60.3 cm at the farthest (the object 10.0 and 60.0 cm); `Shown` lags `Actual` by the 50 ms between measurements and the servo's way.
+
+[Download PicoUltrasonic.mo](PicoUltrasonic.mo){ download="PicoUltrasonic.mo" }, its [UltrasonicPico.mcu.json](UltrasonicPico.mcu.json){ download="UltrasonicPico.mcu.json" } and its program [ultrasonic/main.py](ultrasonic/main.py){ download="main.py" }: the program in a folder `ultrasonic` beside the other two.

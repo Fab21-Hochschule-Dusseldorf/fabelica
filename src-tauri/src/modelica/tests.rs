@@ -3400,6 +3400,46 @@ fn a_stepper_takes_each_edge_the_chip_sends() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// An ultrasonic sensor without a chip answers its Trig's own pulses (fabelica#27): 0.45 ms after a
+/// pulse its echo is high for the sound's way to 25 cm and back, 1.458 ms; beyond its range, 38 ms.
+#[test]
+fn an_ultrasonic_sensor_echoes_its_distance() {
+    let run = |distance: f64| {
+        let src = format!("model EchoTest\n  Modelica.Blocks.Sources.Pulse trig(amplitude = 3.3, width = 0.1, period = 0.01, nperiod = 1, startTime = 0.001) annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));\n  Modelica.Blocks.Sources.Constant d(k = {distance}) annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));\n  Fabelica.Electronics.UltrasonicSensor sensor annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));\nequation\n  connect(trig.y, sensor.Trig);\n  connect(d.y, sensor.Distance);\n  annotation(experiment(StopTime = 0.05, Interval = 1e-6));\nend EchoTest;\n");
+        let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+        assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+        let (t, e) = trace("sensor.Echo", id, None).unwrap().unwrap();
+        let high: Vec<f64> = t.iter().zip(&e).filter(|(_, e)| **e > 1.65).map(|(t, _)| *t).collect();
+        (high.first().copied().unwrap_or(f64::NAN), high.len() as f64 * 1e-6)
+    };
+    // (the pulse, 0.1 % of 10 ms, ends at 1.010 ms: its echo from 1.460 ms on)
+    let (rise, width) = run(0.25);
+    assert!((rise - 0.00146).abs() < 2e-6 && (width - 2.0 * 0.25 / 343.0).abs() < 3e-6, "{rise} {width}");
+    let (_, width) = run(5.0);
+    assert!((width - 0.038).abs() < 3e-6, "{width}");
+}
+
+/// An ultrasonic sensor at an MCU block's pins (fabelica#27): the program's pulse at Trig, the echo's
+/// length measured with time_pulse_us at the model's 10-µs steps, 25 cm within 0.2 cm. Needs
+/// FABELICA_MPY_FIRMWARE.
+#[test]
+fn an_ultrasonic_sensor_answers_its_chip() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("an_ultrasonic_sensor_answers_its_chip: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-ultrasonic-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("us.py"), "from machine import Pin, time_pulse_us\nimport time\nt = Pin(16, Pin.OUT, value=0)\ne = Pin(17, Pin.IN)\nfor _ in range(3):\n    t.value(1)\n    time.sleep_us(10)\n    t.value(0)\n    print('cm %.2f' % (time_pulse_us(e, 1, 30000) / 58))\n    time.sleep_ms(20)\nprint('measured')\nwhile True:\n    time.sleep_ms(10)\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "us.py", "in": ["GP17"], "out": ["GP16"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model EchoPulses\n  Py c {pl};\n  Fabelica.Electronics.UltrasonicSensor sensor {pl};\n  Modelica.Blocks.Sources.Constant d(k = 0.25) {pl};\nequation\n  connect(c.GP16, sensor.Trig);\n  connect(d.y, sensor.Distance);\n  connect(sensor.Echo, c.GP17);\n  annotation(experiment(StopTime = 0.4, Interval = 1e-5));\nend EchoPulses;\n");
+    let (_, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    let cm: Vec<f64> = log.iter().filter_map(|l| l.strip_prefix("c: cm ")?.parse().ok()).collect();
+    assert!(log.iter().any(|x| x == "c: measured") && cm.len() == 3 && cm.iter().all(|c| (c - 25.0).abs() < 0.2), "{cm:?} {log:?}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// A MicroPython program in a folder of its own with a module beside it: the module goes onto
 /// the chip's file system first, `import pid` finds it, and a traceback names both files as the
 /// diagram's folder has them (a link in the window's log).

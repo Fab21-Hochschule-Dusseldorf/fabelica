@@ -6013,6 +6013,20 @@ NTC_EQ = '''      assert(T1 > 0, "NTC: T1 is to be above 0");
 SENSOR_VARS = '''      Real T(unit = "degC", start = TemperatureStart) "The sensor's temperature, lagged";
       Real R(unit = "Ohm") "Its resistance";
 '''
+ULTRASONIC_EQ = '''      assert(SoundSpeed > 0 and EchoDelay >= 0 and MaxRange > MinRange, "UltrasonicSensor: SoundSpeed above 0, EchoDelay not below 0, MaxRange above MinRange");
+      // (its pulses: the chip's count where it gives one, else Trig's own, at their ends)
+      when Trig < VDD/2 then
+        counted = pre(counted) + 1;
+      end when;
+      pulses = if ChipRises >= 0 then ChipRises else counted;
+      // (each new pulse a measurement: its echo EchoDelay on, as long as the sound's way there and back)
+      when pulses > pre(taken) + 0.5 then
+        taken = pulses;
+        start = time + EchoDelay;
+        width = if Distance >= MinRange and Distance <= MaxRange then 2*Distance/SoundSpeed else 0.038;
+      end when;
+      Echo = if time >= start and time < start + width then VDD else 0;
+'''
 STEPPER_EQ = '''      assert(StepsPerRev > 0 and HoldingTorque > 0 and J > 0 and Damping >= 0, "Stepper: StepsPerRev, HoldingTorque and J above 0, Damping not below 0");
       // (its edges: the chip's count where it gives one, else Step's own rising through VDD/2)
       when Step > VDD/2 then
@@ -6195,6 +6209,17 @@ parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'
           chip_ic(line([(35, 0), (100, 0)], thick="1.5"), ell("{{-35, 35}, {35, -35}}", fill=STEEL), ell("{{-8, 8}, {8, -8}}"), line([(0, 0), (0, 30)], thick="0.8"),
                   live("{{-75, -40}, {75, -58}}", 'String(Steps, format = ".0f") + " steps"')),
           protected='      discrete Real counted(start = 0, fixed = true) "Step\'s own rising edges";\n      Real rises "The edges: the chip\'s count, else its own";\n      discrete Real taken(start = 0, fixed = true) "The edges taken as steps";\n      discrete Real target(start = 0, fixed = true) "The field\'s position, in steps";\n      Modelica.Units.SI.Angle phi(start = 0, fixed = true) "Its rotor\'s angle";\n      Modelica.Units.SI.AngularVelocity w(start = 0, fixed = true) "Its rotor\'s speed";\n'),
+    block("UltrasonicSensor", "Ultrasonic distance sensor at two pins (an HC-SR04: a pulse of some 10 us at Trig, then Echo high as long as the sound takes to the object and back, 58 us a cm): EchoDelay after a pulse at Trig, Echo goes high for 2*Distance/SoundSpeed; beyond MinRange to MaxRange, for 38 ms, as the module's timeout. Distance: the object's, in m, from the model. At an MCU block's output pin Trig takes every pulse the chip sends; Echo, at an input pin, the chip sees as the model has it at each step: the Interval is its resolution (10 us: 1.7 mm). The real module runs on 5 V: its Echo through a divider to 3.3 V, here VDD",
+          par("Real", "SoundSpeed", "343", "m/s", "The speed of sound (air at 20 degC)") + par("Real", "EchoDelay", "0.00045", "s", "From the pulse at Trig to Echo's rise: the module's burst of eight 40 kHz cycles")
+          + par("Real", "MinRange", "0.02", "m", "Nearer, no echo (38 ms)") + par("Real", "MaxRange", "4", "m", "Farther, no echo (38 ms)") + VDD_PAR
+          + rin("Trig", pin_l(30), "V", "Its trigger: a pulse starts a measurement (an MCU block's output pin, through its voltage)", start="0")
+          + rin("Distance", pin_l(-30), "m", "The object's distance in m", start="1")
+          + rout("Echo", pin_r(0), "V", "Its echo: high as long as the sound takes there and back (to an MCU block's input pin)")
+          + '      Real ChipRises = -1 "How many times its chip raised Trig since power-on (a run gives it where Trig is an MCU block\'s output pin); -1 elsewhere: Trig\'s own pulses counted";\n',
+          ULTRASONIC_EQ,
+          chip_ic(rect("{{-60, 30}, {-10, -20}}", fill=STEEL), ell("{{-55, 22}, {-17, -12}}"), rect("{{10, 30}, {60, -20}}", fill=STEEL), ell("{{15, 22}, {53, -12}}"),
+                  live("{{-75, -34}, {75, -58}}", 'String(Distance*100, format = ".1f") + " cm"')),
+          protected='      discrete Real counted(start = 0, fixed = true) "Trig\'s own pulses, at their ends";\n      Real pulses "Its pulses: the chip\'s count, else its own";\n      discrete Real taken(start = 0, fixed = true) "The pulses answered";\n      discrete Real start(start = -1, fixed = true) "When its echo rises";\n      discrete Real width(start = 0, fixed = true) "How long its echo is high";\n'),
     block("PWMDriver", "MOSFET power stage at a PWM pin (a logic-level MOSFET switching a load from its own supply, a flyback diode across a motor): the load gets the pin's duty, its mean voltage over VDD. P = duty*Load in kW, a heater's mean power (to a heater's Power); Speed, a DC motor's or a pump's in %, follows duty*100 through a lag of TMotor (to a pump's Speed)",
           par("Real", "Load", "0.05", "kW", "Power of the load at full duty, in kW") + par("Real", "TMotor", "0.5", "s", "Time constant of a motor's speed, above 0") + VDD_PAR
           + PIN_IN + rout("P", pin_r(40), "kW", "Mean power of the load in kW (a heater's)") + rout("Speed", pin_r(-40), "%", "Speed of a motor or pump in % (to a pump's Speed)")

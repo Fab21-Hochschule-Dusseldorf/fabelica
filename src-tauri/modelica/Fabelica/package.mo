@@ -8618,6 +8618,39 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(Icon(graphics = {Line(points = {{-100, 30}, {-80, 30}}, color = {37, 99, 235}), Line(points = {{-100, -30}, {-80, -30}}, color = {37, 99, 235}), Line(points = {{100, 40}, {80, 40}}, color = {37, 99, 235}), Line(points = {{100, -40}, {80, -40}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{35, 0}, {100, 0}}, color = {63, 63, 70}, thickness = 1.5), Ellipse(extent = {{-35, 35}, {35, -35}}, lineColor = {63, 63, 70}, fillColor = {232, 232, 232}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-8, 8}, {8, -8}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{0, 0}, {0, 30}}, color = {63, 63, 70}, thickness = 0.8), Text(extent = {{-75, -40}, {-1.1, -58}}, textString = DynamicSelect("", String(Steps, format = ".0f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.1, -40}, {75, -58}}, textString = DynamicSelect("", "steps"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
     end Stepper;
 
+    model UltrasonicSensor "Ultrasonic distance sensor at two pins (an HC-SR04: a pulse of some 10 us at Trig, then Echo high as long as the sound takes to the object and back, 58 us a cm): EchoDelay after a pulse at Trig, Echo goes high for 2*Distance/SoundSpeed; beyond MinRange to MaxRange, for 38 ms, as the module's timeout. Distance: the object's, in m, from the model. At an MCU block's output pin Trig takes every pulse the chip sends; Echo, at an input pin, the chip sees as the model has it at each step: the Interval is its resolution (10 us: 1.7 mm). The real module runs on 5 V: its Echo through a divider to 3.3 V, here VDD"
+      parameter Real SoundSpeed(unit = "m/s") = 343 "The speed of sound (air at 20 degC)";
+      parameter Real EchoDelay(unit = "s") = 0.00045 "From the pulse at Trig to Echo's rise: the module's burst of eight 40 kHz cycles";
+      parameter Real MinRange(unit = "m") = 0.02 "Nearer, no echo (38 ms)";
+      parameter Real MaxRange(unit = "m") = 4 "Farther, no echo (38 ms)";
+      parameter Real VDD(unit = "V") = 3.3 "Supply voltage of the microcontroller and its circuit (the Pico's 3V3)";
+      Interfaces.RealInput Trig(unit = "V", start = 0) "Its trigger: a pulse starts a measurement (an MCU block's output pin, through its voltage)" annotation(Placement(transformation(extent = {{-120, 20}, {-100, 40}})));
+      Interfaces.RealInput Distance(unit = "m", start = 1) "The object's distance in m" annotation(Placement(transformation(extent = {{-120, -40}, {-100, -20}})));
+      Interfaces.RealOutput Echo(unit = "V") "Its echo: high as long as the sound takes there and back (to an MCU block's input pin)" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      Real ChipRises = -1 "How many times its chip raised Trig since power-on (a run gives it where Trig is an MCU block's output pin); -1 elsewhere: Trig's own pulses counted";
+    protected
+      discrete Real counted(start = 0, fixed = true) "Trig's own pulses, at their ends";
+      Real pulses "Its pulses: the chip's count, else its own";
+      discrete Real taken(start = 0, fixed = true) "The pulses answered";
+      discrete Real start(start = -1, fixed = true) "When its echo rises";
+      discrete Real width(start = 0, fixed = true) "How long its echo is high";
+    equation
+      assert(SoundSpeed > 0 and EchoDelay >= 0 and MaxRange > MinRange, "UltrasonicSensor: SoundSpeed above 0, EchoDelay not below 0, MaxRange above MinRange");
+      // (its pulses: the chip's count where it gives one, else Trig's own, at their ends)
+      when Trig < VDD/2 then
+        counted = pre(counted) + 1;
+      end when;
+      pulses = if ChipRises >= 0 then ChipRises else counted;
+      // (each new pulse a measurement: its echo EchoDelay on, as long as the sound's way there and back)
+      when pulses > pre(taken) + 0.5 then
+        taken = pulses;
+        start = time + EchoDelay;
+        width = if Distance >= MinRange and Distance <= MaxRange then 2*Distance/SoundSpeed else 0.038;
+      end when;
+      Echo = if time >= start and time < start + width then VDD else 0;
+      annotation(Icon(graphics = {Line(points = {{-100, 30}, {-80, 30}}, color = {37, 99, 235}), Line(points = {{-100, -30}, {-80, -30}}, color = {37, 99, 235}), Line(points = {{100, 0}, {80, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, 30}, {-10, -20}}, lineColor = {63, 63, 70}, fillColor = {232, 232, 232}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-55, 22}, {-17, -12}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{10, 30}, {60, -20}}, lineColor = {63, 63, 70}, fillColor = {232, 232, 232}, fillPattern = FillPattern.Solid), Ellipse(extent = {{15, 22}, {53, -12}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-75, -34}, {-1.4, -58}}, textString = DynamicSelect("", String(Distance*100, format = ".1f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.4, -34}, {75, -58}}, textString = DynamicSelect("", "cm"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end UltrasonicSensor;
+
     model PWMDriver "MOSFET power stage at a PWM pin (a logic-level MOSFET switching a load from its own supply, a flyback diode across a motor): the load gets the pin's duty, its mean voltage over VDD. P = duty*Load in kW, a heater's mean power (to a heater's Power); Speed, a DC motor's or a pump's in %, follows duty*100 through a lag of TMotor (to a pump's Speed)"
       parameter Real Load(unit = "kW") = 0.05 "Power of the load at full duty, in kW";
       parameter Real TMotor(unit = "s") = 0.5 "Time constant of a motor's speed, above 0";

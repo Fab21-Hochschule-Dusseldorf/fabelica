@@ -756,7 +756,7 @@ pub(super) struct LinPlan {
 /// connected to the pin, its `ChipPull`, `ChipHigh`, `ChipLow` and `ChipDrive` the run's inputs
 /// `spice__<block>__<pin>__<pull|high|low|drive>`, which the chip's bridge gives each step; a
 /// PushButton its `ChipPull`. A Servo whose Pin an output pin feeds takes the width of the pin's
-/// last pulse, `ChipPulse`, a Stepper whose Step one feeds its count of rises, `ChipRises`
+/// last pulse, `ChipPulse`, a Stepper whose Step one feeds (an UltrasonicSensor whose Trig) its count of rises, `ChipRises`
 /// ([`mcu_block::OUT_PAD`], fabelica#27). The pin's own pull and drive need
 /// no wire, as on the board.
 // ponytail: a part at two blocks' pins takes the first one's
@@ -777,7 +777,7 @@ fn chip_pulls(kept: &mut [Item], items: &[Item], dir: Option<&std::path::Path>, 
         let Item::Conn { a, b, .. } = it else { continue };
         for (pin, other) in [(a, b), (b, a)] {
             let (Some((blk, p)), Some((part, at))) = (pin.split_once('.'), other.split_once('.')) else { continue };
-            if !matches!(at, "Pin" | "Step") || given.iter().any(|g| g.0 == part) {
+            if !matches!(at, "Pin" | "Step" | "Trig") || given.iter().any(|g| g.0 == part) {
                 continue;
             }
             let block = class_of(blk).and_then(|c| blocks.iter().find(|x| x.class == c));
@@ -789,7 +789,7 @@ fn chip_pulls(kept: &mut [Item], items: &[Item], dir: Option<&std::path::Path>, 
                 // (a Servo's Pin takes the last pulse's width, a Stepper's Step its count of rises)
                 if at == "Pin" && is(part, "Fabelica.Electronics.Servo") {
                     given.push((part.to_string(), out(0)));
-                } else if at == "Step" && is(part, "Fabelica.Electronics.Stepper") {
+                } else if (at == "Step" && is(part, "Fabelica.Electronics.Stepper")) || (at == "Trig" && is(part, "Fabelica.Electronics.UltrasonicSensor")) {
                     given.push((part.to_string(), out(1)));
                 }
             }

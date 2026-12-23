@@ -41,7 +41,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
 | [Automation.MQTT](#automationmqtt) | Subscribe, SubscribeBoolean, Publish, PublishBoolean, Connection |
 | [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, Fab21Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Stopper, Workers, Buffer, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, MobileRobot, RotaryTable, StarWheel, Fixture, Guide, LeadIn, Channel, GuideRing, Plate, Profile, WiringDuct, Tank, Fittings, Fab21 |
-| [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, Stepper, PWMDriver |
+| [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, Stepper, UltrasonicSensor, PWMDriver |
 
 ## Interfaces
 
@@ -7489,6 +7489,36 @@ See example [A stepper motor at STEP and DIR: each pulse counted, steps lost](..
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `ChipRises` | Real |  | How many times its chip raised Step since power-on (a run gives it where Step is an MCU block's output pin); -1 elsewhere: Step's own edges counted |
+
+<a id="fabelica-electronics-ultrasonicsensor"></a>
+
+### UltrasonicSensor
+
+`Fabelica.Electronics.UltrasonicSensor`: Ultrasonic distance sensor at two pins (an HC-SR04: a pulse of some 10 us at Trig, then Echo high as long as the sound takes to the object and back, 58 us a cm): EchoDelay after a pulse at Trig, Echo goes high for 2\*Distance/SoundSpeed; beyond MinRange to MaxRange, for 38 ms, as the module's timeout. Distance: the object's, in m, from the model. At an MCU block's output pin Trig takes every pulse the chip sends; Echo, at an input pin, the chip sees as the model has it at each step: the Interval is its resolution (10 us: 1.7 mm). The real module runs on 5 V: its Echo through a divider to 3.3 V, here VDD.
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `Trig` | Real input | V | `0` | Its trigger: a pulse starts a measurement (an MCU block's output pin, through its voltage) |
+| `Distance` | Real input | m | `1` | The object's distance in m |
+| `Echo` | Real output | V |  | Its echo: high as long as the sound takes there and back (to an MCU block's input pin) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `SoundSpeed` | Real | `343` | m/s | The speed of sound (air at 20 degC) |
+| `EchoDelay` | Real | `0.00045` | s | From the pulse at Trig to Echo's rise: the module's burst of eight 40 kHz cycles |
+| `MinRange` | Real | `0.02` | m | Nearer, no echo (38 ms) |
+| `MaxRange` | Real | `4` | m | Farther, no echo (38 ms) |
+| `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `ChipRises` | Real |  | How many times its chip raised Trig since power-on (a run gives it where Trig is an MCU block's output pin); -1 elsewhere: Trig's own pulses counted |
 
 <a id="fabelica-electronics-pwmdriver"></a>
 
