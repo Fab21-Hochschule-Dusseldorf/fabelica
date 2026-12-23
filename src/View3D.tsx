@@ -87,9 +87,11 @@ const pattern = (inst: string) => inst.replace(/\[[\d,]+\]/g, "[]");
 /** The diagram's item a part of the run is in: its part as placed, or the declaration of an array of them. */
 const itemOf = (items: ReturnType<typeof useS.getState>["items"], inst: string) =>
   !topOf(inst) ? -1 : items.findIndex((i) => (i.t === "sym" && i.attrs.InstName === topOf(inst)) || (i.t === "raw" && declWith(i.line, topOf(inst), (m) => m) !== null));
+// ponytail: an array's element of its own look (`line[2].belt`, fabelica#41) has none: one modifier sets all
+// elements alike; an array of its values per element if asked
 /** Where a mass goes in the diagram: the part it is in; the model's own look's, the Body component
  *  itself (its own `m = …`), none for a parameter of the model's own. */
-const massItem = (items: ReturnType<typeof useS.getState>["items"], x: Mass) => ((y) => (y.inst ? itemOf(items, y.inst) : y.into ? -1 : items.findIndex((i) => i.t === "sym" && i.attrs.InstName === y.body)))(placedOf(x));
+const massItem = (items: ReturnType<typeof useS.getState>["items"], x: Mass) => ((y) => (/\[\d/.test(y.inst) ? -1 : y.inst ? itemOf(items, y.inst) : y.into ? -1 : items.findIndex((i) => i.t === "sym" && i.attrs.InstName === y.body)))(placedOf(x));
 /** The model's own look's mass of a Body inside a part, `robot.b1`: as a part's, `b1` of `robot`. */
 const placedOf = (x: Mass): Mass => (!x.inst && x.body.includes(".") ? { ...x, inst: x.body.slice(0, x.body.indexOf(".")), body: x.body.slice(x.body.indexOf(".") + 1) } : x);
 

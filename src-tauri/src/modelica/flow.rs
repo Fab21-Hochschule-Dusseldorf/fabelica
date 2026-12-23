@@ -297,21 +297,11 @@ pub(super) fn flow_signal(inst: &str, x: &str) -> String {
 }
 
 /// Part `inst`'s look's values among `shapes` (its parameters as the run has them): by its path, an
-/// array's element by its array's, `robot[2].gripper` by `robot[].gripper`, as the looks ask them once.
+/// array's element by its array's, `robot[2].gripper` by `robot[].gripper`, where the looks ask its
+/// elements once (they cannot differ, molib.rs `shaped_in`).
 fn shaped<'a>(shapes: &'a [Shaped], inst: &str) -> Option<&'a Shaped> {
-    shapes.iter().find(|x| x.inst == inst).or_else(|| {
-        let mut pattern = String::new();
-        let mut inside = false;
-        for c in inst.chars() {
-            match c {
-                '[' => (inside, pattern) = (true, pattern + "[]"),
-                ']' => inside = false,
-                _ if !inside => pattern.push(c),
-                _ => {}
-            }
-        }
-        shapes.iter().find(|x| x.inst == pattern)
-    })
+    let fits = |p: &str| p.split('.').count() == inst.split('.').count() && p.split('.').zip(inst.split('.')).all(|(a, b)| a == b || a.strip_suffix("[]").is_some_and(|n| b.strip_prefix(n).is_some_and(|r| r.starts_with('['))));
+    shapes.iter().find(|x| x.inst == inst).or_else(|| shapes.iter().find(|x| fits(&x.inst)))
 }
 
 /// A part's outputs as the run's inputs, with their start values: (its variable, the input).
@@ -2095,5 +2085,23 @@ impl Side for FlowSide {
         }
         keep_stats(self.run, stats);
         said
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A part's look by its path, else by its array's asked once, at any level (fabelica#41).
+    #[test]
+    fn a_part_finds_its_look() {
+        let shapes: Vec<Shaped> = ["line[1].belt", "c[].line[2].belt", "row[]"].iter().map(|i| Shaped { inst: i.to_string(), ..Default::default() }).collect();
+        let of = |inst: &str| shaped(&shapes, inst).map(|s| s.inst.as_str());
+        assert_eq!(of("line[1].belt"), Some("line[1].belt"));
+        assert_eq!(of("line[2].belt"), None);
+        assert_eq!(of("c[3].line[2].belt"), Some("c[].line[2].belt"));
+        assert_eq!(of("c[3].line[1].belt"), None);
+        assert_eq!(of("row[2,1]"), Some("row[]"));
+        assert_eq!(of("rows[1]"), None);
     }
 }

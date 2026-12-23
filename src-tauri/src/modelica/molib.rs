@@ -82,8 +82,9 @@ pub(super) fn unescape(s: &str) -> String {
 
 /// A part of a model whose class has a 3D look ([Shape3d]), wherever it is in the model: one of its
 /// own (`belt`), one of a part of it (`station.conv`), an array's (`bottle[]`: its elements are
-/// those the run has); its parameters, protected ones too, as the compiled model has them (an
-/// array's: its first element's: one mesh for all), each value a number or an array's numbers.
+/// those the run has; `line[2].belt` each, where they may differ); its parameters, protected ones
+/// too, as the compiled model has them (`bottle[]`'s: its first element's: one mesh for all), each
+/// value a number or an array's numbers.
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct Shaped {
     pub inst: String,
@@ -133,32 +134,48 @@ fn numbers(text: &str) -> Option<Vec<f64>> {
     inner.split(',').map(|x| x.trim().parse::<f64>().ok().filter(|x| x.is_finite())).collect()
 }
 
-/// A modification of a component as rumoca's tree has it, `i` `i(S = "x", T = 1)` or `i.T` `"y"`, as
-/// paths and values: `i.S` `"x"`, `i.T` `1`, deeper ones deeper.
-fn flat_mod(key: &str, value: &str, out: &mut Vec<(String, String)>) {
-    let last = key.rsplit('.').next().unwrap_or(key);
-    match value.trim().strip_prefix(last).and_then(|r| r.trim_start().strip_prefix('(')).and_then(|r| r.strip_suffix(')')) {
-        Some(args) => super::syntax::top_level(args).into_iter().for_each(|(a, b)| flat_arg(key, &args[a..b], out)),
-        None => out.push((key.to_string(), value.trim().to_string())),
+/// A modifier by its path (`src.W`), its value as written, and for each name on its path whether
+/// `each` stands before it (`st[2](each rx(Topic = {…}))`, from st: `rx.Topic`, [true, false]): an
+/// array's value of one for each element is split by the subscripts of the levels without (MLS 7.2.5:
+/// the `each` before a name in a component's modifier is of that component's elements).
+type Mod = (String, String, Vec<bool>);
+
+/// One argument of a modifier as rumoca's tree has it, `S = "x"`, `src(W = 1)`, under `prefix` (its
+/// path so far, `eachs` its names'), `each` whether `each` stands before it; deeper ones deeper.
+/// (The tree, not its text: its text drops an `each` inside.)
+fn flat_arg(prefix: &str, eachs: &[bool], arg: &rumoca_ir_ast::Expression, each: bool, out: &mut Vec<Mod>) {
+    use rumoca_ir_ast::Expression as E;
+    let (target, deeper) = match arg {
+        E::Modification { target, value, .. } => (target, Err(value)),
+        E::ClassModification { target, modifications, each_flags, .. } => (target, Ok((modifications, each_flags))),
+        E::Binary { op: rumoca_core::OpBinary::Assign, lhs, .. } => return flat_arg(prefix, eachs, lhs, each, out),
+        _ => return,
+    };
+    let name = target.to_string();
+    let path = if prefix.is_empty() { name.clone() } else { format!("{prefix}.{name}") };
+    // (a dotted name, `rod.m = 1`: its `each` before its first)
+    let eachs: Vec<bool> = eachs.iter().copied().chain([each]).chain(std::iter::repeat_n(false, name.matches('.').count())).collect();
+    match deeper {
+        Err(value) => out.push((path, value.to_string(), eachs)),
+        Ok((args, flags)) => args.iter().enumerate().for_each(|(i, a)| flat_arg(&path, &eachs, a, flags.get(i).copied().unwrap_or(false), out)),
     }
 }
 
-/// One argument of a modifier, `S = "x"`, `src(W = 1)`, `each T = 2`, under `prefix` (its path so far).
-fn flat_arg(prefix: &str, arg: &str, out: &mut Vec<(String, String)>) {
-    let mut arg = arg.trim();
-    while let Some(r) = ["each ", "final ", "redeclare "].iter().find_map(|w| arg.strip_prefix(w)) {
-        arg = r.trim_start();
-    }
-    let path = |n: &str| if prefix.is_empty() { n.trim().to_string() } else { format!("{prefix}.{}", n.trim()) };
-    // (a value, `S = "x"`: its `=` before any parenthesis; else a modification deeper, `src(W = 1)`)
-    match (arg.find('='), arg.find('(')) {
-        (Some(e), p) if p.is_none_or(|p| e < p) => out.push((path(&arg[..e]), arg[e + 1..].trim().to_string())),
-        (_, Some(p)) => {
-            let inner = arg[p + 1..].trim_end().strip_suffix(')').unwrap_or(&arg[p + 1..]);
-            let name = path(&arg[..p]);
-            super::syntax::top_level(inner).into_iter().for_each(|(a, b)| flat_arg(&name, &inner[a..b], out));
+/// A component's own modifiers, each by its path from it: `i(S = "x", src(W = 1))` `S`, `src.W`.
+fn flat_mods(comp: &rumoca_ir_ast::Component, out: &mut Vec<Mod>) {
+    use rumoca_ir_ast::Expression as E;
+    for (k, e) in &comp.modifications {
+        let each = comp.each_modifications.contains(k);
+        // (rumoca keeps a modification deeper whole, `src(W = 1)`, a value by its value alone)
+        let whole = match e {
+            E::ClassModification { target, .. } => target.to_string() == *k,
+            E::Binary { op: rumoca_core::OpBinary::Assign, lhs, .. } => matches!(&**lhs, E::ClassModification { target, .. } if target.to_string() == *k),
+            _ => false,
+        };
+        match whole {
+            true => flat_arg("", &[], e, each, out),
+            false => out.push((k.clone(), e.to_string(), std::iter::once(each).chain(std::iter::repeat_n(false, k.matches('.').count())).collect())),
         }
-        _ => {}
     }
 }
 
@@ -174,8 +191,8 @@ pub(super) struct FlowFound {
     /// its declaration's modifiers, each its value as written (`Workpiece` → `"B1.Cap"`)
     pub(super) mods: Vec<(String, String)>,
     /// for each of `mods`, the subscripts of the arrays on its way from where it is written down to the
-    /// part (`st[2]` holding `rx[2](Topic = {…})`: rx's 2 alone; `st[2](rx(Topic = {…}))`: st's): an
-    /// array's value of one for each element taken by them
+    /// part (`st[2]` holding `rx[2](Topic = {…})`: rx's 2 alone; `st[2](rx(Topic = {…}))`: st's;
+    /// `st[2](each rx(Topic = {…}))`: rx's): an array's value of one for each element taken by them
     pub(super) subs: Vec<Vec<usize>>,
 }
 
@@ -956,16 +973,11 @@ impl MoLib {
     /// may not be there), not an outer one (it is elsewhere), not a protected one inside a part (bound from
     /// outside, as Modelica does not let it be; `binds`: the parts found are bound so), not an array of a
     /// size worked out otherwise.
-    pub(super) fn flow_in(&self, q: &str, at: &str, depth: usize, outer: &[(String, String)], outer_subs: &[Vec<usize>], is_part: &dyn Fn(&str) -> bool, binds: bool, out: &mut Vec<FlowFound>) {
+    pub(super) fn flow_in(&self, q: &str, at: &str, depth: usize, outer: &[Mod], outer_subs: &[Vec<usize>], is_part: &dyn Fn(&str) -> bool, binds: bool, out: &mut Vec<FlowFound>) {
         let Some(c) = self.find(q).filter(|_| depth < 8) else { return };
         for e in &c.extends {
             if let Some(b) = self.resolve(parent(q), &e.base_name.to_string()).filter(|b| !b.starts_with("Modelica.")) {
-                // (what the extends clause modifies of the base's, those from outside over it)
-                let (mut mods, mut ms) = (outer.to_vec(), outer_subs.to_vec());
-                let from = mods.len();
-                e.modifications.iter().for_each(|m| flat_arg("", &m.expr.to_string(), &mut mods));
-                ms.resize(mods.len(), vec![]);
-                self.absolute_workpieces(q, &mut mods[from..]);
+                let (mods, ms) = self.extends_mods(q, e, outer, outer_subs);
                 self.flow_in(&b, at, depth + 1, &mods, &ms, is_part, binds, out);
             }
         }
@@ -983,31 +995,18 @@ impl MoLib {
             if !part && self.find(&ty).is_none_or(|k| k.components.is_empty() && k.extends.is_empty()) {
                 continue;
             }
-            // (its modifiers: those from outside over its declaration's, each by its path from it)
-            let (mut mods, mut ms): (Vec<(String, String)>, Vec<Vec<usize>>) = outer.iter().zip(outer_subs.iter().chain(std::iter::repeat(&vec![]))).filter_map(|((k, v), s)| Some(((k.strip_prefix(name.as_str())?.strip_prefix('.')?.to_string(), v.clone()), s.clone()))).unzip();
-            let from = mods.len();
-            comp.modifications.iter().for_each(|(k, e)| flat_mod(&k.to_string(), &e.to_string(), &mut mods));
+            let (mods, kept) = self.mods_of(q, name, comp, outer);
+            let mut ms: Vec<Vec<usize>> = kept.iter().map(|&i| outer_subs.get(i).cloned().unwrap_or_default()).collect();
             ms.resize(mods.len(), vec![]);
-            self.absolute_workpieces(q, &mut mods[from..]);
-            // (an array's elements, each by its subscripts: `[2]`, `[1,2]`; its size a number or a parameter
-            // of `q` as set from outside or by its default; one worked out otherwise, none)
-            let size = |e: &str| e.trim().parse::<usize>().ok().or_else(|| {
-                let v = outer.iter().find(|(k, _)| k == e.trim()).map(|x| x.1.clone()).or_else(|| self.param_value(q, e.trim(), 0))?;
-                v.trim().parse::<usize>().ok()
-            });
-            let shape: Option<Vec<usize>> = if comp.shape_expr.len() > comp.shape.len() { comp.shape_expr.iter().map(|e| size(&e.to_string())).collect() } else { Some(comp.shape.clone()) };
-            let Some(shape) = shape.filter(|s| !s.contains(&0)) else { continue };
-            let mut subs = vec![String::new()];
-            for n in &shape {
-                subs = subs.iter().flat_map(|s| (1..=*n).map(move |k| if s.is_empty() { k.to_string() } else { format!("{s},{k}") })).collect();
-            }
+            let Some(subs) = self.elements(q, comp, outer) else { continue };
             for sub in subs {
                 let path = if sub.is_empty() { format!("{at}{name}") } else { format!("{at}{name}[{sub}]") };
-                // (this element's subscripts after those of the levels before, each modifier's)
+                // (this element's subscripts after those of the levels before, each modifier's; not one's
+                // with `each` before it at this level)
                 let here: Vec<usize> = sub.split(',').filter_map(|k| k.parse().ok()).collect();
-                let ms_k: Vec<Vec<usize>> = ms.iter().map(|s| [s.as_slice(), &here].concat()).collect();
+                let ms_k: Vec<Vec<usize>> = ms.iter().zip(&mods).map(|(s, m)| if m.2.first() == Some(&true) { s.clone() } else { [s.as_slice(), &here].concat() }).collect();
                 if part {
-                    out.push(FlowFound { path, ty: ty.clone(), owner: q.to_string(), mods: mods.clone(), subs: ms_k });
+                    out.push(FlowFound { path, ty: ty.clone(), owner: q.to_string(), mods: mods.iter().map(|m| (m.0.clone(), m.1.clone())).collect(), subs: ms_k });
                 } else {
                     self.flow_in(&ty, &format!("{path}."), depth + 1, &mods, &ms_k, is_part, binds, out);
                 }
@@ -1015,10 +1014,57 @@ impl MoLib {
         }
     }
 
+    /// The modifiers an extends clause `e` of class `q` gives its base, by their paths from it: those
+    /// from outside, `outer` (`subs` theirs), over its own.
+    fn extends_mods(&self, q: &str, e: &rumoca_ir_ast::Extend, outer: &[Mod], subs: &[Vec<usize>]) -> (Vec<Mod>, Vec<Vec<usize>>) {
+        let (mut mods, mut ms) = (outer.to_vec(), subs.to_vec());
+        let from = mods.len();
+        e.modifications.iter().for_each(|m| flat_arg("", &[], &m.expr, m.each, &mut mods));
+        ms.resize(mods.len(), vec![]);
+        self.absolute_workpieces(q, &mut mods[from..]);
+        (mods, ms)
+    }
+
+    /// The modifiers of class `q`'s component `name`, each by its path from it: those from outside,
+    /// `outer` (by their paths from `q`; `kept` which of them), over its declaration's.
+    fn mods_of(&self, q: &str, name: &str, comp: &rumoca_ir_ast::Component, outer: &[Mod]) -> (Vec<Mod>, Vec<usize>) {
+        let (mut mods, mut kept) = (vec![], vec![]);
+        for (i, (k, v, eachs)) in outer.iter().enumerate() {
+            if let Some(k) = k.strip_prefix(name).and_then(|k| k.strip_prefix('.')) {
+                // (its `each` before `name` was of the elements of `q`'s instance, done)
+                mods.push((k.to_string(), v.clone(), eachs.get(1..).unwrap_or_default().to_vec()));
+                kept.push(i);
+            }
+        }
+        let from = mods.len();
+        flat_mods(comp, &mut mods);
+        self.absolute_workpieces(q, &mut mods[from..]);
+        (mods, kept)
+    }
+
+    /// The subscripts of class `q`'s component `comp`'s elements, `2`, `1,2` (a scalar's: one, empty),
+    /// its size a number or a parameter of `q` as set from outside, `outer`, or by its default; none of a
+    /// size worked out otherwise, nor of one 0.
+    fn elements(&self, q: &str, comp: &rumoca_ir_ast::Component, outer: &[Mod]) -> Option<Vec<String>> {
+        let size = |e: &str| e.trim().parse::<usize>().ok().or_else(|| {
+            let v = outer.iter().find(|m| m.0 == e.trim()).map(|m| m.1.clone()).or_else(|| self.param_value(q, e.trim(), 0))?;
+            v.trim().parse::<usize>().ok()
+        });
+        let shape: Vec<usize> = if comp.shape_expr.len() > comp.shape.len() { comp.shape_expr.iter().map(|e| size(&e.to_string())).collect::<Option<_>>()? } else { comp.shape.clone() };
+        if shape.contains(&0) {
+            return None;
+        }
+        let mut subs = vec![String::new()];
+        for n in &shape {
+            subs = subs.iter().flat_map(|s| (1..=*n).map(move |k| if s.is_empty() { k.to_string() } else { format!("{s},{k}") })).collect();
+        }
+        Some(subs)
+    }
+
     /// Modifiers written in class `q`: a source's Workpiece class, `"Bottle"`, by its full name as seen
     /// from `q`, `"P.Bottle"`, where it is one: the same class wherever the part is that it reaches.
-    fn absolute_workpieces(&self, q: &str, mods: &mut [(String, String)]) {
-        for (_, v) in mods.iter_mut().filter(|(k, _)| k == "Workpiece" || k.ends_with(".Workpiece")) {
+    fn absolute_workpieces(&self, q: &str, mods: &mut [Mod]) {
+        for (_, v, _) in mods.iter_mut().filter(|(k, _, _)| k == "Workpiece" || k.ends_with(".Workpiece")) {
             let name = v.trim().trim_matches('"');
             if let Some(full) = self.resolve(q, name).filter(|_| v.trim().starts_with('"') && !name.is_empty()) {
                 *v = format!("\"{full}\"");
@@ -1061,7 +1107,7 @@ impl MoLib {
         if lib.shape3d(scope, 0).is_some() {
             found.push((String::new(), String::new(), scope.to_string()));
         }
-        lib.shaped_in(scope, "", "", 0, &mut found, &mut world);
+        lib.shaped_in(scope, "", "", 0, &[], &mut found, &mut world);
         let mut asks = ShapeAsks::default();
         if found.is_empty() && world.is_none() {
             return asks; // (no part of a look, no World: nothing asked, the model compiled as it is)
@@ -1126,13 +1172,16 @@ impl MoLib {
 
     /// The parts of class `q` whose class has a 3D look, and their parts' (see [Shaped]): `at` its
     /// path so far (`[]` after an array's name), `first` the same with an array's first element
-    /// (`bottle[1]`), the class; the World's path. Not a conditional part (it may not be there),
-    /// not an outer one (it is elsewhere), not into the MSL's classes (none has a look).
-    fn shaped_in(&self, q: &str, at: &str, first: &str, depth: usize, out: &mut Vec<(String, String, String)>, world: &mut Option<(usize, String)>) {
+    /// (`bottle[1]`), the class; the World's path. An array's elements each (`line[2]`) where a modifier
+    /// without `each` may give them values of their own, `line[2](belt(Speed = {100, 300}))`, and its
+    /// size is known ([`Self::elements`]); `outer` the modifiers of `q`'s instance ([`Self::flow_in`]'s).
+    /// Not a conditional part (it may not be there), not an outer one (it is elsewhere), not into the
+    /// MSL's classes (none has a look).
+    fn shaped_in(&self, q: &str, at: &str, first: &str, depth: usize, outer: &[Mod], out: &mut Vec<(String, String, String)>, world: &mut Option<(usize, String)>) {
         let Some(c) = self.find(q).filter(|_| depth < 8) else { return };
         for e in &c.extends {
             if let Some(b) = self.resolve(parent(q), &e.base_name.to_string()).filter(|b| !b.starts_with("Modelica.")) {
-                self.shaped_in(&b, at, first, depth + 1, out, world);
+                self.shaped_in(&b, at, first, depth + 1, &self.extends_mods(q, e, outer, &[]).0, out, world);
             }
         }
         for (name, comp) in &c.components {
@@ -1145,25 +1194,32 @@ impl MoLib {
             }
             let Some(ty) = self.resolve(q, &t) else { continue };
             let dims = comp.shape_expr.len().max(comp.shape.len());
-            let path = format!("{at}{name}{}", if dims > 0 { "[]" } else { "" });
-            let one = format!("{first}{name}{}", if dims > 0 { format!("[{}]", vec!["1"; dims].join(",")) } else { String::new() });
-            // (the model's own World, inherited too; where it has none, a part's of its own, `it.world` of
-            // a class seen alone; not one deeper, `st.arm.world`, maybe none of a class redeclared, `Arm =
-            // ArmB`; nor one of an array, `w[n]`, which may have no first: its up not asked)
-            if ty == "Modelica.Mechanics.MultiBody.World" {
-                let level = at.matches('.').count();
-                if !one.contains('[') && (level == 0 && world.as_ref().is_none_or(|w| w.0 > 0) || level == 1 && world.is_none()) {
-                    *world = Some((level, one));
+            let (mods, _) = self.mods_of(q, name, comp, outer);
+            // (each element, where they may differ; else all as the first, asked once)
+            let own = dims > 0 && mods.iter().any(|m| m.2.first() == Some(&false));
+            let each: Vec<(String, String)> = match self.elements(q, comp, outer).filter(|_| own) {
+                Some(subs) => subs.iter().map(|k| (format!("{at}{name}[{k}]"), format!("{first}{name}[{k}]"))).collect(),
+                None => vec![(format!("{at}{name}{}", if dims > 0 { "[]" } else { "" }), format!("{first}{name}{}", if dims > 0 { format!("[{}]", vec!["1"; dims].join(",")) } else { String::new() }))],
+            };
+            for (path, one) in each {
+                // (the model's own World, inherited too; where it has none, a part's of its own, `it.world` of
+                // a class seen alone; not one deeper, `st.arm.world`, maybe none of a class redeclared, `Arm =
+                // ArmB`; nor one of an array, `w[n]`, which may have no first: its up not asked)
+                if ty == "Modelica.Mechanics.MultiBody.World" {
+                    let level = at.matches('.').count();
+                    if !one.contains('[') && (level == 0 && world.as_ref().is_none_or(|w| w.0 > 0) || level == 1 && world.is_none()) {
+                        *world = Some((level, one));
+                    }
+                    continue;
                 }
-                continue;
+                if ty.starts_with("Modelica.") {
+                    continue;
+                }
+                if self.shape3d(&ty, 0).is_some() {
+                    out.push((path.clone(), one.clone(), ty.clone()));
+                }
+                self.shaped_in(&ty, &format!("{path}."), &format!("{one}."), depth + 1, &mods, out, world);
             }
-            if ty.starts_with("Modelica.") {
-                continue;
-            }
-            if self.shape3d(&ty, 0).is_some() {
-                out.push((path.clone(), one.clone(), ty.clone()));
-            }
-            self.shaped_in(&ty, &format!("{path}."), &format!("{one}."), depth + 1, out, world);
         }
     }
 
@@ -1906,15 +1962,33 @@ mod tests {
     }
 
     /// An array's value of one for each element taken at the level it is written: a station's own
-    /// `rx[2](Topic = {…})` by rx's subscript, the factory's `st[2](rx(…))` by st's.
+    /// `rx[2](Topic = {…})` by rx's subscript, the factory's `st[2](rx(…))` by st's, its
+    /// `st[2](each rx(…))` by rx's (fabelica#41), `st[2](one(each …))` by st's alone.
     #[test]
     fn each_modifier_knows_its_subscripts() {
-        let text = "package P\n  model Station\n    Fabelica.Automation.MQTT.Subscribe rx[2](Topic = {\"a/1\", \"a/2\"});\n    Fabelica.Automation.MQTT.Subscribe one;\n  end Station;\n  model Factory\n    Station st[2](one(Topic = {\"s/1\", \"s/2\"}));\n  end Factory;\nend P;\n";
+        let text = "package P\n  model Station\n    Fabelica.Automation.MQTT.Subscribe rx[2](Topic = {\"a/1\", \"a/2\"});\n    Fabelica.Automation.MQTT.Subscribe one;\n  end Station;\n  model Factory\n    Station st[2](one(Topic = {\"s/1\", \"s/2\"}));\n    Station ev[2](each rx(Topic = {\"e/1\", \"e/2\"}), one(each QoS = 1));\n  end Factory;\nend P;\n";
         let (lib, _) = super::MoLib::for_dir(None, &[]).with_diagram(text);
         let mut found = vec![];
         lib.flow_in("P.Factory", "", 0, &[], &[], &|ty| ty == "Fabelica.Automation.MQTT.Subscribe", true, &mut found);
-        let subs = |path: &str| found.iter().find(|f| f.path == path).map(|f| f.subs[f.mods.iter().position(|m| m.0 == "Topic").unwrap()].clone());
-        assert_eq!(subs("st[1].rx[2]"), Some(vec![2]));
-        assert_eq!(subs("st[2].one"), Some(vec![2]));
+        let subs = |path: &str, n: &str| found.iter().find(|f| f.path == path).map(|f| f.subs[f.mods.iter().position(|m| m.0 == n).unwrap()].clone());
+        assert_eq!(subs("st[1].rx[2]", "Topic"), Some(vec![2]));
+        assert_eq!(subs("st[2].one", "Topic"), Some(vec![2]));
+        assert_eq!(subs("ev[2].rx[1]", "Topic"), Some(vec![1]));
+        assert_eq!(subs("ev[2].one", "QoS"), Some(vec![2]));
+        let topic = found.iter().find(|f| f.path == "ev[2].rx[1]").and_then(|f| f.mods.iter().find(|m| m.0 == "Topic")).map(|m| m.1.clone());
+        assert_eq!(topic.as_deref(), Some("{\"e/1\", \"e/2\"}"));
+    }
+
+    /// The parts of a look in an array whose elements a modifier without `each` may set apart, asked
+    /// each (`line[2](belt(Speed = {100, 300}))`, fabelica#41); those it cannot, once, as the first.
+    #[test]
+    fn an_array_of_looks_asks_each_element_where_they_differ() {
+        let text = "package P\n  model Line\n    Fabelica.Handling.Conveyor belt;\n  end Line;\n  model Cell\n    Line line[2];\n  end Cell;\n  model Factory\n    Line line[2](belt(Speed = {100, 300}));\n    Line same[2](each belt(Speed = 200));\n    Fabelica.Handling.Conveyor row[2];\n    Cell c[2](each line(belt(Length = {500, 700})));\n  end Factory;\nend P;\n";
+        let asks = super::MoLib::for_dir(None, &[]).shape_asks(text, "P.Factory", None);
+        let insts: Vec<&str> = asks.parts.iter().map(|p| p.0.as_str()).collect();
+        assert_eq!(insts, ["line[1].belt", "line[2].belt", "same[].belt", "row[]", "c[].line[1].belt", "c[].line[2].belt"]);
+        for of in ["line[2].belt.Speed", "same[1].belt.Speed", "c[1].line[2].belt.Length"] {
+            assert!(asks.decls.iter().any(|d| d.ends_with(&format!("= {of};"))), "{of}: {:?}", asks.decls);
+        }
     }
 }
