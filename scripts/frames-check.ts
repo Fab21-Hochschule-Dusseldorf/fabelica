@@ -34,7 +34,7 @@ near([y[0] * x[0] + y[1] * x[1] + y[2] * x[2]], [0], "across its length");
 // a part's look as the run goes: a bottle's liquid scaled to its level, drawn while on a belt and not empty
 const dyn = { scale: parseMo("{1, 1, level}"), opacity: parseMo("0.35"), visible: parseMo("active > 0.5 and level > 0.005") };
 const look = (level: number, active: number) => lookOf({ dyn, stat: {} }, { level, active });
-assert.deepEqual(look(0.6, 1), { scale: [1, 1, 0.6], opacity: 0.35, visible: true });
+assert.deepEqual(look(0.6, 1), { scale: [1, 1, 0.6], opacity: 0.35, visible: true, color: undefined, range: undefined });
 assert.equal(look(0, 1).visible, false, "empty: not drawn");
 assert.equal(look(0.6, 0).visible, false, "off the belts: not drawn");
 // (the run's time, an array's element as the run has them)
@@ -42,6 +42,15 @@ assert.equal(lookOf({ dyn: { visible: parseMo("time > 5") }, stat: {} }, { time:
 assert.deepEqual(lookOf({ dyn: { scale: parseMo("{1, 1, h[2]}") }, stat: {} }, { h: [0.2, 0.7] }).scale, [1, 1, 0.7]);
 // (a parameter it names: worked out before the run; a variable the run has no value of: as made)
 assert.deepEqual(lookOf({ dyn: { scale: parseMo("{k, 1, 1}") }, stat: { k: 2 } }, {}).scale, [2, 1, 1]);
+// (a colour: `{r, g, b}` as written; a number on the scale over its colorRange, blue to red, its ends held; none to work out: none)
+assert.deepEqual(lookOf({ dyn: { color: parseMo("{255, 128, 0}") }, stat: {} }, {}).color, [255, 128, 0]);
+assert.deepEqual(lookOf({ dyn: { color: parseMo("T"), colorRange: parseMo("{20, 80}") }, stat: {} }, { T: 20 }).color, [59, 76, 192]);
+assert.deepEqual(lookOf({ dyn: { color: parseMo("T"), colorRange: parseMo("{20, 80}") }, stat: {} }, { T: 50 }).color, [221, 221, 221]);
+assert.deepEqual(lookOf({ dyn: { color: parseMo("T"), colorRange: parseMo("{lo, hi}") }, stat: { lo: 20, hi: 80 } }, { T: 95 }).color, [180, 4, 38]);
+assert.deepEqual(lookOf({ dyn: { color: parseMo("T"), colorRange: parseMo("{20, 80}") }, stat: {} }, { T: 50 }).range, [20, 80]);
+assert.deepEqual(lookOf({ dyn: { color: parseMo("k") }, stat: {} }, { k: 0.25 }).color, [140, 149, 207]);
+assert.equal(lookOf({ dyn: { color: parseMo("T") }, stat: {} }, {}).color, undefined);
+assert.equal(lookOf({ dyn: { color: parseMo("{255, 128, 0}") }, stat: {} }, {}).range, undefined);
 assert.equal(lookOf({ dyn: { visible: parseMo("active > 0.5") }, stat: {} }, {}).visible, undefined);
 // (a part off by a Boolean parameter of its class, a Conveyor's Show3D: 1 or 0 as the run gives it)
 assert.equal(lookOf({ dyn: { visible: parseMo("Show3D") }, stat: { Show3D: 0 } }, {}).visible, false);

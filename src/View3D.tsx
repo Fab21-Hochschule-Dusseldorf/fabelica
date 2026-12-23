@@ -17,7 +17,7 @@ import { isModelicaDoc } from "./store";
 import { modifiers, moScope } from "./geom";
 import { openMenu, type MenuItem } from "./Menu";
 import { cn } from "@/lib/utils";
-import { autoView, bodies, bodyArgs, bodyMod, dxfFaces, lookScad, mslMatrix, mslShapeNames, mslShapes, type MslKind, type MslShape, type PartOf, declWith, elementsOf, fitDistance, four, frameNames, inside, lookOf, massOf, niceSize, partsOf, place, poseNames, scaled, topOf, VIEWS, withMod, type Dyn, type View } from "./frames";
+import { autoView, bodies, bodyArgs, bodyMod, dxfFaces, lookScad, mslMatrix, mslShapeNames, mslShapes, type MslKind, type MslShape, type PartOf, declWith, elementsOf, fitDistance, four, frameNames, inside, lookOf, scaleColor, massOf, niceSize, partsOf, place, poseNames, scaled, topOf, VIEWS, withMod, type Dyn, type View } from "./frames";
 import { evalMo, moRefs, parseMo, type MoVal } from "./moexpr";
 import { lookOf as coreLook, scadDefines, scadOwn, scadPart, type Look } from "./scad";
 
@@ -387,7 +387,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     const unknown = [...(skipped ?? []), ...val.keys()].filter((n) => own.has(n) && !defines.some((d) => d.startsWith(`${n}=`)));
     const note = unknown.length ? `${inst}: ${unknown.join(", ")} not given its file (a String, or an array where it has one value): the file's own value drawn` : "";
     return s.parts.map((p) => {
-      const dyn: Dyn = { scale: p.scale ?? "", opacity: p.opacity ?? "", visible: p.visible ?? "" };
+      const dyn: Dyn = { scale: p.scale ?? "", opacity: p.opacity ?? "", visible: p.visible ?? "", color: p.color ?? "", colorRange: p.colorRange ?? "" };
       // (what they name that is a parameter: the compiled model's value; a variable: the run's, as it goes)
       const refs = [...new Set(Object.values(dyn).flatMap((e) => (e ? [...moRefs(parseMo(e))] : [])))];
       const stat = Object.fromEntries(refs.flatMap((n) => (val.has(n) ? [[n, val.get(n)!]] : [])));
@@ -425,6 +425,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   }, [shapes, preview]);
   // (its parts' mass properties from their meshes: the Body they are of, its mass, centre, inertia)
   const [masses, setMasses] = useState<Mass[]>([]), massesNow = useRef(masses), [massesOpen, setMassesOpen] = useState(false);
+  // (the colour scales of the parts coloured by a number: what, from, to)
+  const [legend, setLegend] = useState<[string, number, number][]>([]), legendKey = useRef("");
   massesNow.current = masses;
   const host = useRef<HTMLDivElement>(null);
   // (each part with its elements the run has: itself, an array's, `bottle[3]`)
@@ -525,7 +527,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       return out;
     };
     // (`inst`: the part's path in the run, an array's element's, `bottle[3]`; a body's)
-    type Shown = { inst: string; names: string[]; /** its pose as it stands, read from no run: a workpiece class seen alone */ fixed?: number[]; mesh: THREE.Mesh; scale: number; ready: boolean; /** its look failed: none to wait for */ dead?: boolean; posed: boolean; look?: Look; msl?: MslShape; /** a spring's: the length to width its coil was made for */ coiled?: number; path?: string; /** its look's values, OpenSCAD's -D (`part="rod"`): its file made again with them, to export */ defines?: string[]; /** its look's OpenSCAD text: a library part's, of no path, exported from it */ scad?: string; /** an external file's own colours, by face: the shape's colour not laid over them */ painted?: boolean };
+    type Shown = { inst: string; names: string[]; /** its pose as it stands, read from no run: a workpiece class seen alone */ fixed?: number[]; mesh: THREE.Mesh; scale: number; ready: boolean; /** its look failed: none to wait for */ dead?: boolean; posed: boolean; look?: Look; /** its colour by a number, the expression (the legend's) */ colorBy?: string; msl?: MslShape; /** a spring's: the length to width its coil was made for */ coiled?: number; path?: string; /** its look's values, OpenSCAD's -D (`part="rod"`): its file made again with them, to export */ defines?: string[]; /** its look's OpenSCAD text: a library part's, of no path, exported from it */ scad?: string; /** an external file's own colours, by face: the shape's colour not laid over them */ painted?: boolean };
     const stick = (b: { name: string; to: boolean }, k: number): Shown => ({ inst: b.name, names: poseNames(b), mesh: mesh(unit, new THREE.MeshStandardMaterial({ color: COLORS[k % COLORS.length], roughness: 0.6 })), scale: 0, ready: true, posed: false });
     const shown: Shown[] = sticks.map(stick);
     // (MultiBody's own looks: a unit shape of each kind, along x from 0 to 1, across y and z from -0.5 to 0.5,
@@ -729,7 +731,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         // (what its look names, as the run has it: a variable of its own, an array's elements, `time` the run's)
         const from = p.refs.map((r) => (r === "time" ? { r, names: [] as string[] } : has.has(at(e, r)) ? { r, names: [at(e, r)] } : { r, names: elements(at(e, r)), array: true }));
         // (the model's own look's part: the component at its frame, `pendulum` of `pendulum.frame_a`, to select)
-        const s: Shown = { inst: e || p.frame.replace(/\.frame_[ab]$/, ""), path: p.path, defines: p.defines, scad: p.scad, names: [...(loose ? [] : frameNames(at(e, p.frame))), ...from.flatMap((f) => f.names)], fixed: loose ? [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1] : undefined, mesh: mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial()), scale: 0.001, ready: false, posed: false, look: { dyn, stat: p.stat, from } };
+        const s: Shown = { inst: e || p.frame.replace(/\.frame_[ab]$/, ""), path: p.path, defines: p.defines, scad: p.scad, names: [...(loose ? [] : frameNames(at(e, p.frame))), ...from.flatMap((f) => f.names)], fixed: loose ? [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1] : undefined, mesh: mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial()), scale: 0.001, ready: false, posed: false, look: { dyn, stat: p.stat, from }, colorBy: p.dyn.color && !p.dyn.color.trim().startsWith("{") ? p.dyn.color.trim() : undefined };
         shown.push(s);
         return s;
       });
@@ -991,6 +993,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         const poses = these.map((s) => [...(s.fixed ?? []), ...s.names.map(() => v[k++] ?? NaN)]);
         // (a part's look now: what its expressions say with the run's values)
         const looks = these.map((it, i) => it.look && lookOf(it.look, live(it.look.from, poses[i].slice(12), t)));
+        // (the colour scales the parts drawn now are on, each once: the legend)
+        const legendNow = new Set<string>();
         // (a frame's origin, a link's frame_b's: the first three values and, for a stick of a link, its
         // last three; a part not drawn, a bottle off the belts, not: the camera follows what is seen)
         poses.forEach((p, i) => { if (looks[i]?.visible !== false) for (const j of these[i].look || these[i].msl ? [0] : [0, 12]) if (j + 2 < p.length && p.slice(j, j + 3).every(Number.isFinite)) seen.expandByPoint(new THREE.Vector3(p[j], p[j + 1], p[j + 2])); });
@@ -1039,6 +1043,13 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
           if (look && it.mesh.visible) {
             const m = it.mesh.material as THREE.MeshStandardMaterial, op = look.opacity ?? 1;
             if (m.opacity !== op) Object.assign(m, { opacity: op, transparent: op < 1, depthWrite: op >= 1, needsUpdate: true });
+            // (its colour as the run has it now: over its file's own colours)
+            if (look.color) {
+              const c = new THREE.Color().setRGB(look.color[0] / 255, look.color[1] / 255, look.color[2] / 255, THREE.SRGBColorSpace);
+              if (m.vertexColors) Object.assign(m, { vertexColors: false, needsUpdate: true });
+              if (!m.color.equals(c)) m.color.copy(c);
+            }
+            if (look.range && it.colorBy) legendNow.add(JSON.stringify([it.colorBy, ...look.range]));
           }
           // (a part's mesh where it is: the camera takes it in whole, a conveyor's length beyond its frame)
           if (it.mesh.visible && it.scale) {
@@ -1047,6 +1058,9 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
             seen.union(new THREE.Box3().copy(g.boundingBox!).applyMatrix4(it.mesh.matrix));
           }
         });
+        // (the legend anew only where its scales changed, not each frame)
+        const key = [...legendNow].sort().join(";");
+        if (key !== legendKey.current) (legendKey.current = key), setLegend([...legendNow].sort().map((x) => JSON.parse(x) as [string, number, number]));
         // (as posed, the moved part's over them again)
         for (const it of these) if (it.mesh.visible) posedAt.set(it.mesh, it.mesh.matrix.clone());
         nudged();
@@ -1310,6 +1324,17 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       {docLook.busy && !!docLook.p && storeRun === null && run !== null && <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 text-2xs text-text-tertiary">its start anew…</div>}
       {!!masses.length && !massesOpen && !compact && !stale.current && !exp && (
         <button type="button" onClick={() => setMassesOpen(true)} title="The mass, centre and inertia of the parts whose look says what they are made of, from their meshes" className={`absolute bottom-2 right-2 ${BUTTON}`}>Masses ({masses.length})</button>
+      )}
+      {!!legend.length && (
+        <div className="pointer-events-none absolute bottom-2 left-2 rounded-control border border-border bg-surface-panel p-2 text-2xs text-text-secondary">
+          {legend.map(([what, lo, hi]) => (
+            <div key={`${what}${lo}${hi}`} className="mb-1 font-mono last:mb-0">
+              <div className="text-text-strong">{what}</div>
+              <div className="h-2 w-32 rounded-sm" style={{ background: `linear-gradient(to right, ${[0, 0.5, 1].map((t) => `rgb(${scaleColor(t).join(",")})`).join(", ")})` }} />
+              <div className="flex w-32 justify-between"><span>{four(lo)}</span><span>{four(hi)}</span></div>
+            </div>
+          ))}
+        </div>
       )}
       {!!masses.length && massesOpen && !stale.current && (
         <div className="absolute bottom-2 right-2 max-h-[40%] max-w-[60%] overflow-auto rounded-control border border-border bg-surface-panel p-2 text-2xs text-text-secondary">

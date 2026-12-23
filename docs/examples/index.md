@@ -45,6 +45,7 @@ Water heated, cooled and mixed.
 - [**Tempered water station**](heat-and-temperature.md#temperedwaterstation) (`TemperedWaterStation`): a three-way mixing valve, a trim heater and a line to the consumer.
 - [**Split-range temperature control**](heat-and-temperature.md#splitrangetemperature) (`SplitRangeTemperature`): one controller on a hot and a cold water valve.
 - [**Two-point control with dead time**](heat-and-temperature.md#twopointtemperature) (`TwoPointTemperature`): a switching controller that swings wider than its band.
+- [**Warm and cold water through a pipe, in colour**](heat-and-temperature.md#pipetemperature) (`PipeTemperature`): a pipe of cells, each drawn in the 3D view in its temperature's colour: slugs of warm water move along, smear out and cool.
 
 ## Heat losses and buildings
 

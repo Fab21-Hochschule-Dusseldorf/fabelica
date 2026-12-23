@@ -71,3 +71,15 @@ Water heated, cooled and mixed: heat exchangers between two nets, a mixing valve
 **What you should see.** After the first 20 minutes the tank swings between 38.0 and 42.0 °C, though the controller switches exactly at 39 and 41 °C. By hand: heating, the tank runs towards 60.65 °C with a time constant of 780 s, and in the 41.6 s before the controller sees 41 °C it gets to 42.02 °C; cooling, it gets to 38.01 °C.
 
 [Download TwoPointTemperature.mo](TwoPointTemperature.mo){ download="TwoPointTemperature.mo" }
+
+## Warm and cold water through a pipe, in colour {#pipetemperature}
+
+![The PipeTemperature diagram: the world, the inlet's pulse, the pipe and the output Tout.](../img/examples/PipeTemperature.png)
+
+**The plant.** Water flows at 0.1 m/s through a pipe of 2 m, the class `Pipe` beside the diagram: 20 cells of 100 mm, each mixed (`T[i]`), each cooling towards the room with a time constant of 120 s. At the inlet a pulse gives 80 °C for 5 s every 20 s, else 20 °C. Each cell is a `Pipe.Cell`, a class with a look of its own (`PipeCell.scad`): a glass tube and the water in it, whose `color` is its temperature on a scale from blue to red over `colorRange = {20, 80}` ([Build a machine in 3D](../how-to/machines-in-3d.md)). The cells are an array inside the pipe, `Cell cell[n]`, each given its place and its temperature by a modifier (`x = {…}`, `T = T`); the diagram draws no array, the 3D view draws each cell.
+
+**Try it.** Run it with the 3D view open and play it back: each slug of warm water moves along the pipe, red at the inlet, and arrives at the outlet wider and cooler; the legend at the bottom left gives the scale. Plot `Tout`. Set the pipe's `v` to 0.2: the slugs pass in half the time and arrive warmer. Set its `tau` to 30: they cool on the way.
+
+**What you should see.** The first slug's warmest reaches the outlet at 21.5 s, the pipe's 20 s plus half the slug; there `Tout` rises to 42.1 °C, not 80: 20 mixed cells smear a slug of 5 s out over the pipe, more than a real pipe's dispersion does (more cells, less smear), and it loses a sixth of its warmth to the room on the way. The pipe's middle, `pipe.T[10]`, is 48.7 °C at 10 s, 30 s and 50 s: each the same phase of the inlet's 20-s pulse.
+
+[Download PipeTemperature.mo](PipeTemperature.mo){ download="PipeTemperature.mo" } and its pipe, [Pipe.mo](Pipe.mo){ download="Pipe.mo" } and [PipeCell.scad](PipeCell.scad){ download="PipeCell.scad" }, beside it

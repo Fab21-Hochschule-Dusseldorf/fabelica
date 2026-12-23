@@ -127,7 +127,7 @@ pub fn fabelica_files() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 74] = [
+pub const EXAMPLES: [(&str, &str); 75] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -202,6 +202,7 @@ pub const EXAMPLES: [(&str, &str); 74] = [
     ("MobileRobotTransfer", include_str!("../../examples/MobileRobotTransfer.mo")),
     ("LevelControlMqtt", include_str!("../../examples/LevelControlMqtt.mo")),
     ("LabRigFilling", include_str!("../../examples/LabRigFilling.mo")),
+    ("PipeTemperature", include_str!("../../examples/PipeTemperature.mo")),
 ];
 
 /// The files an example needs beside it, (example, file, text) each, written to the folder it
@@ -209,8 +210,10 @@ pub const EXAMPLES: [(&str, &str); 74] = [
 /// project's settings (a learned controller's training task), its MCU blocks' descriptions and
 /// programs (a program in a folder of its own: the other .py files of its folder go onto the chip),
 /// its superstate's class (a class of the diagram's folder).
-pub const EXAMPLE_FILES: [(&str, &str, &str); 41] = [
+pub const EXAMPLE_FILES: [(&str, &str, &str); 43] = [
     ("SortingLine", "chute.stl", include_str!("../../examples/chute.stl")),
+    ("PipeTemperature", "Pipe.mo", include_str!("../../examples/Pipe.mo")),
+    ("PipeTemperature", "PipeCell.scad", include_str!("../../examples/PipeCell.scad")),
     ("LevelControlAnalogFilter", "LevelFilter.asc", include_str!("../../examples/LevelFilter.asc")),
     ("InvertedPendulum", "fabelica.json", include_str!("../../examples/fabelica.json")),
     ("InvertedPendulum", "InvertedPendulum.scad", include_str!("../../examples/InvertedPendulum.scad")),

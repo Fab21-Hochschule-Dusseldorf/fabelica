@@ -5,7 +5,14 @@ import { modifiers } from "./geom.ts";
 
 /** What a part's look does as the run goes: its scale along its frame's axes, its opacity, whether
  *  it is drawn (expressions of its class's parameters and variables; empty: as made). */
-export type Dyn = { scale: string; opacity: string; visible: string };
+export type Dyn = { scale: string; opacity: string; visible: string; color: string; colorRange: string };
+
+/** A number's colour on the 3D view's scale, `t` 0 to 1 (outside: its end): blue, through a light grey,
+ *  to red (a diverging scale, its middle neutral), sRGB 0 to 255. */
+export function scaleColor(t: number): number[] {
+  const stops = [[59, 76, 192], [221, 221, 221], [180, 4, 38]], x = Math.min(Math.max(Number.isFinite(t) ? t : 0, 0), 1) * 2, k = Math.min(Math.floor(x), 1), f = x - k;
+  return stops[k].map((a, i) => Math.round(a + (stops[k + 1][i] - a) * f));
+}
 
 /** A run's bodies: the parts with a position and an orientation of their own (`P.r_0`,
  *  `P.frame_a.R.T`: a Body, BodyShape, BodyBox, BodyCylinder; a joint has neither `r_0`), the
@@ -58,7 +65,12 @@ export function lookOf(l: { dyn: Partial<Record<keyof Dyn, ReturnType<typeof par
   const val = (k: keyof Dyn) => (l.dyn[k] ? evalMo(l.dyn[k]!, get) : undefined);
   // (a number: along all three axes)
   const s = val("scale"), sc = Array.isArray(s) ? (s.length === 3 ? s.map(num) : undefined) : s === undefined ? undefined : [s, s, s].map(num);
-  return { scale: sc?.every((x) => x !== undefined) ? (sc as number[]) : undefined, opacity: num(val("opacity")), visible: ((v) => (v === undefined ? undefined : v !== 0))(num(val("visible"))) };
+  // (its colour: `{r, g, b}` as an icon's, or a number on the scale over its colorRange, `{0, 1}` by default)
+  const c = val("color"), range = ((r) => (Array.isArray(r) && r.length === 2 && r.map(num).every((x) => x !== undefined) ? (r.map(num) as number[]) : [0, 1]))(val("colorRange"));
+  const scalar = !Array.isArray(c) && num(c) !== undefined && range[1] !== range[0];
+  const color = Array.isArray(c) ? (c.length === 3 && c.map(num).every((x) => x !== undefined) ? (c.map(num) as number[]) : undefined) : scalar ? scaleColor((num(c)! - range[0]) / (range[1] - range[0])) : undefined;
+  // (`range`: its colour a number's on the scale, for the view's legend)
+  return { scale: sc?.every((x) => x !== undefined) ? (sc as number[]) : undefined, opacity: num(val("opacity")), visible: ((v) => (v === undefined ? undefined : v !== 0))(num(val("visible"))), color, range: scalar ? range : undefined };
 }
 
 /** Whether `path` (a body's, a part's: `station.lift.rod`) is `inst` or in it: a body inside a part (the

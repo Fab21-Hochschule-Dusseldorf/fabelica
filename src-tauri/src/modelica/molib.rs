@@ -44,6 +44,12 @@ pub struct Part3d {
     pub opacity: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub visible: String,
+    /// its colour: `{r, g, b}` (0 to 255), or a number on a scale from blue to red over `color_range`
+    /// (`{lo, hi}`, by default `{0, 1}`), each an expression as `scale`'s
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub color: String,
+    #[serde(skip_serializing_if = "String::is_empty", rename = "colorRange")]
+    pub color_range: String,
     /// what it is made of, for its mass properties: its density (kg/m3) or its mass (kg), expressions
     /// of the class's parameters; the Body they are of (none named: the one whose frame it is drawn
     /// at, `rod` of `rod.frame_a`; none where that is no MultiBody Body, see `shape3d`)
@@ -854,7 +860,7 @@ impl MoLib {
                     // as written, each DynamicSelect its dynamic one)
                     let dynamic = |k: &str| written(k).or_else(|| p.get(k).and_then(expr_text)).or_else(|| raw_arg(k).map(|v| dynamic_of(&v))).unwrap_or_default();
                     let (body, into) = (text(p, "body").unwrap_or_default(), text(p, "into").unwrap_or_default());
-                    Part3d { name: text(p, "name").unwrap_or_else(|| frame.clone()), frame, scale: dynamic("scale"), opacity: dynamic("opacity"), visible: dynamic("visible"), density: dynamic("density"), mass: dynamic("mass"), body, into }
+                    Part3d { name: text(p, "name").unwrap_or_else(|| frame.clone()), frame, scale: dynamic("scale"), opacity: dynamic("opacity"), visible: dynamic("visible"), color: dynamic("color"), color_range: dynamic("colorRange"), density: dynamic("density"), mass: dynamic("mass"), body, into }
                 }).collect()
             }
             (_, Some(V::Arr(a))) => a.iter().filter_map(|v| if let V::Str(f) = v { Some(Part3d { name: f.clone(), frame: f.clone(), ..Default::default() }) } else { None }).collect(),
@@ -1977,6 +1983,16 @@ mod tests {
         assert_eq!(subs("ev[2].one", "QoS"), Some(vec![2]));
         let topic = found.iter().find(|f| f.path == "ev[2].rx[1]").and_then(|f| f.mods.iter().find(|m| m.0 == "Topic")).map(|m| m.1.clone());
         assert_eq!(topic.as_deref(), Some("{\"e/1\", \"e/2\"}"));
+    }
+
+    /// A look part's colour (fabelica#32): its dynamic expression and its range as written.
+    #[test]
+    fn a_look_part_reads_its_colour() {
+        let text = "package P\n  model Cell\n    input Real T;\n    annotation(__fabelica(shape3d(file = \"C.scad\", parts = {Part(name = \"water\", frame = \"frame_a\", color = DynamicSelect(20, T), colorRange = {20, 80}), Part(name = \"tube\", frame = \"frame_a\", color = {200, 220, 240})})));\n  end Cell;\nend P;\n";
+        let (lib, _) = super::MoLib::for_dir(None, &[]).with_diagram(text);
+        let parts = lib.shape3d("P.Cell", 0).unwrap().parts;
+        assert_eq!((parts[0].color.as_str(), parts[0].color_range.as_str()), ("T", "{20, 80}"));
+        assert_eq!((parts[1].color.as_str(), parts[1].color_range.as_str()), ("{200, 220, 240}", ""));
     }
 
     /// Every file of the library's Resources is bundled (FABELICA_RESOURCES): the app writes only those

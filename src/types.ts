@@ -63,7 +63,7 @@ export interface SymbolDef {
   /** a Modelica class's look in 3D (`__fabelica(shape3d(...))`): its OpenSCAD file's text, its parts
    *  (OpenSCAD's `part`, the frame it is drawn at, its scale, opacity and whether it is drawn as
    *  expressions of the class's parameters and variables), its parameters' units; why there is no text */
-  shape3d?: { scad: string; parts: { name: string; frame: string; scale?: string; opacity?: string; visible?: string; density?: string; mass?: string; body?: string; into?: string }[]; units: [string, string][]; hidden?: [string, string][]; error?: string; /** the file it was read from */ path?: string };
+  shape3d?: { scad: string; parts: { name: string; frame: string; scale?: string; opacity?: string; visible?: string; color?: string; colorRange?: string; density?: string; mass?: string; body?: string; into?: string }[]; units: [string, string][]; hidden?: [string, string][]; error?: string; /** the file it was read from */ path?: string };
 }
 
 /** A shape of a Modelica icon (modelica.rs): `line`/`poly` points, `rect`/`ellipse`/`text` the two

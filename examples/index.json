@@ -26,7 +26,8 @@
     {"name": "OilCooler", "title": "Oil cooler with sand separator"},
     {"name": "TemperedWaterStation", "title": "Tempered water station"},
     {"name": "SplitRangeTemperature", "title": "Split-range temperature control"},
-    {"name": "TwoPointTemperature", "title": "Two-point control with dead time"}
+    {"name": "TwoPointTemperature", "title": "Two-point control with dead time"},
+    {"name": "PipeTemperature", "title": "Warm and cold water through a pipe, in colour"}
   ]},
   {"theme": "Heat losses and buildings", "page": "heat-losses-and-buildings.md", "examples": [
     {"name": "HotWaterStorage", "title": "Hot water storage overnight"},
