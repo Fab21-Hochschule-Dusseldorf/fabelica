@@ -331,7 +331,7 @@ function ModelLook() {
   }, [at, dir]);
   if (!at) return null;
   return (
-    <Row label="3D look" hint="its own OpenSCAD or STL file, its annotation's shape3d: its parts at its components' frames">
+    <Row label="3D look" hint="its own OpenSCAD, STL or STEP file, its annotation's shape3d: its parts at its components' frames">
       {at.startsWith("modelica://") || !dir ? <span className="break-all font-mono text-2xs text-text-strong" title={dir ? undefined : "beside the model, once it is saved"}>{at}</span> : <LookPath path={at} missing={!there} />}
     </Row>
   );

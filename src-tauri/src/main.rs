@@ -2580,9 +2580,9 @@ async fn mo_read_looks(paths: Vec<String>) -> Result<Vec<Option<String>>, String
     blocking(move || {
         Ok(paths.iter().map(|p| {
             let p = std::path::Path::new(p);
-            // (an STL file's look: no text of it, its size and time of change instead, as the run's
+            // (an STL or STEP file's look: no text of it, its size and time of change instead, as the run's
             // look has them: written again, drawn anew)
-            if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("stl")) {
+            if p.extension().is_some_and(|e| ["stl", "step", "stp"].iter().any(|x| e.eq_ignore_ascii_case(x))) {
                 return modelica::stl_stamp(p);
             }
             // (as the run read it: any encoding, its BOM off)
