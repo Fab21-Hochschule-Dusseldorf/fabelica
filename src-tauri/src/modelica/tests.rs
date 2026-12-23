@@ -3768,6 +3768,18 @@ fn a_copied_chip_state_is_of_now() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A snapshot of a run without MCU blocks (fabelica#18) writes nothing beside the diagram: no
+/// `.fabelica/chips` folder where there are no chips.
+#[test]
+fn a_snapshot_without_chips_leaves_the_folder_as_it_is() {
+    let dir = std::env::temp_dir().join(format!("fabelica-nochips-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (id, ..) = simulate(&load(TANK)).unwrap();
+    let snap = snapshot_with_chips(id, Some(&dir)).expect("a snapshot");
+    assert!(snap.chips.is_empty() && !dir.join(".fabelica").exists());
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// A MicroPython program's packages, subfolders beside it (fabelica#18): each module goes onto the
 /// chip's file system at its path from the program's folder, its folders made first; `from lib
 /// import pid` and a package two deep import as on the board, and a traceback names the module as

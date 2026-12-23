@@ -274,17 +274,18 @@ pub fn snapshot_with_chips(id: u64, store: Option<&std::path::Path>) -> Option<S
         }
         fresh = l.chips_kept.load(Ordering::SeqCst) != n || l.done.load(Ordering::SeqCst);
     }
-    // (the diagram's folder, else, one that cannot be written to (read-only), the app's own)
-    let store = store.filter(|d| std::fs::create_dir_all(d.join(".fabelica").join("chips")).is_ok());
-    let dir = store.map(|d| d.join(".fabelica").join("chips")).unwrap_or_else(|| app_data().join("chip-snapshots"));
-    if std::fs::create_dir_all(&dir).is_err() {
-        return snapshot(id);
-    }
     // (copied under the lock the run keeps its next states by, which removes these: of one time all)
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
     let (t, chips) = {
         let Some(kept) = live.as_ref().filter(|_| fresh).map(|l| l.chips.lock().unwrap_or_else(|e| e.into_inner())) else { return snapshot(id) };
         let Some((t, files)) = kept.as_ref().filter(|(_, f)| !f.is_empty()) else { return snapshot(id) };
+        // (where there are chips: the diagram's folder, else, one that cannot be written to (read-only), the
+        // app's own)
+        let store = store.filter(|d| std::fs::create_dir_all(d.join(".fabelica").join("chips")).is_ok());
+        let dir = store.map(|d| d.join(".fabelica").join("chips")).unwrap_or_else(|| app_data().join("chip-snapshots"));
+        if std::fs::create_dir_all(&dir).is_err() {
+            return snapshot(id);
+        }
         let chips: Vec<(String, String)> = files.iter().filter_map(|(inst, file)| {
             let name = format!("{stamp}-{}.chip", inst.replace(['[', ']', ',', '.'], "_"));
             // (in the diagram's folder: by its place there, the folder moved with it)
@@ -1158,9 +1159,10 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         if live.abandoned.load(Ordering::SeqCst) {
             return; // (given up by the watchdog: said already)
         }
-        // (its chips' states at its end, kept for a snapshot taken after it: fabelica#18)
+        // (its chips' states at its end, kept for a snapshot taken after it: fabelica#18; some 0.1 s a chip.
+        // What it says not said: a chip not kept now ended before, which the run said then)
         if live.mcu.load(Ordering::SeqCst) {
-            said.extend(keep_chips(&mut sides, s.time(), &live));
+            keep_chips(&mut sides, s.time(), &live);
         }
         // (the sides' last lines, all they said; what they hold let go before it counts as over: a
         // run started at once, waiting for that, takes them)
