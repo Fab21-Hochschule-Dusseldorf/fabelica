@@ -3861,6 +3861,10 @@ fn an_mcu_block_goes_on_from_a_snapshot() {
     }
     assert!(live.t > 0.0 && live.t < 5.0 && live.chips.len() == 1 && dir.join(&live.chips[0].1).is_file(), "{} {:?}", live.t, live.chips);
     assert!(mcu_block::state_nanos(&dir.join(&live.chips[0].1)).is_ok_and(|n| (n as f64 * 1e-9 - live.t).abs() < 1e-6), "its chip's time is the snapshot's");
+    // (its program edited since: from power-on, said, the new program running)
+    std::fs::write(dir.join("count.py"), std::fs::read_to_string(dir.join("count.py")).unwrap().replace("n % 20 == 0", "n % 20 == 1")).unwrap();
+    let (_, log4) = on(snap.clone());
+    assert!(log4.iter().any(|l| l.contains("changed since the snapshot")) && log4.iter().any(|l| l.contains("from power-on")), "{log4:?}");
     // (its state gone: from power-on, said)
     let mut lost = snap;
     lost.chips[0].1 = ".fabelica/chips/gone.chip".into();
