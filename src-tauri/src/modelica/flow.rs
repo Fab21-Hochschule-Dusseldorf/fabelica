@@ -1143,7 +1143,15 @@ impl FlowSide {
                     side.stoppers.push(Stopper { inst, across: mm(&p.inst, "Width", 200.0) as f32 / 2000.0, at: f, stop: false, holding: None, taken: Default::default(), held_seen: false });
                 }
                 FlowKind::Workers => {
-                    side.pools.push(Pool { inst, number: mm(&p.inst, "Pool", 1.0).max(0.0).round() as u32, count: mm(&p.inst, "Count", 1.0).max(0.0).round() as usize, busy: 0, queue: Default::default(), busy_time: 0.0 });
+                    let (number, count) = (mm(&p.inst, "Pool", 1.0).max(0.0).round() as u32, mm(&p.inst, "Count", 1.0).max(0.0).round() as usize);
+                    // (two Workers of one Pool: one pool of both's workers, said)
+                    match side.pools.iter_mut().find(|q| q.number == number) {
+                        Some(q) => {
+                            q.count += count;
+                            side.notes.push(format!("material flow: {inst} and {} are both Pool {number}: one pool of {} workers, its Busy {}'s", q.inst, q.count, q.inst));
+                        }
+                        None => side.pools.push(Pool { inst, number, count, busy: 0, queue: Default::default(), busy_time: 0.0 }),
+                    }
                 }
                 FlowKind::Buffer => {
                     let capacity = mm(&p.inst, "Capacity", 0.0).max(0.0).round() as usize;

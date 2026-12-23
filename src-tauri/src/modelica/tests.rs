@@ -3131,6 +3131,9 @@ fn stations_share_their_workers() {
     assert!((shares - 1.0).abs() < 1e-6, "{one}");
     let (log, _) = run(&text.replace("WorkerPool = 1)", "WorkerPool = 3)"));
     assert!(log.iter().any(|l| l.contains("first's WorkerPool 3 names no Workers")), "{log:?}");
+    // (two Workers of one Pool, one worker each: one pool of two, as Count = 2, said)
+    let (log, both) = run(&text.replace("Fabelica.Handling.Workers workers(Pool = 1, Count = 2)", "Fabelica.Handling.Workers more(Pool = 1, Count = 1);\n  Fabelica.Handling.Workers workers(Pool = 1, Count = 1)").replace("  connect(toWorkers.frame_b, workers.frame_a);", "  connect(toWorkers.frame_b, more.frame_a);\n  connect(toWorkers.frame_b, workers.frame_a);"));
+    assert!(log.iter().any(|l| l.contains("are both Pool 1: one pool of 2 workers")) && n(&both, "/stations/first/waiting") == 0.0 && n(&both, "/stations/second/finished") == n(&two, "/stations/second/finished"), "{log:?} {both}");
 }
 
 /// Stoppers (fabelica#29, MuS V8): MergingLine's two lines onto one belt, one released at a time by
