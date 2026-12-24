@@ -1,9 +1,11 @@
 //! What a model is to do, watched in each of its runs: its requirement blocks
 //! (Fabelica.Automation.Requirements), each with its verdict: holds, violated (at the time it first was),
 //! not tested (nothing it asks came about). Watched by the values at the run's start and at each of its
-//! steps' ends, the values it records; the blocks' ReqState set back for their icons. A violation that
-//! comes and goes within one Interval is not seen.
-// ponytail: sampled at the run's steps; a check at the solver's own instants (crossings) if that matters
+//! steps' ends, the values it records; the blocks' ReqState set back for their icons. A Boolean's change
+//! is judged at its very time, a pulse between two samples too: the blocks record, at its event, when
+//! Condition last turned false, when Trigger and Response last rose. A value (InRange's, Settles' U)
+//! is judged at the samples: an excursion that comes and goes within one Interval is not seen.
+// ponytail: a value sampled at the run's steps; its crossings' own instants if that matters
 
 use super::*;
 
@@ -23,15 +25,19 @@ pub(super) const REQ_CLASSES: [(&str, ReqKind); 4] = [
     ("Fabelica.Automation.Requirements.Settles", ReqKind::Settles),
 ];
 
-/// What a requirement reads, in this order: its variables and parameters, each whether a Boolean.
+/// What a requirement reads, in this order: its variables and parameters, each whether a Boolean; the
+/// times its block records last (`ReqFalseAt`, `ReqTriggerAt`, `ReqResponseAt`: -1e10, none yet).
 fn reads(k: ReqKind) -> &'static [(&'static str, bool)] {
     match k {
-        ReqKind::Always => &[("Condition", true), ("Active", true), ("From", false)],
+        ReqKind::Always => &[("Condition", true), ("Active", true), ("From", false), ("ReqFalseAt", false)],
         ReqKind::InRange => &[("U", false), ("Active", true), ("Min", false), ("Max", false), ("From", false)],
-        ReqKind::Within => &[("Trigger", true), ("Response", true), ("Time", false)],
-        ReqKind::Settles => &[("Trigger", true), ("U", false), ("Reference", false), ("Tolerance", false), ("Time", false)],
+        ReqKind::Within => &[("Trigger", true), ("Response", true), ("Time", false), ("ReqTriggerAt", false), ("ReqResponseAt", false)],
+        ReqKind::Settles => &[("Trigger", true), ("U", false), ("Reference", false), ("Tolerance", false), ("Time", false), ("ReqTriggerAt", false)],
     }
 }
+
+/// No time recorded yet (the blocks' start value of their `Req…At`).
+const NONE: f64 = -1e10;
 
 /// A requirement block of the model's, by its path (`tank.notFull`), and what it says (its declaration's
 /// description).
@@ -83,6 +89,8 @@ struct Watch {
     was: bool,
     /// Within: the Trigger not answered yet, since; Settles: the last Trigger
     since: Option<f64>,
+    /// the last recorded time read of its block's (ReqFalseAt, ReqTriggerAt): a new one, a change since
+    seen: f64,
 }
 
 const EPS: f64 = 1e-9;
@@ -100,7 +108,15 @@ impl Watch {
             ReqKind::Always => {
                 let ok = on(v[1]) && after(v[2]);
                 self.tested |= ok && on(v[0]);
-                (ok && !on(v[0])).then(|| (t, "its Condition false".to_string()))
+                // (false since the sample before, at its event, from From on: at that time, a pulse too)
+                let fell = v[3];
+                let new = fell > self.seen && fell >= v[2] - EPS * v[2].abs().max(1.0);
+                self.seen = self.seen.max(fell);
+                match () {
+                    _ if new => Some((fell, "its Condition false".to_string())),
+                    _ if ok && !on(v[0]) => Some((t, "its Condition false".to_string())),
+                    _ => None,
+                }
             }
             ReqKind::InRange => {
                 let (u, min, max) = (v[0], v[2], v[3]);
@@ -115,11 +131,13 @@ impl Watch {
             }
             ReqKind::Within => {
                 let (trigger, response, time) = (on(v[0]), on(v[1]), v[2]);
-                // (a Trigger while one waits: the earlier one's time counts)
-                if trigger && !self.was && self.since.is_none() {
-                    self.since = Some(t);
+                // (a Trigger while one waits: the earlier one's time counts; its rise at its event, or at
+                // the start, where none is recorded)
+                if let Some(at) = self.rose(v[3], trigger, t) {
+                    self.since = self.since.or(Some(at));
                 }
-                self.was = trigger;
+                // (answered: now, or by a Response that rose since it came, a pulse too)
+                let response = response || self.since.is_some_and(|t0| v[4] >= t0);
                 // (violated at its deadline, the sample after it the first to tell)
                 match self.since {
                     Some(_) if response => {
@@ -133,10 +151,9 @@ impl Watch {
             }
             ReqKind::Settles => {
                 let (u, reference, tolerance, time) = (v[1], v[2], v[3], v[4]);
-                if on(v[0]) && !self.was {
-                    self.since = Some(t);
+                if let Some(at) = self.rose(v[5], on(v[0]), t) {
+                    self.since = Some(at);
                 }
-                self.was = on(v[0]);
                 let settled = self.since.is_some_and(|t0| after(t0 + time));
                 let near = (u - reference).abs() <= tolerance;
                 self.tested |= settled && near;
@@ -146,6 +163,21 @@ impl Watch {
         let (at, why) = bad?;
         self.violated = Some((at, why.clone()));
         Some(why)
+    }
+
+    /// Its Trigger's rise since the sample before, and when: at its event as its block recorded it
+    /// (`at`), else, where Trigger is on now and was not at the sample before (at the start: true from
+    /// it, recorded by no event), now.
+    fn rose(&mut self, at: f64, on: bool, t: f64) -> Option<f64> {
+        let new = at > self.seen;
+        self.seen = self.seen.max(at);
+        let sampled = on && !self.was;
+        self.was = on;
+        match () {
+            _ if new => Some(at),
+            _ if sampled => Some(t),
+            _ => None,
+        }
     }
 
     /// Its state for its icon: 0 not tested (yet), 1 holds (so far), 2 violated.
@@ -186,7 +218,7 @@ pub(super) struct Watched {
 impl Watched {
     pub(super) fn new(parts: &[ReqPart]) -> Self {
         let names = parts.iter().flat_map(|p| reads(p.kind).iter().map(|(v, _)| req_signal(&p.inst, v))).collect();
-        let watches = parts.iter().map(|p| Watch { part: p.clone(), tested: false, violated: None, was: false, since: None }).collect();
+        let watches = parts.iter().map(|p| Watch { part: p.clone(), tested: false, violated: None, was: false, since: None, seen: NONE }).collect();
         Watched { watches, names }
     }
 
@@ -250,7 +282,7 @@ mod tests {
     use super::*;
 
     fn watch(kind: ReqKind) -> Watch {
-        Watch { part: ReqPart { inst: "r".into(), kind, text: String::new() }, tested: false, violated: None, was: false, since: None }
+        Watch { part: ReqPart { inst: "r".into(), kind, text: String::new() }, tested: false, violated: None, was: false, since: None, seen: NONE }
     }
 
     /// Each kind's verdicts over a few samples: the first violation kept, its time; not tested where
@@ -259,13 +291,13 @@ mod tests {
     fn requirements_are_judged() {
         // (Always: before From not looked at; inactive not either)
         let mut w = watch(ReqKind::Always);
-        assert_eq!(w.see(0.0, &[0.0, 1.0, 1.0]), None);
+        assert_eq!(w.see(0.0, &[0.0, 1.0, 1.0, NONE]), None);
         assert_eq!(w.verdict().verdict, "not tested");
-        assert_eq!(w.see(1.0, &[1.0, 1.0, 1.0]), None);
+        assert_eq!(w.see(1.0, &[1.0, 1.0, 1.0, NONE]), None);
         assert_eq!((w.state(), w.verdict().verdict), (1.0, "holds"));
-        assert_eq!(w.see(2.0, &[0.0, 0.0, 1.0]), None);
-        assert_eq!(w.see(3.0, &[0.0, 1.0, 1.0]).as_deref(), Some("its Condition false"));
-        assert_eq!(w.see(4.0, &[0.0, 1.0, 1.0]), None);
+        assert_eq!(w.see(2.0, &[0.0, 0.0, 1.0, NONE]), None);
+        assert_eq!(w.see(3.0, &[0.0, 1.0, 1.0, NONE]).as_deref(), Some("its Condition false"));
+        assert_eq!(w.see(4.0, &[0.0, 1.0, 1.0, NONE]), None);
         assert_eq!((w.state(), w.verdict().verdict, w.verdict().at), (2.0, "violated", Some(3.0)));
         // (InRange: its bounds and their words)
         let mut w = watch(ReqKind::InRange);
@@ -275,34 +307,59 @@ mod tests {
         assert_eq!(w.see(0.0, &[f64::NAN, 1.0, 0.0, 10.0, 0.0]).as_deref(), Some("U not a number"));
         // (Within: answered in time, holds; a second Trigger not answered: violated at its deadline, told by the sample after it)
         let mut w = watch(ReqKind::Within);
-        assert_eq!(w.see(0.0, &[0.0, 0.0, 2.0]), None);
+        assert_eq!(w.see(0.0, &[0.0, 0.0, 2.0, NONE, NONE]), None);
         assert_eq!(w.verdict().verdict, "not tested");
-        assert_eq!(w.see(1.0, &[1.0, 0.0, 2.0]), None);
-        assert_eq!(w.see(2.0, &[1.0, 1.0, 2.0]), None);
+        assert_eq!(w.see(1.0, &[1.0, 0.0, 2.0, NONE, NONE]), None);
+        assert_eq!(w.see(2.0, &[1.0, 1.0, 2.0, NONE, NONE]), None);
         assert_eq!(w.verdict().verdict, "holds");
-        assert_eq!(w.see(3.0, &[0.0, 0.0, 2.0]), None);
-        assert_eq!(w.see(4.0, &[1.0, 0.0, 2.0]), None);
-        assert_eq!(w.see(6.0, &[1.0, 0.0, 2.0]), None);
-        assert_eq!(w.see(6.5, &[1.0, 0.0, 2.0]).as_deref(), Some("no Response within 2 s of the Trigger at 4 s"));
+        assert_eq!(w.see(3.0, &[0.0, 0.0, 2.0, NONE, NONE]), None);
+        assert_eq!(w.see(4.0, &[1.0, 0.0, 2.0, NONE, NONE]), None);
+        assert_eq!(w.see(6.0, &[1.0, 0.0, 2.0, NONE, NONE]), None);
+        assert_eq!(w.see(6.5, &[1.0, 0.0, 2.0, NONE, NONE]).as_deref(), Some("no Response within 2 s of the Trigger at 4 s"));
         assert_eq!(w.verdict().at, Some(6.0));
         // (a Trigger still waiting at the end: said with its verdict)
         let mut w = watch(ReqKind::Within);
-        w.see(0.0, &[1.0, 0.0, 5.0]);
+        w.see(0.0, &[1.0, 0.0, 5.0, NONE, NONE]);
         assert_eq!((w.verdict().verdict, w.verdict().detail.as_str()), ("not tested", "the Trigger at 0 s not answered when the run ended"));
         // (Settles: from Time after each Trigger near the Reference)
         let mut w = watch(ReqKind::Settles);
-        assert_eq!(w.see(0.0, &[1.0, 0.0, 1.0, 0.1, 2.0]), None);
-        assert_eq!(w.see(1.0, &[1.0, 0.5, 1.0, 0.1, 2.0]), None);
-        assert_eq!(w.see(2.0, &[1.0, 0.95, 1.0, 0.1, 2.0]), None);
+        assert_eq!(w.see(0.0, &[1.0, 0.0, 1.0, 0.1, 2.0, NONE]), None);
+        assert_eq!(w.see(1.0, &[1.0, 0.5, 1.0, 0.1, 2.0, NONE]), None);
+        assert_eq!(w.see(2.0, &[1.0, 0.95, 1.0, 0.1, 2.0, NONE]), None);
         assert_eq!(w.verdict().verdict, "holds");
-        assert_eq!(w.see(3.0, &[0.0, 0.5, 1.0, 0.1, 2.0]).as_deref(), Some("U = 0.5, Reference = 1: more than Tolerance = 0.1 apart 3 s after the Trigger at 0 s"));
+        assert_eq!(w.see(3.0, &[0.0, 0.5, 1.0, 0.1, 2.0, NONE]).as_deref(), Some("U = 0.5, Reference = 1: more than Tolerance = 0.1 apart 3 s after the Trigger at 0 s"));
         // (a new Trigger: its Time again before it is checked)
         let mut w = watch(ReqKind::Settles);
-        w.see(0.0, &[1.0, 1.0, 1.0, 0.1, 2.0]);
-        w.see(2.0, &[1.0, 1.0, 1.0, 0.1, 2.0]);
-        w.see(3.0, &[0.0, 1.0, 1.0, 0.1, 2.0]);
-        assert_eq!(w.see(4.0, &[1.0, 0.0, 1.0, 0.1, 2.0]), None);
+        w.see(0.0, &[1.0, 1.0, 1.0, 0.1, 2.0, NONE]);
+        w.see(2.0, &[1.0, 1.0, 1.0, 0.1, 2.0, NONE]);
+        w.see(3.0, &[0.0, 1.0, 1.0, 0.1, 2.0, NONE]);
+        assert_eq!(w.see(4.0, &[1.0, 0.0, 1.0, 0.1, 2.0, NONE]), None);
         assert_eq!(w.verdict().verdict, "holds");
+        // (a pulse between two samples, recorded at its event by the block: judged at its time)
+        let mut w = watch(ReqKind::Always);
+        assert_eq!(w.see(1.0, &[1.0, 1.0, 0.0, NONE]), None);
+        assert_eq!(w.see(2.0, &[1.0, 1.0, 0.0, 1.4]).as_deref(), Some("its Condition false"));
+        assert_eq!(w.verdict().at, Some(1.4));
+        // (one before From: not watched then)
+        let mut w = watch(ReqKind::Always);
+        assert_eq!(w.see(2.0, &[1.0, 1.0, 5.0, 1.4]), None);
+        assert_eq!(w.verdict().verdict, "not tested");
+        // (a Trigger's pulse between samples, unanswered: violated at its deadline; answered by a
+        // Response's pulse after it: holds; by one before it: not)
+        let mut w = watch(ReqKind::Within);
+        assert_eq!(w.see(1.0, &[0.0, 0.0, 0.5, NONE, NONE]), None);
+        assert_eq!(w.see(2.0, &[0.0, 0.0, 0.5, 1.3, NONE]).as_deref(), Some("no Response within 0.5 s of the Trigger at 1.3 s"));
+        assert_eq!(w.verdict().at, Some(1.8));
+        let mut w = watch(ReqKind::Within);
+        assert_eq!(w.see(1.0, &[0.0, 0.0, 0.5, NONE, NONE]), None);
+        assert_eq!(w.see(2.0, &[0.0, 0.0, 0.5, 1.3, 1.5]), None);
+        assert_eq!(w.verdict().verdict, "holds");
+        let mut w = watch(ReqKind::Within);
+        assert_eq!(w.see(2.0, &[0.0, 0.0, 0.5, 1.3, 1.2]).as_deref(), Some("no Response within 0.5 s of the Trigger at 1.3 s"));
+        // (Settles: a Trigger's pulse, its Time from its event's time)
+        let mut w = watch(ReqKind::Settles);
+        assert_eq!(w.see(1.0, &[0.0, 0.0, 1.0, 0.1, 2.0, 0.6]), None);
+        assert_eq!(w.see(3.0, &[0.0, 0.0, 1.0, 0.1, 2.0, 0.6]).as_deref(), Some("U = 0, Reference = 1: more than Tolerance = 0.1 apart 2.4 s after the Trigger at 0.6 s"));
     }
 
     /// A run of each kind: its verdicts in its log, by its id, its blocks' states as it went.
@@ -348,19 +405,22 @@ mod tests {
             let given = Given { params: params.iter().map(|(n, v)| (n.to_string(), *v)).collect(), inputs: set.iter().map(|(n, e)| (n.to_string(), e.to_string())).collect(), ..Default::default() };
             let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &given).unwrap_or_else(|e| panic!("{e}"));
             assert_eq!(stopped, None, "{log:?}");
-            requirement_verdicts(id).unwrap().into_iter().map(|v| (v.inst, v.verdict, v.at)).collect::<Vec<_>>()
+            // (to a tenth of a second: a Boolean's change is judged at its event's own time)
+            requirement_verdicts(id).unwrap().into_iter().map(|v| (v.inst, v.verdict, v.at.map(|t| (t * 10.0).round() / 10.0))).collect::<Vec<_>>()
         };
         let verdicts = |name: &str, params: &[(&str, f64)]| verdicts_set(name, params, &[]);
         let s = |x: &str| x.to_string();
         assert_eq!(verdicts("LevelControlRequirements", &[]), [(s("noOverflow"), "holds", None), (s("settled"), "violated", Some(900.0)), (s("reserve"), "violated", Some(600.0))]);
         assert!(verdicts("LevelControlRequirements", &[("lic101.k", 150.0), ("lic101.Ti", 400.0)]).iter().all(|v| v.1 == "holds"));
         assert_eq!(verdicts("PumpDryRunProtection", &[]), [(s("tripsInTime"), "holds", None), (s("neverDry"), "not tested", None)]);
-        assert_eq!(verdicts("PumpDryRunProtection", &[("dly710.T", 90.0)]), [(s("tripsInTime"), "violated", Some(421.5)), (s("neverDry"), "violated", Some(472.0))]);
-        // (HeaterTrip2oo3: as given both hold; two switches failed low, the water too hot; the trip at the
-        // first switch, a voter of one out of three, the water never warm enough)
-        assert_eq!(verdicts("HeaterTrip2oo3", &[]), [(s("notScalding"), "holds", None), (s("heatsUp"), "holds", None)]);
-        assert_eq!(verdicts("HeaterTrip2oo3", &[("tsh715b.UpperLimit", 200.0), ("tsh715c.UpperLimit", 200.0)]), [(s("notScalding"), "violated", Some(282.5)), (s("heatsUp"), "holds", None)]);
-        assert_eq!(verdicts("HeaterTrip2oo3", &[("tsh715b.UpperLimit", 79.0), ("tsh715c.UpperLimit", 79.0)]), [(s("notScalding"), "holds", None), (s("heatsUp"), "violated", Some(300.0))]);
+        assert_eq!(verdicts("PumpDryRunProtection", &[("dly710.T", 90.0)]), [(s("tripsInTime"), "violated", Some(421.1)), (s("neverDry"), "violated", Some(471.7))]);
+        // (HeaterTrip2oo3: as given all hold, the instant two switches are on seen though it lasts no time;
+        // two switches failed low: the water too hot, that instant never comes; one failed high: the trip at
+        // the first sound switch, the water never warm enough)
+        let held = |x: &str| (s(x), "holds", None);
+        assert_eq!(verdicts("HeaterTrip2oo3", &[]), [held("notScalding"), held("heatsUp"), held("tripsInTime"), held("noSingleTrip")]);
+        assert_eq!(verdicts("HeaterTrip2oo3", &[("tsh715b.UpperLimit", 200.0), ("tsh715c.UpperLimit", 200.0)]), [(s("notScalding"), "violated", Some(282.5)), held("heatsUp"), (s("tripsInTime"), "not tested", None), held("noSingleTrip")]);
+        assert_eq!(verdicts("HeaterTrip2oo3", &[("tsh715c.UpperLimit", 20.0)]), [held("notScalding"), (s("heatsUp"), "violated", Some(300.0)), held("tripsInTime"), held("noSingleTrip")]);
         // (DutyStandbyPumps: its rules hold, with P2 not ready for a minute too; two not ready, one runs)
         let holds = [(s("asDemanded"), "holds", None), (s("onlyReady"), "holds", None), (s("fewestHours"), "holds", None)];
         assert_eq!(verdicts("DutyStandbyPumps", &[]), holds);

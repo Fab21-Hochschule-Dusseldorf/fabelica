@@ -80,7 +80,7 @@ Each verdict is one check in the case, in the **Tests** tab too, and `fabelica -
 
 ## What a verdict is worth
 
-The blocks are watched at the run's start and at the end of each of its steps (its Interval). A violation that comes and goes within one Interval is not seen, nor a Trigger that does: two switches on at once for the instant before the trip they cause takes effect. Watch a fast signal with a shorter Interval, and state a requirement by what lasts: *the water reaches 79.5 °C* rather than *two switches come on*.
+A Boolean's change, a Condition false, a Trigger or a Response, is judged at its very time: the blocks record it at its event, so a pulse shorter than the Interval counts too, even one that lasts no time, two switches on at once for the instant before the trip they cause takes effect. A value, InRange's and Settles' U, is watched at the run's start and at the end of each of its steps (its Interval): an excursion that comes and goes within one Interval is not seen. Watch a fast value with a shorter Interval, or through a limit switch, whose change is a Boolean's.
 
 A verdict is evidence about the runs that were made, not a proof. *Holds* means it held in this run, with these inputs and parameters. Try the cases that matter: other set points, disturbances, parameters at their limits.
 

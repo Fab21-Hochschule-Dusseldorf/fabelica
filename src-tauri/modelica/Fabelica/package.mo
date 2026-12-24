@@ -7296,16 +7296,20 @@ of the modeller. Increase nPorts to add an additional port.
     end MQTT;
 
     package Requirements "What the model is to do, as blocks: a condition that always holds, a value in its range, a response within a time, a value settled near its reference. Each run watches them and gives each its verdict (holds, violated at a time, not tested): in its log, in Problems, on their icons, and on the command line (--mo-run --verify) for a check in CI or a grader. Sampled at the run's steps: evidence of the runs made, no proof"
-      model Always "A requirement: Condition holds while Active, from From on. Watched in each run at its start and at each of its steps' ends: a violation shorter than the Interval is not seen. Its verdict: holds, violated (at the first time), not tested (never Active from From on); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \"The tank never overflows\")"
+      model Always "A requirement: Condition holds while Active, from From on. Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (never Active from From on); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \"The tank never overflows\")"
         parameter Real From(unit = "s") = 0 "Watched from this time on (a start-up left out)";
         Interfaces.BooleanInput Condition "What must hold" annotation(Placement(transformation(extent = {{-120, 20}, {-100, 40}})));
         Interfaces.BooleanInput Active(start = true) "Watched while true (open: always)" annotation(Placement(transformation(extent = {{-120, -40}, {-100, -20}})));
         Real ReqState = 0 "0 not tested (yet), 1 holds (so far), 2 violated (the run sets it)";
+        discrete Real ReqFalseAt(start = -1e10, fixed = true) "When Condition last turned false while Active (the run reads it)";
       equation
+        when Active and not Condition then
+          ReqFalseAt = time;
+        end when;
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if ReqState > 1.5 then {236, 134, 41} elseif ReqState > 0.5 then {46, 158, 79} else {200, 200, 200}), fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "ALWAYS", textColor = {63, 63, 70}), Text(extent = {{-94, -22}, {94, -52}}, textString = DynamicSelect("", if ReqState > 1.5 then "violated" elseif ReqState > 0.5 then "holds" else "not tested"), textColor = {63, 63, 70}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end Always;
 
-      model InRange "A requirement: U between Min and Max while Active, from From on (a level never above its overflow, a temperature in its band). Watched in each run at its start and at each of its steps' ends: a violation shorter than the Interval is not seen. Its verdict: holds, violated (at the first time), not tested (never Active from From on); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \"The tank never overflows\")"
+      model InRange "A requirement: U between Min and Max while Active, from From on (a level never above its overflow, a temperature in its band). Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (never Active from From on); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \"The tank never overflows\")"
         parameter Real From(unit = "s") = 0 "Watched from this time on (a start-up left out)";
         parameter Real Min = -Modelica.Constants.inf "U not below it";
         parameter Real Max = Modelica.Constants.inf "U not above it";
@@ -7316,23 +7320,35 @@ of the modeller. Increase nPorts to add an additional port.
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if ReqState > 1.5 then {236, 134, 41} elseif ReqState > 0.5 then {46, 158, 79} else {200, 200, 200}), fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "IN RANGE", textColor = {63, 63, 70}), Text(extent = {{-94, -22}, {94, -52}}, textString = DynamicSelect("", if ReqState > 1.5 then "violated" elseif ReqState > 0.5 then "holds" else "not tested"), textColor = {63, 63, 70}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end InRange;
 
-      model Within "A requirement: after each Trigger (as it turns true), Response true within Time (a valve open within 5 s of its command, an alarm within 2 s of a high level). Violated at the deadline of the first Trigger not answered in time; a Trigger while one waits counts from the earlier one. Watched in each run at its start and at each of its steps' ends: a violation shorter than the Interval is not seen. Its verdict: holds, violated (at the first time), not tested (no Trigger answered); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \"The tank never overflows\")"
+      model Within "A requirement: after each Trigger (as it turns true), Response true within Time (a valve open within 5 s of its command, an alarm within 2 s of a high level). Violated at the deadline of the first Trigger not answered in time; a Trigger while one waits counts from the earlier one. Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (no Trigger answered); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \"The tank never overflows\")"
         parameter Real Time(unit = "s") = 1 "The time a Trigger is to be answered in";
         Interfaces.BooleanInput Trigger(start = true) "Each time it turns true the requirement starts again (open: true from the start)" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
         Interfaces.BooleanInput Response "Its answer" annotation(Placement(transformation(extent = {{-120, -40}, {-100, -20}})));
         Real ReqState = 0 "0 not tested (yet), 1 holds (so far), 2 violated (the run sets it)";
+        discrete Real ReqTriggerAt(start = -1e10, fixed = true) "When Trigger last rose (the run reads it)";
+        discrete Real ReqResponseAt(start = -1e10, fixed = true) "When Response last rose (the run reads it)";
       equation
+        when Trigger then
+          ReqTriggerAt = time;
+        end when;
+        when Response then
+          ReqResponseAt = time;
+        end when;
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if ReqState > 1.5 then {236, 134, 41} elseif ReqState > 0.5 then {46, 158, 79} else {200, 200, 200}), fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "WITHIN", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -12}}, textString = "%Time s", textColor = {63, 63, 70}), Text(extent = {{-94, -22}, {94, -52}}, textString = DynamicSelect("", if ReqState > 1.5 then "violated" elseif ReqState > 0.5 then "holds" else "not tested"), textColor = {63, 63, 70}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end Within;
 
-      model Settles "A requirement: from Time after each Trigger (as it turns true) until the next, U within Tolerance of Reference: a set point reached and held (a level within 0.05 m of its set point 120 s after the start). Watched in each run at its start and at each of its steps' ends: a violation shorter than the Interval is not seen. Its verdict: holds, violated (at the first time), not tested (no Trigger its Time before the run's end); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \"The tank never overflows\")"
+      model Settles "A requirement: from Time after each Trigger (as it turns true) until the next, U within Tolerance of Reference: a set point reached and held (a level within 0.05 m of its set point 120 s after the start). Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (no Trigger its Time before the run's end); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \"The tank never overflows\")"
         parameter Real Time(unit = "s") = 10 "The time U has to settle after a Trigger";
         parameter Real Tolerance = 0.01 "How far U may be from Reference, settled, above 0";
         Interfaces.BooleanInput Trigger(start = true) "Each time it turns true the requirement starts again (open: true from the start)" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
         Interfaces.RealInput Reference "Where it is to settle (a set point)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
         Interfaces.RealInput U "The value watched" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
         Real ReqState = 0 "0 not tested (yet), 1 holds (so far), 2 violated (the run sets it)";
+        discrete Real ReqTriggerAt(start = -1e10, fixed = true) "When Trigger last rose (the run reads it)";
       equation
+        when Trigger then
+          ReqTriggerAt = time;
+        end when;
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if ReqState > 1.5 then {236, 134, 41} elseif ReqState > 0.5 then {46, 158, 79} else {200, 200, 200}), fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "SETTLES", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -12}}, textString = "%Time s", textColor = {63, 63, 70}), Text(extent = {{-94, -22}, {94, -52}}, textString = DynamicSelect("", if ReqState > 1.5 then "violated" elseif ReqState > 0.5 then "holds" else "not tested"), textColor = {63, 63, 70}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end Settles;
     end Requirements;
