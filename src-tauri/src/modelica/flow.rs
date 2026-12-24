@@ -1409,6 +1409,7 @@ impl FlowSide {
             }
         }
         for (k, st) in self.stations.iter_mut().enumerate() {
+            Self::forget(&self.world, &self.sizes, &mut st.taken, &st.at, st.across);
             // (the one it held taken away with its assembly, a part of it in a sink: none held, none
             // finished; its worker free, its place in the queue given up)
             if st.holding.is_some_and(|(h, _)| !self.world.bodies.contains(h)) {
@@ -1498,6 +1499,7 @@ impl FlowSide {
     fn buffers_step(&mut self, t: f64, counting: bool) {
         let set_on: std::collections::HashSet<u32> = self.joined.values().flatten().map(|x| x.1).collect();
         for bf in &mut self.buffers {
+            Self::forget(&self.world, &self.sizes, &mut bf.taken, &bf.at, bf.across);
             if bf.holding.is_some_and(|(h, _)| !self.world.bodies.contains(h)) {
                 bf.holding = None;
             }
@@ -1580,16 +1582,25 @@ impl FlowSide {
     /// A station's or filler's grip at `at`: the first workpiece not taken yet whose middle reaches
     /// its place (at or past its middle the way it moves, within half its length; across within
     /// `across`, at the belt's top), made kinematic where it is: those behind it wait on the belt.
-    fn take(world: &mut PhysicsWorld, sizes: &std::collections::HashMap<u32, f32>, set_on: &std::collections::HashSet<u32>, taken: &mut std::collections::HashSet<u32>, at: &Frame, across: f32) -> Option<(RigidBodyHandle, u32)> {
+    /// The workpieces a place took and let go, `taken` (not taken again while they are there): those that
+    /// went on, a length past the place or off it, forgotten, taken again when they come back (a pallet's
+    /// next lap on a loop, a workpiece brought back). Each substep, by each place that takes.
+    fn forget(world: &PhysicsWorld, sizes: &std::collections::HashMap<u32, f32>, taken: &mut std::collections::HashSet<u32>, at: &Frame, across: f32) {
+        if taken.is_empty() {
+            return;
+        }
         let (o, x, z) = (at.at, at.x, at.z);
-        // (one taken and let go is not taken again while it is there; gone on, a length past the place or off
-        // it, it is again: a pallet's next lap on a loop, a workpiece brought back)
         let here: std::collections::HashSet<u32> = world.bodies.iter().filter_map(|(_, b)| {
             let (id, d) = (b.user_data as u32, b.translation() - o);
             let (along, size) = (d.dot(x), sizes.get(&id).copied().unwrap_or(0.05));
             (taken.contains(&id) && along.abs() < size && (d - x * along - z * d.dot(z)).length() < 2.0 * across + size).then_some(id)
         }).collect();
         taken.retain(|id| here.contains(id));
+    }
+
+    fn take(world: &mut PhysicsWorld, sizes: &std::collections::HashMap<u32, f32>, set_on: &std::collections::HashSet<u32>, taken: &mut std::collections::HashSet<u32>, at: &Frame, across: f32) -> Option<(RigidBodyHandle, u32)> {
+        let (o, x, z) = (at.at, at.x, at.z);
+        Self::forget(world, sizes, taken, at, across);
         let (h, id) = world.bodies.iter().find(|(_, b)| {
             let id = b.user_data as u32;
             let d = b.translation() - o;
@@ -1613,6 +1624,7 @@ impl FlowSide {
     fn fillers_step(&mut self) {
         let skip: std::collections::HashSet<u32> = self.joined.values().flatten().map(|x| x.1).chain(self.grippers.iter().filter_map(|g| g.holding.map(|x| x.1))).collect();
         for fl in &mut self.fillers {
+            Self::forget(&self.world, &self.sizes, &mut fl.taken, &fl.at, fl.across);
             // (the one it held taken away, by a sink with its assembly or a fall: let go, once)
             if let Some((_, id)) = fl.holding.filter(|(h, _)| !self.world.bodies.contains(*h)) {
                 if !fl.hold && fl.taken.insert(id) {
@@ -1964,6 +1976,7 @@ impl Side for FlowSide {
             // (a stopper whose Stop is on takes the next that reaches its place; one taken away, a fall: none held)
             let set_on: std::collections::HashSet<u32> = self.joined.values().flatten().map(|x| x.1).collect();
             for sp in self.stoppers.iter_mut() {
+                Self::forget(&self.world, &self.sizes, &mut sp.taken, &sp.at, sp.across);
                 if sp.holding.is_some_and(|(h, _)| !self.world.bodies.contains(h)) {
                     sp.holding = None;
                 }

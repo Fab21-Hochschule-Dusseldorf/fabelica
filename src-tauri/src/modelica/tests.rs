@@ -3801,18 +3801,20 @@ fn an_mcu_block_s_program_imports_its_packages() {
     std::fs::create_dir_all(dir.join("src/lib/deep")).unwrap();
     std::fs::create_dir_all(dir.join("src/__pycache__")).unwrap();
     std::fs::create_dir_all(dir.join("src/other")).unwrap();
+    std::fs::create_dir_all(dir.join("src/lib/umqtt")).unwrap();
+    std::fs::write(dir.join("src/lib/umqtt/simple.py"), "y = 3\n").unwrap();
     std::fs::write(dir.join("src/other/main.py"), "raise ValueError('another program')\n").unwrap();
     std::fs::write(dir.join("src/lib/__init__.py"), "").unwrap();
     std::fs::write(dir.join("src/lib/pid.py"), "def u(e):\n    return 0.5 * e\n\ndef fail():\n    raise ValueError('kaputt')\n").unwrap();
     std::fs::write(dir.join("src/lib/deep/__init__.py"), "").unwrap();
     std::fs::write(dir.join("src/lib/deep/more.py"), "x = 7\n").unwrap();
     std::fs::write(dir.join("src/__pycache__/junk.py"), "raise ValueError('not this')\n").unwrap();
-    std::fs::write(dir.join("src/main.py"), "from lib import pid\nfrom lib.deep import more\nimport os\nprint('u', pid.u(4), more.x, 'junk' in os.listdir(), 'other' in os.listdir())\npid.fail()\n").unwrap();
+    std::fs::write(dir.join("src/main.py"), "from lib import pid\nfrom lib.deep import more\nfrom umqtt.simple import y\nimport os\nprint('u', pid.u(4), more.x, y, 'junk' in os.listdir(), 'other' in os.listdir())\npid.fail()\n").unwrap();
     std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "src/main.py", "out": ["GP4"]}).to_string()).unwrap();
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
     let src = format!("model M\n  Py c {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, Y);\n  annotation(experiment(StopTime = 1, Interval = 1e-3));\nend M;\n");
     let (_, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
-    for l in ["c: u 2.0 7 False False", "c:   File \"src/lib/pid.py\", line 5, in fail", "c: ValueError: kaputt"] {
+    for l in ["c: u 2.0 7 3 False False", "c:   File \"src/lib/pid.py\", line 5, in fail", "c: ValueError: kaputt"] {
         assert!(log.iter().any(|x| x == l), "{l:?} not in {log:?}");
     }
     std::fs::remove_dir_all(dir).ok();
