@@ -1830,6 +1830,18 @@ impl MoLib {
 
     /// A class's components, its bases' too: name, full type name, description, prefix
     /// (parameter, constant, input, output; none).
+    /// Whether member `m` of class `name` (by `scope`), its own or a base's, is an array (`Ok[N]`).
+    pub fn member_is_array(&self, scope: &str, name: &str, m: &str) -> bool {
+        fn walk(lib: &MoLib, q: &str, m: &str, depth: usize) -> Option<bool> {
+            let c = lib.find(q).filter(|_| depth < 16)?;
+            if let Some(comp) = c.components.get(m) {
+                return Some(comp.shape_expr.len().max(comp.shape.len()) > 0);
+            }
+            c.extends.iter().find_map(|e| walk(lib, &lib.resolve(parent(q), &e.base_name.to_string())?, m, depth + 1))
+        }
+        self.resolve(scope, name).and_then(|q| walk(self, &q, m, 0)).unwrap_or(false)
+    }
+
     pub fn members(&self, scope: &str, name: &str) -> Vec<(String, String, String, String)> {
         fn walk(lib: &MoLib, q: &str, out: &mut Vec<(String, String, String, String)>, depth: usize) {
             let Some(c) = lib.find(q).filter(|_| depth < 16) else { return };

@@ -428,6 +428,25 @@ mod tests {
         assert_eq!(verdicts_set("DutyStandbyPumps", &[], &[("P1_OK", "false"), ("P3_OK", "false")]), holds);
     }
 
+    /// A requirement over a part whose vector input is bound by an expression of time, `duty(Ok = {true,
+    /// not (time > 180 and time < 240), true})`: the run's hand forcing leaves an array input as it is (a
+    /// scalar switch around it has not its shape, which the compiler refuses), and the selection follows it.
+    #[test]
+    fn a_vector_input_bound_by_an_expression_runs() {
+        const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+        let text = format!("model VectorBound\n  Fabelica.Automation.Logic.DutyStandby duty(Demand = if time < 120 then 1 elseif time < 300 then 2 else 1, Hours = {{1200, 800, 950}}, Ok = {{true, not (time > 180 and time < 240), true}}){PL};\n  Fabelica.Automation.Requirements.Always onlyReady(Condition = (not duty.Run[1] or duty.Ok[1]) and (not duty.Run[2] or duty.Ok[2]) and (not duty.Run[3] or duty.Ok[3])){PL};\n  annotation(experiment(StopTime = 420, Interval = 0.5));\nend VectorBound;\n");
+        let (id, _, log, stopped) = run_to_end_given(&load(&text), None, &[], &Given::default()).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(stopped, None, "{log:?}");
+        let at = |n: &str, t: f64| {
+            let (x, y) = trace(n, id, None).unwrap().unwrap();
+            y[x.partition_point(|s| *s < t - 1e-9).min(y.len() - 1)]
+        };
+        // (P2 not ready from 180 to 240 s: P1 runs in its place)
+        assert_eq!([at("duty.Run[1]", 200.0), at("duty.Run[2]", 200.0), at("duty.Run[3]", 200.0)], [1.0, 0.0, 1.0]);
+        assert_eq!([at("duty.Run[1]", 250.0), at("duty.Run[2]", 250.0)], [0.0, 1.0]);
+        assert_eq!(requirement_verdicts(id).unwrap()[0].verdict, "holds");
+    }
+
     /// A test file's cases with `requirements`: "hold" fails where one is violated or not tested,
     /// "not violated" lets one not tested pass, named verdicts each checked; a name of no block, a
     /// model without requirements fail; a verdict misspelt is refused.

@@ -26,7 +26,11 @@ A condition of more than one signal goes through the logic blocks first, or it i
 Condition = (not duty.Run[1] or duty.Ok[1]) and (not duty.Run[2] or duty.Ok[2]) and (not duty.Run[3] or duty.Ok[3])
 ```
 
-So a requirement says what a function block must do in terms of its own inputs and outputs, as a contract does. Write each term out: a `for` inside such an expression (`allTrue({… for i in 1:3})`) does not compile yet.
+So a requirement says what a function block must do in terms of its own inputs and outputs, as a contract does. Over many units Modelica's reductions say it at once, nested too:
+
+```
+Condition = Modelica.Math.BooleanVectors.allTrue({not duty.Run[i] or duty.Ok[i] for i in 1:3})
+```
 
 ## Run and read the verdicts
 

@@ -660,6 +660,12 @@ fn forceable_values(kept: &mut [Item], items: &[Item], lib: &MoLib, scope: &str)
         let mut mods: Vec<String> = top_level(&given).into_iter().map(|(a, b)| given[a..b].trim().to_string()).collect();
         // (an input not connected: its value switched, the one given, else the default)
         for (p, ty, ..) in lib.members(scope, sym) {
+            // (an array input, `Ok[N]`, as it is: a scalar switch, `if force then v > 0.5 else {…}`,
+            // has not its shape, which rumoca refuses; nor an open one's scalar preset)
+            // ponytail: not forceable by hand; an element's switch each if that is wanted
+            if lib.member_is_array(scope, sym, &p) {
+                continue;
+            }
             let last = ty.rsplit('.').next().unwrap_or("");
             // (an open Integer input: its preset, as a run takes it, not forceable by hand)
             // (its own modifiers kept, `Fbk(start = 3) = 3`, not given twice)
