@@ -1,0 +1,10 @@
+[package]
+name = "fabelica-prove"
+version = "0.1.0"
+edition = "2021"
+description = "Proofs of a Modelica model's requirements over its sampled run: rumoca's DAE as one step, enclosed by affine arithmetic"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+serde_json = "1"

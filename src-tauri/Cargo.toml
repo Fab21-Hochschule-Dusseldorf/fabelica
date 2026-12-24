@@ -58,6 +58,9 @@ rumoca-core = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
 # (a model's structure as it is translated, --mo-structure: matching, BLT blocks, index reduction)
 rumoca-phase-structural = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
 rumoca-phase-solve = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
+# (a proof of a diagram's requirements reads its DAE as the templates do: fabelica-prove)
+rumoca-phase-codegen = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
+fabelica-prove = { path = "prove" }
 # (material flow: workpieces as rigid bodies beside the model, fabelica#29; modelica/flow.rs)
 rapier3d = { version = "0.36", features = ["parallel"] }
 # (its parry's: a constrained Delaunay triangulation of a section, modelica/convex.rs)

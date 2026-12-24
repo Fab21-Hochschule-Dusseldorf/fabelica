@@ -3245,6 +3245,7 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
     let mut cycle_given = false;
     let mut single = false;
     let mut vectors: Option<std::path::PathBuf> = None;
+    let mut ask = modelica::ProveAsk::default();
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().unwrap_or_default();
@@ -3299,6 +3300,23 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                 }
             },
             "--out" => outs.push(val()),
+            // (--mo-prove: an input free at every step in a range, constant in one, a Boolean free)
+            "--range" | "--const" => match modelica::parse_range(&val()) {
+                Ok(r) if a == "--range" => ask.ranges.push(r),
+                Ok(r) => ask.constant.push(r),
+                Err(e) => {
+                    eprintln!("{a}: {e}");
+                    return 2;
+                }
+            },
+            "--free" => ask.free.push(val()),
+            "--until" => match val().parse::<f64>() {
+                Ok(t) if t.is_finite() => ask.until = Some(t),
+                _ => {
+                    eprintln!("--until: the end of the time to prove, in s");
+                    return 2;
+                }
+            },
             "--to" => to = val(),
             "--fmi" => fmi = val(),
             // (an FMU of FMI 3.0 for a target that links it statically: the exported C in a co-simulation shell)
@@ -3517,6 +3535,13 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                 std::thread::sleep(std::time::Duration::from_secs(3600));
             }
         }
+        if mode == "--mo-prove" {
+            let mut ask = ask.clone();
+            ask.params = given.params.clone();
+            let (mut v, all) = modelica::prove_json(&items, dir, &libs, &ask)?;
+            v["proven"] = serde_json::json!(all);
+            return Ok(v);
+        }
         if mode == "--mo-text" {
             // (--unforced: without the switches that force signals by hand, as a quick check compiles it)
             let (text, model) = modelica::compiled_text(&items, dir, &libs, !flags.iter().any(|f| f == "--unforced"))?;
@@ -3672,6 +3697,13 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             match v.get("error").and_then(|e| e.as_str()) {
                 Some(e) => {
                     eprintln!("{e}");
+                    1
+                }
+                // (--mo-prove: 1 where a requirement is not proven)
+                None if mode == "--mo-prove" && v["proven"] == false => {
+                    for r in v["requirements"].as_array().into_iter().flatten().filter(|r| r["verdict"] != "proven") {
+                        eprintln!("requirement {} {}{}", r["inst"].as_str().unwrap_or(""), r["verdict"].as_str().unwrap_or(""), r["detail"].as_str().map(|d| format!(": {d}")).unwrap_or_default());
+                    }
                     1
                 }
                 // (--verify: 1 where a requirement is violated, or where there is none to verify)
@@ -3889,7 +3921,7 @@ fn main() {
             if matches!(GetStdHandle(-11i32 as u32), 0 | -1) { AttachConsole(u32::MAX); } // STD_OUTPUT_HANDLE, ATTACH_PARENT_PROCESS
         }
         use std::io::Write as _;
-        const USAGE: &str = "\nusage: fabelica [file] [--run]  open a schematic or diagram (and run it)\n       fabelica --mcp           MCP server on standard input and output\n       fabelica --mo-run MODEL.mo [--lib DIR]... [--set NAME=EXPR]... [--param NAME=VALUE]... [--seed N] [--warmup T] [--replications R] [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest] [--verify]\n       fabelica --mo-test TESTS.json [--lib DIR]...   a test file's cases, each passed or not, with points\n       fabelica --mo-check MODEL.mo [--lib DIR]...    its check as the window's: counts and problems\n       fabelica --mo-structure MODEL.mo [--lib DIR]...   its structure as translated: states, BLT blocks, algebraic loops\n       fabelica --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       fabelica --mo-export MODEL.mo --to c|c64|st|plcopen|mpy [--cycle S] [--into DIR] [--cc ARM-GCC] [--lib DIR]...\n       fabelica --mo-export MODEL.mo --to mtp [--endpoint URL] [--namespace URI] [--ids '{instance}.{attribute}'] [--into DIR]\n       fabelica --mo-export MODEL.mo --to batchml [--into DIR]   its recipe (ServiceSteps) as BatchML\n       fabelica --mo-export MODEL.mo --to fmu --fmi 2|3 [--cc CC] [--into DIR]   an FMU, its binary for this computer\n       fabelica --mo-export MODEL.mo --to fmu --fmi 3 --embedded --cycle S [--single] [--vectors IN.csv] [--cc CC] [--into DIR]   for a target that links it statically\n       fabelica --mo-serve MODEL.mo [--port 4840] [--pace 1] [--lib DIR]...\n       fabelica --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       fabelica --mo-learn MODEL.mo [--lib DIR]... [--write]\n       fabelica --shape-export FILE.scad --to OUT.step|OUT.stl [-D NAME=VALUE]...\n       fabelica --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       fabelica --apc PLANT.apc\n       fabelica -V | --version\n       fabelica -h | --help\n(the manual: Reference > Command line and MCP)";
+        const USAGE: &str = "\nusage: fabelica [file] [--run]  open a schematic or diagram (and run it)\n       fabelica --mcp           MCP server on standard input and output\n       fabelica --mo-run MODEL.mo [--lib DIR]... [--set NAME=EXPR]... [--param NAME=VALUE]... [--seed N] [--warmup T] [--replications R] [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest] [--verify]\n       fabelica --mo-prove MODEL.mo [--lib DIR]... [--range NAME=LO..HI]... [--const NAME=LO..HI]... [--free NAME]... [--param NAME=VALUE]... [--until T]   its requirements proven over its sampled run\n       fabelica --mo-test TESTS.json [--lib DIR]...   a test file's cases, each passed or not, with points\n       fabelica --mo-check MODEL.mo [--lib DIR]...    its check as the window's: counts and problems\n       fabelica --mo-structure MODEL.mo [--lib DIR]...   its structure as translated: states, BLT blocks, algebraic loops\n       fabelica --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       fabelica --mo-export MODEL.mo --to c|c64|st|plcopen|mpy [--cycle S] [--into DIR] [--cc ARM-GCC] [--lib DIR]...\n       fabelica --mo-export MODEL.mo --to mtp [--endpoint URL] [--namespace URI] [--ids '{instance}.{attribute}'] [--into DIR]\n       fabelica --mo-export MODEL.mo --to batchml [--into DIR]   its recipe (ServiceSteps) as BatchML\n       fabelica --mo-export MODEL.mo --to fmu --fmi 2|3 [--cc CC] [--into DIR]   an FMU, its binary for this computer\n       fabelica --mo-export MODEL.mo --to fmu --fmi 3 --embedded --cycle S [--single] [--vectors IN.csv] [--cc CC] [--into DIR]   for a target that links it statically\n       fabelica --mo-serve MODEL.mo [--port 4840] [--pace 1] [--lib DIR]...\n       fabelica --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       fabelica --mo-learn MODEL.mo [--lib DIR]... [--write]\n       fabelica --shape-export FILE.scad --to OUT.step|OUT.stl [-D NAME=VALUE]...\n       fabelica --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       fabelica --apc PLANT.apc\n       fabelica -V | --version\n       fabelica -h | --help\n(the manual: Reference > Command line and MCP)";
         // (a reader gone already: nothing to say, no panic)
         let _ = writeln!(std::io::stdout(), "fabelica {}{}", env!("CARGO_PKG_VERSION"), if matches!(a.as_str(), "--help" | "-h") { USAGE } else { "" });
         return;
@@ -3962,7 +3994,7 @@ fn main() {
         }
         return;
     }
-    if let Some(mode) = std::env::args().find(|a| a == "--mo-run" || a == "--mo-lin" || a == "--mo-export" || a == "--mo-text" || a == "--mo-learn" || a == "--mo-serve" || a == "--mo-test" || a == "--mo-check" || a == "--mo-structure") {
+    if let Some(mode) = std::env::args().find(|a| a == "--mo-run" || a == "--mo-prove" || a == "--mo-lin" || a == "--mo-export" || a == "--mo-text" || a == "--mo-learn" || a == "--mo-serve" || a == "--mo-test" || a == "--mo-check" || a == "--mo-structure") {
         std::process::exit(mo_cli(&mode, &started_in));
     }
     if std::env::args().any(|a| a == "--shape-export") {

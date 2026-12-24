@@ -82,10 +82,36 @@ A [test file](../reference/command-line.md#a-test-file) says which runs to make:
 
 Each verdict is one check in the case, in the **Tests** tab too, and `fabelica --mo-test tests.json` runs the same file.
 
+## Prove them for every input in a range
+
+A run checks one scenario. `--mo-prove` checks all of them at once: every state the run can reach with its inputs anywhere in the ranges given, at every step of the run. It proves InRange and Always requirements; Within and Settles it lists as not supported.
+
+```sh
+fabelica --mo-prove HeaterTrip2oo3.mo --free H715_ON --free H715_ACK --until 120
+```
+
+- `--range NAME=LO..HI`: a Real input anywhere between LO and HI, a new value at every step (a disturbance).
+- `--const NAME=LO..HI`: a Real input fixed through the run, anywhere between LO and HI (a valve left at an unknown opening).
+- `--free NAME`: a Boolean input true or false at every step (an operator's switch).
+- `--param NAME=VALUE`: a parameter's value, as for `--mo-run` (a limit switch failed: its limit out of reach).
+- `--until T`: the end of the time proven, the experiment's StopTime by default.
+
+Every other input keeps its value from the start. The JSON lists each requirement with its `verdict`, and for one not proven its `at` and `detail`: the time and how far the reachable values went.
+
+- `proven`: no state the run can reach leaves it.
+- `violated`: at that step every state the run can reach violates it, the run's own among them.
+- `not proven`: the reachable values reach outside it. That may be a violation, or an enclosure too wide to tell.
+
+It also lists the range of each state at the end, the steps and pieces and the seconds it took. The exit code is 1 where a requirement is violated or not proven.
+
+HeaterTrip2oo3 with its operator's switches free for two minutes: both its requirements proven in seconds. With two of its temperature switches failed high (`--param tsh715b.UpperLimit=200 --param tsh715c.UpperLimit=200`), its trip never comes, and notScalding is violated at the step its run finds too.
+
+What is proven is the run as fabelica samples it: the model rumoca translates, its states advanced by one explicit Euler step per Interval, its algebraic loops solved as the simulator solves them, its discrete values from each step's values. The sets of states are enclosed with affine and interval arithmetic, rounding included. *Not proven* does not mean violated: the enclosure is larger than the set of states it holds, more so the wider the ranges and the longer the time. A run with the inputs at the values the detail names shows whether the violation is real. The proof can also stop: where a step's loop cannot be enclosed (a flow switching regime at a port's height, a valve closed to a leak), the JSON says `stopped` with the time and the loop.
+
 ## What a verdict is worth
 
 A Boolean's change, a Condition false, a Trigger or a Response, is judged at its very time: the blocks record it at its event, so a pulse shorter than the Interval counts too, even one that lasts no time, two switches on at once for the instant before the trip they cause takes effect. A value, InRange's and Settles' U, is watched at the run's start and at the end of each of its steps (its Interval): an excursion that comes and goes within one Interval is not seen. Watch a fast value with a shorter Interval, or through a limit switch, whose change is a Boolean's.
 
-A verdict is evidence about the runs that were made, not a proof. *Holds* means it held in this run, with these inputs and parameters. Try the cases that matter: other set points, disturbances, parameters at their limits.
+A run's verdict is evidence about the runs that were made, not a proof. *Holds* means it held in this run, with these inputs and parameters. Try the cases that matter: other set points, disturbances, parameters at their limits, or prove them for all inputs in a range with `--mo-prove`.
 
 The example [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements) has three requirements. Two of them are violated until its controller is tuned. The example [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection) has a Within and an Always on its trip: one holds, the other is not tested until the trip comes too late. [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3) catches a trip that does not come and one that comes too early, and [Three pumps, two on duty](../examples/sequences-and-interlocks.md#dutystandbypumps) states the rules of its duty and standby logic as requirements over the block's inputs and outputs.

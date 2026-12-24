@@ -1907,6 +1907,7 @@ name = "fabelica"
 version = "0.17.0"
 dependencies = [
  "async-opcua",
+ "fabelica-prove",
  "faer",
  "flate2",
  "futures",
@@ -1929,6 +1930,7 @@ dependencies = [
  "rumoca-core",
  "rumoca-eval-galec",
  "rumoca-ir-ast",
+ "rumoca-phase-codegen",
  "rumoca-phase-galec",
  "rumoca-phase-parse",
  "rumoca-phase-solve",
@@ -1954,6 +1956,13 @@ dependencies = [
  "uuid",
  "z3",
  "zip",
+]
+
+[[package]]
+name = "fabelica-prove"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
