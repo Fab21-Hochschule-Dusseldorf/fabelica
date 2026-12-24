@@ -53,9 +53,13 @@ models come from. It ships no files of other simulation or automation products.
   its ADC and PWM pins on the plant's signals, a Pico 2 W's WiFi on a network to this computer.
   Node.js and MicroPython are downloaded on first use where the computer has none. The library's
   Electronics are what sits at its pins (PT1000, NTC, potentiometer, button, pressure sensor,
-  4-20 mA shunt; LED, relay, servo, MOSFET stage), its pins' pull resistors and output stages
-  as circuits (the RP2350 A2's erratum E9 too), a logic analyzer's record of its pins for latency
-  and jitter; ten examples to start from, a new block from the library's *Pico 2* entry. Its MicroPython
+  4-20 mA shunt; LED, relay, servo, stepper, ultrasonic sensor, MOSFET stage), sensors and displays on
+  its I2C, SPI and one-wire lines that its program reads with its usual drivers (BMP280, MPU6050,
+  MAX31865, DS18B20, DHT22; an SSD1306 OLED, an LCD1602, WS2812 LEDs, a seven-segment digit, their
+  picture on their symbols), its pins' pull resistors and output stages as circuits (the RP2350 A2's
+  erratum E9 too), a logic analyzer's record of its pins for latency and jitter; a run from a
+  snapshot goes on with its chips where they were; sixteen examples to start from, a new block from
+  the library's *Pico 2* entry. Its MicroPython
   program can be debugged in VS Code, breakpoints and variables, with GHI Electronics' MicroPython
   Debugger in Fab21's fork, which reaches the emulated board over the network.
 - **Model predictive control**: an MPC of the plant's own model, a linear MPC made from a
@@ -66,14 +70,17 @@ models come from. It ships no files of other simulation or automation products.
 - **Machines in 3D**: Modelica's MultiBody parts and the library's Handling assemblies (conveyors,
   cylinders, swivels, grippers, linear axes, rotary tables) drawn in a 3D view as the run moves
   them, in looks of OpenSCAD (bundled; fabelica evaluates the files itself and exports a part as an
-  exact STEP or STL solid) or from CAD files. A part is picked, moved and sized in the view, its start
+  exact STEP or STL solid) or from CAD files (STL, STEP); a part coloured by a value, with its legend.
+  A part is picked, moved and sized in the view, its start
   checked before a run; a run plays back and exports as an MP4 video or a glTF scene.
 - **Material flow**: workpieces as rigid bodies (Rapier) beside the model, cubes or classes of
   their own (a bottle with its look and its content): sources with random arrivals, belts, light
   barriers that tell kinds and contents apart, stations with processing times and failures, fillers
   the model fills, cylinders that push them off, bins; rotary indexing tables with star wheels, guide
   rings and lead-ins, grippers that carry workpieces and set a cap on a bottle, proximity sensors,
-  cameras and RFID heads, fixtures of an OpenSCAD or STL file's shape. The model sees and steers them
+  cameras and RFID heads, fixtures of an OpenSCAD, STL or STEP file's shape; buffers with a capacity,
+  setup times between kinds, a pool of workers the stations share, stoppers that merge two lines, a
+  workpiece's attributes a light barrier reads. The model sees and steers them
   as a PLC would; a run's statistics give throughput, lead time, work in progress, each station's
   busy, blocked, starved and down shares, from a warm-up on and over replications with 95 % intervals,
   and how deep the physics let a workpiece into a part. The parts may be at any depth of the model:
