@@ -2603,17 +2603,17 @@ fn open_look_now(path: &str) -> Result<(), String> {
     // (its separators the system's: `C:\proj/Pendulum.scad` as the 3D view joins one, Explorer's own)
     let p: std::path::PathBuf = std::path::Path::new(path).components().collect();
     let p = p.as_path();
-    // (an STL file's look too: in the system's viewer of such files)
-    let stl = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("stl"));
+    // (an STL or STEP file's look too: in the system's viewer of such files, a CAD program)
+    let stl = p.extension().is_some_and(|e| ["stl", "step", "stp"].iter().any(|x| e.eq_ignore_ascii_case(x)));
     if !(stl || p.extension().is_some_and(|e| e.eq_ignore_ascii_case("scad"))) || !p.is_file() {
-        return Err(format!("{path}: no OpenSCAD or STL file"));
+        return Err(format!("{path}: no OpenSCAD, STL or STEP file"));
     }
     // (macOS: in the program that opens OpenSCAD files; none there, OpenSCAD not installed: the text editor)
     if cfg!(target_os = "macos") {
         let opened = std::process::Command::new("open").arg(p).status().map_err(|e| e.to_string())?;
-        // (an STL file of no program to open it: said, not the text editor's bytes)
+        // (an STL or STEP file of no program to open it: said, not the text editor's bytes)
         if !opened.success() && stl {
-            return Err(format!("{path}: no program here opens STL files"));
+            return Err(format!("{path}: no program here opens such files"));
         }
         if !opened.success() {
             std::process::Command::new("open").arg("-t").arg(p).status().map_err(|e| e.to_string())?;

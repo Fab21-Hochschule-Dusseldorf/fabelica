@@ -280,6 +280,8 @@ pub fn snapshot_with_chips(id: u64, store: Option<&std::path::Path>) -> Option<S
     }
     // (copied under the lock the run keeps its next states by, which removes these: of one time all)
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    // (a run the watchdog gave up on: its chips stuck in a step, what it kept before not its end)
+    fresh &= !live.as_ref().is_some_and(|l| l.abandoned.load(Ordering::SeqCst));
     let snap = {
         let Some(kept) = live.as_ref().filter(|_| fresh).map(|l| l.chips.lock().unwrap_or_else(|e| e.into_inner())) else { return snapshot(id) };
         let Some((t, files)) = kept.as_ref().filter(|(_, f)| !f.is_empty()) else { return snapshot(id) };
