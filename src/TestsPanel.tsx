@@ -12,7 +12,8 @@ import { setTask } from "./activity";
 import { useSize } from "./lib/useSize";
 import { cn } from "@/lib/utils";
 
-type Check = { at: number | null; expr: string; value: number; actual: number | null; passed: boolean; error?: string; curve?: { t: number[]; y: number[] } };
+// (a requirement's: its verdict in words, "holds", "violated", "not tested")
+type Check = { at: number | null; expr: string; value: number | string; actual: number | string | null; passed: boolean; error?: string; curve?: { t: number[]; y: number[] } };
 type Case = { name: string; points: number; of: number; passed: boolean; seconds: number; checks: Check[]; error?: string };
 type Result = { points: number; of: number; passed: number; failed: number; tests: Case[] };
 
@@ -23,7 +24,7 @@ useTests.subscribe((t) => setTask("tests", t.busy ? { label: "Tests", detail: "r
 
 const BTN = "h-6 rounded-control border border-border-control bg-surface-panel px-2 text-2xs text-text hover:bg-surface-hover disabled:opacity-40";
 const HEAD = "mb-1 text-2xs font-medium tracking-wide text-text-tertiary uppercase";
-const fmt = (v: number | null, d = 5) => (v == null || !Number.isFinite(v) ? "–" : v !== 0 && (Math.abs(v) < 1e-3 || Math.abs(v) >= 1e5) ? v.toExponential(d - 1) : String(Number(v.toPrecision(d))));
+const fmt = (v: number | string | null, d = 5) => (typeof v === "string" ? v : v == null || !Number.isFinite(v) ? "–" : v !== 0 && (Math.abs(v) < 1e-3 || Math.abs(v) >= 1e5) ? v.toExponential(d - 1) : String(Number(v.toPrecision(d))));
 const sep = (p: string) => (p.includes("\\") && !p.includes("/") ? "\\" : "/");
 
 export function TestsPanel() {
@@ -86,7 +87,7 @@ export function TestsPanel() {
         {error && <div className="text-2xs whitespace-pre-wrap text-status-danger">{error}</div>}
       </div>
       <div ref={area} className="flex min-w-0 flex-1 flex-col gap-2 overflow-auto">
-        {!open_ && <p className="text-text-tertiary">{result ? "Click a case: its checks, and each expression over time with the value it should have." : "Run all: each case of the test file runs its model with its inputs and parameters, and its values are checked against those it should have (Reference > Command line: A test file)."}</p>}
+        {!open_ && <p className="text-text-tertiary">{result ? "Click a case: its checks, and each expression over time with the value it should have." : "Run all: each case of the test file runs its model with its inputs and parameters, and its values are checked against those it should have, its requirements' verdicts against theirs (Reference > Command line: A test file)."}</p>}
         {open_ && (
           <>
             {open_.error && <div className="text-2xs whitespace-pre-wrap text-status-danger">{open_.error}</div>}
@@ -113,8 +114,8 @@ export function TestsPanel() {
                 <div key={e}>
                   <div className="font-mono text-2xs text-text-strong">{e}</div>
                   <Chart w={Math.max(320, size.w - 12)} h={140} xLabel="t in s" yLabel={e}
-                    curves={[{ k: 2, x: curve.t, y: curve.y }, ...cs.map((c) => ({ k: 0, x: [at(c), at(c)], y: [c.value, c.value] }))]}
-                    marks={cs.map((c) => ({ x: at(c), y: c.value, label: `should be ${fmt(c.value)}` }))} />
+                    curves={[{ k: 2, x: curve.t, y: curve.y }, ...cs.map((c) => ({ k: 0, x: [at(c), at(c)], y: [c.value as number, c.value as number] }))]}
+                    marks={cs.map((c) => ({ x: at(c), y: c.value as number, label: `should be ${fmt(c.value)}` }))} />
                 </div>
               );
             })}

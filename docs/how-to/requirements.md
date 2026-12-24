@@ -50,6 +50,28 @@ The JSON has `requirements`, each with its `inst`, `text` (the description), `ve
 
 `--param` and `--set` vary the run: a parameter study, or a submission run against its plant, each with its verdicts. With `--replications`, each run lists its own under `runs`. See [Command line](../reference/command-line.md).
 
+## Check them in a test file
+
+A [test file](../reference/command-line.md#a-test-file) says which runs to make: each case its inputs and parameters. Its key `requirements` says what the verdicts should be, so the test file holds the scenarios and the model what must hold in them, and no case needs values worked out beforehand:
+
+```json
+{
+  "tests": [
+    { "name": "Set point step, as tuned", "points": 2, "model": "LevelControlRequirements.mo",
+      "param": { "lic101.k": 150, "lic101.Ti": 400 },
+      "requirements": "hold" },
+    { "name": "Too fast: caught", "model": "LevelControlRequirements.mo",
+      "requirements": { "reserve": "violated" } }
+  ]
+}
+```
+
+- `"hold"`: each requirement holds.
+- `"not violated"`: none is violated; one not tested passes.
+- An object: each named requirement's verdict, `holds`, `violated` or `not tested`.
+
+Each verdict is one check in the case, in the **Tests** tab too, and `fabelica --mo-test tests.json` runs the same file.
+
 ## What a verdict is worth
 
 The blocks are watched at the run's start and at the end of each of its steps (its Interval). A violation that comes and goes within one Interval is not seen. Watch a fast signal with a shorter Interval.

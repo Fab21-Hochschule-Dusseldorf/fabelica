@@ -1,6 +1,7 @@
 //! A model's tests (`fabelica --mo-test tests.json`, fabelica#29): cases, each a model run with
-//! its inputs and parameters and the values it should have at given times, passed or not, with
-//! points. A case's model that does not compile or run fails that case, not the others.
+//! its inputs and parameters and the values it should have at given times, or the verdicts its
+//! requirement blocks should get, passed or not, with points. A case's model that does not compile
+//! or run fails that case, not the others.
 
 use super::*;
 use serde_json::{json, Value};
@@ -63,8 +64,9 @@ fn case(c: &Value, dir: &std::path::Path, libs: &[std::path::PathBuf], open: Opt
     let params = c.get("param").and_then(Value::as_object).map_or_else(|| Ok(vec![]), |o| o.iter().map(|(n, v)| v.as_f64().map(|x| (n.clone(), x)).ok_or_else(|| format!("param {n}: a number"))).collect::<Result<Vec<_>, String>>())?;
     let expect = c.get("expect").and_then(Value::as_array).filter(|e| !e.is_empty());
     let ck = c.get("check").and_then(Value::as_object);
-    if expect.is_none() && ck.is_none() {
-        return Err("no \"expect\" nor \"check\": what it checks".into());
+    let reqs = c.get("requirements");
+    if expect.is_none() && ck.is_none() && reqs.is_none() {
+        return Err("no \"expect\", \"check\" nor \"requirements\": what it checks".into());
     }
     let mut checks = vec![];
     // (its model's check, without a run: counts as they should be, problems absent or present)
@@ -92,10 +94,12 @@ fn case(c: &Value, dir: &std::path::Path, libs: &[std::path::PathBuf], open: Opt
             }
         }
     }
-    let Some(expect) = expect else { return Ok((checks, None)) };
+    if expect.is_none() && reqs.is_none() {
+        return Ok((checks, None));
+    }
     let given = Given { inputs, params, limit: Some(limit), ..Default::default() };
     let (id, _, _, stopped) = run_to_end_given(&load(&src), path.parent(), libs, &given)?;
-    for e in expect {
+    for e in expect.into_iter().flatten() {
         let expr = e.get("expr").and_then(Value::as_str).ok_or("an expect without \"expr\"")?;
         let want = e.get("value").and_then(Value::as_f64).ok_or_else(|| format!("{expr}: no \"value\", the number it should be"))?;
         let (r, a) = (number(e, "rel", rel), number(e, "abs", abs));
@@ -128,5 +132,40 @@ fn case(c: &Value, dir: &std::path::Path, libs: &[std::path::PathBuf], open: Opt
         }
         checks.push(o);
     }
+    if let Some(r) = reqs {
+        checks.extend(requirement_checks(r, &requirement_verdicts(id).unwrap_or_default())?);
+    }
     Ok((checks, stopped))
+}
+
+/// A case's `requirements`, checked against its run's verdicts: "hold" (each requirement holds),
+/// "not violated" (none is violated: one not tested passes), or each named one's verdict, `{"settled":
+/// "holds", "reserve": "violated"}`. One check each; a model without requirements fails the first two.
+fn requirement_checks(want: &Value, verdicts: &[Verdict]) -> Result<Vec<Value>, String> {
+    let check = |inst: &str, value: &str, got: Option<&Verdict>, ok: bool| {
+        let mut o = json!({ "at": got.and_then(|v| v.at), "expr": format!("requirement {inst}"), "value": value, "actual": got.map(|v| v.verdict), "passed": ok });
+        match got {
+            None => o["error"] = "no such requirement block".into(),
+            Some(v) if !ok && !v.detail.is_empty() => o["error"] = format!("{}: {}", v.verdict, v.detail).into(),
+            _ => {}
+        }
+        o
+    };
+    let all = |value: &str, ok: &dyn Fn(&str) -> bool| match verdicts {
+        [] => vec![json!({ "at": null, "expr": "requirements", "value": value, "actual": null, "passed": false, "error": "the model has no requirement blocks" })],
+        vs => vs.iter().map(|v| check(&v.inst, value, Some(v), ok(v.verdict))).collect(),
+    };
+    const KINDS: [&str; 3] = ["holds", "violated", "not tested"];
+    match want {
+        Value::String(s) if s == "hold" => Ok(all("holds", &|v| v == "holds")),
+        Value::String(s) if s == "not violated" => Ok(all("not violated", &|v| v != "violated")),
+        Value::Object(o) => o.iter().map(|(inst, w)| match w.as_str().filter(|w| KINDS.contains(w)) {
+            Some(w) => {
+                let got = verdicts.iter().find(|v| v.inst == *inst);
+                Ok(check(inst, w, got, got.is_some_and(|v| v.verdict == w)))
+            }
+            None => Err(format!("requirements {inst}: \"holds\", \"violated\" or \"not tested\"")),
+        }).collect(),
+        _ => Err("requirements: \"hold\", \"not violated\", or each requirement's verdict by its name ({\"settled\": \"holds\"})".into()),
+    }
 }

@@ -29,7 +29,7 @@ mod cosim;
 mod flow;
 mod mqtt;
 mod requirements;
-pub use requirements::requirement_verdicts;
+pub use requirements::{requirement_verdicts, Verdict};
 mod structure;
 pub use mqtt::Broker;
 pub use structure::structure_json;

@@ -356,4 +356,42 @@ mod tests {
         assert_eq!(verdicts("PumpDryRunProtection", &[]), [(s("tripsInTime"), "holds", None), (s("neverDry"), "not tested", None)]);
         assert_eq!(verdicts("PumpDryRunProtection", &[("dly710.T", 90.0)]), [(s("tripsInTime"), "violated", Some(421.5)), (s("neverDry"), "violated", Some(472.0))]);
     }
+
+    /// A test file's cases with `requirements`: "hold" fails where one is violated or not tested,
+    /// "not violated" lets one not tested pass, named verdicts each checked; a name of no block, a
+    /// model without requirements fail; a verdict misspelt is refused.
+    #[test]
+    fn a_test_case_checks_its_requirements() {
+        let dir = std::env::temp_dir().join(format!("fabelica-req-cases-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["LevelControlRequirements", "PumpDryRunProtection", "LevelControl"] {
+            std::fs::write(dir.join(format!("{name}.mo")), EXAMPLES.iter().find(|e| e.0 == name).unwrap().1).unwrap();
+        }
+        let tuned = r#""param": {"lic101.k": 150, "lic101.Ti": 400}"#;
+        let tests = format!(r#"{{"tests": [
+            {{"name": "as given", "model": "LevelControlRequirements.mo", "requirements": "hold"}},
+            {{"name": "tuned", "model": "LevelControlRequirements.mo", {tuned}, "requirements": "hold"}},
+            {{"name": "named", "model": "LevelControlRequirements.mo", "requirements": {{"reserve": "violated", "noOverflow": "holds", "nope": "holds"}}}},
+            {{"name": "not violated", "model": "PumpDryRunProtection.mo", "requirements": "not violated"}},
+            {{"name": "hold, one not tested", "model": "PumpDryRunProtection.mo", "requirements": "hold"}},
+            {{"name": "none", "model": "LevelControl.mo", "requirements": "hold"}},
+            {{"name": "misspelt", "model": "LevelControl.mo", "requirements": {{"a": "held"}}}}
+        ]}}"#);
+        std::fs::write(dir.join("tests.json"), tests).unwrap();
+        let r = run_tests(&dir.join("tests.json"), &[], None, false).unwrap_or_else(|e| panic!("{e}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cases = r["tests"].as_array().unwrap();
+        let passed: Vec<bool> = cases.iter().map(|c| c["passed"] == true).collect();
+        assert_eq!(passed, [false, true, false, true, false, false, false], "{r:#}");
+        // (each verdict a check of its own, its time and why where it fails)
+        let first = cases[0]["checks"].as_array().unwrap();
+        assert_eq!(first.iter().map(|c| (c["expr"].as_str().unwrap(), c["actual"].as_str().unwrap(), c["passed"] == true)).collect::<Vec<_>>(), [("requirement noOverflow", "holds", true), ("requirement settled", "violated", false), ("requirement reserve", "violated", false)]);
+        assert!(first[1]["at"] == 900.0 && first[1]["error"].as_str().unwrap().starts_with("violated: U = 1.563"), "{:#}", first[1]);
+        let named = cases[2]["checks"].as_array().unwrap();
+        assert_eq!(named.iter().map(|c| c["passed"] == true).collect::<Vec<_>>(), [true, true, false]);
+        assert_eq!(named[2]["error"], "no such requirement block");
+        assert_eq!(cases[5]["checks"][0]["error"], "the model has no requirement blocks");
+        assert!(cases[6]["error"].as_str().unwrap().contains("\"holds\", \"violated\" or \"not tested\""), "{:#}", cases[6]);
+    }
 }

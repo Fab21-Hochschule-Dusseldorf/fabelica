@@ -51,7 +51,7 @@ On macOS the program is `fabelica.app/Contents/MacOS/fabelica`.
 
 ## A test file
 
-`--mo-test` reads a JSON file of cases, each a model run with its inputs and parameters and the values it should have. So the students run a task's public tests against their own model, and a grader runs the hidden ones, with the submission's folder as `--lib`:
+`--mo-test` reads a JSON file of cases, each a model run with its inputs and parameters and the values it should have, or the verdicts its [requirement blocks](../how-to/requirements.md) should get. So the students run a task's public tests against their own model, and a grader runs the hidden ones, with the submission's folder as `--lib`:
 
 ```json
 {
@@ -77,6 +77,7 @@ On macOS the program is `fabelica.app/Contents/MacOS/fabelica`.
 | `expect` | what it checks: the value of `expr` (a variable or arithmetic over them, as in a plot) at `at` s, else at the run's end, against `value` |
 | `rel`, `abs` | a check passes where its value is off by at most `abs` plus `rel` times the size of `value`; given in a check, a case or the file (default `1e-3` and `1e-6`) |
 | `check` | what the model's check should say, without a run: `equations`, `unknowns`, `states`, `errors`, `warnings` as numbers, `absent` and `present` as lists of texts a problem's message contains or not (`"absent": ["can come to a stop"]`: the sequence never comes to a stop). A case may have a `check` and no `expect` |
+| `requirements` | the verdicts of the model's [requirement blocks](../how-to/requirements.md) in the run: `"hold"`, each of them holds; `"not violated"`, none is violated (one not tested passes); or each one's by its name, `{"settled": "holds", "reserve": "violated"}` (`holds`, `violated`, `not tested`). One check for each requirement; a model without requirement blocks fails `"hold"` and `"not violated"`. The test file says which run, the model what must hold in it: no values to work out |
 | `timeout` | seconds a case's run may take, its compile not counted (default 60): then it stops and fails |
 
 A case passes where all its checks do and its run reached its end.
