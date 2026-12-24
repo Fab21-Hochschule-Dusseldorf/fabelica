@@ -3374,7 +3374,7 @@ of the modeller. Increase nPorts to add an additional port.
       end LookupTable2D;
     end Control;
 
-    package Logic "Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, edge detector, step chain; Boolean signals in and out; an alarm's priority"
+    package Logic "Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, duty and standby, edge detector, step chain; Boolean signals in and out; an alarm's priority"
       type AlarmPriority = enumeration(None "None: no alarm, a state in greys", Urgent "1 Urgent: a protective function, a trip", High "2 High", Medium "3 Medium", Low "4 Low") "An alarm's priority (ISA-18.2): its color and number on the symbol, from the palette (ISA-101)";
 
       model LimitSwitch "Limit switch: Above as U rises above UpperLimit, Below as it falls below LowerLimit; each switches back only once U is Hysteresis inside its limit again. The alarm or trip switch on any signal: a high temperature, a low level; with a Priority its lamps light in that alarm's color, with its number. UseUpperLimit and UseLowerLimit decide its equations (a side switched off has none): set them before a run"
@@ -3453,6 +3453,21 @@ of the modeller. Increase nPorts to add an additional port.
         Discrepancy = (U1 or U2 or U3) and not (U1 and U2 and U3);
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-90, 50}, {-70, 30}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if U1 then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Rectangle(extent = {{-90, 10}, {-70, -10}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if U2 then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Rectangle(extent = {{-90, -30}, {-70, -50}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if U3 then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Line(points = {{-70, 40}, {-28, 12}}, color = {63, 63, 70}), Line(points = {{-70, 0}, {-28, 0}}, color = {63, 63, 70}), Line(points = {{-70, -40}, {-28, -12}}, color = {63, 63, 70}), Text(extent = {{-28, 20}, {54, -20}}, textString = "2oo3"), Rectangle(extent = {{62, 50}, {88, 30}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Y then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Rectangle(extent = {{62, -30}, {88, -50}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Discrepancy then {236, 134, 41} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{62, -30}, {88, -50}}, textString = "≠"), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end Voter2oo3;
+
+      model DutyStandby "Duty and standby: of N units (pumps, fans, compressors), the Demand ones that are Ok and have the fewest run Hours run; where fewer are Ok, all of those. Equal Hours: the lower number first. A unit that is no longer Ok is out at once, the next one in. Hours as the PLC counts them: counted on while the units run, they take turns as their counts pass each other; given only at a changeover (a weekly rotation), they turn then"
+        parameter Integer N = 3 "Number of units";
+        Modelica.Blocks.Interfaces.IntegerInput Demand "How many units are to run" annotation(Placement(transformation(extent = {{-120, 70}, {-100, 90}})));
+        Interfaces.BooleanInput Ok[N](each start = true) "Ok[i]: unit i may run (no fault, in automatic)" annotation(Placement(transformation(extent = {{-120, 50}, {-100, -10}})));
+        Modelica.Blocks.Interfaces.IntegerInput Hours[N](each start = 0) "Hours[i]: unit i's run hours" annotation(Placement(transformation(extent = {{-120, -30}, {-100, -90}})));
+        Interfaces.BooleanOutput Run[N] "Run[i]: unit i's run command" annotation(Placement(transformation(extent = {{100, 60}, {120, -60}})));
+        Integer Rank[N] "Rank[i]: how many of the units that are Ok come before unit i (fewer Hours, or as many and a lower number)";
+      equation
+        for i in 1:N loop
+          Rank[i] = sum(if Ok[j] and (Hours[j] < Hours[i] or Hours[j] == Hours[i] and j < i) then 1 else 0 for j in 1:N);
+          Run[i] = Ok[i] and Rank[i] < Demand;
+        end for;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 100}, {100, -100}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 90}, {90, 60}}, textString = "DUTY / STANDBY", textColor = {63, 63, 70}), Text(extent = {{-90, 20}, {90, -20}}, textString = DynamicSelect("", String(sum(if Run[i] then 1 else 0 for i in 1:N)) + " of " + String(N) + " run"), textColor = {71, 92, 167}), Text(extent = {{-90, -40}, {90, -70}}, textString = DynamicSelect("", "demand " + String(Demand)), textColor = {71, 92, 167}), Text(extent = {{-150, 134}, {150, 104}}, textString = "%name")}));
+      end DutyStandby;
 
       model EdgeDetector "Edge detector: a pulse of Width at Rising as U rises, at Falling as it falls (a pulse drive's start and stop from a step's or a switch's level); a U of 1 at the start is a rise there (as in a PLC's first cycle), a U of 0 no fall"
         parameter Real Width(unit = "s") = 1.0 "Length of a pulse: long enough for a pulse drive to see it and for a solver step";

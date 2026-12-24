@@ -79,6 +79,7 @@ Protection and sequences beside the plant.
 
 - [**Pump dry-run protection**](sequences-and-interlocks.md#pumpdryrunprotection) (`PumpDryRunProtection`): a low level trips the pump and holds it off until acknowledged.
 - [**Two-out-of-three heater trip**](sequences-and-interlocks.md#heatertrip2oo3) (`HeaterTrip2oo3`): three temperature switches voted, a discrepancy reported.
+- [**Three pumps, two on duty**](sequences-and-interlocks.md#dutystandbypumps) (`DutyStandbyPumps`): duty and standby by run hours, a pump not ready replaced at once; its rules as requirements.
 - [**Batch by a step chain**](sequences-and-interlocks.md#batchsequence) (`BatchSequence`): fill, heat, hold and drain as a sequence of steps.
 - [**Batch by a sequence with branches**](sequences-and-interlocks.md#batchbranches) (`BatchBranches`): an SFC of steps and transitions, a fault branch beside the fill, heating and a dwell in parallel; exported to a PLC as it runs.
 - [**Batch with a superstate and an emergency stop**](sequences-and-interlocks.md#batchabort) (`BatchAbort`): the same batch as one superstate, aborted from any of its steps by an emergency stop, acknowledged and started again.

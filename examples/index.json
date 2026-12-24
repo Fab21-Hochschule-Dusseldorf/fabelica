@@ -49,6 +49,7 @@
   {"theme": "Sequences and interlocks", "page": "sequences-and-interlocks.md", "examples": [
     {"name": "PumpDryRunProtection", "title": "Pump dry-run protection"},
     {"name": "HeaterTrip2oo3", "title": "Two-out-of-three heater trip"},
+    {"name": "DutyStandbyPumps", "title": "Three pumps, two on duty"},
     {"name": "BatchSequence", "title": "Batch by a step chain"},
     {"name": "BatchBranches", "title": "Batch by a sequence with branches"},
     {"name": "BatchAbort", "title": "Batch with a superstate and an emergency stop"},

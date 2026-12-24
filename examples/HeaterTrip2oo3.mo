@@ -20,6 +20,8 @@ model HeaterTrip2oo3 "Heater with a two-out-of-three temperature trip: tank T715
   Fabelica.Interfaces.RealOutput TI715_PV "PLC: temperature in degC (TSH715A's transmitter)" annotation(Placement(transformation(origin = {114, 52}, extent = {{-2, -2}, {2, 2}})));
   Fabelica.Interfaces.BooleanOutput H715_DISC "PLC: the switches disagree" annotation(Placement(transformation(origin = {158, 36}, extent = {{-2, -2}, {2, 2}})));
   Fabelica.Interfaces.BooleanOutput H715_OK "PLC: permissive (0: tripped)" annotation(Placement(transformation(origin = {186, 56}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Automation.Requirements.InRange notScalding(U = tsh715a.PV, Max = 85) "The water never above 85 degC: the trip comes" annotation(Placement(transformation(origin = {120, -85}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.Within heatsUp(Response = tsh715a.PV > 79.5, Time = 300) "The water reaches 79.5 degC within 300 s: the trip does not come too early" annotation(Placement(transformation(origin = {180, -85}, extent = {{-20, -20}, {20, 20}})));
 equation
   connect(t715.N[1], v715.A) annotation(Line(points = {{-18, -18}, {-30, -18}}, color = {168, 123, 0}, thickness = 1));
   connect(v715.B, drain.A) annotation(Line(points = {{-50, -18}, {-70, -18}}, color = {168, 123, 0}, thickness = 1));

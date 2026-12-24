@@ -32,7 +32,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Thermal](#thermal) | HeatLoss, WallCapacity, Radiator, Room, BufferTank, CombinedHeatPower, WoodStove, HeatPump, CombustionChamber |
 | [Automation.Drives](#automationdrives) | ValveDrive, ValveDriveOpenClose, ValveDrivePulse, ValvePositioner, PumpDrive, PumpDrivePulse |
 | [Automation.Control](#automationcontrol) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D |
-| [Automation.Logic](#automationlogic) | LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
+| [Automation.Logic](#automationlogic) | LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, DutyStandby, EdgeDetector, StepChain |
 | [Automation.Sequence](#automationsequence) | StepOut, StepIn, TransitionIn, TransitionOut, InitialStep, Step, ServiceStep, SuperStep, Transition, TransitionWithSignal |
 | [Automation.Instrumentation](#automationinstrumentation) | SensorLag, Transmitter, Noise, Quantizer |
 | [Automation.Sampled](#automationsampled) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D, LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
@@ -141,7 +141,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Net.NetMedium`: Net parametrization: the medium of its fluid net; fabelica writes it into every component of the net.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), 46 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), 47 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -161,7 +161,7 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 
 `Fabelica.Process.Net.PressureBoundary`: Boundary of the net at a fixed pressure and temperature: a source or a sink; its arrow, running, the way the fluid goes.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), 42 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), 43 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -608,7 +608,7 @@ See the examples [Tempered water station](../examples/heat-and-temperature.md#te
 
 `Fabelica.Process.Valves.CheckValve`: Check valve with a spring: lets flow from A to B only, once the pressure difference A to B passes OpeningPressure; above it, it opens in proportion over OpeningBand to its Kvs, and below it and against the flow it is closed (Kv0). Its opening follows the pressure difference smoothly, without events, so it does not chatter. Behind a pump, an OpeningPressure above the static head holds what gravity would push through the pump while it stands. IsOpen: its disc lifted (on above 5 %, off below 1 %).
 
-See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation).
+See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Three pumps, two on duty](../examples/sequences-and-interlocks.md#dutystandbypumps), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation).
 
 Preview (`Fabelica.Previews.CheckValve`): Flow over the pressure difference A to B, for the opening pressures 0.05 and 0.2 bar: closed against the flow and up to it, opening over its band of 0.05 bar, then by its Kvs.
 
@@ -686,7 +686,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Pumps.Pump`: Pump: pressure rise quadratic in the mass flow, through ShutoffPressure and NominalPressure at NominalMassFlow, scaled by the speed squared; against the flow a check valve (Kv0).
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), 11 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), 12 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.Pump`): Pump curve: pressure rise over mass flow at Speed 100, 75, 50 %.
 
@@ -2280,7 +2280,7 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 
 `Fabelica.Automation.Drives.PumpDrive`: Pump drive: Run 1 runs it up within TUp, 0 down within TDown; Dir backwards, Speed 0 at the low speed LowSpeed; IsRunning at the speed chosen.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), 5 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Three pumps, two on duty](../examples/sequences-and-interlocks.md#dutystandbypumps), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), 6 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.PumpDrive`): A pump drive: run at 1 s, low speed (40 %) at 7 s, stop at 12 s.
 
@@ -2628,7 +2628,7 @@ Preview (`Fabelica.Previews.LookupTable2D`): A map of three by three points over
 
 ## Automation.Logic
 
-Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, edge detector, step chain; Boolean signals in and out; an alarm's priority.
+Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, duty and standby, edge detector, step chain; Boolean signals in and out; an alarm's priority.
 
 In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT), what the model is to do, watched in each run (Requirements).
 
@@ -2757,6 +2757,35 @@ Preview (`Fabelica.Previews.Voter2oo3`): Three channels one after the other: Y f
 | `U3` | Boolean input |  | Third channel |
 | `Y` | Boolean output |  | 1 while two or three of the channels are 1 |
 | `Discrepancy` | Boolean output |  | 1 while the channels do not all agree |
+
+<a id="fabelica-automation-logic-dutystandby"></a>
+
+### DutyStandby
+
+`Fabelica.Automation.Logic.DutyStandby`: Duty and standby: of N units (pumps, fans, compressors), the Demand ones that are Ok and have the fewest run Hours run; where fewer are Ok, all of those. Equal Hours: the lower number first. A unit that is no longer Ok is out at once, the next one in. Hours as the PLC counts them: counted on while the units run, they take turns as their counts pass each other; given only at a changeover (a weekly rotation), they turn then.
+
+See example [Three pumps, two on duty](../examples/sequences-and-interlocks.md#dutystandbypumps).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `Demand` | `Modelica.Blocks.Interfaces.IntegerInput` |  |  | How many units are to run |
+| `Ok[N]` | Boolean input |  | `true` | Ok[i]: unit i may run (no fault, in automatic) |
+| `Hours[N]` | `Modelica.Blocks.Interfaces.IntegerInput` |  | `0` | Hours[i]: unit i's run hours |
+| `Run[N]` | Boolean output |  |  | Run[i]: unit i's run command |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `N` | Integer | `3` |  | Number of units |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Rank[N]` | Integer |  | Rank[i]: how many of the units that are Ok come before unit i (fewer Hours, or as many and a lower number) |
 
 <a id="fabelica-automation-logic-edgedetector"></a>
 
@@ -5717,6 +5746,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Requirements.Always`: A requirement: Condition holds while Active, from From on. Watched in each run at its start and at each of its steps' ends: a violation shorter than the Interval is not seen. Its verdict: holds, violated (at the first time), not tested (never Active from From on); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
 
+See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Three pumps, two on duty](../examples/sequences-and-interlocks.md#dutystandbypumps).
+
 **Connectors**
 
 | Connector | Kind | Unit | Open: value | Description |
@@ -5742,7 +5773,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Requirements.InRange`: A requirement: U between Min and Max while Active, from From on (a level never above its overflow, a temperature in its band). Watched in each run at its start and at each of its steps' ends: a violation shorter than the Interval is not seen. Its verdict: holds, violated (at the first time), not tested (never Active from From on); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
 
-See example [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements).
+See the examples [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3).
 
 **Connectors**
 
@@ -5770,6 +5801,8 @@ See example [Level control and its requirements](../examples/tanks-and-levels.md
 ### Within
 
 `Fabelica.Automation.Requirements.Within`: A requirement: after each Trigger (as it turns true), Response true within Time (a valve open within 5 s of its command, an alarm within 2 s of a high level). Violated at the deadline of the first Trigger not answered in time; a Trigger while one waits counts from the earlier one. Watched in each run at its start and at each of its steps' ends: a violation shorter than the Interval is not seen. Its verdict: holds, violated (at the first time), not tested (no Trigger answered); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
+
+See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3).
 
 **Connectors**
 

@@ -343,18 +343,29 @@ mod tests {
     /// 0.2 m (not tested), and with an on delay of 90 s both violated.
     #[test]
     fn the_examples_requirements_are_judged_as_the_manual_says() {
-        let verdicts = |name: &str, params: &[(&str, f64)]| {
+        let verdicts_set = |name: &str, params: &[(&str, f64)], set: &[(&str, &str)]| {
             let text = EXAMPLES.iter().find(|e| e.0 == name).unwrap().1;
-            let given = Given { params: params.iter().map(|(n, v)| (n.to_string(), *v)).collect(), ..Default::default() };
+            let given = Given { params: params.iter().map(|(n, v)| (n.to_string(), *v)).collect(), inputs: set.iter().map(|(n, e)| (n.to_string(), e.to_string())).collect(), ..Default::default() };
             let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &given).unwrap_or_else(|e| panic!("{e}"));
             assert_eq!(stopped, None, "{log:?}");
             requirement_verdicts(id).unwrap().into_iter().map(|v| (v.inst, v.verdict, v.at)).collect::<Vec<_>>()
         };
+        let verdicts = |name: &str, params: &[(&str, f64)]| verdicts_set(name, params, &[]);
         let s = |x: &str| x.to_string();
         assert_eq!(verdicts("LevelControlRequirements", &[]), [(s("noOverflow"), "holds", None), (s("settled"), "violated", Some(900.0)), (s("reserve"), "violated", Some(600.0))]);
         assert!(verdicts("LevelControlRequirements", &[("lic101.k", 150.0), ("lic101.Ti", 400.0)]).iter().all(|v| v.1 == "holds"));
         assert_eq!(verdicts("PumpDryRunProtection", &[]), [(s("tripsInTime"), "holds", None), (s("neverDry"), "not tested", None)]);
         assert_eq!(verdicts("PumpDryRunProtection", &[("dly710.T", 90.0)]), [(s("tripsInTime"), "violated", Some(421.5)), (s("neverDry"), "violated", Some(472.0))]);
+        // (HeaterTrip2oo3: as given both hold; two switches failed low, the water too hot; the trip at the
+        // first switch, a voter of one out of three, the water never warm enough)
+        assert_eq!(verdicts("HeaterTrip2oo3", &[]), [(s("notScalding"), "holds", None), (s("heatsUp"), "holds", None)]);
+        assert_eq!(verdicts("HeaterTrip2oo3", &[("tsh715b.UpperLimit", 200.0), ("tsh715c.UpperLimit", 200.0)]), [(s("notScalding"), "violated", Some(282.5)), (s("heatsUp"), "holds", None)]);
+        assert_eq!(verdicts("HeaterTrip2oo3", &[("tsh715b.UpperLimit", 79.0), ("tsh715c.UpperLimit", 79.0)]), [(s("notScalding"), "holds", None), (s("heatsUp"), "violated", Some(300.0))]);
+        // (DutyStandbyPumps: its rules hold, with P2 not ready for a minute too; two not ready, one runs)
+        let holds = [(s("asDemanded"), "holds", None), (s("onlyReady"), "holds", None), (s("fewestHours"), "holds", None)];
+        assert_eq!(verdicts("DutyStandbyPumps", &[]), holds);
+        assert_eq!(verdicts_set("DutyStandbyPumps", &[], &[("P2_OK", "not (time > 180 and time < 240)")]), holds);
+        assert_eq!(verdicts_set("DutyStandbyPumps", &[], &[("P1_OK", "false"), ("P3_OK", "false")]), holds);
     }
 
     /// A test file's cases with `requirements`: "hold" fails where one is violated or not tested,

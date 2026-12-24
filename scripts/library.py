@@ -1257,7 +1257,7 @@ def step_bar(k):
     return ("Line(points = DynamicSelect({{-15, %s}, {15, %s}}, {{-15, %s}, {15, %s}}), color = %s, thickness = 0.5, visible = DynamicSelect(%s, N > %d))"
             % (fmt(step_slot(k, 5)), fmt(step_slot(k, 5)), y, y, C, "true" if k < 5 else "false", k))
 SINE = [(-85 + 130 * k / 24, 42 * math.sin(2 * math.pi * k / 24)) for k in range(25)]
-parts["Logic"] = ('"Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, edge detector, step chain; Boolean signals in and out; an alarm\'s priority"', [
+parts["Logic"] = ('"Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, duty and standby, edge detector, step chain; Boolean signals in and out; an alarm\'s priority"', [
     'type AlarmPriority = enumeration(None "None: no alarm, a state in greys", Urgent "1 Urgent: a protective function, a trip", High "2 High", Medium "3 Medium", Low "4 Low") "An alarm\'s priority (ISA-18.2): its color and number on the symbol, from the palette (ISA-101)";\n',
     block("LimitSwitch", "Limit switch: Above as U rises above UpperLimit, Below as it falls below LowerLimit; each switches back only once U is Hysteresis inside its limit again. The alarm or trip switch on any signal: a high temperature, a low level; with a Priority its lamps light in that alarm's color, with its number. UseUpperLimit and UseLowerLimit decide its equations (a side switched off has none): set them before a run",
           par("Real", "UpperLimit", "90.0", "", "Above switches on above it, in the unit of U") + par("Real", "LowerLimit", "10.0", "", "Below switches on below it, in the unit of U")
@@ -1307,6 +1307,23 @@ parts["Logic"] = ('"Interlocks and sequences: limit switch, latch, on and off de
           block_ic(lamp("{{-90, 50}, {-70, 30}}", "U1"), lamp("{{-90, 10}, {-70, -10}}", "U2"), lamp("{{-90, -30}, {-70, -50}}", "U3"),
                    line([(-70, 40), (-28, 12)]), line([(-70, 0), (-28, 0)]), line([(-70, -40), (-28, -12)]), text("{{-28, 20}, {54, -20}}", "2oo3"),
                    lamp("{{62, 50}, {88, 30}}", "Y"), lamp("{{62, -30}, {88, -50}}", "Discrepancy", bad=True), text("{{62, -30}, {88, -50}}", "≠"))),
+    '''    model DutyStandby "Duty and standby: of N units (pumps, fans, compressors), the Demand ones that are Ok and have the fewest run Hours run; where fewer are Ok, all of those. Equal Hours: the lower number first. A unit that is no longer Ok is out at once, the next one in. Hours as the PLC counts them: counted on while the units run, they take turns as their counts pass each other; given only at a changeover (a weekly rotation), they turn then"
+''' + par("Integer", "N", "3", "", "Number of units")
+    + '''      Modelica.Blocks.Interfaces.IntegerInput Demand "How many units are to run" annotation(Placement(transformation(extent = %s)));
+      Interfaces.BooleanInput Ok[N](each start = true) "Ok[i]: unit i may run (no fault, in automatic)" annotation(Placement(transformation(extent = {{-120, 50}, {-100, -10}})));
+      Modelica.Blocks.Interfaces.IntegerInput Hours[N](each start = 0) "Hours[i]: unit i's run hours" annotation(Placement(transformation(extent = {{-120, -30}, {-100, -90}})));
+      Interfaces.BooleanOutput Run[N] "Run[i]: unit i's run command" annotation(Placement(transformation(extent = {{100, 60}, {120, -60}})));
+      Integer Rank[N] "Rank[i]: how many of the units that are Ok come before unit i (fewer Hours, or as many and a lower number)";
+    equation
+      for i in 1:N loop
+        Rank[i] = sum(if Ok[j] and (Hours[j] < Hours[i] or Hours[j] == Hours[i] and j < i) then 1 else 0 for j in 1:N);
+        Run[i] = Ok[i] and Rank[i] < Demand;
+      end for;
+      %s;
+    end DutyStandby;
+''' % (pin_l(80), icon(rect("{{-100, 100}, {100, -100}}"), text("{{-90, 90}, {90, 60}}", "DUTY / STANDBY", C),
+                        live("{{-90, 20}, {90, -20}}", 'String(sum(if Run[i] then 1 else 0 for i in 1:N)) + " of " + String(N) + " run"'),
+                        live("{{-90, -40}, {90, -70}}", '"demand " + String(Demand)'), name("{{-150, 145}, {150, 110}}"))),
     block("EdgeDetector", "Edge detector: a pulse of Width at Rising as U rises, at Falling as it falls (a pulse drive's start and stop from a step's or a switch's level); a U of 1 at the start is a rise there (as in a PLC's first cycle), a U of 0 no fall",
           par("Real", "Width", "1.0", "s", "Length of a pulse: long enough for a pulse drive to see it and for a solver step")
           + rin("U", pin_l(0), "", "Input", boolean=True) + rout("Rising", pin_r(40), "", "1 for Width from each rise of U", boolean=True) + rout("Falling", pin_r(-40), "", "1 for Width from each fall of U", boolean=True),

@@ -20,7 +20,13 @@ The blocks are in **Automation → Requirements**. They may stand anywhere in th
 - **Trigger** (Within, Settles): left open it is true from the start, which is one Trigger at the start. Connect a set-point change, a command, a step's start to it.
 - A Trigger that comes while Within still waits for a Response counts from the earlier one.
 
-A condition of more than one signal goes through the logic blocks first: *the pump never on while the valve is shut* is an Always whose Condition is `not (pump and not valve)`.
+A condition of more than one signal goes through the logic blocks first, or it is an expression in the block's properties in place of a wire: *only a ready pump runs* is an Always with
+
+```
+Condition = (not duty.Run[1] or duty.Ok[1]) and (not duty.Run[2] or duty.Ok[2]) and (not duty.Run[3] or duty.Ok[3])
+```
+
+So a requirement says what a function block must do in terms of its own inputs and outputs, as a contract does. Write each term out: a `for` inside such an expression (`allTrue({… for i in 1:3})`) does not compile yet.
 
 ## Run and read the verdicts
 
@@ -74,8 +80,8 @@ Each verdict is one check in the case, in the **Tests** tab too, and `fabelica -
 
 ## What a verdict is worth
 
-The blocks are watched at the run's start and at the end of each of its steps (its Interval). A violation that comes and goes within one Interval is not seen. Watch a fast signal with a shorter Interval.
+The blocks are watched at the run's start and at the end of each of its steps (its Interval). A violation that comes and goes within one Interval is not seen, nor a Trigger that does: two switches on at once for the instant before the trip they cause takes effect. Watch a fast signal with a shorter Interval, and state a requirement by what lasts: *the water reaches 79.5 °C* rather than *two switches come on*.
 
 A verdict is evidence about the runs that were made, not a proof. *Holds* means it held in this run, with these inputs and parameters. Try the cases that matter: other set points, disturbances, parameters at their limits.
 
-The example [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements) has three requirements. Two of them are violated until its controller is tuned. The example [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection) has a Within and an Always on its trip: one holds, the other is not tested until the trip comes too late.
+The example [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements) has three requirements. Two of them are violated until its controller is tuned. The example [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection) has a Within and an Always on its trip: one holds, the other is not tested until the trip comes too late. [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3) catches a trip that does not come and one that comes too early, and [Three pumps, two on duty](../examples/sequences-and-interlocks.md#dutystandbypumps) states the rules of its duty and standby logic as requirements over the block's inputs and outputs.
