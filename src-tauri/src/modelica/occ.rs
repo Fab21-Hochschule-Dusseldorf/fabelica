@@ -392,10 +392,19 @@ pub fn step_stl(path: &std::path::Path) -> Result<Vec<u8>, String> {
         return Err(format!("{}: {} MB, more than the 256 MB a STEP look may have", path.display(), m.len() >> 20));
     }
     let fits = |b: Vec<u8>| if b.len() > 64 << 20 { Err(format!("{}: its mesh {} MB, more than the 64 MB a look may have", path.display(), b.len() >> 20)) } else { Ok(b) };
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    (path, m.len(), m.modified().ok()).hash(&mut h);
+    // (named by its file, `<path>-<as it is>`: its size and time, and this fabelica's version, whose reader may
+    // take what an older one refused; a new one's keeping removes the file's older ones)
+    let hash = |x: &dyn Fn(&mut std::collections::hash_map::DefaultHasher)| { let mut h = std::collections::hash_map::DefaultHasher::new(); x(&mut h); h.finish() };
+    let file = format!("{:016x}-", hash(&|h| path.hash(h)));
+    let stem = format!("{file}{:016x}", hash(&|h| (m.len(), m.modified().ok(), env!("CARGO_PKG_VERSION")).hash(h)));
     let dir = super::app_data().join("step-meshes");
-    let kept = dir.join(format!("{:016x}.stl", h.finish()));
+    let kept = dir.join(format!("{stem}.stl"));
+    let older = || for f in std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()) {
+        let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if name.starts_with(&file) && !name.starts_with(&stem) && (name.ends_with(".stl") || name.ends_with(".failed")) {
+            let _ = std::fs::remove_file(&f);
+        }
+    };
     if let Ok(b) = std::fs::read(&kept) {
         return fits(b);
     }
@@ -407,7 +416,7 @@ pub fn step_stl(path: &std::path::Path) -> Result<Vec<u8>, String> {
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     // (names of this meshing's own: two of one file at once, a Fixture's and the 3D view's, do not share them)
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let own = format!("{:016x}.{}.{}", h.finish(), std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
+    let own = format!("{stem}.{}.{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
     let (tmp, said) = (dir.join(format!("{own}.stl")), dir.join(format!("{own}.said")));
     // (a test's binary has no --shape-export: meshed here)
     // (what the meshing itself said, OpenCascade's reading or meshing refused: kept, as the file's answer;
@@ -445,11 +454,13 @@ pub fn step_stl(path: &std::path::Path) -> Result<Vec<u8>, String> {
     let _ = std::fs::remove_file(&said);
     if let (Err(e), true) = (&done, said_so) {
         let _ = std::fs::write(&failed, e);
+        older();
     }
     // (kept as it was meshed, the other's or this one's: either's mesh the same)
     let kept_now = done.and_then(|()| std::fs::rename(&tmp, &kept).or_else(|e| if kept.is_file() { Ok(()) } else { Err(e) }).map_err(|e| format!("{}: {e}", kept.display())));
     let _ = std::fs::remove_file(&tmp);
     kept_now?;
+    older();
     std::fs::read(&kept).map_err(|e| format!("{}: {e}", kept.display())).and_then(fits)
 }
 
@@ -533,6 +544,13 @@ mod tests {
         let bad = dir.join("bad.step");
         std::fs::write(&bad, "ISO-10303-21; not one\n").unwrap();
         assert!(step_stl(&bad).is_err());
+        // (the file written anew, another plate: its mesh anew, the old one's gone from the cache)
+        let meshes = || std::fs::read_dir(super::super::app_data().join("step-meshes")).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "stl")).count();
+        let before = meshes();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        write_shape(&of("cube([50, 30, 5]);"), &step).unwrap();
+        let hi = super::super::flow::stl_triangles(&step_stl(&step).unwrap()).unwrap().iter().flatten().fold(f32::MIN, |m, p| m.max(p.x));
+        assert!((hi - 50.0).abs() < 0.01 && meshes() == before, "{hi} {} meshes, {before} before", meshes());
         std::fs::remove_dir_all(dir).ok();
     }
 
