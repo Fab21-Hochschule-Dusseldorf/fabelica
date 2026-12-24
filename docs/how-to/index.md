@@ -14,6 +14,7 @@ Recipes for particular tasks. They assume you know the basics from the [tutorial
 - [Exchange messages over MQTT](mqtt.md)
 - [Build a control loop](controllers.md)
 - [Build interlocks and sequences](interlocks-and-sequences.md)
+- [Check what a model is to do](requirements.md)
 - [Export a controller as code](export-code.md)
 - [Export a diagram as an FMU](export-fmu.md)
 - [Use an FMU as a block](fmu-block.md)

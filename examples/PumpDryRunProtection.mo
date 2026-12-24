@@ -3,7 +3,7 @@ model PumpDryRunProtection "Pump with dry-run protection: P710 drains tank T710,
   Fabelica.Process.Net.PressureBoundary feed(Pressure = 2, Temperature = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Feed at 2 bar" annotation(Placement(transformation(origin = {-130, 40}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Process.Valves.Valve v710(Kvs = 5, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Feed valve" annotation(Placement(transformation(origin = {-100, 40}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Process.Vessels.StorageTank t710(Volume = 2, ShellLength = 2, NumberOfPorts = 2, PortHeights = {1.5, 0}, LevelStart = 50, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Tank T710: 2 m high, 1 m2; the feed at 1.5 m, the pump's suction at its bottom" annotation(Placement(transformation(origin = {-50, 31}, extent = {{-20, -20}, {20, 20}})));
-  Fabelica.Process.Measurements.LevelIndicator li710 "Its level in m" annotation(Placement(transformation(origin = {-18, 23}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Measurements.LevelIndicator li710(UseLowerLimit = true, LowerLimit = 0.2) "Its level in m; Below: under 0.2 m, where the pump would run dry" annotation(Placement(transformation(origin = {-18, 23}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Process.Pumps.Pump p710(ShutoffPressure = 3, NominalPressure = 2, NominalMassFlow = 3, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Pump P710" annotation(Placement(transformation(origin = {20, -20}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.Drives.PumpDrive p710_ACT "Its motor" annotation(Placement(transformation(origin = {20, 7}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Process.Net.PressureBoundary header(Pressure = 3, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Header at 3 bar" annotation(Placement(transformation(origin = {70, -20}, extent = {{10, -10}, {-10, 10}})));
@@ -19,6 +19,9 @@ model PumpDryRunProtection "Pump with dry-run protection: P710 drains tank T710,
   Fabelica.Interfaces.BooleanOutput LSL710 "PLC: low level" annotation(Placement(transformation(origin = {25, 38}, extent = {{-2, -2}, {2, 2}}, rotation = -90)));
   Fabelica.Interfaces.BooleanOutput P710_OK "PLC: permissive (0: tripped)" annotation(Placement(transformation(origin = {90, 44}, extent = {{-2, -2}, {2, 2}})));
   Fabelica.Interfaces.BooleanOutput P710_RUNNING "PLC: pump running" annotation(Placement(transformation(origin = {40, 11.5}, extent = {{-2, -2}, {2, 2}})));
+  Modelica.Blocks.Logical.Not stopped "Pump P710 not running" annotation(Placement(transformation(origin = {100, -40}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Requirements.Within tripsInTime(Time = 10) "The pump off within 10 s of a low level" annotation(Placement(transformation(origin = {150, 40}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.Always neverDry "The pump never runs with the level below 0.2 m" annotation(Placement(transformation(origin = {150, -20}, extent = {{-20, -20}, {20, 20}})));
 equation
   connect(feed.A, v710.A) annotation(Line(points = {{-120, 40}, {-110, 40}}, color = {168, 123, 0}, thickness = 1));
   connect(v710.B, t710.N[1]) annotation(Line(points = {{-90, 40}, {-68, 40}}, color = {168, 123, 0}, thickness = 1));
@@ -39,5 +42,10 @@ equation
   connect(run710.y, p710_ACT.Run) annotation(Line(points = {{111, 70}, {116, 70}, {116, 30}, {5, 30}, {5, 11.5}, {9, 11.5}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   connect(p710_ACT.Y, p710.Speed) annotation(Line(points = {{20, 0}, {20, -10}}, color = {37, 99, 235}));
   connect(p710_ACT.IsRunning, P710_RUNNING) annotation(Line(points = {{31, 11.5}, {40, 11.5}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(P710_RUNNING, stopped.u) annotation(Line(points = {{40, 11.5}, {40, 5}, {85, 5}, {85, -40}, {88, -40}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(stopped.y, tripsInTime.Response) annotation(Line(points = {{111, -40}, {120, -40}, {120, 34}, {128, 34}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(stopped.y, neverDry.Condition) annotation(Line(points = {{111, -40}, {120, -40}, {120, -14}, {128, -14}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(LSL710, tripsInTime.Trigger) annotation(Line(points = {{25, 38}, {25, 92}, {124, 92}, {124, 48}, {128, 48}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(li710.Below, neverDry.Active) annotation(Line(points = {{-7, 19}, {115, 19}, {115, -26}, {128, -26}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   annotation(experiment(StopTime = 900, Interval = 0.5));
 end PumpDryRunProtection;

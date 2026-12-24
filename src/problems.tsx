@@ -168,16 +168,21 @@ useS.subscribe((s, was) => {
   if (s.view === "text" && s.text !== was.text && !(s.text === s.check.text && !s.check.quick)) edits++, soon();
 });
 
-/** A run's errors, from its log, at the parts they name (its warnings, rumoca's about the libraries'
- *  insides: the Log's). */
+/** A run's errors and violated requirements, from its log, at the parts they name (its warnings,
+ *  rumoca's about the libraries' insides: the Log's). */
 function fromRun(s: Pick<State, "sim" | "items" | "path">): Problem[] {
-  // (a run that goes on: its error lines are its coupling's, say, not the model's)
-  if (!isModelicaDoc(s.path) || s.sim?.run?.aborted === false) return [];
+  if (!isModelicaDoc(s.path)) return [];
+  // (a run that goes on, or one there is: its error lines are its coupling's, say, not the model's)
+  const going = s.sim?.run?.aborted === false;
   const names = s.items.flatMap((it) => (it.t === "sym" && it.attrs.InstName ? [it.attrs.InstName] : []));
   const named = (l: string) => names.filter((n) => new RegExp(`(^|[^\\w.])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\.|\\b)`).test(l));
   // (one for each part it names, each marked; none: of no part)
   return (s.sim?.log ?? []).flatMap((l) => {
-    const e = /^error:\s*(.*)$/is.exec(l);
+    // (its violated requirements, as they come: each at its block, or at the part it stands in, not at a
+    // part its words name)
+    const r = /^requirement violated: (\S+) at /.exec(l);
+    if (r) return [{ ...of(l, "run"), inst: names.find((n) => r[1] === n || r[1].startsWith(`${n}.`) || r[1].startsWith(`${n}[`)) ?? null }];
+    const e = going ? null : /^error:\s*(.*)$/is.exec(l);
     if (!e) return [];
     const at = named(e[1]);
     return at.length ? at.map((inst) => ({ ...of(e[1], "run"), inst })) : [of(e[1], "run")];

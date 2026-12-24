@@ -40,6 +40,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Learned](#automationlearned) | MLPController |
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
 | [Automation.MQTT](#automationmqtt) | Subscribe, SubscribeBoolean, Publish, PublishBoolean, Connection |
+| [Automation.Requirements](#automationrequirements) | Always, InRange, Within, Settles |
 | [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, Fab21Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Stopper, Workers, Buffer, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, MobileRobot, RotaryTable, StarWheel, Fixture, Guide, LeadIn, Channel, GuideRing, Plate, Profile, WiringDuct, Tank, Fittings, Fab21 |
 | [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, Stepper, UltrasonicSensor, BMP280, MAX31865, MPU6050, SSD1306, LCD1602, SevenSegment, DS18B20, DHT22, WS2812, PWMDriver |
 
@@ -140,7 +141,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Net.NetMedium`: Net parametrization: the medium of its fluid net; fabelica writes it into every component of the net.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), 45 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), 46 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -160,7 +161,7 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 
 `Fabelica.Process.Net.PressureBoundary`: Boundary of the net at a fixed pressure and temperature: a source or a sink; its arrow, running, the way the fluid goes.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), 41 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), 42 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -444,7 +445,7 @@ Preview (`Fabelica.Previews.Valve`): Opening characteristic: Kv over the positio
 
 `Fabelica.Process.Valves.ControlValve`: Control valve with diaphragm actuator: flow by its Kvs, characteristic and position; Kv0 when closed.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 28 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), 29 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.ControlValve`): Opening characteristic: Kv over the position at 1 bar, each characteristic.
 
@@ -877,7 +878,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Vessels.StorageTank`: Storage tank, standing or lying (Position), open or closed over a gas cushion (Closed): ports N[i] at their heights (above the level a port only takes in, at the gas pressure: two such at one node with a valve's outlet share its flow whatever the height of their lines, so give each line a port of its own), measuring points M[i]; heat Q in kW; empty: no outflow, open and full: it spills.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), 31 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), 32 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.StorageTank`): Draining: the level of a standing and of a lying tank of 1 m3, through a valve of Kvs 20.
 
@@ -1082,7 +1083,7 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 
 `Fabelica.Process.Measurements.LevelIndicator`: Level indicator: the level of its measuring point (Measure) as PV in its unit Unit, switches above and below.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), 27 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), 28 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -2140,7 +2141,7 @@ Preview (`Fabelica.Previews.CombustionChamber`): Air of 1 kg/s at 20 degC throug
 
 Drives of valves and pumps (ValveDrive, ValveDriveOpenClose, ValveDrivePulse, ValvePositioner; PumpDrive, PumpDrivePulse): what the PLC sees; their Y to a valve's Position, a pump's Speed.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT), what the model is to do, watched in each run (Requirements).
 
 | Type | Values | Description |
 |---|---|---|
@@ -2339,7 +2340,7 @@ See the examples [Semi-batch reactor](../examples/mixtures-and-reactions.md#semi
 
 Controllers and the blocks a control loop is built of: PID and two-point controller, split range, selector, ratio station, lead-lag, dead time, set point ramp, characteristic curve and map; a controller's output in %, its SP and PV in the measured unit.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT), what the model is to do, watched in each run (Requirements).
 
 | Type | Values | Description |
 |---|---|---|
@@ -2629,7 +2630,7 @@ Preview (`Fabelica.Previews.LookupTable2D`): A map of three by three points over
 
 Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, edge detector, step chain; Boolean signals in and out; an alarm's priority.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT), what the model is to do, watched in each run (Requirements).
 
 | Type | Values | Description |
 |---|---|---|
@@ -2812,7 +2813,7 @@ Preview (`Fabelica.Previews.StepChain`): Three steps: started at 1 s, on at 3 s 
 
 Sequences drawn as steps and transitions: alternative branches (a step with transitions out at several ports, the first of most priority), parallel branches (a transition into several steps) and their joins (a transition out of several). Run as a PLC's cycle runs them, each block every Ts, a transition a cycle at most per step; simulated and exported as C and Structured Text alike. A step's Active is the step as the cycle starts, so a condition may read any step. A recipe's ServiceStep calls a procedure of a PEA (MTP) in the POL's place, its chain exported as BatchML. A SuperStep is a part of a sequence one level deeper, which a transition may abort as a whole.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT), what the model is to do, watched in each run (Requirements).
 
 <a id="fabelica-automation-sequence-initialstep"></a>
 
@@ -3006,7 +3007,7 @@ See the examples [Batch by a sequence with branches](../examples/sequences-and-i
 
 The measurement as the PLC sees it: a sensor's lag, a 4-20 mA transmitter with NE 43's fault signals, noise, an ADC's steps; signal blocks between a measured value and a controller.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT), what the model is to do, watched in each run (Requirements).
 
 | Type | Values | Description |
 |---|---|---|
@@ -3123,7 +3124,7 @@ Preview (`Fabelica.Previews.Quantizer`): The input from 0 to 100 through 3 bits:
 
 The controllers and logic blocks sampled every Ts, as a PLC's cyclic task runs them: each cycle its inputs read, its state one cycle on (integrals and lags by Euler, times by counted cycles), its outputs held until the next. Their continuous twins' parameters and connectors, and a cycle time Ts. What fabelica exports as C and as IEC 61131-3 Structured Text; a diagram's continuous blocks are exported as these.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT), what the model is to do, watched in each run (Requirements).
 
 <a id="fabelica-automation-sampled-pidcontroller"></a>
 
@@ -3527,7 +3528,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 Model predictive control: a controller that each cycle predicts, by a model you give as a function, how its controlled variable goes over a horizon for a plan of moves of its manipulated variable, and sends the first move of the plan of least cost; limits of both, an observer for the state and an unmeasured disturbance. Its model a function of your own (extends Derivative, Output) or TankLevel, FirstOrderLag. Sampled: it runs as a PLC task, and exports as C and Structured Text.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT), what the model is to do, watched in each run (Requirements).
 
 <a id="fabelica-automation-predictive-mpc"></a>
 
@@ -3628,7 +3629,7 @@ See the examples [Linear model predictive level control](../examples/tanks-and-l
 
 Controllers learned on the plant: a small neural network that corrects another controller's output, its weights trained by fabelica on the diagram (Learn). Sampled: it runs as a PLC task, and exports as C and Structured Text.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT), what the model is to do, watched in each run (Requirements).
 
 <a id="fabelica-automation-learned-mlpcontroller"></a>
 
@@ -3677,7 +3678,7 @@ See example [Inverted pendulum on a cart](../examples/mechanics.md#invertedpendu
 
 A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (Module Type Package): its services with their state machine, their procedures, the parameters the POL sets and the values it reads, as blocks a PLC runs (sampled every Ts, exported as C and Structured Text). Each block's attributes are named as the guideline's; fabelica writes the MTP of a diagram of them.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT), what the model is to do, watched in each run (Requirements).
 
 <a id="fabelica-automation-mtp-service"></a>
 
@@ -5576,7 +5577,7 @@ See example [A transfer to receiving PEAs: the service level](../examples/pea.md
 
 Messages over an MQTT broker: Subscribe gives a topic's last value and how many messages came, Publish sends a value on a topic as it changes, Connection tells whether the broker is there. The broker is the Coupling's (MQTT), not the model's: the same model runs at another broker unchanged. The blocks may stand at any depth of the model (inside a station).
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT), what the model is to do, watched in each run (Requirements).
 
 <a id="fabelica-automation-mqtt-subscribe"></a>
 
@@ -5703,6 +5704,120 @@ See example [Level control over MQTT](../examples/tanks-and-levels.md#levelcontr
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `MqttConnected` | Real |  | 1 while connected (the run sets it) |
+
+## Automation.Requirements
+
+What the model is to do, as blocks: a condition that always holds, a value in its range, a response within a time, a value settled near its reference. Each run watches them and gives each its verdict (holds, violated at a time, not tested): in its log, in Problems, on their icons, and on the command line (--mo-run --verify) for a check in CI or a grader. Sampled at the run's steps: evidence of the runs made, no proof.
+
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT), what the model is to do, watched in each run (Requirements).
+
+<a id="fabelica-automation-requirements-always"></a>
+
+### Always
+
+`Fabelica.Automation.Requirements.Always`: A requirement: Condition holds while Active, from From on. Watched in each run at its start and at each of its steps' ends: a violation shorter than the Interval is not seen. Its verdict: holds, violated (at the first time), not tested (never Active from From on); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `Condition` | Boolean input |  |  | What must hold |
+| `Active` | Boolean input |  | `true` | Watched while true (open: always) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `From` | Real | `0` | s | Watched from this time on (a start-up left out) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `ReqState` | Real |  | 0 not tested (yet), 1 holds (so far), 2 violated (the run sets it) |
+
+<a id="fabelica-automation-requirements-inrange"></a>
+
+### InRange
+
+`Fabelica.Automation.Requirements.InRange`: A requirement: U between Min and Max while Active, from From on (a level never above its overflow, a temperature in its band). Watched in each run at its start and at each of its steps' ends: a violation shorter than the Interval is not seen. Its verdict: holds, violated (at the first time), not tested (never Active from From on); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
+
+See example [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `U` | Real input |  |  | The value watched |
+| `Active` | Boolean input |  | `true` | Watched while true (open: always) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `From` | Real | `0` | s | Watched from this time on (a start-up left out) |
+| `Min` | Real | `-Modelica.Constants.inf` |  | U not below it |
+| `Max` | Real | `Modelica.Constants.inf` |  | U not above it |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `ReqState` | Real |  | 0 not tested (yet), 1 holds (so far), 2 violated (the run sets it) |
+
+<a id="fabelica-automation-requirements-within"></a>
+
+### Within
+
+`Fabelica.Automation.Requirements.Within`: A requirement: after each Trigger (as it turns true), Response true within Time (a valve open within 5 s of its command, an alarm within 2 s of a high level). Violated at the deadline of the first Trigger not answered in time; a Trigger while one waits counts from the earlier one. Watched in each run at its start and at each of its steps' ends: a violation shorter than the Interval is not seen. Its verdict: holds, violated (at the first time), not tested (no Trigger answered); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `Trigger` | Boolean input |  | `true` | Each time it turns true the requirement starts again (open: true from the start) |
+| `Response` | Boolean input |  |  | Its answer |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Time` | Real | `1` | s | The time a Trigger is to be answered in |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `ReqState` | Real |  | 0 not tested (yet), 1 holds (so far), 2 violated (the run sets it) |
+
+<a id="fabelica-automation-requirements-settles"></a>
+
+### Settles
+
+`Fabelica.Automation.Requirements.Settles`: A requirement: from Time after each Trigger (as it turns true) until the next, U within Tolerance of Reference: a set point reached and held (a level within 0.05 m of its set point 120 s after the start). Watched in each run at its start and at each of its steps' ends: a violation shorter than the Interval is not seen. Its verdict: holds, violated (at the first time), not tested (no Trigger its Time before the run's end); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
+
+See example [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `Trigger` | Boolean input |  | `true` | Each time it turns true the requirement starts again (open: true from the start) |
+| `Reference` | Real input |  |  | Where it is to settle (a set point) |
+| `U` | Real input |  |  | The value watched |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Time` | Real | `10` | s | The time U has to settle after a Trigger |
+| `Tolerance` | Real | `0.01` |  | How far U may be from Reference, settled, above 0 |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `ReqState` | Real |  | 0 not tested (yet), 1 holds (so far), 2 violated (the run sets it) |
 
 ## Handling
 

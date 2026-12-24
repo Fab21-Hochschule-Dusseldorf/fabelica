@@ -5,6 +5,7 @@
 use super::*;
 use super::flow::{FlowKind, FlowPart, FLOW_CLASSES, flow_outputs};
 use super::mqtt::{MqttKind, MqttPart, MQTT_CLASSES, mqtt_outputs};
+use super::requirements::{req_decls, req_signal, ReqPart, REQ_CLASSES};
 
 /// A signal connector's class by its name, as the MSL's and the library's are named: RealInput,
 /// BooleanOutput, IntegerOutput, RealVectorInput … (a model named `GPIOInput` is none, fabelica#25).
@@ -93,6 +94,8 @@ pub(super) struct Prepared {
     pub(super) flows: Vec<FlowPart>,
     /// its MQTT blocks at any depth (fabelica#40), a run's only
     pub(super) mqtts: Vec<MqttPart>,
+    /// its requirement blocks at any depth, a run's only
+    pub(super) reqs: Vec<ReqPart>,
 }
 
 impl Prepared {
@@ -1041,6 +1044,22 @@ fn mqtt_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str, bind: boo
     (parts, raw)
 }
 
+/// The diagram's requirement blocks ([`super::requirements`]) at any depth of its model, found as its
+/// MQTT blocks are, each with its declaration's description, their ReqState bound to the run's inputs.
+#[allow(clippy::type_complexity)]
+fn requirement_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str) -> (Vec<ReqPart>, Vec<(String, Vec<(String, String)>)>) {
+    let (doc, _) = lib.with_diagram(text);
+    let kind_of = |ty: &str| REQ_CLASSES.iter().find(|(c, _)| ty == *c || doc.is_a(ty, c, 0)).map(|x| x.1);
+    let mut found = vec![];
+    doc.flow_in(scope, "", 0, &[], &[], &|ty| kind_of(ty).is_some(), true, &mut found);
+    let parts: Vec<ReqPart> = found.iter().filter_map(|f| Some(ReqPart { inst: f.path.clone(), kind: kind_of(&f.ty)?, text: f.desc.clone() })).collect();
+    if parts.is_empty() {
+        return (parts, vec![]);
+    }
+    let raw = bind_parts(kept, parts.iter().map(|p| (p.inst.clone(), "ReqState", req_signal(&p.inst, "state"))).collect());
+    (parts, raw)
+}
+
 /// A scalar parameter's modifier value (a Topic, a Workpiece; not a vector's): of an array's modifier
 /// with one value for each element, `rx[2](Topic = {"t/1", "t/2"})`, its element's, by `subs`, the
 /// subscripts from where it is written down to the part ([`super::molib::FlowFound::subs`]); any
@@ -1111,6 +1130,9 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     let (mut flows, mut flow_binds) = flow_parts(&mut kept, &all, &text0, &scope0, force, dir, libs);
     let (mut mqtts, mqtt_binds) = mqtt_parts(&mut kept, &all, &text0, &scope0, force);
     flow_binds.extend(mqtt_binds);
+    // (its requirements: a run's only)
+    let (reqs, req_binds) = if force { requirement_parts(&mut kept, &all, &text0, &scope0) } else { (vec![], vec![]) };
+    flow_binds.extend(req_binds);
     let (forced_classes, value_decls, value_forces) = match lib {
         Some(lib) => forceable_values(&mut kept, items, lib, &scope0),
         None => (String::new(), vec![], vec![]),
@@ -1172,7 +1194,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     }
     // (its material flow neither: the class compiled has not the run's inputs `flow__…`, which a
     // session refuses; its counts and barriers stay 0)
-    let (flows, mqtts) = if library { (vec![], vec![]) } else { (flows, mqtts) };
+    let (flows, mqtts, reqs) = if library { (vec![], vec![], vec![]) } else { (flows, mqtts, reqs) };
     // the diagram's SPICE blocks: for each, model variables of its own at the top level, which
     // the co-simulation reads (the block's inputs) and sets (its outputs)
     let known = spice_blocks(dir);
@@ -1281,6 +1303,10 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     for part in mqtts.iter().filter(|_| force) {
         decls.extend(mqtt_outputs(part).into_iter().map(|(_, input)| format!("input Real {input}(start = 0);")));
     }
+    // (the requirements' states, the run sets them, and what they read: fabelica's to watch)
+    for part in reqs.iter().filter(|_| force) {
+        decls.extend(req_decls(part));
+    }
     // (two parts' paths that give one input's name, `a__b.c` and `a.b__c`: refused, named)
     let mut ins: Vec<(String, &str)> = flows.iter().filter(|_| force).flat_map(|p| flow_outputs(p).into_iter().map(|(_, i)| (i, p.inst.as_str()))).chain(mqtts.iter().filter(|_| force).flat_map(|p| mqtt_outputs(p).into_iter().map(|(_, i)| (i, p.inst.as_str())))).collect();
     ins.sort();
@@ -1339,7 +1365,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     // (said after a compile that fails: a loaded library made for another Standard Library is the
     // likely reason for a list of names not found)
     broken.extend(library_misfits(libs));
-    Ok(Prepared { name, src, stubs, used, placed, root, broken, added, library, file, prefix, forces, shaped, msl, flows, mqtts })
+    Ok(Prepared { name, src, stubs, used, placed, root, broken, added, library, file, prefix, forces, shaped, msl, flows, mqtts, reqs })
 }
 
 /// The Modelica text a run of the diagram compiles and the model's name in it (the command line's

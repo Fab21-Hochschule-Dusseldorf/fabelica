@@ -72,6 +72,20 @@ Tanks filled, pumped and drained, their levels measured, switched and held by co
 
 [Download LevelControlMqtt.mo](LevelControlMqtt.mo){ download="LevelControlMqtt.mo" }
 
+## Level control and its requirements {#levelcontrolrequirements}
+
+![The LevelControlRequirements diagram: LevelControl's loop, its set point from a step sp, and three requirement blocks: noOverflow and settled on the level, reserve on the controller's output; settled's Trigger from the BooleanStep spChange](../img/examples/LevelControlRequirements.png)
+
+**The plant.** [LevelControl](#levelcontrol)'s tank and PI controller, its set point from the step sp: 1 m, from 600 s 1.5 m. Three [requirement blocks](../how-to/requirements.md) say what the loop is to do: noOverflow, *the level never above 1.9 m* (InRange, Max 1.9); settled, *the level within 5 cm of its set point 5 min after a set-point change* (Settles, Time 300 s, Tolerance 0.05, its Trigger the BooleanStep spChange at 600 s); reserve, *the feed valve below 95 % after the start-up* (InRange on the controller's output, Max 95, From 60 s).
+
+**What it shows.** [Requirements](../how-to/requirements.md): what a loop is to do, written into its diagram and judged in each run. A controller tuned for speed (Kp 200, Ti 200 s) runs its valve into its limit at the step and overshoots; one tuned too gently does not settle in time.
+
+**Try it.** Run it and open **Problems**. Then tune lic101 so that all three hold: in the Design, its k and Ti; on the command line, `fabelica --mo-run LevelControlRequirements.mo --verify --param lic101.k=150 --param lic101.Ti=400`.
+
+**What you should see.** As given, reserve is violated at 600 s (the valve at 100 %) and settled at 900 s (the level at 1.563 m, 6 cm above its set point, falling slowly); noOverflow holds (the level peaks at 1.57 m, at 840 s). Their icons turn orange as the run passes those times, noOverflow's green at its start. With k 150 and Ti 400 s all three hold and `--verify` exits with 0; with k 150 and Ti 200 s the valve keeps its reserve, but the level overshoots and settled is violated.
+
+[Download LevelControlRequirements.mo](LevelControlRequirements.mo){ download="LevelControlRequirements.mo" }
+
 ## Model predictive level control {#levelmpc}
 
 ![The LevelMPC diagram: two tanks alike, above T101 with the PI controller LIC101 on its feed valve V101, below T201 with the model predictive controller LIC201 on V201; the set point and the outlet valves' position shared](../img/examples/LevelMPC.png)

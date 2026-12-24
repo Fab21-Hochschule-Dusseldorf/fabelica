@@ -200,6 +200,8 @@ pub(super) struct FlowFound {
     /// part (`st[2]` holding `rx[2](Topic = {…})`: rx's 2 alone; `st[2](rx(Topic = {…}))`: st's;
     /// `st[2](each rx(Topic = {…}))`: rx's): an array's value of one for each element taken by them
     pub(super) subs: Vec<Vec<usize>>,
+    /// its declaration's description (a requirement's words)
+    pub(super) desc: String,
 }
 
 /// What a run of a model with parts of a 3D look asks of its compile ([MoLib::shape_asks]): a
@@ -1014,7 +1016,8 @@ impl MoLib {
                 let here: Vec<usize> = sub.split(',').filter_map(|k| k.parse().ok()).collect();
                 let ms_k: Vec<Vec<usize>> = ms.iter().zip(&mods).map(|(s, m)| if m.2.first() == Some(&true) { s.clone() } else { [s.as_slice(), &here].concat() }).collect();
                 if part {
-                    out.push(FlowFound { path, ty: ty.clone(), owner: q.to_string(), mods: mods.iter().map(|m| (m.0.clone(), m.1.clone())).collect(), subs: ms_k });
+                    let desc = comp.description.iter().map(|t| t.text.trim_matches('"').to_string()).collect::<Vec<_>>().join(" ");
+                    out.push(FlowFound { path, ty: ty.clone(), owner: q.to_string(), mods: mods.iter().map(|m| (m.0.clone(), m.1.clone())).collect(), subs: ms_k, desc });
                 } else {
                     self.flow_in(&ty, &format!("{path}."), depth + 1, &mods, &ms_k, is_part, binds, out);
                 }

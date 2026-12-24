@@ -1,0 +1,359 @@
+//! What a model is to do, watched in each of its runs: its requirement blocks
+//! (Fabelica.Automation.Requirements), each with its verdict: holds, violated (at the time it first was),
+//! not tested (nothing it asks came about). Watched by the values at the run's start and at each of its
+//! steps' ends, the values it records; the blocks' ReqState set back for their icons. A violation that
+//! comes and goes within one Interval is not seen.
+// ponytail: sampled at the run's steps; a check at the solver's own instants (crossings) if that matters
+
+use super::*;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum ReqKind {
+    Always,
+    InRange,
+    Within,
+    Settles,
+}
+
+/// The classes a run watches, and what each is.
+pub(super) const REQ_CLASSES: [(&str, ReqKind); 4] = [
+    ("Fabelica.Automation.Requirements.Always", ReqKind::Always),
+    ("Fabelica.Automation.Requirements.InRange", ReqKind::InRange),
+    ("Fabelica.Automation.Requirements.Within", ReqKind::Within),
+    ("Fabelica.Automation.Requirements.Settles", ReqKind::Settles),
+];
+
+/// What a requirement reads, in this order: its variables and parameters, each whether a Boolean.
+fn reads(k: ReqKind) -> &'static [(&'static str, bool)] {
+    match k {
+        ReqKind::Always => &[("Condition", true), ("Active", true), ("From", false)],
+        ReqKind::InRange => &[("U", false), ("Active", true), ("Min", false), ("Max", false), ("From", false)],
+        ReqKind::Within => &[("Trigger", true), ("Response", true), ("Time", false)],
+        ReqKind::Settles => &[("Trigger", true), ("U", false), ("Reference", false), ("Tolerance", false), ("Time", false)],
+    }
+}
+
+/// A requirement block of the model's, by its path (`tank.notFull`), and what it says (its declaration's
+/// description).
+#[derive(Clone, Debug)]
+pub(super) struct ReqPart {
+    pub inst: String,
+    pub kind: ReqKind,
+    pub text: String,
+}
+
+/// A run's variable of a requirement's: `req__<inst>__<x>`.
+pub(super) fn req_signal(inst: &str, x: &str) -> String {
+    format!("req__{}__{x}", inst.replace('.', "__").replace(['[', ']', ','], "_"))
+}
+
+/// The run's text's declarations of a requirement: its state, an input the run sets, and each value it
+/// reads (a Boolean as 1 or 0; a parameter too: a session gives none).
+pub(super) fn req_decls(p: &ReqPart) -> Vec<String> {
+    std::iter::once(format!("input Real {}(start = 0);", req_signal(&p.inst, "state")))
+        .chain(reads(p.kind).iter().map(|(v, b)| match b {
+            true => format!("Real {} = if {}.{v} then 1 else 0;", req_signal(&p.inst, v), p.inst),
+            false => format!("Real {} = {}.{v};", req_signal(&p.inst, v), p.inst),
+        }))
+        .collect()
+}
+
+/// A requirement's verdict at a run's end.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Verdict {
+    pub inst: String,
+    pub text: String,
+    /// "holds", "violated", "not tested"
+    pub verdict: &'static str,
+    /// violated: when it first was
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<f64>,
+    /// why, in words (a violated one's values; one not tested, what did not come about)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub detail: String,
+}
+
+/// One requirement watched.
+struct Watch {
+    part: ReqPart,
+    /// a time it was checked at and held
+    tested: bool,
+    violated: Option<(f64, String)>,
+    /// its Trigger at the sample before
+    was: bool,
+    /// Within: the Trigger not answered yet, since; Settles: the last Trigger
+    since: Option<f64>,
+}
+
+const EPS: f64 = 1e-9;
+
+impl Watch {
+    /// The values at time `t` (as [`reads`] lists them): the first violation's words, the first time (its
+    /// time [`Watch::violated`]'s).
+    fn see(&mut self, t: f64, v: &[f64]) -> Option<String> {
+        if self.violated.is_some() {
+            return None;
+        }
+        let on = |x: f64| x > 0.5;
+        let after = |from: f64| t >= from - EPS * from.abs().max(1.0);
+        let bad = match self.part.kind {
+            ReqKind::Always => {
+                let ok = on(v[1]) && after(v[2]);
+                self.tested |= ok && on(v[0]);
+                (ok && !on(v[0])).then(|| (t, "its Condition false".to_string()))
+            }
+            ReqKind::InRange => {
+                let (u, min, max) = (v[0], v[2], v[3]);
+                let ok = on(v[1]) && after(v[4]);
+                let inside = u >= min && u <= max;
+                self.tested |= ok && inside;
+                (ok && !inside).then(|| (t, match () {
+                    _ if u.is_nan() => "U not a number".to_string(),
+                    _ if u < min => format!("U = {} below Min = {}", num(u), num(min)),
+                    _ => format!("U = {} above Max = {}", num(u), num(max)),
+                }))
+            }
+            ReqKind::Within => {
+                let (trigger, response, time) = (on(v[0]), on(v[1]), v[2]);
+                // (a Trigger while one waits: the earlier one's time counts)
+                if trigger && !self.was && self.since.is_none() {
+                    self.since = Some(t);
+                }
+                self.was = trigger;
+                // (violated at its deadline, the sample after it the first to tell)
+                match self.since {
+                    Some(_) if response => {
+                        self.tested = true;
+                        self.since = None;
+                        None
+                    }
+                    Some(t0) if t > t0 + time + EPS * (t0 + time).abs().max(1.0) => Some((t0 + time, format!("no Response within {} s of the Trigger at {} s", num(time), num(t0)))),
+                    _ => None,
+                }
+            }
+            ReqKind::Settles => {
+                let (u, reference, tolerance, time) = (v[1], v[2], v[3], v[4]);
+                if on(v[0]) && !self.was {
+                    self.since = Some(t);
+                }
+                self.was = on(v[0]);
+                let settled = self.since.is_some_and(|t0| after(t0 + time));
+                let near = (u - reference).abs() <= tolerance;
+                self.tested |= settled && near;
+                (settled && !near).then(|| (t, format!("U = {}, Reference = {}: more than Tolerance = {} apart {} s after the Trigger at {} s", num(u), num(reference), num(tolerance), num(t - self.since.unwrap_or(t)), num(self.since.unwrap_or(t)))))
+            }
+        };
+        let (at, why) = bad?;
+        self.violated = Some((at, why.clone()));
+        Some(why)
+    }
+
+    /// Its state for its icon: 0 not tested (yet), 1 holds (so far), 2 violated.
+    fn state(&self) -> f64 {
+        match (&self.violated, self.tested) {
+            (Some(_), _) => 2.0,
+            (None, true) => 1.0,
+            _ => 0.0,
+        }
+    }
+
+    fn verdict(&self) -> Verdict {
+        let (verdict, at, detail) = match &self.violated {
+            Some((t, why)) => ("violated", Some(*t), why.clone()),
+            None if self.tested => ("holds", None, String::new()),
+            None => ("not tested", None, match self.part.kind {
+                ReqKind::Always | ReqKind::InRange => "never Active from its From on".to_string(),
+                ReqKind::Within => "no Trigger answered".to_string(),
+                ReqKind::Settles => "no Trigger its Time before the end".to_string(),
+            }),
+        };
+        // (a Trigger that waits at the end: said)
+        let detail = match (self.part.kind, self.since) {
+            (ReqKind::Within, Some(t0)) if verdict != "violated" => format!("the Trigger at {} s not answered when the run ended", num(t0)),
+            _ => detail,
+        };
+        Verdict { inst: self.part.inst.clone(), text: self.part.text.clone(), verdict, at, detail }
+    }
+}
+
+/// A run's requirements, watched.
+pub(super) struct Watched {
+    watches: Vec<Watch>,
+    /// the variables read, all requirements' in a row
+    names: Vec<String>,
+}
+
+impl Watched {
+    pub(super) fn new(parts: &[ReqPart]) -> Self {
+        let names = parts.iter().flat_map(|p| reads(p.kind).iter().map(|(v, _)| req_signal(&p.inst, v))).collect();
+        let watches = parts.iter().map(|p| Watch { part: p.clone(), tested: false, violated: None, was: false, since: None }).collect();
+        Watched { watches, names }
+    }
+
+    /// The model's values now: each requirement's violation the first time, said; their states set, each
+    /// time (rumoca: an input set at a time event's instant is lost, the step's at 600 s of a Step's
+    /// startTime 600; a run from a snapshot starts with the snapshot's states).
+    pub(super) fn sample(&mut self, s: &mut rumoca_sim::SimulationSession) -> Vec<String> {
+        let t = s.time();
+        let all = s.selected_values(&self.names).unwrap_or_default();
+        let values: Vec<f64> = self.names.iter().enumerate().map(|(k, n)| all.get(k).copied().flatten().or_else(|| s.get(n).ok().flatten()).unwrap_or(f64::NAN)).collect();
+        let mut said = vec![];
+        let mut at = 0;
+        for w in &mut self.watches {
+            let n = reads(w.part.kind).len();
+            if let Some(why) = w.see(t, &values[at..at + n]) {
+                let text = if w.part.text.is_empty() { String::new() } else { format!(": {}", w.part.text) };
+                said.push(format!("requirement violated: {} at {} s{text} ({why})", w.part.inst, num(w.violated.as_ref().map_or(t, |v| v.0))));
+            }
+            at += n;
+        }
+        let set: Vec<(String, f64)> = self.watches.iter().map(|w| (req_signal(&w.part.inst, "state"), w.state())).collect();
+        let batch: Vec<(&str, f64)> = set.iter().map(|(n, v)| (n.as_str(), *v)).collect();
+        if let Err(e) = s.set_inputs(&batch) {
+            said.push(format!("requirements: their states not shown ({e})"));
+        }
+        said
+    }
+
+    /// The verdicts, each said, and how many of each.
+    pub(super) fn finish(&self) -> (Vec<Verdict>, Vec<String>) {
+        let verdicts: Vec<Verdict> = self.watches.iter().map(Watch::verdict).collect();
+        let mut said: Vec<String> = verdicts.iter().map(|v| {
+            let at = v.at.map_or(String::new(), |t| format!(" at {} s", num(t)));
+            let why = if v.detail.is_empty() { String::new() } else { format!(" ({})", v.detail) };
+            format!("requirement {}: {}{at}{why}", v.inst, v.verdict)
+        }).collect();
+        let count = |x: &str| verdicts.iter().filter(|v| v.verdict == x).count();
+        said.push(format!("requirements: {} hold, {} violated, {} not tested", count("holds"), count("violated"), count("not tested")));
+        (verdicts, said)
+    }
+}
+
+/// The last runs' verdicts, by their ids.
+static VERDICTS: Mutex<Vec<(u64, Vec<Verdict>)>> = Mutex::new(Vec::new());
+
+pub(super) fn keep_verdicts(id: u64, v: Vec<Verdict>) {
+    let mut s = VERDICTS.lock().unwrap_or_else(|e| e.into_inner());
+    if s.len() >= 32 {
+        s.remove(0);
+    }
+    s.push((id, v));
+}
+
+/// Run `id`'s requirements' verdicts, once it has ended; none, a model without requirements.
+pub fn requirement_verdicts(id: u64) -> Option<Vec<Verdict>> {
+    VERDICTS.lock().unwrap_or_else(|e| e.into_inner()).iter().rev().find(|s| s.0 == id).map(|s| s.1.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn watch(kind: ReqKind) -> Watch {
+        Watch { part: ReqPart { inst: "r".into(), kind, text: String::new() }, tested: false, violated: None, was: false, since: None }
+    }
+
+    /// Each kind's verdicts over a few samples: the first violation kept, its time; not tested where
+    /// nothing it asks came about.
+    #[test]
+    fn requirements_are_judged() {
+        // (Always: before From not looked at; inactive not either)
+        let mut w = watch(ReqKind::Always);
+        assert_eq!(w.see(0.0, &[0.0, 1.0, 1.0]), None);
+        assert_eq!(w.verdict().verdict, "not tested");
+        assert_eq!(w.see(1.0, &[1.0, 1.0, 1.0]), None);
+        assert_eq!((w.state(), w.verdict().verdict), (1.0, "holds"));
+        assert_eq!(w.see(2.0, &[0.0, 0.0, 1.0]), None);
+        assert_eq!(w.see(3.0, &[0.0, 1.0, 1.0]).as_deref(), Some("its Condition false"));
+        assert_eq!(w.see(4.0, &[0.0, 1.0, 1.0]), None);
+        assert_eq!((w.state(), w.verdict().verdict, w.verdict().at), (2.0, "violated", Some(3.0)));
+        // (InRange: its bounds and their words)
+        let mut w = watch(ReqKind::InRange);
+        assert_eq!(w.see(0.0, &[5.0, 1.0, 0.0, 10.0, 0.0]), None);
+        assert_eq!(w.see(1.0, &[10.5, 1.0, 0.0, 10.0, 0.0]).as_deref(), Some("U = 10.5 above Max = 10"));
+        let mut w = watch(ReqKind::InRange);
+        assert_eq!(w.see(0.0, &[f64::NAN, 1.0, 0.0, 10.0, 0.0]).as_deref(), Some("U not a number"));
+        // (Within: answered in time, holds; a second Trigger not answered: violated at its deadline, told by the sample after it)
+        let mut w = watch(ReqKind::Within);
+        assert_eq!(w.see(0.0, &[0.0, 0.0, 2.0]), None);
+        assert_eq!(w.verdict().verdict, "not tested");
+        assert_eq!(w.see(1.0, &[1.0, 0.0, 2.0]), None);
+        assert_eq!(w.see(2.0, &[1.0, 1.0, 2.0]), None);
+        assert_eq!(w.verdict().verdict, "holds");
+        assert_eq!(w.see(3.0, &[0.0, 0.0, 2.0]), None);
+        assert_eq!(w.see(4.0, &[1.0, 0.0, 2.0]), None);
+        assert_eq!(w.see(6.0, &[1.0, 0.0, 2.0]), None);
+        assert_eq!(w.see(6.5, &[1.0, 0.0, 2.0]).as_deref(), Some("no Response within 2 s of the Trigger at 4 s"));
+        assert_eq!(w.verdict().at, Some(6.0));
+        // (a Trigger still waiting at the end: said with its verdict)
+        let mut w = watch(ReqKind::Within);
+        w.see(0.0, &[1.0, 0.0, 5.0]);
+        assert_eq!((w.verdict().verdict, w.verdict().detail.as_str()), ("not tested", "the Trigger at 0 s not answered when the run ended"));
+        // (Settles: from Time after each Trigger near the Reference)
+        let mut w = watch(ReqKind::Settles);
+        assert_eq!(w.see(0.0, &[1.0, 0.0, 1.0, 0.1, 2.0]), None);
+        assert_eq!(w.see(1.0, &[1.0, 0.5, 1.0, 0.1, 2.0]), None);
+        assert_eq!(w.see(2.0, &[1.0, 0.95, 1.0, 0.1, 2.0]), None);
+        assert_eq!(w.verdict().verdict, "holds");
+        assert_eq!(w.see(3.0, &[0.0, 0.5, 1.0, 0.1, 2.0]).as_deref(), Some("U = 0.5, Reference = 1: more than Tolerance = 0.1 apart 3 s after the Trigger at 0 s"));
+        // (a new Trigger: its Time again before it is checked)
+        let mut w = watch(ReqKind::Settles);
+        w.see(0.0, &[1.0, 1.0, 1.0, 0.1, 2.0]);
+        w.see(2.0, &[1.0, 1.0, 1.0, 0.1, 2.0]);
+        w.see(3.0, &[0.0, 1.0, 1.0, 0.1, 2.0]);
+        assert_eq!(w.see(4.0, &[1.0, 0.0, 1.0, 0.1, 2.0]), None);
+        assert_eq!(w.verdict().verdict, "holds");
+    }
+
+    /// A run of each kind: its verdicts in its log, by its id, its blocks' states as it went.
+    #[test]
+    fn a_run_watches_its_requirements() {
+        const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+        let r = "Fabelica.Automation.Requirements";
+        let text = format!("model ReqRun\n  Modelica.Blocks.Sources.Ramp ramp(height = 2, duration = 2){PL};\n  Modelica.Blocks.Sources.Constant two(k = 2){PL};\n  Modelica.Blocks.Sources.BooleanStep cmd(startTime = 1){PL};\n  Modelica.Blocks.Sources.BooleanStep answer(startTime = 1.5){PL};\n  {r}.InRange low(Max = 1.55) \"Below 1.55\"{PL};\n  {r}.InRange ok(Min = -1, Max = 3){PL};\n  {r}.Settles settles(Time = 2.5, Tolerance = 0.01){PL};\n  {r}.Within quick(Time = 1) \"Answered within 1 s\"{PL};\n  {r}.Within slow(Time = 0.2){PL};\n  {r}.Always never(From = 10){PL};\n  Modelica.Blocks.Sources.BooleanStep stop(startTime = 1, startValue = true){PL};\n  {r}.Always calm{PL};\nequation\n  connect(ramp.y, low.U);\n  connect(ramp.y, ok.U);\n  connect(ramp.y, settles.U);\n  connect(two.y, settles.Reference);\n  connect(cmd.y, quick.Trigger);\n  connect(answer.y, quick.Response);\n  connect(cmd.y, slow.Trigger);\n  connect(answer.y, slow.Response);\n  connect(cmd.y, never.Condition);\n  connect(stop.y, calm.Condition);\n  annotation(experiment(StopTime = 3, Interval = 0.1));\nend ReqRun;\n");
+        let (end, ended) = std::sync::mpsc::channel();
+        let log = Arc::new(Mutex::new(vec![]));
+        let lg = log.clone();
+        let st = start_telling(&load(&text), None, &[], 0.0, false, None, move |t| {
+            lg.lock().unwrap().extend(t.log);
+            if t.done {
+                _ = end.send(t.error);
+            }
+        }, Arc::new(|_| {})).unwrap_or_else(|e| panic!("{e}"));
+        let error = ended.recv().unwrap();
+        let log = log.lock().unwrap().clone();
+        assert_eq!(error, None, "{log:?}");
+        let v = requirement_verdicts(st.id).unwrap();
+        let got: Vec<(&str, &str)> = v.iter().map(|v| (v.inst.as_str(), v.verdict)).collect();
+        assert_eq!(got, [("low", "violated"), ("ok", "holds"), ("settles", "holds"), ("quick", "holds"), ("slow", "violated"), ("never", "not tested"), ("calm", "violated")], "{log:?}");
+        assert!((v[0].at.unwrap() - 1.6).abs() < 1e-6 && (v[4].at.unwrap() - 1.2).abs() < 1e-6 && v[0].text == "Below 1.55", "{v:?}");
+        assert!(log.iter().any(|l| l.starts_with("requirement violated: low at 1.6 s: Below 1.55 (U = 1.6") && l.ends_with("above Max = 1.55)")), "{log:?}");
+        assert!(log.iter().any(|l| l == "requirement slow: violated at 1.2 s (no Response within 0.2 s of the Trigger at 1 s)"), "{log:?}");
+        assert!(log.iter().any(|l| l == "requirements: 3 hold, 3 violated, 1 not tested"), "{log:?}");
+        // (their states on their icons: set the step after each was told; calm's at a time event's instant,
+        // its Condition's step at 1 s)
+        let last = |n: &str| *trace(n, st.id, None).unwrap().unwrap_or_else(|e| panic!("{e}")).1.last().unwrap();
+        assert_eq!((last("low.ReqState"), last("ok.ReqState"), last("never.ReqState"), last("calm.ReqState")), (2.0, 1.0, 0.0, 2.0), "{log:?}");
+        assert!((v[6].at.unwrap() - 1.0).abs() < 1e-6, "{v:?}");
+    }
+
+    /// The examples' verdicts, as the manual gives them: LevelControlRequirements' controller too
+    /// fast (its valve at 100 % at the step, the level 6 cm above its set point 300 s later), tuned
+    /// to k 150, Ti 400 s all hold; PumpDryRunProtection's trip in time, its level never below
+    /// 0.2 m (not tested), and with an on delay of 90 s both violated.
+    #[test]
+    fn the_examples_requirements_are_judged_as_the_manual_says() {
+        let verdicts = |name: &str, params: &[(&str, f64)]| {
+            let text = EXAMPLES.iter().find(|e| e.0 == name).unwrap().1;
+            let given = Given { params: params.iter().map(|(n, v)| (n.to_string(), *v)).collect(), ..Default::default() };
+            let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &given).unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!(stopped, None, "{log:?}");
+            requirement_verdicts(id).unwrap().into_iter().map(|v| (v.inst, v.verdict, v.at)).collect::<Vec<_>>()
+        };
+        let s = |x: &str| x.to_string();
+        assert_eq!(verdicts("LevelControlRequirements", &[]), [(s("noOverflow"), "holds", None), (s("settled"), "violated", Some(900.0)), (s("reserve"), "violated", Some(600.0))]);
+        assert!(verdicts("LevelControlRequirements", &[("lic101.k", 150.0), ("lic101.Ti", 400.0)]).iter().all(|v| v.1 == "holds"));
+        assert_eq!(verdicts("PumpDryRunProtection", &[]), [(s("tripsInTime"), "holds", None), (s("neverDry"), "not tested", None)]);
+        assert_eq!(verdicts("PumpDryRunProtection", &[("dly710.T", 90.0)]), [(s("tripsInTime"), "violated", Some(421.5)), (s("neverDry"), "violated", Some(472.0))]);
+    }
+}

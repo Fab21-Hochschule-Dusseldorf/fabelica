@@ -105,6 +105,7 @@ nav:
           - Exchange messages over MQTT: how-to/mqtt.md
           - Build a control loop: how-to/controllers.md
           - Build interlocks and sequences: how-to/interlocks-and-sequences.md
+          - Check what a model is to do: how-to/requirements.md
           - Export a controller as code: how-to/export-code.md
           - Export a diagram as an FMU: how-to/export-fmu.md
           - Use an FMU as a block: how-to/fmu-block.md

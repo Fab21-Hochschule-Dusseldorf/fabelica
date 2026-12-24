@@ -3213,7 +3213,7 @@ fn shape_cli(started_in: &std::path::Path) -> i32 {
 }
 
 /// The command line's Modelica runs, headless (docs/reference/command-line.md): `--mo-run FILE
-/// [--lib DIR].. [--set NAME=EXPR].. [--param NAME=VALUE].. [--seed N] [--warmup T] [--replications R] [--at T,T..|--every DT|--samples N] [EXPR..|--signals] [--digest]` runs a diagram's experiment and prints its
+/// [--lib DIR].. [--set NAME=EXPR].. [--param NAME=VALUE].. [--seed N] [--warmup T] [--replications R] [--at T,T..|--every DT|--samples N] [EXPR..|--signals] [--digest] [--verify]` runs a diagram's experiment and prints its
 /// expressions' values at those times (its end by default; --signals: its own variables; --set:
 /// an input of the diagram's given by an expression of time, `Button=time > 1 and time < 1.1`; --param:
 /// a parameter's value, also a part's, `t1.A=0.3`); `--mo-lin FILE [--lib DIR].. [--in
@@ -3328,7 +3328,7 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             "--pace" => pace = val().parse::<f64>().ok().filter(|p| *p > 0.0).unwrap_or(1.0),
             "--namespace" => target.namespace = val(),
             "--ids" => target.ids = val(),
-            f if ["--signals", "--digest", "--write", "--unforced", "--from-run", "--trim", "--full"].contains(&f) => flags.push(f.to_string()),
+            f if ["--signals", "--digest", "--write", "--unforced", "--from-run", "--trim", "--full", "--verify"].contains(&f) => flags.push(f.to_string()),
             // (one it does not know, `--parm` or "--param g=3" as one word of a script: said, not
             // passed over, the run then the defaults')
             f if f.starts_with("--") => {
@@ -3580,6 +3580,9 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                     (None, None) => return Err("--replications: the diagram has no material flow (a WorkpieceSource at its top level): no statistics to sum up".into()),
                 };
                 let mut r = serde_json::json!({ "seed": seed, "flow": flow });
+                if let Some(v) = modelica::requirement_verdicts(id) {
+                    r["requirements"] = serde_json::to_value(v).unwrap_or_default();
+                }
                 if let Some(e) = stopped {
                     r["error"] = e.into();
                 }
@@ -3657,6 +3660,10 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
         if let Some(s) = modelica::run_stats(id) {
             out["stats"] = serde_json::to_value(s).unwrap_or_default();
         }
+        // (its requirements' verdicts, where it has requirement blocks)
+        if let Some(v) = modelica::requirement_verdicts(id) {
+            out["requirements"] = serde_json::to_value(v).unwrap_or_default();
+        }
         Ok(out)
     })();
     match got {
@@ -3666,6 +3673,23 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                 Some(e) => {
                     eprintln!("{e}");
                     1
+                }
+                // (--verify: 1 where a requirement is violated, or where there is none to verify)
+                None if flags.iter().any(|f| f == "--verify") => {
+                    let runs = v["runs"].as_array().map_or(vec![&v], |r| r.iter().collect());
+                    let all: Vec<&serde_json::Value> = runs.iter().filter_map(|r| r["requirements"].as_array()).flatten().collect();
+                    let violated: Vec<String> = all.iter().filter(|r| r["verdict"] == "violated").map(|r| format!("requirement {} violated at {} s: {}", r["inst"].as_str().unwrap_or(""), r["at"].as_f64().unwrap_or(f64::NAN), r["detail"].as_str().unwrap_or(""))).collect();
+                    match (all.is_empty(), violated.is_empty()) {
+                        (true, _) => {
+                            eprintln!("--verify: the model has no requirement blocks (Fabelica.Automation.Requirements)");
+                            1
+                        }
+                        (_, false) => {
+                            eprintln!("{}", violated.join("\n"));
+                            1
+                        }
+                        _ => 0,
+                    }
                 }
                 None => 0,
             }
@@ -3865,7 +3889,7 @@ fn main() {
             if matches!(GetStdHandle(-11i32 as u32), 0 | -1) { AttachConsole(u32::MAX); } // STD_OUTPUT_HANDLE, ATTACH_PARENT_PROCESS
         }
         use std::io::Write as _;
-        const USAGE: &str = "\nusage: fabelica [file] [--run]  open a schematic or diagram (and run it)\n       fabelica --mcp           MCP server on standard input and output\n       fabelica --mo-run MODEL.mo [--lib DIR]... [--set NAME=EXPR]... [--param NAME=VALUE]... [--seed N] [--warmup T] [--replications R] [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       fabelica --mo-test TESTS.json [--lib DIR]...   a test file's cases, each passed or not, with points\n       fabelica --mo-check MODEL.mo [--lib DIR]...    its check as the window's: counts and problems\n       fabelica --mo-structure MODEL.mo [--lib DIR]...   its structure as translated: states, BLT blocks, algebraic loops\n       fabelica --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       fabelica --mo-export MODEL.mo --to c|c64|st|plcopen|mpy [--cycle S] [--into DIR] [--cc ARM-GCC] [--lib DIR]...\n       fabelica --mo-export MODEL.mo --to mtp [--endpoint URL] [--namespace URI] [--ids '{instance}.{attribute}'] [--into DIR]\n       fabelica --mo-export MODEL.mo --to batchml [--into DIR]   its recipe (ServiceSteps) as BatchML\n       fabelica --mo-export MODEL.mo --to fmu --fmi 2|3 [--cc CC] [--into DIR]   an FMU, its binary for this computer\n       fabelica --mo-export MODEL.mo --to fmu --fmi 3 --embedded --cycle S [--single] [--vectors IN.csv] [--cc CC] [--into DIR]   for a target that links it statically\n       fabelica --mo-serve MODEL.mo [--port 4840] [--pace 1] [--lib DIR]...\n       fabelica --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       fabelica --mo-learn MODEL.mo [--lib DIR]... [--write]\n       fabelica --shape-export FILE.scad --to OUT.step|OUT.stl [-D NAME=VALUE]...\n       fabelica --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       fabelica --apc PLANT.apc\n       fabelica -V | --version\n       fabelica -h | --help\n(the manual: Reference > Command line and MCP)";
+        const USAGE: &str = "\nusage: fabelica [file] [--run]  open a schematic or diagram (and run it)\n       fabelica --mcp           MCP server on standard input and output\n       fabelica --mo-run MODEL.mo [--lib DIR]... [--set NAME=EXPR]... [--param NAME=VALUE]... [--seed N] [--warmup T] [--replications R] [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest] [--verify]\n       fabelica --mo-test TESTS.json [--lib DIR]...   a test file's cases, each passed or not, with points\n       fabelica --mo-check MODEL.mo [--lib DIR]...    its check as the window's: counts and problems\n       fabelica --mo-structure MODEL.mo [--lib DIR]...   its structure as translated: states, BLT blocks, algebraic loops\n       fabelica --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       fabelica --mo-export MODEL.mo --to c|c64|st|plcopen|mpy [--cycle S] [--into DIR] [--cc ARM-GCC] [--lib DIR]...\n       fabelica --mo-export MODEL.mo --to mtp [--endpoint URL] [--namespace URI] [--ids '{instance}.{attribute}'] [--into DIR]\n       fabelica --mo-export MODEL.mo --to batchml [--into DIR]   its recipe (ServiceSteps) as BatchML\n       fabelica --mo-export MODEL.mo --to fmu --fmi 2|3 [--cc CC] [--into DIR]   an FMU, its binary for this computer\n       fabelica --mo-export MODEL.mo --to fmu --fmi 3 --embedded --cycle S [--single] [--vectors IN.csv] [--cc CC] [--into DIR]   for a target that links it statically\n       fabelica --mo-serve MODEL.mo [--port 4840] [--pace 1] [--lib DIR]...\n       fabelica --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       fabelica --mo-learn MODEL.mo [--lib DIR]... [--write]\n       fabelica --shape-export FILE.scad --to OUT.step|OUT.stl [-D NAME=VALUE]...\n       fabelica --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       fabelica --apc PLANT.apc\n       fabelica -V | --version\n       fabelica -h | --help\n(the manual: Reference > Command line and MCP)";
         // (a reader gone already: nothing to say, no panic)
         let _ = writeln!(std::io::stdout(), "fabelica {}{}", env!("CARGO_PKG_VERSION"), if matches!(a.as_str(), "--help" | "-h") { USAGE } else { "" });
         return;

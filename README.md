@@ -67,6 +67,11 @@ models come from. It ships no files of other simulation or automation products.
 - **Linear analysis**: analysis points on signals, an operating point where the run is (or its
   steady state), Bode, step, Nyquist, poles and zeros, exact through dead times; the matrices for
   other tools.
+- **Requirements**: what a plant and its controllers are to do, as blocks in the diagram (a
+  condition that always holds, a value in its range, a response within a time, a value settled near
+  its set point). Each run gives each one its verdict: on the diagram as it goes, in Problems, and
+  on the command line (`--mo-run --verify`, its exit code), for a check in CI or for grading a
+  submission.
 - **Machines in 3D**: Modelica's MultiBody parts and the library's Handling assemblies (conveyors,
   cylinders, swivels, grippers, linear axes, rotary tables) drawn in a 3D view as the run moves
   them, in looks of OpenSCAD (bundled; fabelica evaluates the files itself and exports a part as an

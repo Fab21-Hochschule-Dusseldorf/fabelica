@@ -17,6 +17,7 @@ Tanks filled, pumped and drained, their levels switched and controlled.
 - [**Level control loop**](tanks-and-levels.md#levelcontrol) (`LevelControl`): a PI controller on a tank's feed valve, analyzed linearly in a tutorial.
 - [**Level control with feedforward**](tanks-and-levels.md#levelcontrolfeedforward) (`LevelControlFeedforward`): a set point ramp and a feedforward from a characteristic map that carries the valve.
 - [**Level control over MQTT**](tanks-and-levels.md#levelcontrolmqtt) (`LevelControlMqtt`): the set point from a supervisor over MQTT, the local one as its fallback; the level and a high level alarm published.
+- [**Level control and its requirements**](tanks-and-levels.md#levelcontrolrequirements) (`LevelControlRequirements`): three requirements watched in each run, two of them violated until the controller is tuned.
 - [**Model predictive level control**](tanks-and-levels.md#levelmpc) (`LevelMPC`): a model predictive controller beside a PI controller; it keeps the level below its limit.
 - [**Linear model predictive level control**](tanks-and-levels.md#levellinearmpc) (`LevelLinearMPC`): a LinearMPC, its model the linear analysis's, beside the nonlinear MPC.
 - [**A tank for a controller on a PLC**](tanks-and-levels.md#levelmpcplant) (`LevelMPCPlant`): LevelMPC's tank with 4-20 mA signals, its MPC exported to a PLC.

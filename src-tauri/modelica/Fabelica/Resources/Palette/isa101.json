@@ -88,6 +88,8 @@
     "#E8E8E8": "grouping_box",
     "#E21F28": "urgent_alarm",
     "#F5E11B": "medium_alarm",
-    "#916AAD": "low_alarm"
+    "#916AAD": "low_alarm",
+    "#2E9E4F": "good_green",
+    "#C8C8C8": "non_operating"
   }
 }

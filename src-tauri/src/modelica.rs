@@ -28,6 +28,8 @@ mod cases;
 mod cosim;
 mod flow;
 mod mqtt;
+mod requirements;
+pub use requirements::requirement_verdicts;
 mod structure;
 pub use mqtt::Broker;
 pub use structure::structure_json;
@@ -127,7 +129,7 @@ pub fn fabelica_files() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 81] = [
+pub const EXAMPLES: [(&str, &str); 82] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -207,6 +209,7 @@ pub const EXAMPLES: [(&str, &str); 81] = [
     ("PicoPendulumDisplay", include_str!("../../examples/PicoPendulumDisplay.mo")),
     ("PicoGreenhouse", include_str!("../../examples/PicoGreenhouse.mo")),
     ("PicoSevenSegment", include_str!("../../examples/PicoSevenSegment.mo")),
+    ("LevelControlRequirements", include_str!("../../examples/LevelControlRequirements.mo")),
     ("BufferLine", include_str!("../../examples/BufferLine.mo")),
     ("MergingLine", include_str!("../../examples/MergingLine.mo")),
 ];

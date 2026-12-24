@@ -516,7 +516,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     // (the text without the variables for its parts of a 3D look, where it has them: made and compiled
     // instead when the compiler refuses those, the run without its parts' values, said)
     let plain = p.shaped.may_be_refused().then(|| (items.to_vec(), dir.map(|d| d.to_path_buf())));
-    let Prepared { name, src, stubs, used, placed, root, broken, forces, shaped, msl, flows, mqtts, library, .. } = p;
+    let Prepared { name, src, stubs, used, placed, root, broken, forces, shaped, msl, flows, mqtts, reqs, library, .. } = p;
     // (a preview: from its start, a step of a millisecond; its text as the check's, its compile that one)
     let (t_start, stop, dt) = match experiment3(&src) {
         (t0, ..) if preview => (t0, t0 + 0.001, 0.001),
@@ -561,7 +561,9 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // (and the material flow's counts and barriers: 0 until it has stepped)
         .chain(flows.iter().flat_map(|part| super::flow::flow_outputs(part).into_iter().map(|(_, input)| (input, 0.0))))
         // (and the MQTT blocks' values and counts: 0 until a message came, fabelica#40)
-        .chain(mqtts.iter().flat_map(|part| super::mqtt::mqtt_outputs(part).into_iter().map(|(_, input)| (input, 0.0)))).collect();
+        .chain(mqtts.iter().flat_map(|part| super::mqtt::mqtt_outputs(part).into_iter().map(|(_, input)| (input, 0.0))))
+        // (and the requirements' states: not tested until watched)
+        .chain(reqs.iter().map(|part| (super::requirements::req_signal(&part.inst, "state"), 0.0))).collect();
     // (a preview, a millisecond for a look at the start: no side beside the model, neither
     // ngspice nor a chip, nothing fetched for one; their outputs at those values, as a run's
     // before its first step)
@@ -1007,6 +1009,11 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         let mut shown_paused: Vec<(String, f64)> = vec![];
         // (what the run says for its log between its reports: its sides', its own)
         let mut said: Vec<String> = vec![];
+        // (its requirements watched from its start on: by the values it records; a preview's not)
+        let mut watched = (!preview && !reqs.is_empty()).then(|| super::requirements::Watched::new(&reqs));
+        if let Some(w) = watched.as_mut() {
+            said.extend(w.sample(&mut s));
+        }
         // (the last step ends at StopTime: shorter where Interval does not divide the run)
         let steps = ((stop - t0) / dt - 1e-9).ceil().max(0.0);
         // (the solver's counts, this thread's: from here, the run's own)
@@ -1116,6 +1123,9 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     None => break, // (another run's results took its place)
                 }
             }
+            if let Some(w) = watched.as_mut() {
+                said.extend(w.sample(&mut s));
+            }
             // (what the sides do between steps: an MCU block's chip restarted from a program saved
             // meanwhile, McuSide::between)
             for side in sides.iter_mut() {
@@ -1180,6 +1190,12 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             said.extend(side.finish());
         }
         sides.clear();
+        // (its requirements' verdicts: in its log and kept by its id, --mo-run's `requirements`)
+        if let Some(w) = watched.take() {
+            let (verdicts, lines) = w.finish();
+            said.extend(lines);
+            super::requirements::keep_verdicts(id, verdicts);
+        }
         // (what its solver did, fabelica#29: in its log and kept by its id, --mo-run's `stats`)
         let stats = RunStats::now();
         said.push(stats.said());
@@ -2123,7 +2139,8 @@ mod at_time {
 
 /// Whether a run records the variable: not the switches that force signals (`force__`, `forceval__`),
 /// a dead time's cut for a linearization (`lin__`), what reads its looks' parameters (`shape3d__`, read
-/// once), the material flow's inputs (`flow__`, its parts' outputs say them).
+/// once), the material flow's inputs (`flow__`, its parts' outputs say them), a requirement's (`req__`,
+/// its block's say them).
 fn recorded(n: &str) -> bool {
-    !n.split('.').any(|s| s.starts_with("force__") || s.starts_with("forceval__") || s.starts_with("lin__") || s.starts_with("shape3d__")) && !n.starts_with("flow__") && !n.starts_with("mqtt__") && !n.starts_with("fmupar__")
+    !n.split('.').any(|s| s.starts_with("force__") || s.starts_with("forceval__") || s.starts_with("lin__") || s.starts_with("shape3d__")) && !n.starts_with("flow__") && !n.starts_with("mqtt__") && !n.starts_with("fmupar__") && !n.starts_with("req__")
 }

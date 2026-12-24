@@ -42,7 +42,7 @@ def palette_json():
     their roles, so a reader maps a symbol's color to its role (and so to the dark value)."""
     used = {"{63, 63, 70}": "heading", "{255, 255, 255}": "on", ON: "state_on", OFF: "state_off", CONTENT: "normal_band", VALUE: "data_foreground",
             SETPOINT: "setpoint_cyan", EU: "eu_text", ABNORMAL: "high_alarm", NEUTRAL: "process_line", STEEL: "grouping_box",
-            isa("urgent_alarm"): "urgent_alarm", isa("medium_alarm"): "medium_alarm", isa("low_alarm"): "low_alarm"}
+            isa("urgent_alarm"): "urgent_alarm", isa("medium_alarm"): "medium_alarm", isa("low_alarm"): "low_alarm", isa("good_green"): "good_green", isa("non_operating"): "non_operating"}
     return {"_note": "ISA-101 palette of the Fabelica library (fabelica#24). The symbols use the light values only; `symbols` lists the values they use and their roles, so a reader maps a value to its role and the role to its dark value. Colours outside it are kept on purpose: the connectors' domain colours and a light emitting diode's own colour.",
             "roles": ISA["light"], "dark": ISA["dark"], "alarm_priority": ISA["alarm_priority"], "symbols": {hexof(k): v for k, v in used.items()}}
 # (an alarm's priority, #24: ISA-18.2's 1 urgent to 4 low, drawn as the palette's alarm_priority says, a box
@@ -163,7 +163,7 @@ parts = {}
 # (a package of packages: its description, its packages; where the first of them stands)
 GROUPS = {"Process": ('"The plant\'s process parts: the net\'s medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid"',
                      ["Net", "Fittings", "Valves", "Pumps", "Vessels", "Measurements", "HeatExchangers", "Combustion", "Separators", "Reactors", "Refrigeration"]),
-          "Automation": ('"The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT)"', ["Drives", "Control", "Logic", "Sequence", "Instrumentation", "Sampled", "Predictive", "Learned", "MTP", "MQTT"])}
+          "Automation": ('"The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT), what the model is to do, watched in each run (Requirements)"', ["Drives", "Control", "Logic", "Sequence", "Instrumentation", "Sampled", "Predictive", "Learned", "MTP", "MQTT", "Requirements"])}
 
 # System -----------------------------------------------------------------------------------------
 parts["Net"] = ('"Net parametrization and the net\'s boundaries"', [
@@ -3737,6 +3737,41 @@ parts["MQTT"] = ('"Messages over an MQTT broker: Subscribe gives a topic\'s last
           rout("Connected", pin_r(0), "", "Connected to the broker", boolean=True) + '      Real MqttConnected = 0 "1 while connected (the run sets it)";\n',
           "      Connected = MqttConnected > 0.5;\n",
           mtp_ic("MQTT", text("{{-94, 20}, {94, -20}}", None, VALUE, 'if Connected then "up" else "down"'))),
+])
+
+# Requirements ---------------------------------------------------------------------------------------
+# What the model is to do, as blocks in the diagram (stage 1 of checking a model against it): each run
+# watches them at its start and at each of its steps' ends and gives each its verdict, holds, violated
+# (at the first time it was), not tested; fabelica's run sets ReqState, its icon shows it.
+REQ_STATE = '      Real ReqState = 0 "0 not tested (yet), 1 holds (so far), 2 violated (the run sets it)";\n'
+REQ_FROM = par("Real", "From", "0", "s", "Watched from this time on (a start-up left out)")
+REQ_ACTIVE = rin("Active", pin_l(-30), "", "Watched while true (open: always)", start="true", boolean=True)
+REQ_TRIGGER = rin("Trigger", pin_l(40), "", "Each time it turns true the requirement starts again (open: true from the start)", start="true", boolean=True)
+REQ_HOW = (" Watched in each run at its start and at each of its steps' ends: a violation shorter than the Interval is not seen. Its verdict: holds, violated (at the first time), not tested (%s);"
+           " in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated)."
+           " What it requires in words: its description in the diagram (Always noOverflow \\\"The tank never overflows\\\")")
+def req_ic(tag, what):
+    fill = "DynamicSelect(%s, if ReqState > 1.5 then %s elseif ReqState > 0.5 then %s else %s)" % (W, ABNORMAL, isa("good_green"), isa("non_operating"))
+    middle = [text("{{-94, 20}, {94, -12}}", what, C)] if what else []
+    return icon('Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (C, fill),
+                text("{{-90, 54}, {90, 26}}", tag, C), *middle,
+                text("{{-94, -22}, {94, -52}}", None, C, 'if ReqState > 1.5 then "violated" elseif ReqState > 0.5 then "holds" else "not tested"'),
+                name("{{-150, 105}, {150, 70}}"))
+parts["Requirements"] = ('"What the model is to do, as blocks: a condition that always holds, a value in its range, a response within a time, a value settled near its reference. Each run watches them and gives each its verdict (holds, violated at a time, not tested): in its log, in Problems, on their icons, and on the command line (--mo-run --verify) for a check in CI or a grader. Sampled at the run\'s steps: evidence of the runs made, no proof"', [
+    block("Always", "A requirement: Condition holds while Active, from From on." + REQ_HOW % "never Active from From on",
+          REQ_FROM + rin("Condition", pin_l(30), "", "What must hold", boolean=True) + REQ_ACTIVE + REQ_STATE,
+          "", req_ic("ALWAYS", "")),
+    block("InRange", "A requirement: U between Min and Max while Active, from From on (a level never above its overflow, a temperature in its band)." + REQ_HOW % "never Active from From on",
+          REQ_FROM + par("Real", "Min", "-Modelica.Constants.inf", "", "U not below it") + par("Real", "Max", "Modelica.Constants.inf", "", "U not above it")
+          + rin("U", pin_l(30), "", "The value watched") + REQ_ACTIVE + REQ_STATE,
+          "", req_ic("IN RANGE", "")),
+    block("Within", "A requirement: after each Trigger (as it turns true), Response true within Time (a valve open within 5 s of its command, an alarm within 2 s of a high level). Violated at the deadline of the first Trigger not answered in time; a Trigger while one waits counts from the earlier one." + REQ_HOW % "no Trigger answered",
+          par("Real", "Time", "1", "s", "The time a Trigger is to be answered in") + REQ_TRIGGER + rin("Response", pin_l(-30), "", "Its answer", boolean=True) + REQ_STATE,
+          "", req_ic("WITHIN", "%Time s")),
+    block("Settles", "A requirement: from Time after each Trigger (as it turns true) until the next, U within Tolerance of Reference: a set point reached and held (a level within 0.05 m of its set point 120 s after the start)." + REQ_HOW % "no Trigger its Time before the run's end",
+          par("Real", "Time", "10", "s", "The time U has to settle after a Trigger") + par("Real", "Tolerance", "0.01", "", "How far U may be from Reference, settled, above 0")
+          + REQ_TRIGGER + rin("Reference", pin_l(0), "", "Where it is to settle (a set point)") + rin("U", pin_l(-40), "", "The value watched") + REQ_STATE,
+          "", req_ic("SETTLES", "%Time s")),
 ])
 
 # Instrumentation ----------------------------------------------------------------------------------

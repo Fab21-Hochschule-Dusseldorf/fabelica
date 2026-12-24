@@ -1,0 +1,36 @@
+model LevelControlRequirements "Level control with its requirements: tank T101's level, its PI controller on feed valve V101, its set point stepped from 1 m to 1.5 m at 600 s; each run gives each requirement its verdict"
+  inner Modelica.Fluid.System system "Gravity, ambient: for Modelica.Fluid" annotation(Placement(transformation(origin = {-100, 66}, extent = {{-4, -4}, {4, 4}})));
+  Fabelica.Process.Net.PressureBoundary feed(Pressure = 3, Temperature = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Feed at 3 bar" annotation(Placement(transformation(origin = {-100, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.ControlValve v101(Kvs = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Feed valve, positioned by the controller" annotation(Placement(transformation(origin = {-70, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Vessels.StorageTank tank(Volume = 2, ShellLength = 2, NumberOfPorts = 2, PortHeights = {1.5, 0}, LevelStart = 50, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "2 m tank: the feed at 1.5 m, the outlet at its bottom" annotation(Placement(transformation(origin = {-20, 21}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Process.Measurements.LevelIndicator lt101 "Its level in m" annotation(Placement(transformation(origin = {12, 13}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Continuous.LimPID lic101(controllerType = Modelica.Blocks.Types.SimpleController.PI, k = 200, Ti = 200, yMax = 100, yMin = 0) "Level controller: PI, its output the feed valve's position in %" annotation(Placement(transformation(origin = {-40, 70}, extent = {{-10, -10}, {10, 10}}, rotation = 180)));
+  Fabelica.Process.Valves.ControlValve v102(Kvs = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet valve: its position the disturbance" annotation(Placement(transformation(origin = {35, -30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Net.PressureBoundary sink(Pressure = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet at the ambient 1 bar" annotation(Placement(transformation(origin = {85, -30}, extent = {{10, -10}, {-10, 10}})));
+  Fabelica.Process.Net.NetMedium water(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "The fluid net's medium: written into each of its components" annotation(Placement(transformation(origin = {65, -18}, extent = {{-6, -6}, {6, 6}})));
+  Modelica.Blocks.Sources.Step sp(offset = 1, height = 0.5, startTime = 600) "Level set point: 1 m, from 600 s 1.5 m" annotation(Placement(transformation(origin = {10, 70}, extent = {{10, -10}, {-10, 10}})));
+  Modelica.Blocks.Sources.BooleanStep spChange(startTime = 600) "The set point's change: the requirement's Trigger" annotation(Placement(transformation(origin = {50, 115}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Requirements.InRange noOverflow(Max = 1.9) "The level never above 1.9 m" annotation(Placement(transformation(origin = {110, 45}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.Settles settled(Time = 300, Tolerance = 0.05) "The level within 5 cm of its set point 5 min after a set-point change" annotation(Placement(transformation(origin = {110, 95}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.InRange reserve(Max = 95, From = 60) "The feed valve below 95 % after the start-up: a reserve to act" annotation(Placement(transformation(origin = {-10, 120}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Interfaces.RealInput V102_Y(start = 50, min = 0, max = 100) "Outlet valve position in %: the disturbance" annotation(Placement(transformation(origin = {35, -10}, extent = {{-2, -2}, {2, 2}}, rotation = -90)));
+  Fabelica.Interfaces.RealOutput LT101_PV "Level in m" annotation(Placement(transformation(origin = {31, 17}, extent = {{-2, -2}, {2, 2}})));
+equation
+  connect(feed.A, v101.A) annotation(Line(points = {{-90, 30}, {-80, 30}}, color = {168, 123, 0}, thickness = 1));
+  connect(v101.B, tank.N[1]) annotation(Line(points = {{-60, 30}, {-38, 30}}, color = {168, 123, 0}, thickness = 1));
+  connect(tank.N[2], v102.A) annotation(Line(points = {{-38, 3}, {-38, -30}, {25, -30}}, color = {168, 123, 0}, thickness = 1));
+  connect(v102.B, sink.A) annotation(Line(points = {{45, -30}, {75, -30}}, color = {168, 123, 0}, thickness = 1));
+  connect(water.A, sink.A) annotation(Line(points = {{65, -24}, {65, -30}, {75, -30}}, color = {168, 123, 0}, thickness = 1));
+  connect(tank.M[1], lt101.Measure) annotation(Line(points = {{-2, 3}, {12, 3}}, color = {37, 99, 235}));
+  connect(lt101.PV, LT101_PV) annotation(Line(points = {{23, 17}, {31, 17}}, color = {37, 99, 235}));
+  connect(sp.y, lic101.u_s) annotation(Line(points = {{-1, 70}, {-28, 70}}, color = {0, 0, 127}));
+  connect(lt101.PV, noOverflow.U) annotation(Line(points = {{23, 17}, {23, 10}, {84, 10}, {84, 51}, {88, 51}}, color = {0, 0, 127}));
+  connect(lt101.PV, settled.U) annotation(Line(points = {{23, 17}, {23, 10}, {84, 10}, {84, 87}, {88, 87}}, color = {0, 0, 127}));
+  connect(sp.y, settled.Reference) annotation(Line(points = {{-1, 70}, {-1, 48}, {80, 48}, {80, 95}, {88, 95}}, color = {0, 0, 127}));
+  connect(spChange.y, settled.Trigger) annotation(Line(points = {{61, 115}, {75, 115}, {75, 103}, {88, 103}}, color = {255, 0, 255}));
+  connect(lic101.y, reserve.U) annotation(Line(points = {{-51, 70}, {-60, 70}, {-60, 126}, {-32, 126}}, color = {0, 0, 127}));
+  connect(lt101.PV, lic101.u_m) annotation(Line(points = {{23, 17}, {26, 17}, {26, 90}, {-40, 90}, {-40, 82}}, color = {0, 0, 127}));
+  connect(lic101.y, v101.Position) annotation(Line(points = {{-51, 70}, {-70, 70}, {-70, 38}}, color = {0, 0, 127}), __fabelica(analysis = "loop"));
+  connect(V102_Y, v102.Position) annotation(Line(points = {{35, -10}, {35, -22}}, color = {37, 99, 235}));
+  annotation(experiment(StopTime = 1800, Interval = 0.5));
+end LevelControlRequirements;
