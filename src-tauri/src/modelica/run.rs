@@ -1168,6 +1168,9 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // error: its chips may have stepped past the model's last sample, a snapshot of them out of step)
         if live.mcu.load(Ordering::SeqCst) && error.is_none() {
             keep_chips(&mut sides, s.time(), &live);
+        } else if let Some((_, files)) = live.chips.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            // (nor one kept before it, an earlier snapshot's: a snapshot after it is of its last values)
+            files.iter().for_each(|(_, f)| _ = std::fs::remove_file(f));
         }
         // (the sides' last lines, all they said; what they hold let go before it counts as over: a
         // run started at once, waiting for that, takes them)
