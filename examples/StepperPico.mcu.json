@@ -1,0 +1,8 @@
+{
+  "board": "Pico 2",
+  "firmware": "MicroPython",
+  "program": "stepper/main.py",
+  "network": "none",
+  "in": [],
+  "out": ["GP2", "GP3"]
+}

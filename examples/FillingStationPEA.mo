@@ -1,0 +1,35 @@
+model FillingStationPEA "A tank filled and drained in batches by a PEA: what the POL gives its logic as operation elements (VDI/VDE/NAMUR 2658-3)"
+  inner Modelica.Fluid.System system "Gravity, ambient: for Modelica.Fluid" annotation(Placement(transformation(origin = {-100, 66}, extent = {{-4, -4}, {4, 4}})));
+  Fabelica.Process.Net.NetMedium water(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "The fluid net's medium: written into each of its components" annotation(Placement(transformation(origin = {95, 42}, extent = {{-6, -6}, {6, 6}})));
+  Fabelica.Process.Net.PressureBoundary feed(Pressure = 3, Temperature = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Feed at 3 bar" annotation(Placement(transformation(origin = {-100, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.ControlValve v401(Kvs = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Feed valve" annotation(Placement(transformation(origin = {-70, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Drives.ValvePositioner v401_ACT "Its positioner" annotation(Placement(transformation(origin = {-70, 48}, extent = {{-7, -7}, {7, 7}})));
+  Fabelica.Process.Vessels.StorageTank tank(Volume = 2, ShellLength = 2, NumberOfPorts = 2, PortHeights = {1.8, 0}, LevelStart = 10, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "2 m tank of 1 m2: fed at 1.8 m, drained at its bottom" annotation(Placement(transformation(origin = {-20, 20}, extent = {{-18, -18}, {18, 18}})));
+  Fabelica.Process.Measurements.LevelIndicator lt401 "Level transmitter" annotation(Placement(transformation(origin = {12, 13}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.ControlValve v402(Kvs = 60, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet valve, on/off" annotation(Placement(transformation(origin = {40, -20}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Drives.ValveDrive v402_ACT "Its drive" annotation(Placement(transformation(origin = {40, -2}, extent = {{-7, -7}, {7, 7}})));
+  Fabelica.Process.Net.PressureBoundary sink(Pressure = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet at the ambient 1 bar" annotation(Placement(transformation(origin = {80, -20}, extent = {{10, -10}, {-10, 10}})));
+  Fabelica.Automation.MTP.BinMan HS400(Ts = 0.5, VMan = time > 19.9) "Release: the POL's switch (on at 20 s)" annotation(Placement(transformation(origin = {-90, -55}, extent = {{-8, -8}, {8, 8}})));
+  Fabelica.Automation.MTP.AnaMan LS401(Ts = 0.5, ManualStart = 1.5, Min = 0.5, Max = 1.7, Unit = Fabelica.Automation.MTP.Types.Unit.m, FbkFromOut = false, VMan = if time < 2099.9 then 1.5 else 1.2) "Fill level: the POL's, 1.5 m, 1.2 m from 2100 s; its feedback the level" annotation(Placement(transformation(origin = {44, 18}, extent = {{-8, -8}, {8, 8}})));
+  Fabelica.Automation.MTP.DIntMan NB401(Ts = 0.5, ManualStart = 5, Min = 0, Max = 10, SclMin = 0, SclMax = 10, Unit = Fabelica.Automation.MTP.Types.Unit.none) "Batches wanted: the POL's, 5" annotation(Placement(transformation(origin = {-60, -55}, extent = {{-8, -8}, {8, 8}})));
+  Fabelica.Automation.Logic.Latch fill(Set = HS400.VOut and lt401.PV <= 0.3 and pre(count.y) < NB401.VOut, Reset = not HS400.VOut or lt401.PV >= LS401.VOut) "The PEA's logic: filling, from the low level 0.3 m (released, batches left) to the fill level" annotation(Placement(transformation(origin = {0, -55}, extent = {{-7, -7}, {7, 7}})));
+  Modelica.Blocks.MathInteger.TriggeredAdd count(u = 1, trigger = fill.Q) "Batches started: one each fill" annotation(Placement(transformation(origin = {30, -55}, extent = {{-7, -7}, {7, 7}})));
+  Fabelica.Automation.MTP.DIntMon NB402(SclMin = 0, SclMax = 10, Unit = Fabelica.Automation.MTP.Types.Unit.none, WHEn = true, WHLim = 4, AHEn = true, AHLim = 5) "Batches started: warning on the last of five, alarm beyond" annotation(Placement(transformation(origin = {60, -55}, extent = {{-8, -8}, {8, 8}})));
+  Fabelica.Automation.MTP.DIntManInt QC401(Ts = 0.5, ManualStart = 2, Min = 1, Max = 2, SclMin = 1, SclMax = 2, Unit = Fabelica.Automation.MTP.Types.Unit.none, VInt = 1, SrcManOp = time > 999.9 and time < 1000.4) "Product: 1 from the PEA's logic, the POL's 2 from 1000 s" annotation(Placement(transformation(origin = {-30, -55}, extent = {{-8, -8}, {8, 8}})));
+  Fabelica.Automation.MTP.AnaManInt HC401(Ts = 0.5, ManualStart = 30, VInt = if fill.Q then (if QC401.VOut == 1 then 80 else 40) else 0) "Feed opening: the PEA's logic's while filling, 80 % for product 1, 40 % for 2; the POL may take it over" annotation(Placement(transformation(origin = {-100, 52}, extent = {{-8, -8}, {8, 8}})));
+  Fabelica.Automation.MTP.BinManInt XV402(Ts = 0.5, VInt = not fill.Q, SrcManOp = time > 2499.9 and time < 2500.4) "Drain: the PEA's logic's while not filling; from 2500 s the POL's, closed: it holds the last batch" annotation(Placement(transformation(origin = {16, -8}, extent = {{-8, -8}, {8, 8}})));
+equation
+  connect(feed.A, v401.A) annotation(Line(points = {{-90, 30}, {-80, 30}}));
+  connect(v401.B, tank.N[1]) annotation(Line(points = {{-60, 30}, {-48, 30}, {-48, 33}, {-36.25, 33}}));
+  connect(tank.N[2], v402.A) annotation(Line(points = {{-36.25, 3.75}, {-4, 3.75}, {-4, -20}, {30, -20}}));
+  connect(v402.B, sink.A) annotation(Line(points = {{50, -20}, {70, -20}}));
+  connect(water.A, sink.A) annotation(Line(points = {{95, 36}, {95, -20}, {70, -20}}));
+  connect(tank.M[1], lt401.Measure) annotation(Line(points = {{-3.75, 3.75}, {12, 3.75}, {12, 3}}));
+  connect(v401_ACT.Y, v401.Position) annotation(Line(points = {{-70, 43.125}, {-70, 38}}));
+  connect(v402_ACT.Y, v402.Position) annotation(Line(points = {{40, -6.875}, {40, -12}}));
+  connect(HC401.Y, v401_ACT.Value) annotation(Line(points = {{-91.25, 52}, {-84, 52}, {-84, 51.125}, {-77.75, 51.125}}));
+  connect(XV402.Y, v402_ACT.Open) annotation(Line(points = {{24.75, -8}, {28, -8}, {28, 1.125}, {32.25, 1.125}}));
+  connect(lt401.PV, LS401.Fbk) annotation(Line(points = {{23, 17}, {30, 17}, {30, 16.375}, {35.25, 16.375}}));
+  connect(count.y, NB402.U) annotation(Line(points = {{38.375, -55}, {51.25, -55}}));
+  annotation(experiment(StopTime = 3000, Interval = 0.5));
+end FillingStationPEA;

@@ -1,0 +1,8 @@
+{
+  "board": "Pico 2",
+  "firmware": "MicroPython",
+  "program": "sevenseg/main.py",
+  "network": "none",
+  "in": [],
+  "out": ["GP0", "GP1", "GP2", "GP3", "GP4", "GP5", "GP6", "GP7"]
+}

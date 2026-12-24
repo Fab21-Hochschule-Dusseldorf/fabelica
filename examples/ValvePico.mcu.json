@@ -1,0 +1,8 @@
+{
+  "board": "Pico 2",
+  "firmware": "MicroPython",
+  "program": "valves/main.py",
+  "network": "none",
+  "in": ["GP2", "GP3"],
+  "out": ["GP16", "GP17"]
+}

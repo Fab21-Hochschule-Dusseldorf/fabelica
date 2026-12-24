@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="24 24 192 192" role="img" aria-label="fabelica">
+  <rect x="24" y="24" width="192" height="192" rx="48" fill="#4F46E5"/>
+  <!-- a vessel with domed ends and supports -->
+  <path d="M69 82c0-9 7-16 16-16h22c9 0 16 7 16 16v70c0 9-7 16-16 16H85c-9 0-16-7-16-16V82Z"
+        fill="none" stroke="#FFFFFF" stroke-width="8"/>
+  <path d="M69 89h54M69 145h54M82 170v11m28-11v11" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round"/>
+  <!-- a pipe to the column -->
+  <path d="M123 113h26v-15h10" fill="none" stroke="#67E8F9" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="142" cy="113" r="4" fill="#FFFFFF"/>
+  <!-- a column with trays, a vent and supports -->
+  <rect x="159" y="61" width="30" height="107" rx="14" fill="none" stroke="#FFFFFF" stroke-width="8"/>
+  <path d="M163 88h22m-22 27h22m-22 27h22M174 61V47m-8 121v13m17-13v13"
+        fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round"/>
+</svg>

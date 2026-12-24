@@ -1,0 +1,33 @@
+model PicoLevelControl "Level control: a Raspberry Pi Pico 2 running MicroPython (level/main.py) holds a tank's level by a PI controller: a pressure sensor at its bottom on GP26, a potentiometer on GP27 for the set point (0 to 1 m), the pump on a MOSFET stage driven by PWM on GP16. The outlet valve's position is the disturbance"
+  inner Modelica.Fluid.System system "Gravity, ambient: for Modelica.Fluid" annotation(Placement(transformation(origin = {-100, 70}, extent = {{-4, -4}, {4, 4}})));
+  LevelPico pico "The Pico 2: LevelPico.mcu.json, its program level/main.py" annotation(Placement(transformation(origin = {0, 50}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Electronics.PressureSensor sensor "Pressure sensor at the tank's bottom, 0 to 0.1 bar, at GP26" annotation(Placement(transformation(origin = {-50, 60}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Electronics.Potentiometer knob "Set point knob at GP27: 0 to 1 m" annotation(Placement(transformation(origin = {-50, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Electronics.PWMDriver driver(Load = 0.05, TMotor = 1) "MOSFET stage at GP16, driving the pump's motor" annotation(Placement(transformation(origin = {50, 50}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Net.PressureBoundary feed(Pressure = 1, Temperature = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Water at 1 bar" annotation(Placement(transformation(origin = {-90, -20}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Pumps.Pump pump(ShutoffPressure = 0.5, NominalPressure = 0.3, NominalMassFlow = 0.3, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Pump: 0.3 bar at 0.3 kg/s" annotation(Placement(transformation(origin = {-60, -20}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Vessels.StorageTank tank(Volume = 0.05, ShellLength = 1, NumberOfPorts = 2, PortHeights = {1, 0}, LevelStart = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Tank of 50 l, 1 m high: the feed at its top, the outlet at its bottom" annotation(Placement(transformation(origin = {-10, -30}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Process.Valves.ControlValve outlet(Kvs = 2, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet valve: its position the disturbance" annotation(Placement(transformation(origin = {40, -50}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Net.PressureBoundary sink(Pressure = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet at the ambient 1 bar" annotation(Placement(transformation(origin = {80, -50}, extent = {{10, -10}, {-10, 10}})));
+  Fabelica.Process.Net.NetMedium water(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "The fluid net's medium: written into each of its components" annotation(Placement(transformation(origin = {65, -35}, extent = {{-6, -6}, {6, 6}})));
+  Fabelica.Process.Measurements.LevelIndicator lt "Its level in m" annotation(Placement(transformation(origin = {20, -10}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Interfaces.RealInput SP(start = 50, min = 0, max = 100) "The set point knob in % (0 to 1 m)" annotation(Placement(transformation(origin = {-80, 30}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealInput V_Y(start = 50, min = 0, max = 100) "Outlet valve position in %: the disturbance" annotation(Placement(transformation(origin = {40, -30}, extent = {{-2, -2}, {2, 2}}, rotation = -90)));
+  Fabelica.Interfaces.RealOutput Level "The tank's level in m" annotation(Placement(transformation(origin = {40, -6}, extent = {{-2, -2}, {2, 2}})));
+equation
+  connect(tank.M[1], sensor.Measure) annotation(Line(points = {{8, -48}, {10, -48}, {10, 29}, {-37.25, 29}, {-37.25, 72}, {-50, 72}, {-50, 70}}));
+  connect(sensor.Pin, pico.GP26) annotation(Line(points = {{-39, 60}, {-28, 60}, {-28, 54}, {-22, 54}}));
+  connect(SP, knob.Position) annotation(Line(points = {{-80, 30}, {-61, 30}}));
+  connect(knob.Pin, pico.GP27) annotation(Line(points = {{-39, 30}, {-28, 30}, {-28, 46}, {-22, 46}}));
+  connect(pico.GP16, driver.Pin) annotation(Line(points = {{22, 50}, {39, 50}}));
+  connect(driver.Speed, pump.Speed) annotation(Line(points = {{61, 46}, {62.75, 46}, {62.75, -3.5}, {-60, -3.5}, {-60, -10}}));
+  connect(feed.A, pump.A) annotation(Line(points = {{-80, -20}, {-70, -20}}));
+  connect(pump.B, tank.N[1]) annotation(Line(points = {{-50, -20}, {-30, -20}, {-30, -12}, {-28, -12}}));
+  connect(tank.N[2], outlet.A) annotation(Line(points = {{-28, -48}, {-30, -48}, {-30, -54.5}, {28, -54.5}, {28, -50}, {30, -50}}));
+  connect(outlet.B, sink.A) annotation(Line(points = {{50, -50}, {70, -50}}));
+  connect(water.A, sink.A) annotation(Line(points = {{65, -41}, {65, -50}, {70, -50}}));
+  connect(V_Y, outlet.Position) annotation(Line(points = {{40, -30}, {42.5, -30}, {42.5, -40.25}, {40, -40.25}, {40, -42}}));
+  connect(tank.M[1], lt.Measure) annotation(Line(points = {{8, -48}, {20, -48}, {20, -20}}));
+  connect(lt.PV, Level) annotation(Line(points = {{31, -6}, {37.5, -6}, {37.5, -8.5}, {42.5, -8.5}, {42.5, -6}, {40, -6}}));
+  annotation(experiment(StopTime = 300, Interval = 0.01));
+end PicoLevelControl;

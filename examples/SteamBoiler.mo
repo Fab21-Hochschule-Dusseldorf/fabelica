@@ -1,0 +1,34 @@
+model SteamBoiler "Steam boiler (water and steam, IF97): feed water through control valve FV401 into the drum B401, heated by the burner, its steam through control valve PV401 to the 5 bar header; its pressure and level indicated"
+  inner Modelica.Fluid.System system "Gravity, ambient: for Modelica.Fluid" annotation(Placement(transformation(origin = {-100, 66}, extent = {{-4, -4}, {4, 4}})));
+  Fabelica.Process.Net.PressureBoundary feedwater(Pressure = 20, Temperature = 120, redeclare package Medium = Modelica.Media.Water.StandardWater) "Feed water at 20 bar, 120 degC" annotation(Placement(transformation(origin = {-100, 3}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.ControlValve fv401(Kvs = 5, redeclare package Medium = Modelica.Media.Water.StandardWater) annotation(Placement(transformation(origin = {-70, 3}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Drives.ValvePositioner fv401_ACT "Its positioner" annotation(Placement(transformation(origin = {-70, 21}, extent = {{-7, -7}, {7, 7}})));
+  Fabelica.Process.Vessels.SteamDrum b401(Volume = 10, ShellLength = 2, LevelStart = 50, PressureStart = 10, redeclare package Medium = Modelica.Media.Water.StandardWater) "Drum: 10 m3" annotation(Placement(transformation(origin = {-20, 21}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Process.Measurements.PressureIndicator pi401 annotation(Placement(transformation(origin = {20, 33}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Measurements.LevelIndicator li401 annotation(Placement(transformation(origin = {70, 33}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.ControlValve pv401(Kvs = 30, redeclare package Medium = Modelica.Media.Water.StandardWater) annotation(Placement(transformation(origin = {35, 60}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Drives.ValvePositioner pv401_ACT "Its positioner" annotation(Placement(transformation(origin = {35, 78}, extent = {{-7, -7}, {7, 7}})));
+  Fabelica.Process.Net.PressureBoundary header(Pressure = 5, Temperature = 160, redeclare package Medium = Modelica.Media.Water.StandardWater) "Steam header at 5 bar" annotation(Placement(transformation(origin = {95, 60}, extent = {{10, -10}, {-10, 10}})));
+  Fabelica.Process.Net.NetMedium steam(redeclare package Medium = Modelica.Media.Water.StandardWater) "Water and steam, IF97" annotation(Placement(transformation(origin = {-50, 12}, extent = {{-6, -6}, {6, 6}})));
+  Fabelica.Interfaces.RealInput FV401_Y(start = 25, min = 0, max = 100) "PLC: feed water valve set point in %" annotation(Placement(transformation(origin = {-87.75, 24.125}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealInput B401_Q(start = 2425, min = 0, max = 5000) "PLC: burner heat in kW" annotation(Placement(transformation(origin = {-20, -10}, extent = {{-2, -2}, {2, 2}}, rotation = 90)));
+  Fabelica.Interfaces.RealInput PV401_Y(start = 80, min = 0, max = 100) "PLC: steam valve set point in %" annotation(Placement(transformation(origin = {17.25, 81.125}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealOutput PI401_PV "PLC: drum pressure in bar" annotation(Placement(transformation(origin = {39, 37}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealOutput LI401_PV "PLC: drum level in m" annotation(Placement(transformation(origin = {89, 37}, extent = {{-2, -2}, {2, 2}})));
+equation
+  connect(feedwater.A, fv401.A) annotation(Line(points = {{-90, 3}, {-80, 3}}, color = {168, 123, 0}, thickness = 1));
+  connect(fv401.B, b401.N[1]) annotation(Line(points = {{-60, 3}, {-38, 3}}, color = {168, 123, 0}, thickness = 1));
+  connect(steam.A, fv401.B) annotation(Line(points = {{-50, 6}, {-50, 3}, {-60, 3}}, color = {168, 123, 0}, thickness = 1));
+  connect(b401.N[2], pv401.A) annotation(Line(points = {{-38, 39}, {-38, 60}, {25, 60}}, color = {168, 123, 0}, thickness = 1));
+  connect(pv401.B, header.A) annotation(Line(points = {{45, 60}, {85, 60}}, color = {168, 123, 0}, thickness = 1));
+  connect(FV401_Y, fv401_ACT.Value) annotation(Line(points = {{-87.75, 24.125}, {-77.75, 24.125}}, color = {37, 99, 235}));
+  connect(fv401_ACT.Y, fv401.Position) annotation(Line(points = {{-70, 16.125}, {-70, 11}}, color = {37, 99, 235}));
+  connect(PV401_Y, pv401_ACT.Value) annotation(Line(points = {{17.25, 81.125}, {27.25, 81.125}}, color = {37, 99, 235}));
+  connect(pv401_ACT.Y, pv401.Position) annotation(Line(points = {{35, 73.125}, {35, 68}}, color = {37, 99, 235}));
+  connect(B401_Q, b401.Q) annotation(Line(points = {{-20, -10}, {-20, -1}}, color = {37, 99, 235}));
+  connect(b401.M, pi401.Measure) annotation(Line(points = {{-2, 21}, {20, 21}, {20, 23}}, color = {37, 99, 235}));
+  connect(b401.M, li401.Measure) annotation(Line(points = {{-2, 21}, {70, 21}, {70, 23}}, color = {37, 99, 235}));
+  connect(pi401.PV, PI401_PV) annotation(Line(points = {{31, 37}, {39, 37}}, color = {37, 99, 235}));
+  connect(li401.PV, LI401_PV) annotation(Line(points = {{81, 37}, {89, 37}}, color = {37, 99, 235}));
+  annotation(experiment(StopTime = 600, Interval = 0.5));
+end SteamBoiler;

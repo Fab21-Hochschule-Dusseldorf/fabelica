@@ -1,0 +1,8 @@
+{
+  "board": "Pico 2",
+  "firmware": "MicroPython",
+  "program": "level/main.py",
+  "network": "none",
+  "in": ["GP26", "GP27"],
+  "out": ["GP16"]
+}
