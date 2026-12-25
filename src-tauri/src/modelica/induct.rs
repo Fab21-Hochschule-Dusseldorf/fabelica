@@ -57,6 +57,74 @@ pub struct Report {
     /// the point runs and their length (s)
     pub runs: usize,
     pub run_time: f64,
+    /// the invariants kept of those given beside the guesses (an LLM's)
+    pub extra_kept: Vec<String>,
+    /// each one given: what came of it ("unreadable", "a run breaks it", "not kept by a step", "kept")
+    pub extra_fate: Vec<(String, &'static str)>,
+    /// the names an invariant may read, each with what it is
+    pub names: Vec<(String, &'static str)>,
+}
+
+/// An invariant in the words [`Cand::text`] writes it in (`[GUARD =>] SUM <= NUMBER`, `>=` too, or
+/// `P => Q` of Boolean values), its names the model's states, pre values and time; none where it is not.
+fn parse_cand(m: &Model, line: &str) -> Option<Cand> {
+    // (a discrete value also by its own name, `sfOn.Q` for `pre(sfOn.Q)`: an invariant reads it at the
+    // step before)
+    let names: std::collections::HashMap<&str, u32> = m
+        .pre
+        .iter()
+        .map(|&(p, src)| (m.vars[src as usize].name.as_str(), p))
+        .chain(boxed(m).into_iter().chain(m.pre.iter().map(|p| p.0)).chain([m.time]).map(|v| (m.vars[v as usize].name.as_str(), v)))
+        .collect();
+    let line = line.trim().trim_matches('`');
+    let line = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")).unwrap_or(line).trim().trim_end_matches([';', '.', ',']);
+    let lit = |s: &str| -> Option<(u32, bool)> {
+        let s = s.trim();
+        let (v, n) = s.strip_prefix("not ").map_or((s, true), |r| (r.trim(), false));
+        names.get(v).filter(|x| m.vars[**x as usize].boolean).map(|x| (*x, n))
+    };
+    let (guard, body) = match line.split_once("=>") {
+        Some((g, b)) => (Some(lit(g)?), b.trim()),
+        None => (None, line),
+    };
+    let (lhs, rhs, flip) = match (body.split_once("<="), body.split_once(">=")) {
+        (Some((l, r)), _) => (l, r, false),
+        (None, Some((l, r))) => (l, r, true),
+        _ => return guard.and_then(|p| lit(body).map(|q| Cand::Imp { p, q })),
+    };
+    let c: f64 = rhs.trim().parse().ok()?;
+    // (terms: a sign, a number, `*`, a name; the names read as they are written, brackets and all)
+    let spaced = lhs.replace('*', " ").replace('+', " + ");
+    let mut terms: Vec<(u32, f64)> = vec![];
+    let (mut sign, mut coef) = (1.0, 1.0);
+    for tok in spaced.split_whitespace() {
+        let tok = if let Some(rest) = tok.strip_prefix('-').filter(|r| !r.is_empty()) {
+            sign = -sign;
+            rest
+        } else {
+            tok
+        };
+        match tok {
+            "+" => {}
+            "-" => sign = -sign,
+            _ => match tok.parse::<f64>() {
+                Ok(k) => coef *= k,
+                Err(_) => {
+                    let v = *names.get(tok)?;
+                    if m.vars[v as usize].boolean {
+                        return None;
+                    }
+                    terms.push((v, sign * coef));
+                    (sign, coef) = (1.0, 1.0);
+                }
+            },
+        }
+    }
+    if terms.is_empty() || !c.is_finite() {
+        return None;
+    }
+    let k = if flip { -1.0 } else { 1.0 };
+    Some(Cand::Le { guard, terms: terms.into_iter().map(|(v, a)| (v, k * a)).collect(), c: k * c })
 }
 
 /// A Within's window: proven (no steps from where its Trigger rises without its Response for its
@@ -409,7 +477,8 @@ impl Cand {
     fn holds(&self, x: &[f64]) -> bool {
         match self {
             // (a bound rounded to six digits, -0.5, held by a run's -0.4999999999: its float's noise)
-            Cand::Le { guard, terms, c } => guard.map_or(true, |(p, v)| (x[p as usize] != 0.0) != v) || {
+            // (its guard false: it holds; none: its sum decides)
+            Cand::Le { guard, terms, c } => guard.map_or(false, |(p, v)| (x[p as usize] != 0.0) != v) || {
                 let l = lin(terms, x);
                 l <= *c + 1e-9 * c.abs().max(l.abs()).max(1.0)
             },
@@ -828,7 +897,10 @@ fn guesses(m: &Model, tape: &Tape, samples: &[Vec<f64>]) -> Vec<Cand> {
 }
 
 /// The induction: the requirements and the invariants guessed for them, base and step.
-pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], t0: f64, h: f64, steps: usize) -> Result<Report, String> {
+/// `extra`: invariants beside the guesses, in their words (an LLM's, [`parse_cand`]); those the runs
+/// break or that are none left out.
+#[allow(clippy::too_many_arguments)]
+pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], t0: f64, h: f64, steps: usize, extra: &[String]) -> Result<Report, String> {
     // (a step that stops at a switch of the derivatives: not encoded)
     let constant = |n: N| -> bool {
         let mut st = vec![n];
@@ -865,6 +937,18 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     }
     let mut cands = guesses(m, tape, &samples);
     let ncands = cands.len();
+    let mut fate: Vec<(String, &'static str, Option<usize>)> = vec![];
+    for l in extra {
+        match parse_cand(m, l) {
+            None => fate.push((l.clone(), "unreadable", None)),
+            Some(c) if !samples.iter().all(|x| c.holds(x)) => fate.push((l.clone(), "a run breaks it", None)),
+            Some(c) => {
+                fate.push((l.clone(), "", Some(cands.len())));
+                cands.push(c);
+            }
+        }
+    }
+    let given = ncands..cands.len();
     cands.extend((0..reqs.len()).filter(|i| !matches!(reqs[*i], Req::Within { .. } | Req::Settles { .. })).map(Cand::Req));
     let mut facts = vec![];
     // (an input as the step has it: free, in its range, or as at the start)
@@ -1456,7 +1540,19 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             }
             out
         });
-    Ok(Report { verdicts, invariants, candidates: ncands, samples: samples.len(), rounds, runs: runs.len(), run_time })
+    let extra_kept = given.filter(|k| alive[*k]).map(|k| cands[k].text(m)).collect();
+    let extra_fate = fate.into_iter().map(|(l, f, k)| (l, k.map_or(f, |k| if alive[k] { "kept" } else { "not kept by a step" }))).collect();
+    let names = m
+        .states
+        .iter()
+        .map(|(x, _)| (m.vars[*x as usize].name.clone(), "state"))
+        .chain(m.pre.iter().filter(|(p, _)| !m.vars[*p as usize].name.contains('$')).map(|(p, _)| {
+            let v = &m.vars[*p as usize];
+            (v.name.clone(), if v.boolean { "discrete Boolean, its value at the step before" } else if v.integer { "count, its value at the step before" } else { "discrete value (a time recorded), at the step before" })
+        }))
+        .chain([("time".to_string(), "the time")])
+        .collect();
+    Ok(Report { verdicts, invariants, candidates: ncands, samples: samples.len(), rounds, runs: runs.len(), run_time, extra_kept, extra_fate, names })
 }
 
 /// A value as it is read: six significant digits, a Boolean's 0 or 1 as it is.

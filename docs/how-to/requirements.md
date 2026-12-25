@@ -157,6 +157,21 @@ A `not proven` comes with its reason in `detail`:
 
 BinLoading with an added requirement *the bin never above 384 kg* is not proven: z3 shows the bin at 384 kg with 2.83 kg still on the belt, the plant's step from there breaks it, and no run got the bin above 382.98 kg. The invariant fabelica found for the material, at most 386.83 kg on its way and in the bin, is too loose to rule that state out.
 
+## Let a language model propose invariants
+
+Where `--induct` leaves a requirement not proven, an invariant may be missing that fabelica did not guess. `--llm` asks a language model for some, with the diagram's text, the names an invariant may read, the invariants proven and z3's states that broke the step:
+
+```sh
+fabelica --mo-prove BinLoading.mo --induct --free ES300 --llm 'claude -p'
+fabelica --mo-prove BinLoading.mo --induct --free ES300 --llm openrouter:VENDOR/MODEL
+```
+
+- A command: it gets the question on its standard input and answers on its standard output (`claude -p`, `codex exec -`, a script of one's own).
+- `openrouter:MODEL`: OpenRouter's API, the key in `OPENROUTER_API_KEY`.
+- `kiconnect:MODEL`: KI:connect.nrw's API, the key in `KICONNECT_API_KEY`, another address in `KICONNECT_BASE_URL`.
+
+`FABELICA_LLM` gives the one `--llm` names where none is given. The model answers with invariants as fabelica writes them (`pre(stopping.Q) => sf301.Speed <= 0`); fabelica reads each one, leaves out those a run breaks, and proves the requirements again with the rest beside its own guesses. It asks again while one is not proven, at most three times, until the model has nothing new. The JSON's `llm` lists each invariant proposed with its fate: `kept`, `a run breaks it`, `not kept by a step` (z3 dropped it) or `unreadable`. What the model proposes is proven or dropped like any guess: it can make a proof possible, never a wrong one.
+
 ## What a verdict is worth
 
 A Boolean's change, a Condition false, a Trigger or a Response, is judged at its very time: the blocks record it at its event, so a pulse shorter than the Interval counts too, even one that lasts no time, two switches on at once for the instant before the trip they cause takes effect. A value, InRange's and Settles' U, is watched at the run's start and at the end of each of its steps (its Interval): an excursion that comes and goes within one Interval is not seen. Watch a fast value with a shorter Interval, or through a limit switch, whose change is a Boolean's.

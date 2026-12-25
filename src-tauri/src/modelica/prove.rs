@@ -25,6 +25,8 @@ pub struct ProveAsk {
     pub until: Option<f64>,
     /// by induction: for all time, from the start and one step (super::induct)
     pub induct: bool,
+    /// a language model asked for invariants where the induction leaves one not proven (super::llm)
+    pub llm: Option<String>,
 }
 
 /// `NAME=LO..HI`
@@ -130,7 +132,33 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     if ask.induct {
         let inputs = super::induct::Inputs { free: free.clone(), ranges: ranges.clone(), constant: constant.clone() };
         let steps = (((stop - t0) / h).round() as usize).max(100) * 4;
-        let r = super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps)?;
+        let mut extra: Vec<String> = vec![];
+        let mut r = super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra)?;
+        // (a language model asked for invariants that would rule out z3's states, up to three times,
+        // the induction again with those it gave; z3 proves or drops them)
+        let mut asked = serde_json::Value::Null;
+        if let Some(spec) = &ask.llm {
+            let mut rounds = 0;
+            let mut error = None;
+            while rounds < 3 && r.verdicts.iter().any(|v| !v.proven && v.cex.is_empty()) {
+                rounds += 1;
+                let answer = match super::llm::ask(spec, &llm_prompt(&text, &r, &p.reqs, &ask.free)) {
+                    Ok(a) => a,
+                    Err(e) => {
+                        error = Some(e);
+                        break;
+                    }
+                };
+                let new: Vec<String> = answer.lines().map(|l| l.trim().to_string()).filter(|l| (l.contains("<=") || l.contains(">=") || l.contains("=>")) && !extra.contains(l)).collect();
+                if new.is_empty() {
+                    break;
+                }
+                extra.extend(new);
+                r = super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra)?;
+            }
+            let fates: Vec<serde_json::Value> = r.extra_fate.iter().map(|(l, f)| serde_json::json!({ "invariant": l, "fate": f })).collect();
+            asked = serde_json::json!({ "spec": spec, "rounds": rounds, "proposed": fates, "kept": r.extra_kept, "error": error });
+        }
         let mut all = !r.verdicts.is_empty();
         let mut listed = vec![];
         for v in &r.verdicts {
@@ -175,6 +203,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                 "rounds": r.rounds,
                 "runs": r.runs,
                 "run_time": r.run_time,
+                "llm": asked,
                 "seconds": clock.elapsed().as_secs_f64(),
             }),
             all,
@@ -230,6 +259,28 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         }),
         all,
     ))
+}
+
+/// What a language model is asked for: invariants of the diagram (its text) that would rule out the
+/// states z3 found, in the words fabelica writes them in, of the names it may read.
+fn llm_prompt(text: &str, r: &super::induct::Report, reqs: &[super::requirements::ReqPart], free: &[String]) -> String {
+    let mut s = String::from("You help prove the requirements of a Modelica model, a plant with its PLC logic, by induction over its sampled run (one explicit Euler step per Interval, the discrete values as each instant gives them). An invariant is a linear inequality that holds at every step of every run, whatever the free inputs do.\n\nThe model:\n\n");
+    s += text;
+    s += &format!("\n\nFree inputs, any value at every step: {}\n\nNames an invariant may read, written exactly so:\n", if free.is_empty() { "none".to_string() } else { free.join(", ") });
+    for (n, what) in &r.names {
+        s += &format!("- {n}: {what}\n");
+    }
+    s += "\nInvariants already proven:\n";
+    for i in &r.invariants {
+        s += &format!("{i}\n");
+    }
+    s += "\nRequirements not proven yet, and why (z3's state: a step from it breaks the requirement; where no run comes to such a state, an invariant that rules it out is missing):\n";
+    for v in r.verdicts.iter().filter(|v| !v.proven && v.cex.is_empty()) {
+        let text = reqs.iter().find(|q| q.inst == v.name).map(|q| q.text.as_str()).unwrap_or("");
+        s += &format!("- {} \"{text}\": {}\n", v.name, v.detail);
+    }
+    s += "\nPropose up to 20 new invariants that you believe hold in every state a run reaches and that rule out those states. Answer with the invariants only, one per line, nothing else, each in exactly this form:\n  [GUARD =>] SUM <= NUMBER\nSUM: terms as `2.5 name` joined by + or -; GUARD: a Boolean name, or `not` and one; NUMBER: a decimal number. As the proven ones above are written.\n";
+    s
 }
 
 /// Each input's value over time as an expression of time, as a test file's `set` has it: from `v0`,
@@ -444,6 +495,22 @@ mod tests {
         let r = verdicts(&one)["requirements"][3].clone();
         assert_eq!((r["inst"].as_str(), r["verdict"].as_str()), (Some("notHeldTooLong"), Some("violated")), "{r}");
         assert_eq!(r["counterexample"]["run"]["confirmed"], true, "{r}");
+    }
+
+    /// A language model's invariants (--llm): a command's answer read line by line, each one's fate said
+    /// (kept, a run breaks it, not kept by a step, unreadable), the induction run again with them; asked
+    /// again while one is not proven, until it has nothing new. The tunnel's fan group 1 from 41
+    /// vehicles: airQuality not proven (it can be reached), CO at most 100 ppm kept.
+    #[test]
+    fn a_language_model_s_invariants_are_proven_or_dropped() {
+        let text = EXAMPLES.iter().find(|e| e.0 == "TunnelTraffic").unwrap().1.replace("Fan1 = count.Count > 30 and", "Fan1 = count.Count > 40 and");
+        let llm = "printf '%s\\n' 'tunnel.CO <= 100' 'tunnel.CO <= 0.5' 'foo.bar <= 3' 'tunnel.CO <= 30'";
+        let ask = ProveAsk { free: vec!["CAR_IN".into(), "CAR_OUT".into()], induct: true, llm: Some(llm.into()), ..ProveAsk::default() };
+        let (v, _) = prove_json(&load(&text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(v["requirements"][5]["verdict"], "not proven", "{}", v["requirements"][5]);
+        let fates: Vec<(&str, &str)> = v["llm"]["proposed"].as_array().unwrap().iter().map(|p| (p["invariant"].as_str().unwrap(), p["fate"].as_str().unwrap())).collect();
+        assert_eq!(fates, [("tunnel.CO <= 100", "kept"), ("tunnel.CO <= 0.5", "a run breaks it"), ("foo.bar <= 3", "unreadable"), ("tunnel.CO <= 30", "not kept by a step")], "{}", v["llm"]);
+        assert_eq!(v["llm"]["rounds"], 2, "{}", v["llm"]);
     }
 
     /// A counterexample's inputs as a test file's expressions of time.

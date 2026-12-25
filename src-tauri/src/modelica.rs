@@ -31,6 +31,7 @@ mod mqtt;
 mod requirements;
 mod induct;
 mod falsify;
+mod llm;
 mod prove;
 pub use requirements::{requirement_verdicts, Verdict};
 pub use prove::{parse_range, prove_json, ProveAsk};
