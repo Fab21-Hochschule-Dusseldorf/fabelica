@@ -362,7 +362,7 @@ mod tests {
     /// BinLoading by induction, all five buttons free at every step: its requirements on the control and
     /// on the plant proven for all time (the invariants: the feeder at most 1.014 times the belt's
     /// speed, the chute 2.1 kg, a stretch 10.5 kg, the material on its way and in the bin conserved);
-    /// its Within left to the forward proof.
+    /// its Within's window, 141 steps with five buttons free at each, more than z3 decides in its time.
     #[test]
     fn the_bin_loading_is_proven_by_induction() {
         let text = EXAMPLES.iter().find(|e| e.0 == "BinLoading").unwrap().1;
@@ -416,9 +416,10 @@ mod tests {
         assert_eq!(r["counterexample"]["changes"][0]["input"], "T0", "{r}");
     }
 
-    /// TwoHandPress: as given proven over its run; both hands and the foot free, its four Always for all
-    /// time (an observer's latch of hands too far apart: the PLC's window started 0.51 s before), its
-    /// Within left; the hold limit as one timer on both hands, a counterexample of a hand 0.01 s after
+    /// TwoHandPress: as given proven over its run; both hands and the foot free, all five for all time:
+    /// its four Always (an observer's latch of hands too far apart: the PLC's window started 0.51 s
+    /// before), its Within by its window (the ram's position and speed bounded along the eigenvectors
+    /// of its lag); the hold limit as one timer on both hands, a counterexample of a hand 0.01 s after
     /// the other, confirmed by a run.
     #[test]
     fn the_two_hand_press_is_proven_by_induction() {
@@ -433,8 +434,11 @@ mod tests {
         };
         let v = verdicts(text);
         let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
-        assert_eq!(got, [("bothHands", "proven"), ("footSwitch", "proven"), ("together", "proven"), ("notHeldTooLong", "proven"), ("stopsInTime", "not proven")]);
-        assert!(v["invariants"].as_array().unwrap().iter().any(|i| i.as_str() == Some("pre(apart.Q) => pre(window.rose) - time <= -0.51")), "{}", v["invariants"]);
+        assert_eq!(got, names.map(|n| (n, "proven")));
+        let inv: Vec<&str> = v["invariants"].as_array().unwrap().iter().filter_map(|i| i.as_str()).collect();
+        for i in ["pre(apart.Q) => pre(window.rose) - time <= -0.51", "-press.Position - 0.443649 press.Speed <= 0", "-press.Position - 0.056351 press.Speed <= 0"] {
+            assert!(inv.contains(&i), "{i}: {inv:?}");
+        }
         let one = text.replace("not (holdL.Y or holdR.Y), Reset = not (HAND_L and HAND_R) or holdL.Y or holdR.Y)", "not holdL.Y, Reset = not (HAND_L and HAND_R) or holdL.Y)").replace("holdL(T = 10, U = HAND_L)", "holdL(T = 10, U = HAND_L and HAND_R)");
         assert_ne!(one, text);
         let r = verdicts(&one)["requirements"][3].clone();

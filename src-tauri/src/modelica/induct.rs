@@ -59,6 +59,14 @@ pub struct Report {
     pub run_time: f64,
 }
 
+/// A Within's window: proven (no steps from where its Trigger rises without its Response for its
+/// Time); z3's state its Trigger rises at and the window's frames (their values) without it; z3 undecided.
+enum Win {
+    Proven,
+    Broken(Vec<f64>, Vec<Vec<f64>>),
+    Undecided,
+}
+
 /// Why a requirement left the invariants: z3's values that break it at the start (the base frame's),
 /// or after a step (the two frames'), or z3 undecided.
 enum Drop {
@@ -574,12 +582,14 @@ fn envelopes(m: &Model, relax: &[Relax], r: &[(f64, f64)], bx: Option<&[(f64, f6
 
 /// The directions of the states a mode's derivatives leave unchanged (w with wᵀJ = 0 at its
 /// instants): the eigenvectors of Σ J Jᵀ its smallest eigenvalues have (Jacobi's method).
-fn conserved(m: &Model, tape: &Tape, samples: &[&Vec<f64>]) -> Vec<Vec<f64>> {
+/// (and the mean Jacobian of the mode's derivatives, its pairs' eigenvectors guessed too)
+fn conserved(m: &Model, tape: &Tape, samples: &[&Vec<f64>]) -> (Vec<Vec<f64>>, Vec<Vec<f64>>) {
     let n = m.states.len();
     if n == 0 || samples.is_empty() {
-        return vec![];
+        return (vec![], vec![]);
     }
     let mut g = vec![vec![0.0; n]; n];
+    let mut mean = vec![vec![0.0; n]; n];
     for s in samples {
         // J[i][j] = ∂der_i/∂x_j by differences
         let der = |v: &[f64]| -> Vec<f64> { m.states.iter().map(|(_, d)| v[*d as usize]).collect() };
@@ -591,11 +601,12 @@ fn conserved(m: &Model, tape: &Tape, samples: &[&Vec<f64>]) -> Vec<Vec<f64>> {
             let dx = 1e-6 * v[x].abs().max(1.0);
             v[x] += dx;
             if point::solve(m, tape, &mut v).is_err() {
-                return vec![];
+                return (vec![], vec![]);
             }
             let d = der(&v);
             for i in 0..n {
                 jac[i][j] = (d[i] - base[i]) / dx;
+                mean[i][j] += jac[i][j] / samples.len() as f64;
             }
         }
         for a in 0..n {
@@ -606,7 +617,7 @@ fn conserved(m: &Model, tape: &Tape, samples: &[&Vec<f64>]) -> Vec<Vec<f64>> {
     }
     let (vals, vecs) = jacobi(g);
     let scale = vals.iter().fold(0.0f64, |s, v| s.max(v.abs()));
-    (0..n)
+    let sums = (0..n)
         .filter(|&k| vals[k].abs() <= 1e-10 * scale.max(1e-300))
         .map(|k| {
             let w: Vec<f64> = (0..n).map(|i| vecs[i][k]).collect();
@@ -614,7 +625,43 @@ fn conserved(m: &Model, tape: &Tape, samples: &[&Vec<f64>]) -> Vec<Vec<f64>> {
             // (as 1 for its heaviest state, to six digits: a sum conserved exactly, not by 1e-10 a step)
             w.iter().map(|v| (v / big * 1e6).round() / 1e6).collect()
         })
-        .collect()
+        .collect();
+    (sums, mean)
+}
+
+/// The left eigenvectors of each pair of states' block of a Jacobian `j` (real eigenvalues): the
+/// coordinates w·(x_a, x_b) a linear lag of second order (a ram's position and speed) lets decay to
+/// each mode's equilibrium, so bounded by the runs' extremes for all time; (a, b, w_a, w_b), w to six
+/// digits, its larger 1.
+fn pair_modes(j: &[Vec<f64>]) -> Vec<(usize, usize, f64, f64)> {
+    let n = j.len();
+    let mut out = vec![];
+    for p in 0..n {
+        for q in p + 1..n {
+            let (a, b, c, d) = (j[p][p], j[p][q], j[q][p], j[q][q]);
+            if b == 0.0 && c == 0.0 {
+                continue;
+            }
+            let (tr, det) = (a + d, a * d - b * c);
+            let disc = tr * tr - 4.0 * det;
+            if !(disc >= 0.0) {
+                continue;
+            }
+            for l in [(tr + disc.sqrt()) / 2.0, (tr - disc.sqrt()) / 2.0] {
+                // (w·B = l·w: w = (c, l - a), or (l - d, b) where that one is 0)
+                let (w1, w2) = if c.abs() + (l - a).abs() > 1e-12 * (a.abs() + d.abs() + 1.0) { (c, l - a) } else { (l - d, b) };
+                let big = w1.abs().max(w2.abs());
+                if big == 0.0 || !big.is_finite() {
+                    continue;
+                }
+                let (w1, w2) = (nice(w1 / big), nice(w2 / big));
+                if w1 != 0.0 && w2 != 0.0 {
+                    out.push((p, q, w1, w2));
+                }
+            }
+        }
+    }
+    out
 }
 
 fn jacobi(mut a: Vec<Vec<f64>>) -> (Vec<f64>, Vec<Vec<f64>>) {
@@ -712,13 +759,24 @@ fn guesses(m: &Model, tape: &Tape, samples: &[Vec<f64>]) -> Vec<Cand> {
         modes.entry(bools.iter().map(|b| x[*b as usize] != 0.0).collect()).or_default().push(x);
     }
     let mut sums: Vec<Vec<f64>> = vec![];
+    let mut pairs: Vec<(usize, usize, f64, f64)> = vec![];
     for group in modes.values() {
         let pick: Vec<&Vec<f64>> = group.iter().step_by((group.len() / 24).max(1)).copied().collect();
-        for w in conserved(m, tape, &pick) {
+        let (found, mean) = conserved(m, tape, &pick);
+        for w in found {
             if w.iter().filter(|v| **v != 0.0).count() > 1 && !sums.iter().any(|s| s.iter().zip(&w).all(|(a, b)| (a - b).abs() < 1e-6)) {
                 sums.push(w);
             }
         }
+        for pm in pair_modes(&mean) {
+            if !pairs.iter().any(|o| o.0 == pm.0 && o.1 == pm.1 && (o.2 - pm.2).abs() < 1e-6 && (o.3 - pm.3).abs() < 1e-6) {
+                pairs.push(pm);
+            }
+        }
+    }
+    // (a pair of states' mode coordinates: its extremes over the runs, a little beyond)
+    for &(p, q, wp, wq) in &pairs {
+        bound(&mut out, None, vec![(m.states[p].0, wp), (m.states[q].0, wq)], &[0.0, 1e-3, 1e-2]);
     }
     for w in &sums {
         let terms: Vec<(u32, f64)> = xs.iter().zip(w).filter(|(_, a)| **a != 0.0).map(|(x, a)| (*x, *a)).collect();
@@ -1163,8 +1221,137 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         }
         each = false;
     }
-    // (a run that violates one: its counterexample; one proven that a run violates: a defect, said)
+    // (the runs' counterexamples first: a Within one of them violates needs no window)
     let cexs = falsify::falsify(m, tape, start, &runs, reqs, t0, h, steps);
+    // Within, by its window: from any state the invariants allow where its Trigger rises, z3 looks for
+    // steps within its Time without its Response, every state on the way one the invariants allow
+    // (proven: each state a run reaches is), linked by the step; and from the start for the first steps.
+    // Where it finds some, the steps before that state too (`back` of them, from any state the invariants
+    // allow), so that a state no steps lead to, a ram fast at its top, is ruled out.
+    let b_all = bx(&alive);
+    let r_all = ranges(m, tape, start, inp, &b_all, t0, h).map(|r| r.0);
+    let kept: Vec<&Cand> = cands.iter().zip(&alive).filter(|(_, a)| **a).map(|(c, _)| c).collect();
+    // (frames linked by the step: the first any state the invariants allow from t0 on, or the start)
+    // (all the invariants up to frame `full`, after it the bounds the envelopes stand on and the discrete
+    // values' implications: fewer facts for z3, no less sound)
+    let light: Vec<&Cand> = kept.iter().copied().filter(|c| matches!(c, Cand::Imp { .. }) || matches!(c, Cand::Le { guard: None, terms, .. } if terms.len() == 1)).collect();
+    let chain = |len: usize, from_start: bool, tag: &str, facts: &mut Vec<Bool>, full: usize| -> Vec<Frame> {
+        let mut fs: Vec<Frame> = vec![];
+        for j in 0..len {
+            let t = format!("{tag}{j}");
+            let mut relax = vec![];
+            let f = match fs.last() {
+                None => {
+                    let fixed = |i: usize| -> Option<Z> {
+                        let v = &m.vars[i];
+                        match v.kind {
+                            Kind::State | Kind::Pre if from_start => Some(if v.boolean { Z::B(Bool::from_bool(start[i] != 0.0)) } else { Z::R(num(start[i])) }),
+                            Kind::Time if from_start => Some(Z::R(num(t0))),
+                            _ => input(i, &t, &mut vec![]),
+                        }
+                    };
+                    frame(m, &t, &fixed, facts, Some(&mut relax), &lf)
+                }
+                Some(p) => {
+                    let fixed = |i: usize| -> Option<Z> {
+                        if let Some(k) = is_state[i] {
+                            let (x, d) = m.states[k];
+                            return Some(Z::R(Real::add(&[p.vars[x as usize].r(), Real::mul(&[hh.clone(), p.vars[d as usize].r()])])));
+                        }
+                        if let Some(src) = pre_of[i] {
+                            return Some(p.vars[src as usize].clone());
+                        }
+                        if i == m.time as usize {
+                            return Some(Z::R(Real::add(&[p.vars[i].r(), hh.clone()])));
+                        }
+                        input(i, &t, &mut vec![])
+                    };
+                    frame(m, &t, &fixed, facts, Some(&mut relax), &lf)
+                }
+            };
+            for i in 0..m.vars.len() {
+                let _ = input(i, &t, facts);
+            }
+            if let Some(r0) = &r_all {
+                facts.extend(envelopes(m, &relax, r0, Some(&b_all)));
+            }
+            let tm = f.vars[m.time as usize].r();
+            if j == 0 && !from_start {
+                facts.push(tm.ge(num(t0)));
+            }
+            for c in if j <= full { &kept } else { &light } {
+                facts.push(item(c, &f, &tm));
+            }
+            fs.push(f);
+        }
+        fs
+    };
+    let windows: Vec<Option<Win>> = reqs
+        .iter()
+        .zip(&cexs)
+        .map(|(r, cex)| {
+            let Req::Within { trigger, response, time, .. } = r else { return None };
+            if !cex.is_empty() {
+                return Some(Win::Undecided);
+            }
+            let n = (time / h + 1e-9).floor() as usize + 1;
+            let mut out = Win::Undecided;
+            // (ponytail: at most 10 steps before; 40 made the query from the start take minutes)
+            for back in [1usize, 10] {
+                // (k rises, no Response from it through its deadline's sample)
+                let late = |fs: &[Frame], k: usize, first: bool| -> Bool {
+                    let mut c = vec![fs[k].vars[*trigger as usize].b()];
+                    if !first {
+                        c.push(fs[k - 1].vars[*trigger as usize].b().not());
+                    }
+                    c.extend((k..=k + n).map(|j| fs[j].vars[*response as usize].b().not()));
+                    Bool::and(&c)
+                };
+                let ask = |from_start: bool| -> (SatResult, Option<(Vec<f64>, Vec<Vec<f64>>)>) {
+                    // (the steps linear, products enclosed: z3's linear real arithmetic, where no counts)
+                    let s = if m.vars.iter().any(|v| v.integer) { Solver::new() } else { Solver::new_for_logic("QF_LRA").unwrap_or_else(Solver::new) };
+                    s.set_params(&timeout(120_000));
+                    let mut facts = vec![];
+                    let fs = chain(back + n + 1, from_start, if from_start { "ws" } else { "wb" }, &mut facts, back);
+                    for f in &facts {
+                        s.assert(f);
+                    }
+                    if from_start {
+                        s.assert(Bool::or(&(0..back).map(|k| late(&fs, k, k == 0)).collect::<Vec<_>>()));
+                    } else {
+                        s.assert(late(&fs, back, false));
+                    }
+                    let res = s.check();
+                    let model = (res == SatResult::Sat).then(|| s.get_model()).flatten().map(|md| {
+                        // (the frame it rises at: the first late one)
+                        let k = if from_start { (0..back).find(|&k| md.eval(&late(&fs, k, k == 0), true).and_then(|b| b.as_bool()) == Some(true)).unwrap_or(0) } else { back };
+                        (values(&md, &fs[k]), (k..=k + n).map(|j| values(&md, &fs[j])).collect())
+                    });
+                    (res, model)
+                };
+                let (a, wa) = ask(true);
+                let (b, wb) = if a == SatResult::Unsat { ask(false) } else { (SatResult::Unknown, None) };
+                match (a, b) {
+                    (SatResult::Unsat, SatResult::Unsat) => {
+                        out = Win::Proven;
+                        break;
+                    }
+                    (SatResult::Sat, _) => {
+                        out = wa.map_or(Win::Undecided, |(v, w)| Win::Broken(v, w));
+                        break;
+                    }
+                    (_, SatResult::Sat) => out = wb.map_or(Win::Undecided, |(v, w)| Win::Broken(v, w)),
+                    _ => {
+                        out = Win::Undecided;
+                        break;
+                    }
+                }
+            }
+            Some(out)
+        })
+        .collect();
+    let mut windows = windows;
+    // (a run that violates one: its counterexample; one proven that a run violates: a defect, said)
     let run_time = steps as f64 * h;
     let verdicts = reqs
         .iter()
@@ -1180,8 +1367,25 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                 return Verdict { name, proven: false, detail, cex, cti: None };
             }
             let Some(k) = k else {
-                let what = if matches!(r, Req::Within { .. }) { "Within" } else { "Settles" };
-                return Verdict { name, proven: false, detail: format!("a {what}: not proven by induction yet (its window in time: the forward proof, without --induct, proves it over the experiment's time); {quiet}"), cex: vec![], cti: None };
+                return match windows[i].take() {
+                    Some(Win::Proven) => Verdict { name, proven: true, detail: String::new(), cex: vec![], cti: None },
+                    Some(Win::Broken(v0, w)) => {
+                        let cti = explain_window(m, tape, inp, r, &v0, &w, h, &samples);
+                        let from = cti.from.iter().map(|(n, v, b)| format!("{n} = {}", if *b { (*v != 0.0).to_string() } else { show(*v) })).collect::<Vec<_>>().join(", ");
+                        let unreached = cti.unreached.iter().map(|(n, v, lo, hi)| format!("{n} = {} (the runs: {} to {})", show(*v), show(*lo), show(*hi))).collect::<Vec<_>>().join(", ");
+                        let detail = match cti.exact {
+                            "keeps" => format!("z3 finds steps from a state the invariants allow, its Trigger rising there, without its Response for its Time, the plant's exact steps from there with the same inputs not: z3's steps enclose its products over the invariants' bounds, too coarsely there ({from}); {quiet}"),
+                            _ => format!(
+                                "z3 found a state all the invariants found allow where its Trigger rises, and steps from there without its Response for its Time{}: {from}. {}; {quiet}: either it can be reached (a violation no run found) or an invariant that rules it out was not found",
+                                if cti.exact == "violates" { " (the plant's exact steps with the same inputs too)" } else { "" },
+                                if unreached.is_empty() { "Each of its values one the runs reached, not together".to_string() } else { format!("No run reached {unreached}") }
+                            ),
+                        };
+                        Verdict { name, proven: false, detail, cex: vec![], cti: Some(cti) }
+                    }
+                    Some(Win::Undecided) => Verdict { name, proven: false, detail: format!("z3 could not decide its window (steps within its Time from where its Trigger rises) in 120 s; {quiet}"), cex: vec![], cti: None },
+                    None => Verdict { name, proven: false, detail: format!("a Settles: not proven by induction yet (the forward proof, without --induct, proves it over the experiment's time); {quiet}"), cex: vec![], cti: None },
+                };
             };
             if proven {
                 return Verdict { name, proven: true, detail: String::new(), cex: vec![], cti: None };
@@ -1316,4 +1520,27 @@ fn explain(m: &Model, tape: &Tape, inp: &Inputs, r: &Req, v0: &[f64], v1: &[f64]
         },
         unreached,
     }
+}
+
+/// z3's window of a Within made readable: the state its Trigger rises at (`v0`), its frames (`w`, their
+/// inputs the steps'); the plant's exact steps from there with those inputs, its monitor watching; its
+/// values no run reached.
+fn explain_window(m: &Model, tape: &Tape, inp: &Inputs, r: &Req, v0: &[f64], w: &[Vec<f64>], h: f64, samples: &[Vec<f64>]) -> Cti {
+    let mut cti = explain(m, tape, inp, r, v0, v0, h, samples);
+    let changes: Vec<falsify::Change> = w
+        .iter()
+        .enumerate()
+        .flat_map(|(k, f)| inp.free.iter().chain(inp.ranges.iter().map(|r| &r.0)).filter(|u| f[**u as usize].is_finite()).map(move |&u| falsify::Change { k, u, v: f[u as usize] }))
+        .collect();
+    let mut watch = Watch::new(r);
+    let (vals, broken) = falsify::simulate(m, tape, v0, &changes, v0[m.time as usize], h, w.len(), 1, Some(&mut watch));
+    cti.exact = match (broken, vals.len()) {
+        (Some(_), _) => "violates",
+        (None, n) if n == w.len() => "keeps",
+        _ => "unsolved",
+    };
+    if let Req::Within { trigger, response, .. } = r {
+        cti.next = vec![(m.vars[*trigger as usize].name.clone(), v0[*trigger as usize]), (m.vars[*response as usize].name.clone(), w.last().map_or(f64::NAN, |f| f[*response as usize]))];
+    }
+    cti
 }
