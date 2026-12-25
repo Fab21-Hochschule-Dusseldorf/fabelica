@@ -279,6 +279,9 @@ fn llm_prompt(text: &str, r: &super::induct::Report, reqs: &[super::requirements
         let text = reqs.iter().find(|q| q.inst == v.name).map(|q| q.text.as_str()).unwrap_or("");
         s += &format!("- {} \"{text}\": {}\n", v.name, v.detail);
     }
+    if r.verdicts.iter().any(|v| !v.proven && v.cex.is_empty() && v.detail.contains("window")) {
+        s += "\nA Within (its Response within its Time of each rise of its Trigger) is proven by its window: z3 looks for steps from any state the invariants allow where its Trigger rises, as many as its Time takes, without its Response. Invariants that bound the states by the time since a Trigger rose (a timer's start, pre(...rose), against time), or that tie the states at a Trigger's rise to the discrete values, make those windows fewer; the invariants hold at every step of them.\n";
+    }
     s += "\nPropose up to 20 new invariants that you believe hold in every state a run reaches and that rule out those states. Answer with the invariants only, one per line, nothing else, each in exactly this form:\n  [GUARD =>] SUM <= NUMBER\nSUM: terms as `2.5 name` joined by + or -; GUARD: a Boolean name, or `not` and one; NUMBER: a decimal number. As the proven ones above are written.\n";
     s
 }

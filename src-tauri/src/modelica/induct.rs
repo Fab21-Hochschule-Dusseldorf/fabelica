@@ -237,8 +237,10 @@ fn linear_forms(m: &Model, fixed: &dyn Fn(N) -> Option<f64>) -> Vec<Lf> {
             }
         }
     }
+    // (a number, or a value of numbers and constant inputs only: a drive's max(T, 1e-3), folded)
     let konst = |n: N| match m.node(n) {
         Node::Num(k) => Some(k),
+        _ if real_node(m, n) => fixed(n),
         _ => None,
     };
     let comb = |x: &Lf, y: &Lf, k: f64| -> Lf {
@@ -260,6 +262,10 @@ fn linear_forms(m: &Model, fixed: &dyn Fn(N) -> Option<f64>) -> Vec<Lf> {
             return l.clone();
         }
         let atom = (vec![(n, 1.0)], 0.0);
+        if let Some(k) = konst(n) {
+            memo[n.0 as usize] = Some((vec![], k));
+            return (vec![], k);
+        }
         let mut f = |x: N| if depth < 64 { go(x, m, def, memo, depth + 1, konst, comb, scale, fixed) } else { (vec![(x, 1.0)], 0.0) };
         let l = match m.node(n) {
             Node::Num(x) => (vec![], x),
@@ -287,17 +293,35 @@ fn linear_forms(m: &Model, fixed: &dyn Fn(N) -> Option<f64>) -> Vec<Lf> {
     (0..m.nodes.len()).map(|i| go(N(i as u32), m, &def, &mut memo, 0, &konst, &comb, &scale, fixed)).collect()
 }
 
+/// Whether node `n` is a number (a value), not a Boolean.
+fn real_node(m: &Model, n: N) -> bool {
+    match m.node(n) {
+        Node::Num(_) => true,
+        Node::Bool(_) => false,
+        Node::Var(v) => !m.vars[v as usize].boolean,
+        Node::Un(o, _) => o != Un::Not,
+        Node::Bin(o, _, _) => matches!(o, Bin::Add | Bin::Sub | Bin::Mul | Bin::Div | Bin::Pow | Bin::Min | Bin::Max | Bin::Atan2),
+        Node::Ite(_, a, _) => real_node(m, a),
+    }
+}
+
 /// Every node of the model at an instant, its variables `vars`; what a node needs beyond its value
 /// (a square root's sign) into `side`; with `relax`, its products, quotients and functions as
 /// variables of their own, there.
 fn nodes(m: &Model, vars: &[Z], side: &mut Vec<Bool>, mut relax: Option<&mut Vec<Relax>>, lf: &[Lf]) -> Vec<Z> {
-    let konst = |n: N| matches!(m.node(n), Node::Num(_));
+    // (a value of numbers only, its linear form's constant: a number to z3 too)
+    let folded = |n: N| real_node(m, n) && !matches!(m.node(n), Node::Var(_)) && lf[n.0 as usize].0.is_empty();
+    let konst = |n: N| matches!(m.node(n), Node::Num(_)) || folded(n);
     // (a product of two multiplied out, each product of two atoms relaxed on its own: exact where one
     // of them is at its bound)
     let mut pairs: std::collections::HashMap<(N, N), Real> = Default::default();
     let zero = || Real::from_rational(0, 1);
     let mut nv: Vec<Z> = Vec::with_capacity(m.nodes.len());
     for i in 0..m.nodes.len() {
+        if folded(N(i as u32)) {
+            nv.push(Z::R(num(lf[i].1)));
+            continue;
+        }
         let z = match m.node(N(i as u32)) {
             Node::Num(x) => Z::R(num(x)),
             Node::Bool(b) => Z::B(Bool::from_bool(b)),
@@ -1318,7 +1342,13 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     // (frames linked by the step: the first any state the invariants allow from t0 on, or the start)
     // (all the invariants up to frame `full`, after it the bounds the envelopes stand on and the discrete
     // values' implications: fewer facts for z3, no less sound)
-    let light: Vec<&Cand> = kept.iter().copied().filter(|c| matches!(c, Cand::Imp { .. }) || matches!(c, Cand::Le { guard: None, terms, .. } if terms.len() == 1)).collect();
+    // (an LLM's kept, few, at every frame too)
+    let given_kept: Vec<&Cand> = given.clone().filter(|k| alive[*k]).map(|k| &cands[k]).collect();
+    let light: Vec<&Cand> = kept
+        .iter()
+        .copied()
+        .filter(|c| matches!(c, Cand::Imp { .. }) || matches!(c, Cand::Le { guard: None, terms, .. } if terms.len() == 1) || given_kept.iter().any(|g| std::ptr::eq(*g, *c)))
+        .collect();
     let chain = |len: usize, from_start: bool, tag: &str, facts: &mut Vec<Bool>, full: usize| -> Vec<Frame> {
         let mut fs: Vec<Frame> = vec![];
         for j in 0..len {
