@@ -23,6 +23,8 @@ pub struct ProveAsk {
     pub params: Vec<(String, f64)>,
     /// the end of the time proven (the experiment's StopTime by default)
     pub until: Option<f64>,
+    /// by induction: for all time, from the start and one step (super::induct)
+    pub induct: bool,
 }
 
 /// `NAME=LO..HI`
@@ -125,6 +127,33 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     if reqs.is_empty() && out_reqs.is_empty() {
         return Err("the diagram has no requirement blocks (Fabelica.Automation.Requirements) to prove".into());
     }
+    if ask.induct {
+        let inputs = super::induct::Inputs { free: free.clone(), ranges: ranges.clone(), constant: constant.clone() };
+        let steps = (((stop - t0) / h).round() as usize).max(100) * 4;
+        let r = super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps)?;
+        let mut all = !r.verdicts.is_empty();
+        let mut listed = vec![];
+        for v in &r.verdicts {
+            let text = p.reqs.iter().find(|q| q.inst == v.name).map(|q| q.text.clone()).unwrap_or_default();
+            all &= v.proven;
+            listed.push(if v.proven { serde_json::json!({ "inst": v.name, "text": text, "verdict": "proven" }) } else { serde_json::json!({ "inst": v.name, "text": text, "verdict": "not proven", "detail": v.detail }) });
+        }
+        listed.extend(out_reqs);
+        return Ok((
+            serde_json::json!({
+                "requirements": listed,
+                "by": "induction",
+                "from": t0,
+                "step": h,
+                "invariants": r.invariants,
+                "candidates": r.candidates,
+                "samples": r.samples,
+                "rounds": r.rounds,
+                "seconds": clock.elapsed().as_secs_f64(),
+            }),
+            all,
+        ));
+    }
     let opt = reach::Options { t0, t1, h, max_split: 6, symbols: 24, max_pieces: 256, trace: false };
     let r = reach::prove(&reach::Problem { m: &m, tape: &tape, start, ranges, constant, free, reqs }, &opt);
     // (one it cannot read listed, not counted; none to prove at all fails it)
@@ -190,6 +219,21 @@ mod tests {
         assert_eq!(ht[0].1, "violated");
         assert!((ht[0].2.unwrap() - 282.5).abs() <= 0.5, "{:?}", ht[0]);
         assert_eq!(ht[1..], all(&["heatsUp", "tripsInTime", "noSingleTrip"])[..]);
+    }
+
+    /// BinLoading by induction, all five buttons free at every step: its requirements on the control and
+    /// on the plant proven for all time (the invariants: the feeder at most 1.014 times the belt's
+    /// speed, the chute 2.1 kg, a stretch 10.5 kg, the material on its way and in the bin conserved);
+    /// its Within left to the forward proof.
+    #[test]
+    fn the_bin_loading_is_proven_by_induction() {
+        let text = EXAMPLES.iter().find(|e| e.0 == "BinLoading").unwrap().1;
+        let ask = ProveAsk { free: ["ES300", "SF301_START", "SF301_STOP", "BC302_START", "BC302_STOP"].map(String::from).to_vec(), induct: true, ..ProveAsk::default() };
+        let (v, all) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        let verdicts: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
+        assert_eq!(verdicts, [("feederAtSpeed", "proven"), ("emergencyStop", "proven"), ("fullStopsFeeder", "proven"), ("noJam", "proven"), ("noSpill", "proven"), ("emptyAfterStop", "not proven")]);
+        assert!(!all);
+        assert!(v["invariants"].as_array().unwrap().iter().any(|i| i.as_str() == Some("bc302.Chute <= 2.1")), "{}", v["invariants"]);
     }
 
     /// A drive's ramp, its command free at every step: stopped at its end within the step, it stays

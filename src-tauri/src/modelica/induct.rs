@@ -1,0 +1,1003 @@
+//! Proofs by induction over the sampled run's step (`--mo-prove --induct`): a requirement holds at
+//! every instant of every run, for all time, where it holds at the start and one step keeps it, the
+//! states it starts from any that satisfy it and the invariants beside it (Houdini). The step is the
+//! one the forward proof takes (explicit Euler at the Interval, the discrete values from each
+//! instant's), its equations z3's (real arithmetic: products and quotients exact; a function it does
+//! not know, exp, sin, any value). The invariants are guessed from point runs with the inputs free
+//! (bounds, differences, ratios, conserved sums of the states, each also under a discrete state) and
+//! z3 drops each one step does not keep, until the rest keeps itself; the requirements among them that
+//! are left are proven.
+
+use fabelica_prove::model::{Bin, Eqn, Kind, Model, Node, Un, N};
+use fabelica_prove::point;
+use fabelica_prove::reach::Req;
+use fabelica_prove::tape::Tape;
+use z3::ast::{Bool, Real};
+use z3::{Params, SatResult, Solver};
+
+/// What the step's inputs are: free Booleans, ranges free at each step, constants unknown in a range.
+pub struct Inputs {
+    pub free: Vec<u32>,
+    pub ranges: Vec<(u32, f64, f64)>,
+    pub constant: Vec<(u32, f64, f64)>,
+}
+
+/// A requirement's verdict: proven for all time, or why not.
+pub struct Verdict {
+    pub name: String,
+    pub proven: bool,
+    pub detail: String,
+}
+
+pub struct Report {
+    pub verdicts: Vec<Verdict>,
+    /// the invariants kept, as text
+    pub invariants: Vec<String>,
+    pub candidates: usize,
+    pub samples: usize,
+    pub rounds: usize,
+}
+
+#[derive(Clone)]
+enum Z {
+    B(Bool),
+    R(Real),
+}
+
+impl Z {
+    fn r(&self) -> Real {
+        match self {
+            Z::R(r) => r.clone(),
+            Z::B(b) => b.ite(&Real::from_rational(1, 1), &Real::from_rational(0, 1)),
+        }
+    }
+    fn b(&self) -> Bool {
+        match self {
+            Z::B(b) => b.clone(),
+            Z::R(r) => r.eq(Real::from_rational(0, 1)).not(),
+        }
+    }
+}
+
+/// A number as z3 has it: by its decimal digits (f64's shortest), exactly.
+fn num(v: f64) -> Real {
+    if !v.is_finite() {
+        return Real::fresh_const("nonfinite");
+    }
+    let s = format!("{}", v.abs());
+    let (i, f) = s.split_once('.').unwrap_or((&s, ""));
+    let digits = format!("{i}{f}").trim_start_matches('0').to_string();
+    let n = if digits.is_empty() { "0".into() } else if v < 0.0 { format!("-{digits}") } else { digits };
+    Real::from_rational_str(&n, &format!("1{}", "0".repeat(f.len()))).unwrap_or_else(|| Real::fresh_const("number"))
+}
+
+/// A product, a quotient or a function of the step's taken as a variable of its own (`w`, node `n`):
+/// each round bounded by its ranges there (a product by its McCormick envelope, a quotient's w·y = x
+/// so too), the step linear for z3.
+struct Relax {
+    n: N,
+    w: Real,
+    kind: RK,
+}
+
+enum RK {
+    /// w = x·y (x, y: the nodes a, b)
+    Mul(Real, Real, N, N),
+    /// w = x/y
+    Div(Real, Real, N),
+    /// w in its range only
+    Range,
+}
+
+/// Each node as a sum of atoms and a constant: sums, differences, multiples and negations taken
+/// apart, an unknown its definition's (an assignment's: a parameter-like product such as a belt's
+/// pass rate down to the state it is of); what is left an atom (a state, an input, a product, a
+/// function). A product of two of these multiplied out has products of atoms only.
+type Lf = (Vec<(N, f64)>, f64);
+
+fn linear_forms(m: &Model) -> Vec<Lf> {
+    let mut def: std::collections::HashMap<u32, N> = Default::default();
+    for e in &m.eqs {
+        match e {
+            Eqn::Def { var, value } => {
+                def.insert(*var, *value);
+            }
+            Eqn::Res { lhs, rhs } => {
+                if let Node::Var(v) = m.node(*lhs) {
+                    if m.vars[v as usize].kind == Kind::Unknown {
+                        def.entry(v).or_insert(*rhs);
+                    }
+                }
+            }
+        }
+    }
+    let konst = |n: N| match m.node(n) {
+        Node::Num(k) => Some(k),
+        _ => None,
+    };
+    let comb = |x: &Lf, y: &Lf, k: f64| -> Lf {
+        let mut t = x.0.clone();
+        for (a, c) in &y.0 {
+            match t.iter_mut().find(|p| p.0 == *a) {
+                Some(p) => p.1 += k * c,
+                None => t.push((*a, k * c)),
+            }
+        }
+        t.retain(|p| p.1 != 0.0);
+        (t, x.1 + k * y.1)
+    };
+    let scale = |x: &Lf, k: f64| -> Lf { (x.0.iter().map(|(a, c)| (*a, c * k)).filter(|p| p.1 != 0.0).collect(), x.1 * k) };
+    let mut memo: Vec<Option<Lf>> = vec![None; m.nodes.len()];
+    fn go(n: N, m: &Model, def: &std::collections::HashMap<u32, N>, memo: &mut Vec<Option<Lf>>, depth: usize, konst: &dyn Fn(N) -> Option<f64>, comb: &dyn Fn(&Lf, &Lf, f64) -> Lf, scale: &dyn Fn(&Lf, f64) -> Lf) -> Lf {
+        if let Some(l) = &memo[n.0 as usize] {
+            return l.clone();
+        }
+        let atom = (vec![(n, 1.0)], 0.0);
+        let mut f = |x: N| if depth < 64 { go(x, m, def, memo, depth + 1, konst, comb, scale) } else { (vec![(x, 1.0)], 0.0) };
+        let l = match m.node(n) {
+            Node::Num(x) => (vec![], x),
+            Node::Var(v) if m.vars[v as usize].kind == Kind::Unknown => match def.get(&v) {
+                Some(d) => {
+                    let l = f(*d);
+                    // (an unknown its definition makes linear in atoms: those; else itself)
+                    if l.0.iter().all(|(a, _)| *a != n) { l } else { atom }
+                }
+                None => atom,
+            },
+            Node::Un(Un::Neg, a) => scale(&f(a), -1.0),
+            Node::Bin(Bin::Add, a, b) => comb(&f(a), &f(b), 1.0),
+            Node::Bin(Bin::Sub, a, b) => comb(&f(a), &f(b), -1.0),
+            Node::Bin(Bin::Mul, a, b) if konst(a).is_some() => scale(&f(b), konst(a).unwrap()),
+            Node::Bin(Bin::Mul, a, b) if konst(b).is_some() => scale(&f(a), konst(b).unwrap()),
+            Node::Bin(Bin::Div, a, b) if konst(b).is_some_and(|k| k != 0.0) => scale(&f(a), 1.0 / konst(b).unwrap()),
+            _ => atom,
+        };
+        memo[n.0 as usize] = Some(l.clone());
+        l
+    }
+    (0..m.nodes.len()).map(|i| go(N(i as u32), m, &def, &mut memo, 0, &konst, &comb, &scale)).collect()
+}
+
+/// Every node of the model at an instant, its variables `vars`; what a node needs beyond its value
+/// (a square root's sign) into `side`; with `relax`, its products, quotients and functions as
+/// variables of their own, there.
+fn nodes(m: &Model, vars: &[Z], side: &mut Vec<Bool>, mut relax: Option<&mut Vec<Relax>>, lf: &[Lf]) -> Vec<Z> {
+    let konst = |n: N| matches!(m.node(n), Node::Num(_));
+    // (a product of two multiplied out, each product of two atoms relaxed on its own: exact where one
+    // of them is at its bound)
+    let mut pairs: std::collections::HashMap<(N, N), Real> = Default::default();
+    let zero = || Real::from_rational(0, 1);
+    let mut nv: Vec<Z> = Vec::with_capacity(m.nodes.len());
+    for i in 0..m.nodes.len() {
+        let z = match m.node(N(i as u32)) {
+            Node::Num(x) => Z::R(num(x)),
+            Node::Bool(b) => Z::B(Bool::from_bool(b)),
+            Node::Var(v) => vars[v as usize].clone(),
+            Node::Un(o, a) => {
+                let a = &nv[a.0 as usize];
+                match o {
+                    Un::Neg => Z::R(a.r().unary_minus()),
+                    Un::Not => Z::B(a.b().not()),
+                    Un::Abs => {
+                        let r = a.r();
+                        Z::R(r.ge(zero()).ite(&r, &r.unary_minus()))
+                    }
+                    Un::Sign => {
+                        let r = a.r();
+                        Z::R(r.gt(zero()).ite(&Real::from_rational(1, 1), &r.lt(zero()).ite(&Real::from_rational(-1, 1), &zero())))
+                    }
+                    Un::Sqrt if relax.is_none() => {
+                        // (y ≥ 0 with y² = a where a ≥ 0; else any value)
+                        let (r, y) = (a.r(), Real::fresh_const("sqrt"));
+                        side.push(r.ge(zero()).implies(Bool::and(&[y.ge(zero()), Real::mul(&[y.clone(), y.clone()]).eq(&r)])));
+                        Z::R(y)
+                    }
+                    _ => {
+                        let w = Real::fresh_const("function");
+                        if let Some(rl) = relax.as_deref_mut() {
+                            rl.push(Relax { n: N(i as u32), w: w.clone(), kind: RK::Range });
+                        }
+                        Z::R(w)
+                    }
+                }
+            }
+            Node::Bin(Bin::Mul, a, b) if relax.is_some() && !konst(a) && !konst(b) => {
+                // (Σ xᵢ aᵢ + x₀)(Σ yⱼ bⱼ + y₀): each aᵢ·bⱼ a variable of its own, relaxed)
+                // (atoms not encoded yet, a definition's nodes after this one: the two factors as they are)
+                let ready = |l: &Lf| l.0.iter().all(|(x, _)| (x.0 as usize) < i);
+                let (mut la, mut lb) = (lf[a.0 as usize].clone(), lf[b.0 as usize].clone());
+                if !ready(&la) || !ready(&lb) {
+                    la = (vec![(a, 1.0)], 0.0);
+                    lb = (vec![(b, 1.0)], 0.0);
+                }
+                let mut sum = vec![Real::from_rational(0, 1)];
+                for (p, cp) in &la.0 {
+                    for (q, cq) in &lb.0 {
+                        let key = if p <= q { (*p, *q) } else { (*q, *p) };
+                        let w = match pairs.get(&key) {
+                            Some(w) => w.clone(),
+                            None => {
+                                let w = Real::fresh_const("product");
+                                relax.as_deref_mut().unwrap().push(Relax { n: N(u32::MAX), w: w.clone(), kind: RK::Mul(nv[key.0 .0 as usize].r(), nv[key.1 .0 as usize].r(), key.0, key.1) });
+                                pairs.insert(key, w.clone());
+                                w
+                            }
+                        };
+                        sum.push(Real::mul(&[num(cp * cq), w]));
+                    }
+                    if lb.1 != 0.0 {
+                        sum.push(Real::mul(&[num(cp * lb.1), nv[p.0 as usize].r()]));
+                    }
+                }
+                if la.1 != 0.0 {
+                    for (q, cq) in &lb.0 {
+                        sum.push(Real::mul(&[num(la.1 * cq), nv[q.0 as usize].r()]));
+                    }
+                }
+                sum.push(num(la.1 * lb.1));
+                Z::R(Real::add(&sum))
+            }
+            Node::Bin(o, a, b) => {
+                let (x, y) = (&nv[a.0 as usize], &nv[b.0 as usize]);
+                match o {
+                    Bin::Add => Z::R(Real::add(&[x.r(), y.r()])),
+                    Bin::Sub => Z::R(Real::sub(&[x.r(), y.r()])),
+                    Bin::Mul if relax.is_some() && !konst(a) && !konst(b) => {
+                        let w = Real::fresh_const("product");
+                        relax.as_deref_mut().unwrap().push(Relax { n: N(i as u32), w: w.clone(), kind: RK::Mul(x.r(), y.r(), a, b) });
+                        Z::R(w)
+                    }
+                    Bin::Div if relax.is_some() && !konst(b) => {
+                        let w = Real::fresh_const("quotient");
+                        relax.as_deref_mut().unwrap().push(Relax { n: N(i as u32), w: w.clone(), kind: RK::Div(x.r(), y.r(), b) });
+                        Z::R(w)
+                    }
+                    Bin::Mul => Z::R(Real::mul(&[x.r(), y.r()])),
+                    Bin::Div => Z::R(x.r().div(y.r())),
+                    Bin::Pow => match m.node(b) {
+                        Node::Num(k) if relax.is_none() && k == k.trunc() && (0.0..=8.0).contains(&k) => Z::R((0..k as usize).fold(Real::from_rational(1, 1), |p, _| Real::mul(&[p, x.r()]))),
+                        _ => {
+                            let w = Real::fresh_const("power");
+                            if let Some(rl) = relax.as_deref_mut() {
+                                rl.push(Relax { n: N(i as u32), w: w.clone(), kind: RK::Range });
+                            }
+                            Z::R(w)
+                        }
+                    },
+                    Bin::Min => Z::R(x.r().le(y.r()).ite(&x.r(), &y.r())),
+                    Bin::Max => Z::R(x.r().ge(y.r()).ite(&x.r(), &y.r())),
+                    Bin::Atan2 => Z::R(Real::fresh_const("atan2")),
+                    Bin::Lt => Z::B(x.r().lt(y.r())),
+                    Bin::Le => Z::B(x.r().le(y.r())),
+                    Bin::Gt => Z::B(x.r().gt(y.r())),
+                    Bin::Ge => Z::B(x.r().ge(y.r())),
+                    Bin::Eq | Bin::Ne => {
+                        let e = match (x, y) {
+                            (Z::B(p), Z::B(q)) => p.iff(q),
+                            _ => x.r().eq(y.r()),
+                        };
+                        Z::B(if o == Bin::Eq { e } else { e.not() })
+                    }
+                    Bin::And => Z::B(Bool::and(&[x.b(), y.b()])),
+                    Bin::Or => Z::B(Bool::or(&[x.b(), y.b()])),
+                }
+            }
+            Node::Ite(c, a, b) => {
+                let c = nv[c.0 as usize].b();
+                match (&nv[a.0 as usize], &nv[b.0 as usize]) {
+                    (Z::B(p), Z::B(q)) => Z::B(c.ite(p, q)),
+                    (p, q) => Z::R(c.ite(&p.r(), &q.r())),
+                }
+            }
+        };
+        nv.push(z);
+    }
+    nv
+}
+
+/// One instant's variables (`tag` in their names), its equations into `facts`.
+struct Frame {
+    vars: Vec<Z>,
+}
+
+fn frame(m: &Model, tag: &str, fixed: &dyn Fn(usize) -> Option<Z>, facts: &mut Vec<Bool>, relax: Option<&mut Vec<Relax>>, lf: &[Lf]) -> Frame {
+    let vars: Vec<Z> = m
+        .vars
+        .iter()
+        .enumerate()
+        .map(|(i, v)| fixed(i).unwrap_or_else(|| if v.boolean { Z::B(Bool::new_const(format!("v{i}@{tag}"))) } else { Z::R(Real::new_const(format!("v{i}@{tag}"))) }))
+        .collect();
+    let nv = nodes(m, &vars, facts, relax, lf);
+    for e in &m.eqs {
+        facts.push(match e {
+            Eqn::Res { lhs, rhs } => match (&nv[lhs.0 as usize], &nv[rhs.0 as usize]) {
+                (Z::B(p), Z::B(q)) => p.iff(q),
+                (p, q) => p.r().eq(q.r()),
+            },
+            Eqn::Def { var, value } => match (&vars[*var as usize], &nv[value.0 as usize]) {
+                (Z::B(p), q) => p.iff(q.b()),
+                (p, q) => p.r().eq(q.r()),
+            },
+        });
+    }
+    Frame { vars }
+}
+
+/// An invariant guessed: Σ a·x ≤ c over states (and real pre values), under a discrete value where
+/// given; or a discrete value's implication.
+#[derive(Clone)]
+enum Cand {
+    Le { guard: Option<(u32, bool)>, terms: Vec<(u32, f64)>, c: f64 },
+    Imp { p: (u32, bool), q: (u32, bool) },
+    /// a requirement (its index)
+    Req(usize),
+}
+
+fn lin(terms: &[(u32, f64)], x: &[f64]) -> f64 {
+    terms.iter().map(|(v, a)| a * x[*v as usize]).sum()
+}
+
+impl Cand {
+    fn holds(&self, x: &[f64]) -> bool {
+        match self {
+            Cand::Le { guard, terms, c } => guard.map_or(true, |(p, v)| (x[p as usize] != 0.0) != v) || lin(terms, x) <= *c,
+            Cand::Imp { p, q } => (x[p.0 as usize] != 0.0) != p.1 || (x[q.0 as usize] != 0.0) == q.1,
+            Cand::Req(_) => true,
+        }
+    }
+    fn text(&self, m: &Model) -> String {
+        let name = |v: u32| m.vars[v as usize].name.clone();
+        let lit = |(p, v): (u32, bool)| if v { name(p) } else { format!("not {}", name(p)) };
+        match self {
+            Cand::Le { guard, terms, c } => {
+                let mut s = String::new();
+                for (k, (v, a)) in terms.iter().enumerate() {
+                    let (sign, a) = if *a < 0.0 { (" - ", -a) } else { (if k == 0 { "" } else { " + " }, *a) };
+                    s += &format!("{}{}{}", if k == 0 && sign == " - " { "-" } else { sign }, if (a - 1.0).abs() < 1e-12 { String::new() } else { format!("{} ", short(a)) }, name(*v));
+                }
+                let body = format!("{s} <= {}", short(*c));
+                guard.map_or(body.clone(), |g| format!("{} => {body}", lit(g)))
+            }
+            Cand::Imp { p, q } => format!("{} => {}", lit(*p), lit(*q)),
+            Cand::Req(i) => format!("requirement {i}"),
+        }
+    }
+}
+
+/// To six significant digits.
+fn nice(v: f64) -> f64 {
+    if v == 0.0 || !v.is_finite() {
+        return v;
+    }
+    let e = 10f64.powi(5 - v.abs().log10().floor() as i32);
+    (v * e).round() / e
+}
+
+fn short(x: f64) -> String {
+    let s = format!("{:.6}", x);
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// A requirement at an instant (its frame, its time).
+fn req_at(r: &Req, f: &Frame, time: &Real) -> Option<Bool> {
+    let act = |a: &Option<u32>| a.map_or(Bool::from_bool(true), |a| f.vars[a as usize].b());
+    match r {
+        Req::InRange { u, active, min, max, from, .. } => {
+            let u = f.vars[*u as usize].r();
+            let mut inside = vec![];
+            if min.abs() < 1e60 {
+                inside.push(u.ge(num(*min)));
+            }
+            if max.abs() < 1e60 {
+                inside.push(u.le(num(*max)));
+            }
+            Some(Bool::and(&[time.ge(num(*from)), act(active)]).implies(Bool::and(&inside)))
+        }
+        Req::Always { cond, active, from, .. } => Some(Bool::and(&[time.ge(num(*from)), act(active)]).implies(f.vars[*cond as usize].b())),
+        _ => None,
+    }
+}
+
+/// Each node's range over the states in a box (the step's start), and at the next instant: the
+/// interval engine's enclosure of the two instants (inputs free, discrete values any).
+fn ranges(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, bx: &[(f64, f64)], t0: f64, h: f64) -> Option<(Vec<(f64, f64)>, Vec<(f64, f64)>)> {
+    use fabelica_prove::affine::{Aff, Tri, Val};
+    use fabelica_prove::enclose::{self, Syms, Work};
+    let mut syms = Syms::default();
+    let mut w = Work::new(m);
+    let big = 1e12;
+    let iv = |syms: &mut Syms, lo: f64, hi: f64| {
+        let (lo, hi) = (lo.max(-big), hi.min(big));
+        Val::A(Aff::sym(0.5 * lo + 0.5 * hi, syms.fresh(), 0.5 * (hi - lo)))
+    };
+    let given = |syms: &mut Syms, i: usize, t: f64| -> Val {
+        let v = &m.vars[i];
+        let u = i as u32;
+        match v.kind {
+            Kind::Time => iv(syms, t, t + 1e9),
+            Kind::Input if inp.free.contains(&u) => Val::B(Tri::U),
+            Kind::Input => match inp.ranges.iter().chain(&inp.constant).find(|r| r.0 == u) {
+                Some(&(_, lo, hi)) => iv(syms, lo, hi),
+                None if v.boolean => Val::B(if start[i] != 0.0 { Tri::T } else { Tri::F }),
+                None => Val::A(Aff::konst(start[i])),
+            },
+            Kind::Pre if v.boolean => Val::B(Tri::U),
+            Kind::Pre => iv(syms, -big, big),
+            _ => Val::B(Tri::F),
+        }
+    };
+    let all = fabelica_prove::tape::Seg { nodes: (0..m.nodes.len() as u32).map(N).collect() };
+    let range = |v: &Val| match v {
+        Val::B(Tri::T) => (1.0, 1.0),
+        Val::B(Tri::F) => (0.0, 0.0),
+        Val::B(Tri::U) => (0.0, 1.0),
+        Val::A(a) => (a.lo(), a.hi()),
+    };
+    let mut v0: Vec<Val> = (0..m.vars.len()).map(|i| given(&mut syms, i, t0)).collect();
+    for (j, (x, _)) in m.states.iter().enumerate() {
+        v0[*x as usize] = iv(&mut syms, bx[j].0, bx[j].1);
+    }
+    let mut guess = start.to_vec();
+    enclose::instant(m, tape, &mut v0, &mut guess, &mut syms, &mut w, &[]).ok()?;
+    fabelica_prove::tape::run(m, &all, &mut w.nv, &v0);
+    let r0: Vec<(f64, f64)> = w.nv.iter().map(range).collect();
+    let mut v1: Vec<Val> = (0..m.vars.len()).map(|i| given(&mut syms, i, t0 + h)).collect();
+    for (x, d) in &m.states {
+        v1[*x as usize] = Val::A(Aff::lin(1.0, &v0[*x as usize].aff(), h, &v0[*d as usize].aff(), 0.0));
+    }
+    for (pv, src) in &m.pre {
+        v1[*pv as usize] = v0[*src as usize].clone();
+    }
+    enclose::instant(m, tape, &mut v1, &mut guess, &mut syms, &mut w, &[]).ok()?;
+    fabelica_prove::tape::run(m, &all, &mut w.nv, &v1);
+    let r1: Vec<(f64, f64)> = w.nv.iter().map(range).collect();
+    Some((r0, r1))
+}
+
+/// The relaxed nodes' bounds for ranges `r` (the engine's: on a grid of 1e-9, outward, a value 0
+/// it rounded to 5e-324 one of it); a state's of the step's start the box `bx` its invariants make,
+/// exactly.
+fn envelopes(m: &Model, relax: &[Relax], r: &[(f64, f64)], bx: Option<&[(f64, f64)]>) -> Vec<Bool> {
+    let fin = |(lo, hi): (f64, f64)| lo.is_finite() && hi.is_finite() && lo.abs() < 1e11 && hi.abs() < 1e11 && lo <= hi;
+    let grid = |(lo, hi): (f64, f64)| ((lo * 1e9).floor() / 1e9, (hi * 1e9).ceil() / 1e9);
+    let state_box = |n: N| -> Option<(f64, f64)> {
+        let b = bx?;
+        match m.node(n) {
+            Node::Var(v) => m.states.iter().position(|(x, _)| *x == v).map(|j| b[j]),
+            _ => None,
+        }
+    };
+    let r: Vec<(f64, f64)> = (0..r.len()).map(|i| state_box(N(i as u32)).unwrap_or_else(|| grid(r[i]))).collect();
+    let r = &r[..];
+    let mut out = vec![];
+    // w = x·y over x in [xl, xu], y in [yl, yu]: McCormick
+    let mc = |out: &mut Vec<Bool>, w: &Real, x: &Real, y: &Real, (xl, xu): (f64, f64), (yl, yu): (f64, f64)| {
+        let t = |a: f64, b: f64| Real::add(&[Real::mul(&[num(a), y.clone()]), Real::mul(&[num(b), x.clone()]), num(-a * b)]);
+        out.push(w.ge(t(xl, yl)));
+        out.push(w.ge(t(xu, yu)));
+        out.push(w.le(t(xu, yl)));
+        out.push(w.le(t(xl, yu)));
+    };
+    for rl in relax {
+        let rw = if rl.n.0 == u32::MAX { (f64::NEG_INFINITY, f64::INFINITY) } else { r[rl.n.0 as usize] };
+        if fin(rw) {
+            out.push(Bool::and(&[rl.w.ge(num(rw.0)), rl.w.le(num(rw.1))]));
+        }
+        match &rl.kind {
+            RK::Mul(x, y, a, b) if fin(r[a.0 as usize]) && fin(r[b.0 as usize]) => mc(&mut out, &rl.w, x, y, r[a.0 as usize], r[b.0 as usize]),
+            // (x = w·y, y away from 0)
+            RK::Div(x, y, b) if fin(rw) && fin(r[b.0 as usize]) && (r[b.0 as usize].0 > 0.0 || r[b.0 as usize].1 < 0.0) => {
+                let (yl, yu) = r[b.0 as usize];
+                let (wl, wu) = rw;
+                let t = |a: f64, c: f64| Real::add(&[Real::mul(&[num(a), y.clone()]), Real::mul(&[num(c), rl.w.clone()]), num(-a * c)]);
+                out.push(x.ge(t(wl, yl)));
+                out.push(x.ge(t(wu, yu)));
+                out.push(x.le(t(wu, yl)));
+                out.push(x.le(t(wl, yu)));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// Point runs from the start with the inputs free (each run its own rate of change of them): every
+/// instant's values, and some instants' state derivatives' Jacobians (for conserved sums).
+fn runs(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, t0: f64, h: f64, steps: usize) -> Vec<Vec<f64>> {
+    let mut out = vec![];
+    for (r, rate) in [0.0005, 0.002, 0.005, 0.02, 0.05, 0.2].iter().enumerate().flat_map(|(k, p)| (0..4).map(move |s| (k * 4 + s, *p))) {
+        let mut rng = Rng(0x9e3779b97f4a7c15 ^ (r as u64 + 1).wrapping_mul(0x2545f4914f6cdd1d));
+        let mut vals = start.to_vec();
+        for &(u, lo, hi) in &inp.constant {
+            vals[u as usize] = lo + (hi - lo) * rng.next();
+        }
+        for k in 0..steps {
+            vals[m.time as usize] = t0 + k as f64 * h;
+            for &u in &inp.free {
+                if rng.next() < rate {
+                    vals[u as usize] = if vals[u as usize] != 0.0 { 0.0 } else { 1.0 };
+                }
+            }
+            for &(u, lo, hi) in &inp.ranges {
+                if k == 0 || rng.next() < rate.max(0.05) {
+                    vals[u as usize] = lo + (hi - lo) * rng.next();
+                }
+            }
+            if point::solve(m, tape, &mut vals).is_err() {
+                break;
+            }
+            out.push(vals.clone());
+            for (x, d) in &m.states {
+                vals[*x as usize] += h * vals[*d as usize];
+            }
+            for (pv, src) in &m.pre {
+                vals[*pv as usize] = vals[*src as usize];
+            }
+        }
+    }
+    out
+}
+
+/// The directions of the states a mode's derivatives leave unchanged (w with wᵀJ = 0 at its
+/// instants): the eigenvectors of Σ J Jᵀ its smallest eigenvalues have (Jacobi's method).
+fn conserved(m: &Model, tape: &Tape, samples: &[&Vec<f64>]) -> Vec<Vec<f64>> {
+    let n = m.states.len();
+    if n == 0 || samples.is_empty() {
+        return vec![];
+    }
+    let mut g = vec![vec![0.0; n]; n];
+    for s in samples {
+        // J[i][j] = ∂der_i/∂x_j by differences
+        let der = |v: &[f64]| -> Vec<f64> { m.states.iter().map(|(_, d)| v[*d as usize]).collect() };
+        let base = der(s);
+        let mut jac = vec![vec![0.0; n]; n];
+        for j in 0..n {
+            let mut v = (*s).clone();
+            let x = m.states[j].0 as usize;
+            let dx = 1e-6 * v[x].abs().max(1.0);
+            v[x] += dx;
+            if point::solve(m, tape, &mut v).is_err() {
+                return vec![];
+            }
+            let d = der(&v);
+            for i in 0..n {
+                jac[i][j] = (d[i] - base[i]) / dx;
+            }
+        }
+        for a in 0..n {
+            for b in 0..n {
+                g[a][b] += (0..n).map(|i| jac[a][i] * jac[b][i]).sum::<f64>();
+            }
+        }
+    }
+    let (vals, vecs) = jacobi(g);
+    let scale = vals.iter().fold(0.0f64, |s, v| s.max(v.abs()));
+    (0..n)
+        .filter(|&k| vals[k].abs() <= 1e-10 * scale.max(1e-300))
+        .map(|k| {
+            let w: Vec<f64> = (0..n).map(|i| vecs[i][k]).collect();
+            let big = w.iter().fold(0.0f64, |s, v| s.max(v.abs()));
+            // (as 1 for its heaviest state, to six digits: a sum conserved exactly, not by 1e-10 a step)
+            w.iter().map(|v| (v / big * 1e6).round() / 1e6).collect()
+        })
+        .collect()
+}
+
+fn jacobi(mut a: Vec<Vec<f64>>) -> (Vec<f64>, Vec<Vec<f64>>) {
+    let n = a.len();
+    let mut v = vec![vec![0.0; n]; n];
+    for (i, row) in v.iter_mut().enumerate() {
+        row[i] = 1.0;
+    }
+    for _sweep in 0..100 {
+        let off: f64 = (0..n).flat_map(|i| (0..n).filter(move |&j| j != i).map(move |j| (i, j))).map(|(i, j)| a[i][j] * a[i][j]).sum();
+        if off < 1e-30 {
+            break;
+        }
+        for p in 0..n {
+            for q in p + 1..n {
+                if a[p][q].abs() < 1e-300 {
+                    continue;
+                }
+                let theta = (a[q][q] - a[p][p]) / (2.0 * a[p][q]);
+                let t = theta.signum() / (theta.abs() + (theta * theta + 1.0).sqrt());
+                let t = if theta == 0.0 { 1.0 } else { t };
+                let (c, s) = (1.0 / (t * t + 1.0).sqrt(), t / (t * t + 1.0).sqrt());
+                for k in 0..n {
+                    let (akp, akq) = (a[k][p], a[k][q]);
+                    a[k][p] = c * akp - s * akq;
+                    a[k][q] = s * akp + c * akq;
+                }
+                for k in 0..n {
+                    let (apk, aqk) = (a[p][k], a[q][k]);
+                    a[p][k] = c * apk - s * aqk;
+                    a[q][k] = s * apk + c * aqk;
+                }
+                for row in v.iter_mut() {
+                    let (vkp, vkq) = (row[p], row[q]);
+                    row[p] = c * vkp - s * vkq;
+                    row[q] = s * vkp + c * vkq;
+                }
+            }
+        }
+    }
+    ((0..n).map(|i| a[i][i]).collect(), v)
+}
+
+/// The invariants guessed from the runs' instants: each a bound the runs keep, a little beyond the
+/// furthest they went (by shares of the range they spanned: the tightest one a step keeps survives).
+fn guesses(m: &Model, tape: &Tape, samples: &[Vec<f64>]) -> Vec<Cand> {
+    let xs: Vec<u32> = m.states.iter().map(|(x, _)| *x).collect();
+    let bools: Vec<u32> = m.pre.iter().map(|(pv, _)| *pv).filter(|pv| m.vars[*pv as usize].boolean).collect();
+    let mut out = vec![];
+    // a sum's bound over the samples (those under the guard): ≤ its largest, ≥ its smallest
+    let bound = |out: &mut Vec<Cand>, guard: Option<(u32, bool)>, terms: Vec<(u32, f64)>, margins: &[f64]| {
+        let vals: Vec<f64> = samples.iter().filter(|x| guard.map_or(true, |(p, v)| (x[p as usize] != 0.0) == v)).map(|x| lin(&terms, x)).collect();
+        if vals.is_empty() {
+            return;
+        }
+        // (its extremes and their span to six digits: bounds a step's exact relations meet, 5·2.1 = 10.5,
+        // not 10.4999999999 against 10.5000000001)
+        let (lo, hi) = vals.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(*v), b.max(*v)));
+        let span = nice((hi - lo).max(1e-9 * hi.abs().max(lo.abs()).max(1.0)));
+        let (lo, hi) = (nice(lo), nice(hi));
+        for &k in margins {
+            let neg: Vec<(u32, f64)> = terms.iter().map(|(v, a)| (*v, -a)).collect();
+            // (a bound exactly at 0 or at a value the runs sat at: as it is first)
+            out.push(Cand::Le { guard, terms: terms.clone(), c: hi + k * span });
+            out.push(Cand::Le { guard, terms: neg, c: -(lo - k * span) });
+        }
+    };
+    for &x in &xs {
+        bound(&mut out, None, vec![(x, 1.0)], &[0.0, 1e-3, 1e-2, 5e-2]);
+    }
+    let range = |x: u32| samples.iter().map(|s| s[x as usize]).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(v), b.max(v)));
+    for (i, &a) in xs.iter().enumerate() {
+        for &b in &xs[i + 1..] {
+            bound(&mut out, None, vec![(a, 1.0), (b, -1.0)], &[1e-3, 1e-2]);
+            // (one at most a multiple of the other, both from 0: its largest ratio, a little more; the
+            // other's values a tenth of its range and above)
+            for (p, q) in [(a, b), (b, a)] {
+                let (ql, qh) = range(q);
+                let r = nice(samples.iter().filter(|x| x[q as usize] > ql + 0.1 * (qh - ql) && x[q as usize] > 0.0).map(|x| x[p as usize] / x[q as usize]).fold(f64::NEG_INFINITY, f64::max));
+                if r.is_finite() && r > 0.0 && ql >= 0.0 && range(p).0 >= 0.0 {
+                    for k in [1e-3, 1e-2, 5e-2] {
+                        let terms = vec![(p, 1.0), (q, -nice(r * (1.0 + k)))];
+                        let c = samples.iter().map(|x| lin(&terms, x)).fold(0.0f64, f64::max);
+                        let c = if c < 1e-9 { 0.0 } else { nice(c * (1.0 + 1e-6)) };
+                        out.push(Cand::Le { guard: None, terms, c });
+                    }
+                }
+            }
+        }
+    }
+    // the sums each mode keeps (its discrete values as the runs had them): bounded overall and in it
+    let mut modes: std::collections::BTreeMap<Vec<bool>, Vec<&Vec<f64>>> = Default::default();
+    for x in samples {
+        modes.entry(bools.iter().map(|b| x[*b as usize] != 0.0).collect()).or_default().push(x);
+    }
+    let mut sums: Vec<Vec<f64>> = vec![];
+    for group in modes.values() {
+        let pick: Vec<&Vec<f64>> = group.iter().step_by((group.len() / 24).max(1)).copied().collect();
+        for w in conserved(m, tape, &pick) {
+            if w.iter().filter(|v| **v != 0.0).count() > 1 && !sums.iter().any(|s| s.iter().zip(&w).all(|(a, b)| (a - b).abs() < 1e-6)) {
+                sums.push(w);
+            }
+        }
+    }
+    for w in &sums {
+        let terms: Vec<(u32, f64)> = xs.iter().zip(w).filter(|(_, a)| **a != 0.0).map(|(x, a)| (*x, *a)).collect();
+        bound(&mut out, None, terms.clone(), &[0.0, 1e-3, 1e-2, 5e-2]);
+        for &b in &bools {
+            for v in [true, false] {
+                bound(&mut out, Some((b, v)), terms.clone(), &[1e-3]);
+            }
+        }
+    }
+    // each state under each discrete value; the discrete values' implications
+    for &b in &bools {
+        for v in [true, false] {
+            for &x in &xs {
+                bound(&mut out, Some((b, v)), vec![(x, 1.0)], &[1e-3]);
+            }
+            for &c in &bools {
+                for w in [true, false] {
+                    if b != c || v != w {
+                        out.push(Cand::Imp { p: (b, v), q: (c, w) });
+                    }
+                }
+            }
+        }
+    }
+    out.retain(|c| samples.iter().all(|x| c.holds(x)));
+    out
+}
+
+/// The induction: the requirements and the invariants guessed for them, base and step.
+pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], t0: f64, h: f64, steps: usize) -> Result<Report, String> {
+    // (a step that stops at a switch of the derivatives: not encoded)
+    let constant = |n: N| -> bool {
+        let mut st = vec![n];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(n) = st.pop() {
+            if !seen.insert(n) {
+                continue;
+            }
+            match m.node(n) {
+                Node::Var(v) => {
+                    let free = inp.free.contains(&v) || inp.ranges.iter().any(|r| r.0 == v) || inp.constant.iter().any(|r| r.0 == v);
+                    if m.vars[v as usize].kind != Kind::Input || free {
+                        return false;
+                    }
+                }
+                Node::Un(_, a) => st.push(a),
+                Node::Bin(_, a, b) => st.extend([a, b]),
+                Node::Ite(c, a, b) => st.extend([c, a, b]),
+                _ => {}
+            }
+        }
+        true
+    };
+    if let Some(r) = fabelica_prove::reach::switches(m, tape).into_iter().find(|r| !constant(*r)) {
+        return Err(format!("induction: the states' derivatives switch within a step ({:?}); a step stopped at a switch is not encoded yet", r));
+    }
+    let samples = runs(m, tape, start, inp, t0, h, steps);
+    if samples.is_empty() {
+        return Err("induction: no point run from the start".into());
+    }
+    let mut cands = guesses(m, tape, &samples);
+    let ncands = cands.len();
+    cands.extend((0..reqs.len()).filter(|i| !matches!(reqs[*i], Req::Within { .. } | Req::Settles { .. })).map(Cand::Req));
+    let mut facts = vec![];
+    // (an input as the step has it: free, in its range, or as at the start)
+    let input = |i: usize, tag: &str, facts: &mut Vec<Bool>| -> Option<Z> {
+        let v = &m.vars[i];
+        if v.kind != Kind::Input {
+            return None;
+        }
+        let u = i as u32;
+        if inp.free.contains(&u) {
+            return Some(Z::B(Bool::new_const(format!("u{i}@{tag}"))));
+        }
+        if let Some(&(_, lo, hi)) = inp.ranges.iter().find(|r| r.0 == u) {
+            let x = Real::new_const(format!("u{i}@{tag}"));
+            facts.push(Bool::and(&[x.ge(num(lo)), x.le(num(hi))]));
+            return Some(Z::R(x));
+        }
+        if let Some(&(_, lo, hi)) = inp.constant.iter().find(|r| r.0 == u) {
+            let x = Real::new_const(format!("u{i}"));
+            facts.push(Bool::and(&[x.ge(num(lo)), x.le(num(hi))]));
+            return Some(Z::R(x));
+        }
+        Some(if v.boolean { Z::B(Bool::from_bool(start[i] != 0.0)) } else { Z::R(num(start[i])) })
+    };
+    let is_state: Vec<Option<usize>> = (0..m.vars.len()).map(|i| m.states.iter().position(|(x, _)| *x as usize == i)).collect();
+    let pre_of: Vec<Option<u32>> = (0..m.vars.len()).map(|i| m.pre.iter().find(|(pv, _)| *pv as usize == i).map(|p| p.1)).collect();
+    // (real arithmetic with products: z3's nonlinear solver)
+    let solver = Solver::new_for_logic("QF_NRA").unwrap_or_else(Solver::new);
+    let timeout = |ms: u32| {
+        let mut params = Params::new();
+        params.set_u32("timeout", ms);
+        params
+    };
+    solver.set_params(&timeout(60_000));
+    let item = |c: &Cand, f: &Frame, time: &Real| -> Bool {
+        match c {
+            Cand::Le { guard, terms, c } => {
+                let s = Real::add(&terms.iter().map(|(v, a)| Real::mul(&[num(*a), f.vars[*v as usize].r()])).collect::<Vec<_>>());
+                let body = s.le(num(*c));
+                match guard {
+                    Some((p, v)) => (if *v { f.vars[*p as usize].b() } else { f.vars[*p as usize].b().not() }).implies(body),
+                    None => body,
+                }
+            }
+            Cand::Imp { p, q } => {
+                let lit = |(x, v): (u32, bool)| if v { f.vars[x as usize].b() } else { f.vars[x as usize].b().not() };
+                lit(*p).implies(lit(*q))
+            }
+            Cand::Req(i) => req_at(&reqs[*i], f, time).unwrap_or(Bool::from_bool(true)),
+        }
+    };
+    let lf = linear_forms(m);
+    let mut alive: Vec<bool> = vec![true; cands.len()];
+    let mut rounds = 0;
+    // the base: the start (its states and discrete values), its inputs free
+    {
+        let mut bf = vec![];
+        let fixed = |i: usize| -> Option<Z> {
+            let v = &m.vars[i];
+            match v.kind {
+                Kind::State | Kind::Pre => Some(if v.boolean { Z::B(Bool::from_bool(start[i] != 0.0)) } else { Z::R(num(start[i])) }),
+                Kind::Time => Some(Z::R(num(t0))),
+                _ => None,
+            }
+        };
+        let mut extra = vec![];
+        let fb = frame(m, "b", &|i| fixed(i).or_else(|| input(i, "b", &mut vec![])), &mut bf, None, &lf);
+        for i in 0..m.vars.len() {
+            let _ = input(i, "b", &mut extra);
+        }
+        let tb = num(t0);
+        let items: Vec<Bool> = cands.iter().map(|c| item(c, &fb, &tb)).collect();
+        solver.push();
+        for f in bf.iter().chain(&extra) {
+            solver.assert(f);
+        }
+        loop {
+            rounds += 1;
+            solver.push();
+            let open: Vec<usize> = (0..cands.len()).filter(|&k| alive[k]).collect();
+            solver.assert(Bool::or(&open.iter().map(|&k| items[k].not()).collect::<Vec<_>>()));
+            match solver.check() {
+                SatResult::Unsat => {
+                    solver.pop(1);
+                    break;
+                }
+                SatResult::Sat => {
+                    let model = solver.get_model().ok_or("induction: z3 gave no model")?;
+                    for &k in &open {
+                        if model.eval(&items[k], true).and_then(|b| b.as_bool()) == Some(false) {
+                            alive[k] = false;
+                        }
+                    }
+                    solver.pop(1);
+                }
+                SatResult::Unknown => return Err("induction: z3 gave no answer at the start (timeout)".into()),
+            }
+        }
+        solver.pop(1);
+    }
+    // the step: from any instant where the invariants hold to the next
+    let (mut relax0, mut relax1) = (vec![], vec![]);
+    let f0 = frame(m, "0", &|i| input(i, "0", &mut vec![]), &mut facts, Some(&mut relax0), &lf);
+    for i in 0..m.vars.len() {
+        let _ = input(i, "0", &mut facts);
+    }
+    let hh = num(h);
+    let t_0 = f0.vars[m.time as usize].r();
+    facts.push(t_0.ge(num(t0)));
+    let fixed1 = |i: usize| -> Option<Z> {
+        if let Some(j) = is_state[i] {
+            let (x, d) = m.states[j];
+            return Some(Z::R(Real::add(&[f0.vars[x as usize].r(), Real::mul(&[hh.clone(), f0.vars[d as usize].r()])])));
+        }
+        if let Some(src) = pre_of[i] {
+            return Some(f0.vars[src as usize].clone());
+        }
+        if i == m.time as usize {
+            return Some(Z::R(Real::add(&[t_0.clone(), hh.clone()])));
+        }
+        None
+    };
+    let f1 = frame(m, "1", &|i| fixed1(i).or_else(|| input(i, "1", &mut vec![])), &mut facts, Some(&mut relax1), &lf);
+    for i in 0..m.vars.len() {
+        let _ = input(i, "1", &mut facts);
+    }
+    let t_1 = f1.vars[m.time as usize].r();
+    let at0: Vec<Bool> = cands.iter().map(|c| item(c, &f0, &t_0)).collect();
+    let at1: Vec<Bool> = cands.iter().map(|c| item(c, &f1, &t_1)).collect();
+    for f in &facts {
+        solver.assert(f);
+    }
+    // (all at once: a counterexample drops what it breaks; where z3 cannot tell in time, each on its
+    // own, one it cannot tell dropped: each kept by the step from all of them, all of them are)
+    // (the box the states' bounds kept make: each state's tightest)
+    let bx = |alive: &[bool]| -> Vec<(f64, f64)> {
+        m.states
+            .iter()
+            .map(|(x, _)| {
+                let mut b = (f64::NEG_INFINITY, f64::INFINITY);
+                for (c, a) in cands.iter().zip(alive) {
+                    if let (true, Cand::Le { guard: None, terms, c }) = (*a, c) {
+                        if let [(v, k)] = terms[..] {
+                            if v == *x && k == 1.0 {
+                                b.1 = b.1.min(*c);
+                            } else if v == *x && k == -1.0 {
+                                b.0 = b.0.max(-c);
+                            }
+                        }
+                    }
+                }
+                b
+            })
+            .collect()
+    };
+    let mut each = false;
+    loop {
+        rounds += 1;
+        let open: Vec<usize> = (0..cands.len()).filter(|&k| alive[k]).collect();
+        solver.push();
+        // (the products' and quotients' envelopes over the box the bounds still kept allow)
+        let rr = ranges(m, tape, start, inp, &bx(&alive), t0, h);
+        if let Some((r0, r1)) = &rr {
+            let b = bx(&alive);
+            for e in envelopes(m, &relax0, r0, Some(&b)).iter().chain(&envelopes(m, &relax1, r1, None)) {
+                solver.assert(e);
+            }
+        }
+        for &k in &open {
+            solver.assert(&at0[k]);
+        }
+        if !each {
+            solver.push();
+            solver.assert(Bool::or(&open.iter().map(|&k| at1[k].not()).collect::<Vec<_>>()));
+            let res = solver.check();
+            match res {
+                SatResult::Unsat => {
+                    solver.pop(2);
+                    break;
+                }
+                SatResult::Sat => {
+                    let model = solver.get_model().ok_or("induction: z3 gave no model")?;
+                    let mut dropped = 0;
+                    for &k in &open {
+                        if model.eval(&at1[k], true).and_then(|b| b.as_bool()) == Some(false) {
+                            alive[k] = false;
+                            dropped += 1;
+                        }
+                    }
+                    solver.pop(2);
+                    if dropped == 0 {
+                        each = true;
+                    }
+                    continue;
+                }
+                // (on to each on its own)
+                SatResult::Unknown => solver.pop(1),
+            }
+        }
+        // each on its own, a short time each; one it cannot tell in it dropped, but a requirement or a
+        // sum of more than two states (z3's harder questions, the ones that matter) asked again longer
+        let weighty = |k: usize| matches!(&cands[k], Cand::Req(_)) || matches!(&cands[k], Cand::Le { terms, .. } if terms.len() > 2);
+        let mut dropped = 0;
+        for &k in &open {
+            let mut res = SatResult::Unknown;
+            for ms in if weighty(k) { &[5_000u32, 60_000][..] } else { &[5_000u32][..] } {
+                solver.set_params(&timeout(*ms));
+                solver.push();
+                solver.assert(at1[k].not());
+                res = solver.check();
+                solver.pop(1);
+                if res != SatResult::Unknown {
+                    break;
+                }
+            }
+            if res != SatResult::Unsat {
+                alive[k] = false;
+                dropped += 1;
+            }
+        }
+        solver.set_params(&timeout(60_000));
+        solver.pop(1);
+        if dropped == 0 {
+            break;
+        }
+        each = false;
+    }
+    let verdicts = reqs
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let name = match r {
+                Req::InRange { name, .. } | Req::Always { name, .. } | Req::Within { name, .. } | Req::Settles { name, .. } => name.clone(),
+            };
+            match cands.iter().position(|c| matches!(c, Cand::Req(j) if *j == i)) {
+                None => Verdict { name, proven: false, detail: "a Within or Settles requirement: not proven by induction (its window: the forward proof)".into() },
+                Some(k) if alive[k] => Verdict { name, proven: true, detail: String::new() },
+                Some(_) => Verdict { name, proven: false, detail: "not kept by a step from the invariants found (it may hold: an invariant it needs not guessed)".into() },
+            }
+        })
+        .collect();
+    let invariants = cands.iter().zip(&alive).filter(|(c, a)| **a && !matches!(c, Cand::Req(_))).map(|(c, _)| c.text(m)).collect();
+    Ok(Report { verdicts, invariants, candidates: ncands, samples: samples.len(), rounds })
+}

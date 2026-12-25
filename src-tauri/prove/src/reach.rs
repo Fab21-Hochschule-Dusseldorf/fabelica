@@ -807,6 +807,11 @@ impl Switching {
     const NONE: Switching = Switching { rels: vec![], seg: Seg { nodes: vec![] } };
 }
 
+/// The comparisons that switch the states' derivatives within a step (a step stops at them).
+pub fn switches(m: &Model, tape: &Tape) -> Vec<N> {
+    switching(m, tape).rels
+}
+
 fn switching(m: &Model, tape: &Tape) -> Switching {
     let held: std::collections::HashSet<u32> = m.pre.iter().map(|p| p.1).collect();
     // each unknown's nodes: its assignment's value; a loop's unknowns, all of the loop's

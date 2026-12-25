@@ -108,6 +108,23 @@ HeaterTrip2oo3 with its operator's switches free for two minutes: all four of it
 
 What is proven is the run as fabelica samples it: the model rumoca translates, its states advanced by one explicit Euler step per Interval, its algebraic loops solved as the simulator solves them, its discrete values from each step's values. A step stops where it crosses a switch of the derivatives, a drive's ramp at its end or a level at a port's height, and goes on from there in the new mode, as the simulator does at an event; the discrete values hold through the step, and a second switch within the same step waits for the next one. The sets of states are enclosed with affine and interval arithmetic, rounding included. *Not proven* does not mean violated: the enclosure is larger than the set of states it holds, more so the wider the ranges and the longer the time. A run with the inputs at the values the detail names shows whether the violation is real. The proof can also stop: where a step's loop cannot be enclosed, the JSON says `stopped` with the time and the loop. That happens where a flow in a loop comes to a standstill: a pump below the speed that lifts against its delivery head, a valve closed in front of a vessel's port.
 
+## Prove them for all time, by induction
+
+`--mo-prove` follows the run step by step to its end, and with inputs free the sets it follows grow with every step. `--induct` proves a requirement for every instant of every run, for all time, without following the run: it holds at the start, and one step from any state where it and the invariants found beside it hold leads to a state where they hold again.
+
+```sh
+fabelica --mo-prove BinLoading.mo --induct --free ES300 --free SF301_START --free SF301_STOP --free BC302_START --free BC302_STOP
+```
+
+The invariants are guessed and then proven. fabelica runs the model many times from its start with the inputs changing at random and gathers what its states keep to: bounds, differences, one state at most a multiple of another, sums of the states that a step leaves unchanged (the material on its way and in a bin), and bounds under a discrete state (a latch set). [z3](https://github.com/Z3Prover/z3) then drops every guess that one step does not keep, until what is left keeps itself. The requirements among them that are left are proven. The step is the one `--mo-prove` takes, its products of two quantities enclosed by their ranges, so that z3 decides each question quickly.
+
+- `proven`: for all time, from the start, for every value the free inputs take at every step.
+- `not proven`: one step does not keep it with the invariants found. It may be violated, or it may need an invariant fabelica did not guess.
+
+The JSON lists the invariants kept (`invariants`), how many were guessed (`candidates`) and the instants of the runs they were guessed from (`samples`). For BinLoading with all five buttons free the five Always and InRange requirements are proven in seconds; among the invariants are *the feeder at most 1.014 times the belt's speed*, *the chute at most 2.1 kg*, *a stretch of the belt at most 10.5 kg* and *0.01·SF301's speed + chute + belt + bin at most 386.83 kg*, the material the feeder still delivers once it is stopped counted in. Its Within is not proven by induction: with free buttons it does not hold, a start during the run-on keeps the belt loaded.
+
+Within and Settles are left to `--mo-prove`, which follows their time window. A model whose states' derivatives switch within a step (a drive's ramp at its end, a level at a port's height) is not proven by induction yet: the step stopped at a switch is not encoded.
+
 ## What a verdict is worth
 
 A Boolean's change, a Condition false, a Trigger or a Response, is judged at its very time: the blocks record it at its event, so a pulse shorter than the Interval counts too, even one that lasts no time, two switches on at once for the instant before the trip they cause takes effect. A value, InRange's and Settles' U, is watched at the run's start and at the end of each of its steps (its Interval): an excursion that comes and goes within one Interval is not seen. Watch a fast value with a shorter Interval, or through a limit switch, whose change is a Boolean's.
