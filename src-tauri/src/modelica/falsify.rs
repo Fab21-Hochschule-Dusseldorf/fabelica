@@ -3,7 +3,7 @@
 //! watched at their steps as a run watches it; a run that violates one cut down to the fewest input
 //! changes that still violate it, for a run of the simulator to confirm (super::prove).
 
-use super::induct::Inputs;
+use super::induct::{Flow, Inputs};
 use super::num;
 use fabelica_prove::model::Model;
 use fabelica_prove::point;
@@ -106,7 +106,9 @@ impl<'a> Watch<'a> {
 /// an instant cannot be solved); with `watch`, up to the step its requirement is violated at, and
 /// that violation. `fine` Euler steps to a step (1: the proof's; more: closer to the simulator's run,
 /// the instants between solved too, not watched).
-pub fn simulate(m: &Model, tape: &Tape, start: &[f64], changes: &[Change], t0: f64, h: f64, steps: usize, fine: usize, mut watch: Option<&mut Watch>) -> (Vec<Vec<f64>>, Option<(usize, f64, String)>) {
+/// `flow`: where the plant is linear in each mode, its exact step (x + Γ f(x)) in Euler's place.
+#[allow(clippy::too_many_arguments)]
+pub fn simulate(m: &Model, tape: &Tape, start: &[f64], changes: &[Change], t0: f64, h: f64, steps: usize, fine: usize, mut watch: Option<&mut Watch>, flow: Option<&Flow>) -> (Vec<Vec<f64>>, Option<(usize, f64, String)>) {
     let mut out = vec![];
     let mut vals = start.to_vec();
     let mut c = 0;
@@ -125,6 +127,17 @@ pub fn simulate(m: &Model, tape: &Tape, start: &[f64], changes: &[Change], t0: f
             return (out, Some((k, at, why)));
         }
         out.push(vals.clone());
+        if let Some(fl) = flow {
+            let g = fl.gamma_at(&vals);
+            let d: Vec<f64> = m.states.iter().map(|(_, d)| vals[*d as usize]).collect();
+            for (i, (x, _)) in m.states.iter().enumerate() {
+                vals[*x as usize] += (0..d.len()).map(|j| g[i][j] * d[j]).sum::<f64>();
+            }
+            for (pv, src) in &m.pre {
+                vals[*pv as usize] = vals[*src as usize];
+            }
+            continue;
+        }
         let dt = h / fine as f64;
         for j in 0..fine {
             for (x, d) in &m.states {
@@ -146,7 +159,7 @@ pub fn simulate(m: &Model, tape: &Tape, start: &[f64], changes: &[Change], t0: f
 
 /// Point runs from the start with the inputs free, each its own rate of change of them (a Boolean
 /// toggled, a range's value drawn anew; a constant's drawn once).
-pub fn runs(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, t0: f64, h: f64, steps: usize) -> Vec<Run> {
+pub fn runs(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, t0: f64, h: f64, steps: usize, flow: Option<&Flow>) -> Vec<Run> {
     let mut out = vec![];
     for (r, rate) in [0.0005, 0.002, 0.005, 0.02, 0.05, 0.2].iter().enumerate().flat_map(|(k, p)| (0..4).map(move |s| (k * 4 + s, *p))) {
         let mut rng = Rng(0x9e3779b97f4a7c15 ^ (r as u64 + 1).wrapping_mul(0x2545f4914f6cdd1d));
@@ -168,7 +181,7 @@ pub fn runs(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, t0: f64, h: f64
                 }
             }
         }
-        let (vals, _) = simulate(m, tape, start, &changes, t0, h, steps, 1, None);
+        let (vals, _) = simulate(m, tape, start, &changes, t0, h, steps, 1, None, flow);
         out.push(Run { changes, vals });
     }
     // (as an operator presses: a burst of a few changes within some steps, then a long hold, as long as
@@ -193,7 +206,7 @@ pub fn runs(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, t0: f64, h: f64
             k += ((0.05 + 0.45 * rng.next()) * steps as f64) as usize;
         }
         changes.retain(|c| c.k < steps);
-        let (vals, _) = simulate(m, tape, start, &changes, t0, h, steps, 1, None);
+        let (vals, _) = simulate(m, tape, start, &changes, t0, h, steps, 1, None, flow);
         out.push(Run { changes, vals });
     }
     out
@@ -203,7 +216,8 @@ pub fn runs(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, t0: f64, h: f64
 /// after the fewest input changes, each cut down to the fewest that still do, those as early as they
 /// still do first (the fewest, then the earliest), then as they were (a change moved early can violate
 /// it in the step's Euler only, not in the simulator's run); none where no run violates it.
-pub fn falsify(m: &Model, tape: &Tape, start: &[f64], runs: &[Run], reqs: &[Req], t0: f64, h: f64, steps: usize) -> Vec<Vec<Cex>> {
+#[allow(clippy::too_many_arguments)]
+pub fn falsify(m: &Model, tape: &Tape, start: &[f64], runs: &[Run], reqs: &[Req], t0: f64, h: f64, steps: usize, flow: Option<&Flow>) -> Vec<Vec<Cex>> {
     reqs.iter()
         .map(|r| {
             let mut found: Vec<(usize, usize, &Run)> = runs
@@ -215,7 +229,7 @@ pub fn falsify(m: &Model, tape: &Tape, start: &[f64], runs: &[Run], reqs: &[Req]
                 })
                 .collect();
             found.sort_by_key(|f| (f.0, f.1));
-            let mut pairs: Vec<(Cex, Cex)> = found.iter().take(5).map(|(_, k, run)| shrink(m, tape, start, r, run.changes.iter().filter(|c| c.k <= *k).copied().collect(), t0, h, steps)).collect();
+            let mut pairs: Vec<(Cex, Cex)> = found.iter().take(5).map(|(_, k, run)| shrink(m, tape, start, r, run.changes.iter().filter(|c| c.k <= *k).copied().collect(), t0, h, steps, flow)).collect();
             pairs.sort_by(|a, b| (a.1.changes.len(), a.1.at).partial_cmp(&(b.1.changes.len(), b.1.at)).unwrap_or(std::cmp::Ordering::Equal));
             let mut out: Vec<Cex> = vec![];
             for (cut, early) in pairs {
@@ -233,12 +247,14 @@ pub fn falsify(m: &Model, tape: &Tape, start: &[f64], runs: &[Run], reqs: &[Req]
 /// The fewest of `changes` that still violate `r` (delta debugging: parts left out while it stays
 /// violated, the parts halved where none can be); and those moved as early as they still violate it.
 // ponytail: at most 400 runs; a counterexample of hundreds of changes stays longer than it must
-fn shrink(m: &Model, tape: &Tape, start: &[f64], r: &Req, mut cur: Vec<Change>, t0: f64, h: f64, steps: usize) -> (Cex, Cex) {
+#[allow(clippy::too_many_arguments)]
+fn shrink(m: &Model, tape: &Tape, start: &[f64], r: &Req, mut cur: Vec<Change>, t0: f64, h: f64, steps: usize, flow: Option<&Flow>) -> (Cex, Cex) {
     let tries = std::cell::Cell::new(0);
     let test_in = |c: &[Change], fine: usize| -> Option<(usize, f64, String)> {
         tries.set(tries.get() + 1);
         let mut w = Watch::new(r);
-        simulate(m, tape, start, c, t0, h, steps, fine, Some(&mut w)).1
+        // (a flow exact already: no finer steps)
+        simulate(m, tape, start, c, t0, h, steps, if flow.is_some() { 1 } else { fine }, Some(&mut w), flow).1
     };
     let test = |c: &[Change]| test_in(c, 1);
     let (_, mut at, mut why) = test(&cur).unwrap_or((0, t0, String::new()));

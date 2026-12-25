@@ -168,6 +168,9 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             if !v.proven {
                 o["detail"] = v.detail.clone().into();
             }
+            if let Some(b) = v.between {
+                o["between_samples"] = b.into();
+            }
             if let Some((c, confirmed)) = confirm(items, dir, libs, ask, &m, &start, &v.cex, &v.name, &model, t0, h, stop) {
                 o["at"] = c["at"].clone();
                 if confirmed {
@@ -204,6 +207,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                 "runs": r.runs,
                 "run_time": r.run_time,
                 "llm": asked,
+                "flow": match &r.flow { Ok(n) => serde_json::json!({ "exact": true, "modes": n }), Err(why) => serde_json::json!({ "exact": false, "why": why }) },
                 "seconds": clock.elapsed().as_secs_f64(),
             }),
             all,
@@ -219,8 +223,8 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     let open = r.verdicts.iter().any(|v| !v.proven && !v.violated);
     let free_any = !inputs.free.is_empty() || !inputs.ranges.is_empty() || !inputs.constant.is_empty();
     let (cexs, nruns) = if open && free_any {
-        let runs = super::falsify::runs(&m, &tape, &start_kept, &inputs, t0, h, steps);
-        (super::falsify::falsify(&m, &tape, &start_kept, &runs, &reqs_kept, t0, h, steps), runs.len())
+        let runs = super::falsify::runs(&m, &tape, &start_kept, &inputs, t0, h, steps, None);
+        (super::falsify::falsify(&m, &tape, &start_kept, &runs, &reqs_kept, t0, h, steps, None), runs.len())
     } else {
         (vec![vec![]; reqs_kept.len()], 0)
     };
@@ -427,6 +431,8 @@ mod tests {
         assert!(!all);
         assert!(v["invariants"].as_array().unwrap().iter().any(|i| i.as_str() == Some("bc302.Chute <= 2.1")), "{}", v["invariants"]);
         assert!(v["requirements"][5]["detail"].as_str().unwrap().contains("no violation in 32 runs"), "{}", v["requirements"][5]);
+        // (its belt's flow a product of its speed and what it carries: Euler's step, said)
+        assert_eq!(v["flow"]["exact"], false, "{}", v["flow"]);
         // (its Within as first worded, a stop's Response the belt empty: a stop of a belt the emergency
         // stop left loaded, never emptied; a counterexample of four button changes a run confirms, as a
         // test file's case)
@@ -461,6 +467,10 @@ mod tests {
             assert!(inv.contains(&i), "{i}: {inv:?}");
         }
         assert!(!inv.iter().any(|i| i.contains('$')), "{inv:?}");
+        // (its flow exact, linear in the CO for each of the fans' modes: CO and vehicles between the samples too)
+        assert_eq!(v["flow"]["exact"], true, "{}", v["flow"]);
+        assert_eq!(v["requirements"][4]["between_samples"], true, "{}", v["requirements"][4]);
+        assert_eq!(v["requirements"][5]["between_samples"], true, "{}", v["requirements"][5]);
         let ask = ProveAsk { free: vec![s("CAR_IN"), s("CAR_OUT"), s("T0")], induct: true, ..ProveAsk::default() };
         let (v, _) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
         let r = &v["requirements"][0];
@@ -487,6 +497,7 @@ mod tests {
             v
         };
         let v = verdicts(text);
+        assert_eq!(v["flow"]["exact"], true, "{}", v["flow"]);
         let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
         assert_eq!(got, names.map(|n| (n, "proven")));
         let inv: Vec<&str> = v["invariants"].as_array().unwrap().iter().filter_map(|i| i.as_str()).collect();
