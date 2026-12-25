@@ -15,12 +15,16 @@ pub enum Req {
     InRange { name: String, u: u32, active: Option<u32>, min: f64, max: f64, from: f64 },
     /// cond while active, from `from` on
     Always { name: String, cond: u32, active: Option<u32>, from: f64 },
+    /// after each rise of trigger, response within `time` (a rise while one waits: the earlier counts)
+    Within { name: String, trigger: u32, response: u32, time: f64 },
+    /// from `time` after each rise of trigger until the next, |u - reference| ≤ tol
+    Settles { name: String, trigger: u32, u: u32, reference: u32, tol: f64, time: f64 },
 }
 
 impl Req {
     pub fn name(&self) -> &str {
         match self {
-            Req::InRange { name, .. } | Req::Always { name, .. } => name,
+            Req::InRange { name, .. } | Req::Always { name, .. } | Req::Within { name, .. } | Req::Settles { name, .. } => name,
         }
     }
 }
@@ -68,6 +72,67 @@ struct Piece {
     /// the inputs constant over the run but unknown in their range
     fixed: Vec<Aff>,
     guess: Vec<f64>,
+    /// each requirement's monitor (Within, Settles)
+    mon: Vec<Mon>,
+}
+
+/// A Within's or Settles' monitor: its Trigger at the instant before; the step its Trigger rose at,
+/// Within's not answered yet, Settles' [`SETTLED`] once its Time is up (until it rises again).
+type Mon = (bool, Option<u32>);
+const SETTLED: u32 = u32::MAX;
+const EPS: f64 = 1e-9;
+
+fn options(x: Tri) -> &'static [bool] {
+    match x {
+        Tri::T => &[true],
+        Tri::F => &[false],
+        Tri::U => &[true, false],
+    }
+}
+
+/// A Within's monitor at step k (time t, the steps h apart from t0), its Trigger and Response as
+/// they are: each next monitor it can have, with the deadline missed where it was (as a run judges
+/// it: told by the first sample after the deadline; the monitor idle again after).
+fn within(m: Mon, trigger: Tri, response: Tri, k: u32, t: f64, t0: f64, h: f64, time: f64) -> Vec<(Mon, Option<(f64, f64)>)> {
+    let mut out = vec![];
+    for &on in options(trigger) {
+        let since = m.1.or((on && !m.0).then_some(k));
+        for &answered in options(response) {
+            let o = match since {
+                Some(k0) if !answered => {
+                    let rose = t0 + k0 as f64 * h;
+                    let due = rose + time;
+                    if t > due + EPS * due.abs().max(1.0) { ((on, None), Some((rose, due))) } else { ((on, since), None) }
+                }
+                _ => ((on, None), None),
+            };
+            if !out.contains(&o) {
+                out.push(o);
+            }
+        }
+    }
+    out
+}
+
+/// A Settles' monitor at step k: each next monitor it can have, and whether it is settled now.
+fn settles(m: Mon, trigger: Tri, k: u32, t: f64, t0: f64, h: f64, time: f64) -> Vec<(Mon, bool)> {
+    let mut out = vec![];
+    for &on in options(trigger) {
+        let since = if on && !m.0 { Some(k) } else { m.1 };
+        let settled = match since {
+            Some(SETTLED) => true,
+            Some(k0) => {
+                let at = t0 + k0 as f64 * h + time;
+                t >= at - EPS * at.abs().max(1.0)
+            }
+            None => false,
+        };
+        let o = ((on, if settled { Some(SETTLED) } else { since }), settled);
+        if !out.contains(&o) {
+            out.push(o);
+        }
+    }
+    out
 }
 
 impl Piece {
@@ -80,6 +145,7 @@ impl Piece {
             pre: self.pre.iter().map(|v| if let Val::A(a) = v { Val::A(a.substitute(s, k, r)) } else { v.clone() }).collect(),
             fixed: self.fixed.iter().map(|a| a.substitute(s, k, r)).collect(),
             guess: self.guess.clone(),
+            mon: self.mon.clone(),
         }
     }
     fn symbols(&self) -> std::collections::HashSet<u32> {
@@ -89,8 +155,8 @@ impl Piece {
     fn empty(&self) -> bool {
         self.forms().any(|a| a.empty())
     }
-    fn key(&self) -> Vec<Tri> {
-        self.pre.iter().filter_map(|v| if let Val::B(b) = v { Some(*b) } else { None }).collect()
+    fn key(&self) -> (Vec<Tri>, Vec<Mon>) {
+        (self.pre.iter().filter_map(|v| if let Val::B(b) = v { Some(*b) } else { None }).collect(), self.mon.clone())
     }
 }
 
@@ -114,7 +180,7 @@ struct Status {
     step: f64,
     all_out: bool,
     any: bool,
-    out: String,
+    out: (f64, String),
     violated: Option<(f64, String)>,
 }
 
@@ -139,7 +205,7 @@ pub fn prove(p: &Problem, opt: &Options) -> Report {
             }
         }
     }
-    let mut status: Vec<Status> = p.reqs.iter().map(|_| Status { first: None, step: f64::NAN, all_out: true, any: false, out: String::new(), violated: None }).collect();
+    let mut status: Vec<Status> = p.reqs.iter().map(|_| Status { first: None, step: f64::NAN, all_out: true, any: false, out: (f64::NAN, String::new()), violated: None }).collect();
     let start = Piece {
         x: m.states.iter().map(|(x, _)| Aff::konst(p.start[*x as usize])).collect(),
         pre: m
@@ -155,6 +221,7 @@ pub fn prove(p: &Problem, opt: &Options) -> Report {
             .collect(),
         fixed: p.constant.iter().map(|(_, lo, hi)| Aff::sym(0.5 * (lo + hi), syms.fresh(), 0.5 * (hi - lo))).collect(),
         guess: p.start.clone(),
+        mon: vec![(false, None); p.reqs.len()],
     };
     let mut pieces = vec![start];
     let steps = ((opt.t1 - opt.t0) / opt.h).round().max(0.0) as usize;
@@ -181,7 +248,7 @@ pub fn prove(p: &Problem, opt: &Options) -> Report {
         // a requirement every piece of the step violated as a whole: violated
         for st in cx.status.iter_mut() {
             if st.step == t && st.any && st.all_out && st.violated.is_none() {
-                st.violated = Some((t, st.out.clone()));
+                st.violated = Some(st.out.clone());
             }
         }
         done_steps = k;
@@ -190,7 +257,7 @@ pub fn prove(p: &Problem, opt: &Options) -> Report {
             break;
         }
         // the pieces with the same discrete values joined
-        let mut groups: HashMap<Vec<Tri>, Piece> = HashMap::new();
+        let mut groups: HashMap<(Vec<Tri>, Vec<Mon>), Piece> = HashMap::new();
         let mut order = vec![];
         for pc in next {
             let key = pc.key();
@@ -380,6 +447,7 @@ fn rejoin(a: Vec<Piece>, mut b: Vec<Piece>, s: u32) -> Vec<Piece> {
                     }).collect(),
                     fixed: pa.fixed.iter().zip(&pb.fixed).map(|(x, y)| un(x, y)).collect(),
                     guess: pa.guess,
+                    mon: pa.mon,
                 });
             }
             None => out.push(pa),
@@ -500,6 +568,24 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, input
                 nodes.extend(defs.get(src).copied());
             }
         }
+        // a monitor's Trigger (its next rise reads it), a Within's Response while it waits or may
+        for (ri, r) in p.reqs.iter().enumerate() {
+            let (was, since) = pc.mon[ri];
+            let (trigger, response) = match r {
+                Req::Within { trigger, response, .. } => (*trigger, Some(*response)),
+                Req::Settles { trigger, .. } => (*trigger, None),
+                _ => continue,
+            };
+            let tr = vals[trigger as usize].tri();
+            if tr == Tri::U {
+                nodes.extend(defs.get(&trigger).copied());
+            }
+            if let Some(rs) = response {
+                if vals[rs as usize].tri() == Tri::U && (since.is_some() || !was && tr != Tri::F) {
+                    nodes.extend(defs.get(&rs).copied());
+                }
+            }
+        }
         if !nodes.is_empty() {
             // of their comparisons, the one the piece's own symbols decide most
             let own = pc.symbols();
@@ -517,11 +603,40 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, input
     }
     // the requirements at this instant
     let mut undecided = None;
-    let mut verdicts: Vec<Option<String>> = vec![None; p.reqs.len()];
+    let mut verdicts: Vec<Option<(f64, String)>> = vec![None; p.reqs.len()];
     let mut definite = vec![false; p.reqs.len()];
+    // each monitor's next states (one each where its Booleans are decided)
+    let mut mons: Vec<Vec<Mon>> = pc.mon.iter().map(|m| vec![*m]).collect();
+    let k = ((t - opt.t0) / opt.h).round() as u32;
     for (ri, r) in p.reqs.iter().enumerate() {
         let (from, active) = match r {
             Req::InRange { from, active, .. } | Req::Always { from, active, .. } => (*from, *active),
+            Req::Within { trigger, response, time, .. } => {
+                let next = within(pc.mon[ri], vals[*trigger as usize].tri(), vals[*response as usize].tri(), k, t, opt.t0, opt.h, *time);
+                let missed: Vec<_> = next.iter().filter_map(|n| n.1).collect();
+                definite[ri] = missed.len() == next.len();
+                if let Some((rose, due)) = missed.first() {
+                    let how = if definite[ri] { "no" } else { "not certain a" };
+                    verdicts[ri] = Some((*due, format!("{how} {} within {} s of the {} at {} s", m.vars[*response as usize].name, time, m.vars[*trigger as usize].name, rose)));
+                }
+                mons[ri] = next.into_iter().map(|n| n.0).collect();
+                continue;
+            }
+            Req::Settles { trigger, u, reference, tol, time, .. } => {
+                let next = settles(pc.mon[ri], vals[*trigger as usize].tri(), k, t, opt.t0, opt.h, *time);
+                if next.iter().any(|n| n.1) {
+                    let d = Aff::lin(1.0, &vals[*u as usize].aff(), -1.0, &vals[*reference as usize].aff(), 0.0);
+                    definite[ri] = next.iter().all(|n| n.1) && (d.hi() < -tol || d.lo() > *tol);
+                    if d.lo() < -tol || d.hi() > *tol {
+                        if undecided.is_none() && (d.hi() > *tol && d.lo() <= *tol || d.lo() < -tol && d.hi() >= -tol) {
+                            undecided = Some(if d.hi() > *tol { d.shift(-tol) } else { d.shift(*tol) });
+                        }
+                        verdicts[ri] = Some((t, format!("{} - {} in [{:.6}, {:.6}] at {} s, settled (Tolerance {})", m.vars[*u as usize].name, m.vars[*reference as usize].name, d.lo(), d.hi(), t, tol)));
+                    }
+                }
+                mons[ri] = next.into_iter().map(|n| n.0).collect();
+                continue;
+            }
         };
         if t < from {
             continue;
@@ -538,7 +653,13 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, input
                     if undecided.is_none() && (a.hi() > *max && a.lo() <= *max || a.lo() < *min && a.hi() >= *min) {
                         undecided = Some(if a.hi() > *max { a.shift(-max) } else { a.shift(-min) });
                     }
-                    verdicts[ri] = Some(format!("{} in [{:.6}, {:.6}] at {} s (from {} to {})", m.vars[*u as usize].name, a.lo(), a.hi(), t, min, max));
+                    // (a bound at Modelica's inf, ±1e60 or beyond: none)
+                    let bounds = match (min.abs() < 1e60, max.abs() < 1e60) {
+                        (true, true) => format!("from {min} to {max}"),
+                        (false, true) => format!("at most {max}"),
+                        _ => format!("at least {min}"),
+                    };
+                    verdicts[ri] = Some((t, format!("{} in [{:.6}, {:.6}] at {} s ({bounds})", m.vars[*u as usize].name, a.lo(), a.hi(), t)));
                 }
             }
             Req::Always { cond, .. } => {
@@ -548,9 +669,10 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, input
                     if c == Tri::U && undecided.is_none() {
                         undecided = defs.get(cond).and_then(|d| enclose::culprit(m, *d, &w.nv, defs));
                     }
-                    verdicts[ri] = Some(format!("{} {} at {} s", m.vars[*cond as usize].name, if c == Tri::U { "undecided" } else { "false" }, t));
+                    verdicts[ri] = Some((t, format!("{} {} at {} s", m.vars[*cond as usize].name, if c == Tri::U { "undecided" } else { "false" }, t)));
                 }
             }
+            Req::Within { .. } | Req::Settles { .. } => unreachable!(),
         }
     }
     if !last_try && undecided.is_some() {
@@ -569,12 +691,25 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, input
             }
         }
         if let (Some(d), None) = (v, &st.first) {
-            st.first = Some((t, d));
+            st.first = Some(d);
         }
     }
     // the next instant's pieces: states by an explicit Euler step, pre values (an undecided Boolean: both)
     let x: Vec<Aff> = m.states.iter().enumerate().map(|(j, (_, d))| Aff::lin(1.0, &pc.x[j], opt.h, &vals[*d as usize].aff(), 0.0)).collect();
-    let mut out = vec![Piece { x, pre: vec![], fixed: pc.fixed.clone(), guess }];
+    let mut out = vec![Piece { x, pre: vec![], fixed: pc.fixed.clone(), guess, mon: vec![] }];
+    // (a monitor its Booleans left open: each of its next states)
+    for ms in mons {
+        let mut more = vec![];
+        for pc in out.iter_mut() {
+            for m in &ms[1..] {
+                let mut other = pc.clone();
+                other.mon.push(*m);
+                more.push(other);
+            }
+            pc.mon.push(ms[0]);
+        }
+        out.extend(more);
+    }
     for (_, src) in &m.pre {
         let v = vals[*src as usize].clone();
         let mut more = vec![];
@@ -637,6 +772,7 @@ fn join_pieces(a: &Piece, b: &Piece, syms: &mut Syms) -> Piece {
         }).collect(),
         fixed: a.fixed.iter().zip(&b.fixed).map(|(x, y)| j(x, y)).collect(),
         guess: a.guess.clone(),
+        mon: a.mon.clone(),
     }
 }
 
@@ -657,6 +793,7 @@ fn condense(pc: &mut Piece, keep: usize, syms: &mut Syms) {
         let kept: std::collections::HashSet<u32> = ws.iter().take(budget).map(|x| x.0).collect();
         let squash = |a: &mut Aff| {
             let mut e = a.e;
+            let n = a.t.len();
             a.t.retain(|(s, c)| {
                 if kept.contains(s) {
                     true
@@ -665,7 +802,10 @@ fn condense(pc: &mut Piece, keep: usize, syms: &mut Syms) {
                     false
                 }
             });
-            a.e = e * (1.0 + 1e-12) + f64::MIN_POSITIVE;
+            // (a form that lost none: as it was, an exact constant still one)
+            if a.t.len() < n {
+                a.e = e * (1.0 + 1e-12) + f64::MIN_POSITIVE;
+            }
         };
         pc.x.iter_mut().for_each(squash);
         pc.fixed.iter_mut().for_each(squash);
@@ -679,6 +819,11 @@ fn condense(pc: &mut Piece, keep: usize, syms: &mut Syms) {
         // an affine form far wider than its interval: the interval instead, a symbol of its own
         // (each form alone encloses its value, so the piece still encloses its states)
         let (lo, hi) = (a.lo(), a.hi());
+        // (one value only: that value, exactly)
+        if lo == hi && lo.is_finite() {
+            *a = Aff::konst(lo);
+            return;
+        }
         if lo.is_finite() && hi.is_finite() && a.rad() > (hi - lo) {
             let c = 0.5 * lo + 0.5 * hi;
             let r = ((hi - c).max(c - lo)) * (1.0 + 1e-12) + f64::MIN_POSITIVE;
@@ -698,4 +843,22 @@ fn condense(pc: &mut Piece, keep: usize, syms: &mut Syms) {
             lift(a, syms);
         }
     }
+}
+
+/// The monitors judge as a run does: Within's deadline told by the sample after it, a rise while one
+/// waits not counted anew, an undecided Response both ways; Settles from its Time on until a rise.
+#[test]
+fn monitors() {
+    let w = |m, tr, rs, k| within(m, tr, rs, k, k as f64 * 0.5, 0.0, 0.5, 1.0);
+    // (rises at step 2; waits at steps 3, 4 (t = 2 = due); missed at step 5, told at its due 2 s)
+    assert_eq!(w((false, None), Tri::T, Tri::F, 2), vec![((true, Some(2)), None)]);
+    assert_eq!(w((true, Some(2)), Tri::F, Tri::F, 4), vec![((false, Some(2)), None)]);
+    assert_eq!(w((false, Some(2)), Tri::T, Tri::F, 5), vec![((true, None), Some((1.0, 2.0)))]);
+    assert_eq!(w((true, Some(2)), Tri::T, Tri::U, 5), vec![((true, None), None), ((true, None), Some((1.0, 2.0)))]);
+    // (answered at the rise's own instant)
+    assert_eq!(w((false, None), Tri::T, Tri::T, 2), vec![((true, None), None)]);
+    let s = |m, tr, k| settles(m, tr, k, k as f64 * 0.5, 0.0, 0.5, 1.0);
+    assert_eq!(s((false, None), Tri::T, 2), vec![((true, Some(2)), false)]);
+    assert_eq!(s((true, Some(2)), Tri::T, 4), vec![((true, Some(SETTLED)), true)]);
+    assert_eq!(s((false, Some(SETTLED)), Tri::U, 9), vec![((true, Some(9)), false), ((false, Some(SETTLED)), true)]);
 }

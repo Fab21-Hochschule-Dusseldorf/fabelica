@@ -1,8 +1,8 @@
 //! Proofs of a diagram's requirements over its run (`--mo-prove`): its DAE as rumoca translates it,
 //! the run sampled at its Interval as one step after another (explicit Euler, loops solved as the
 //! simulator solves them), every state the run can reach with its inputs free in the ranges asked
-//! enclosed step by step, its InRange and Always requirements checked at every step against the
-//! enclosure (fabelica-prove). Proven: no state of the sampled run leaves them; not proven: the
+//! enclosed step by step, its requirements checked at every step against the enclosure (a Within's
+//! and a Settles' monitor carried along with each piece of it; fabelica-prove). Proven: no state of the sampled run leaves them; not proven: the
 //! enclosure reaches outside (a violation, or an enclosure too wide), where and how far said.
 
 use super::requirements::ReqKind;
@@ -101,20 +101,25 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             return Err(format!("--free {}: a Real input (--range NAME=LO..HI)", m.vars[f as usize].name));
         }
     }
-    // the requirements it can prove: InRange and Always (Within and Settles: not yet)
+    // its requirements, each by the variables it reads
     let mut reqs = vec![];
     let mut out_reqs = vec![];
     for r in &p.reqs {
         let param = |n: &str, d: f64| m.params.get(&format!("{}.{n}", r.inst)).copied().unwrap_or(d);
-        let var = |n: &str| m.find(&format!("{}.{n}", r.inst), Kind::Unknown);
+        let var = |n: &str| m.find(&format!("{}.{n}", r.inst), Kind::Unknown).or_else(|| m.find(&format!("{}.{n}", r.inst), Kind::Input));
+        let name = r.inst.clone();
         let req = match r.kind {
-            ReqKind::InRange => var("U").map(|u| reach::Req::InRange { name: r.inst.clone(), u, active: var("Active"), min: param("Min", f64::NEG_INFINITY), max: param("Max", f64::INFINITY), from: param("From", t0) }),
-            ReqKind::Always => var("Condition").map(|cond| reach::Req::Always { name: r.inst.clone(), cond, active: var("Active"), from: param("From", t0) }),
-            _ => None,
+            ReqKind::InRange => var("U").map(|u| reach::Req::InRange { name, u, active: var("Active"), min: param("Min", f64::NEG_INFINITY), max: param("Max", f64::INFINITY), from: param("From", t0) }),
+            ReqKind::Always => var("Condition").map(|cond| reach::Req::Always { name, cond, active: var("Active"), from: param("From", t0) }),
+            ReqKind::Within => var("Trigger").zip(var("Response")).map(|(trigger, response)| reach::Req::Within { name, trigger, response, time: param("Time", 1.0) }),
+            ReqKind::Settles => match (var("Trigger"), var("U"), var("Reference")) {
+                (Some(trigger), Some(u), Some(reference)) => Some(reach::Req::Settles { name, trigger, u, reference, tol: param("Tolerance", 0.01), time: param("Time", 10.0) }),
+                _ => None,
+            },
         };
         match req {
             Some(q) => reqs.push(q),
-            None => out_reqs.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "not supported", "detail": "a Within or Settles requirement: not proven yet (InRange, Always)" })),
+            None => out_reqs.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "not supported", "detail": "a value it reads not a variable of the translated model's (a constant: given in its parameters' place)" })),
         }
     }
     if reqs.is_empty() && out_reqs.is_empty() {
@@ -122,7 +127,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     }
     let opt = reach::Options { t0, t1, h, max_split: 6, symbols: 24, max_pieces: 256, trace: false };
     let r = reach::prove(&reach::Problem { m: &m, tape: &tape, start, ranges, constant, free, reqs }, &opt);
-    // (Within and Settles listed, not counted: as a run's not tested; none to prove at all fails it)
+    // (one it cannot read listed, not counted; none to prove at all fails it)
     let mut all = !r.verdicts.is_empty();
     let mut listed = vec![];
     for v in &r.verdicts {
@@ -169,17 +174,17 @@ mod tests {
     fn the_examples_requirements_are_proven() {
         let s = |x: &str| x.to_string();
         let lc = proved("LevelControlRequirements", &ProveAsk::default());
-        assert_eq!(lc[0], (s("noOverflow"), s("proven"), None));
-        assert_eq!(lc[1], (s("reserve"), s("violated"), Some(600.0)));
-        assert_eq!(lc[2].1, "not supported");
+        assert_eq!(lc, [(s("noOverflow"), s("proven"), None), (s("settled"), s("violated"), Some(900.0)), (s("reserve"), s("violated"), Some(600.0))]);
+        let pump = proved("PumpDryRunProtection", &ProveAsk::default());
+        assert_eq!(pump, [(s("tripsInTime"), s("proven"), None), (s("neverDry"), s("proven"), None)]);
+        let all = |names: &[&str]| names.iter().map(|n| (s(n), s("proven"), None)).collect::<Vec<_>>();
         let free = ProveAsk { free: vec![s("H715_ON"), s("H715_ACK")], until: Some(120.0), ..ProveAsk::default() };
-        let ht = proved("HeaterTrip2oo3", &free);
-        assert_eq!(ht[..2], [(s("notScalding"), s("proven"), None), (s("noSingleTrip"), s("proven"), None)]);
+        assert_eq!(proved("HeaterTrip2oo3", &free), all(&["notScalding", "heatsUp", "tripsInTime", "noSingleTrip"]));
         // (two switches failed high: the trip never comes; the water too hot, proven at its step)
         let failed = ProveAsk { params: vec![(s("tsh715b.UpperLimit"), 200.0), (s("tsh715c.UpperLimit"), 200.0)], until: Some(300.0), ..ProveAsk::default() };
         let ht = proved("HeaterTrip2oo3", &failed);
         assert_eq!(ht[0].1, "violated");
         assert!((ht[0].2.unwrap() - 282.5).abs() <= 0.5, "{:?}", ht[0]);
-        assert_eq!(ht[1], (s("noSingleTrip"), s("proven"), None));
+        assert_eq!(ht[1..], all(&["heatsUp", "tripsInTime", "noSingleTrip"])[..]);
     }
 }

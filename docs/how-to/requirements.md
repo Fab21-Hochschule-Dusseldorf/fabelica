@@ -84,7 +84,7 @@ Each verdict is one check in the case, in the **Tests** tab too, and `fabelica -
 
 ## Prove them for every input in a range
 
-A run checks one scenario. `--mo-prove` checks all of them at once: every state the run can reach with its inputs anywhere in the ranges given, at every step of the run. It proves InRange and Always requirements; Within and Settles it lists as not supported.
+A run checks one scenario. `--mo-prove` checks all of them at once: every state the run can reach with its inputs anywhere in the ranges given, at every step of the run. It proves all four kinds of requirement. For a Within or a Settles it follows, for each set of states on its own, when its Trigger last rose and whether its Response came or its Time is up.
 
 ```sh
 fabelica --mo-prove HeaterTrip2oo3.mo --free H715_ON --free H715_ACK --until 120
@@ -104,9 +104,9 @@ Every other input keeps its value from the start. The JSON lists each requiremen
 
 It also lists the range of each state at the end, the steps and pieces and the seconds it took. The exit code is 1 where a requirement is violated or not proven.
 
-HeaterTrip2oo3 with its operator's switches free for two minutes: both its requirements proven in seconds. With two of its temperature switches failed high (`--param tsh715b.UpperLimit=200 --param tsh715c.UpperLimit=200`), its trip never comes, and notScalding is violated at the step its run finds too.
+HeaterTrip2oo3 with its operator's switches free for two minutes: all four of its requirements proven in seconds. With two of its temperature switches failed high (`--param tsh715b.UpperLimit=200 --param tsh715c.UpperLimit=200`), its trip never comes, and notScalding is violated at the step its run finds too.
 
-What is proven is the run as fabelica samples it: the model rumoca translates, its states advanced by one explicit Euler step per Interval, its algebraic loops solved as the simulator solves them, its discrete values from each step's values. The sets of states are enclosed with affine and interval arithmetic, rounding included. *Not proven* does not mean violated: the enclosure is larger than the set of states it holds, more so the wider the ranges and the longer the time. A run with the inputs at the values the detail names shows whether the violation is real. The proof can also stop: where a step's loop cannot be enclosed (a flow switching regime at a port's height, a valve closed to a leak), the JSON says `stopped` with the time and the loop.
+What is proven is the run as fabelica samples it: the model rumoca translates, its states advanced by one explicit Euler step per Interval, its algebraic loops solved as the simulator solves them, its discrete values from each step's values. The sets of states are enclosed with affine and interval arithmetic, rounding included. *Not proven* does not mean violated: the enclosure is larger than the set of states it holds, more so the wider the ranges and the longer the time. A run with the inputs at the values the detail names shows whether the violation is real. The proof can also stop: where a step's loop cannot be enclosed (a flow switching regime at a port's height, a valve closed to a leak), the JSON says `stopped` with the time and the loop. A drive's ramp, stepped once per Interval, can overshoot its end by up to its rate times the Interval, where the simulator stops at it: a pump switched on and off freely then turns backwards for a step, and the proof stops at its port.
 
 ## What a verdict is worth
 
