@@ -389,6 +389,33 @@ mod tests {
         assert!(c["case"]["set"]["BC302_STOP"].is_string(), "{c}");
     }
 
+    /// TunnelTraffic: as given proven over its run; its vehicles free at both loops, all six for all time
+    /// (the count the vehicles in the bore, at most 91, red: 91; a requirement on the CO kept, its own
+    /// bound for the products of the step); its reset T0 free too, the count off for good by one press,
+    /// a counterexample a run confirms.
+    #[test]
+    fn the_tunnel_is_proven_by_induction() {
+        let s = |x: &str| x.to_string();
+        let names = ["countRight", "redWhenFull", "fansAtFull", "slowWhenBusy", "notOvercrowded", "airQuality"];
+        assert_eq!(proved("TunnelTraffic", &ProveAsk::default()), names.map(|n| (s(n), s("proven"), None)));
+        let text = EXAMPLES.iter().find(|e| e.0 == "TunnelTraffic").unwrap().1;
+        let ask = ProveAsk { free: vec![s("CAR_IN"), s("CAR_OUT")], induct: true, ..ProveAsk::default() };
+        let (v, all) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        assert!(all, "{}", v["requirements"]);
+        let inv: Vec<&str> = v["invariants"].as_array().unwrap().iter().filter_map(|i| i.as_str()).collect();
+        for i in ["pre(tunnel.Vehicles) - pre(count.Count) <= 0", "pre(tunnel.Vehicles) <= 91", "-tunnel.CO <= -0"] {
+            assert!(inv.contains(&i), "{i}: {inv:?}");
+        }
+        assert!(!inv.iter().any(|i| i.contains('$')), "{inv:?}");
+        let ask = ProveAsk { free: vec![s("CAR_IN"), s("CAR_OUT"), s("T0")], induct: true, ..ProveAsk::default() };
+        let (v, _) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        let r = &v["requirements"][0];
+        assert_eq!(r["verdict"], "violated", "{r}");
+        assert_eq!(r["counterexample"]["run"]["confirmed"], true, "{r}");
+        assert_eq!(r["counterexample"]["changes"].as_array().unwrap().len(), 1, "{r}");
+        assert_eq!(r["counterexample"]["changes"][0]["input"], "T0", "{r}");
+    }
+
     /// A counterexample's inputs as a test file's expressions of time.
     #[test]
     fn a_counterexample_s_inputs_are_expressions_of_time() {

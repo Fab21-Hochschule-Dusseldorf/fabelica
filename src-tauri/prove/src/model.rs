@@ -86,6 +86,8 @@ pub struct Var {
     pub name: String,
     pub kind: Kind,
     pub boolean: bool,
+    /// an Integer's (a count): whole numbers only
+    pub integer: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -163,7 +165,7 @@ impl Model {
             return v;
         }
         let v = self.vars.len() as u32;
-        self.vars.push(Var { name: name.to_string(), kind, boolean });
+        self.vars.push(Var { name: name.to_string(), kind, boolean, integer: false });
         self.by_name.insert((name.to_string(), kind), v);
         v
     }
@@ -586,6 +588,7 @@ impl<'a> Tr<'a> {
     fn var_value(&mut self, vid: usize, kind: Kind) -> Result<V, String> {
         let v = &self.vars[vid];
         let boolean = v["value_type"]["scalar"] == "boolean";
+        let integer = v["value_type"]["scalar"] == "integer";
         if v["value_type"]["scalar"] == "record" {
             return Err(format!("{}: a record variable, not yet", v["name"]));
         }
@@ -600,9 +603,15 @@ impl<'a> Tr<'a> {
                     if !self.m.pre.iter().any(|p| p.0 == pre) {
                         self.m.pre.push((pre, now));
                     }
+                    self.m.vars[now as usize].integer |= integer;
+                    self.m.vars[pre as usize].integer |= integer;
                     pre
                 }
-                k => self.m.var(n, k, boolean),
+                k => {
+                    let x = self.m.var(n, k, boolean);
+                    self.m.vars[x as usize].integer |= integer;
+                    x
+                }
             };
             flat.push(self.m.v(var));
         }

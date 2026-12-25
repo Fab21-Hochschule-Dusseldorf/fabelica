@@ -30,10 +30,11 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Process.Reactors](#processreactors) | StirredTankReactor |
 | [Process.Refrigeration](#processrefrigeration) | Evaporator, Condenser, Compressor, SuperheatIndicator, SubcoolingIndicator |
 | [Process.Bulk](#processbulk) | Feeder, BeltConveyor, Bin |
+| [Process.Traffic](#processtraffic) | TunnelBore, JetFans |
 | [Thermal](#thermal) | HeatLoss, WallCapacity, Radiator, Room, BufferTank, CombinedHeatPower, WoodStove, HeatPump, CombustionChamber |
 | [Automation.Drives](#automationdrives) | ValveDrive, ValveDriveOpenClose, ValveDrivePulse, ValvePositioner, PumpDrive, PumpDrivePulse |
 | [Automation.Control](#automationcontrol) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D |
-| [Automation.Logic](#automationlogic) | LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, DutyStandby, EdgeDetector, StepChain |
+| [Automation.Logic](#automationlogic) | LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, DutyStandby, EdgeDetector, UpDownCounter, StepChain |
 | [Automation.Sequence](#automationsequence) | StepOut, StepIn, TransitionIn, TransitionOut, InitialStep, Step, ServiceStep, SuperStep, Transition, TransitionWithSignal |
 | [Automation.Instrumentation](#automationinstrumentation) | SensorLag, Transmitter, Noise, Quantizer |
 | [Automation.Sampled](#automationsampled) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D, LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
@@ -134,7 +135,7 @@ See example [Air-to-water heat pump with R410A](../examples/steam-gas-and-refrig
 
 Net parametrization and the net's boundaries.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic); fluid parts on Modelica.Fluid, bulk solids and a tunnel's air as balances.
 
 <a id="fabelica-process-net-netmedium"></a>
 
@@ -211,7 +212,7 @@ See the examples [Flow measuring run](../examples/flow-and-pressure.md#flowmeasu
 
 Pipes, junctions, orifices, filters.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic); fluid parts on Modelica.Fluid, bulk solids and a tunnel's air as balances.
 
 <a id="fabelica-process-fittings-pipe"></a>
 
@@ -399,7 +400,7 @@ Preview (`Fabelica.Previews.Filter`): 2 kg/s of water through a filter of Kvs 20
 
 Valves; their drives: Automation.Drives.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic); fluid parts on Modelica.Fluid, bulk solids and a tunnel's air as balances.
 
 | Type | Values | Description |
 |---|---|---|
@@ -679,7 +680,7 @@ Preview (`Fabelica.Previews.PressureReducer`): Outlet pressure over the flow dra
 
 Pumps, compressors and turbines; their drives: Automation.Drives.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic); fluid parts on Modelica.Fluid, bulk solids and a tunnel's air as balances.
 
 <a id="fabelica-process-pumps-pump"></a>
 
@@ -867,7 +868,7 @@ Preview (`Fabelica.Previews.Shaft`): A shaft of 10 kg.m2 at 3000 1/min driven by
 
 Tanks and drums, and what a tank carries: jackets and an agitator.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic); fluid parts on Modelica.Fluid, bulk solids and a tunnel's air as balances.
 
 | Type | Values | Description |
 |---|---|---|
@@ -1047,7 +1048,7 @@ See the examples [Semi-batch reactor](../examples/mixtures-and-reactions.md#semi
 
 Measuring points and indicators.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic); fluid parts on Modelica.Fluid, bulk solids and a tunnel's air as balances.
 
 | Type | Values | Description |
 |---|---|---|
@@ -1198,7 +1199,7 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 
 Heat exchangers and heaters.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic); fluid parts on Modelica.Fluid, bulk solids and a tunnel's air as balances.
 
 | Type | Values | Description |
 |---|---|---|
@@ -1321,7 +1322,7 @@ See the examples [Tempered water station](../examples/heat-and-temperature.md#te
 
 Burners.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic); fluid parts on Modelica.Fluid, bulk solids and a tunnel's air as balances.
 
 <a id="fabelica-process-combustion-burner"></a>
 
@@ -1361,7 +1362,7 @@ See example [Gas turbine set](../examples/steam-gas-and-refrigeration.md#gasturb
 
 Separators.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic); fluid parts on Modelica.Fluid, bulk solids and a tunnel's air as balances.
 
 <a id="fabelica-process-separators-separator"></a>
 
@@ -1500,7 +1501,7 @@ See example [Distillation column](../examples/mixtures-and-reactions.md#distilla
 
 Reactors.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic); fluid parts on Modelica.Fluid, bulk solids and a tunnel's air as balances.
 
 | Type | Values | Description |
 |---|---|---|
@@ -1572,7 +1573,7 @@ Preview (`Fabelica.Previews.StirredTankReactor`): A batch: A and B (half each) r
 
 Refrigeration and heat pump cycles: evaporator, compressor, condenser (their refrigerant Fabelica.Media.R134a or R410A, as the NetMedium sets it; the expansion valve a Valves.ControlValve).
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic); fluid parts on Modelica.Fluid, bulk solids and a tunnel's air as balances.
 
 <a id="fabelica-process-refrigeration-evaporator"></a>
 
@@ -1771,7 +1772,7 @@ See the examples [Heat pump with R134a](../examples/steam-gas-and-refrigeration.
 
 Bulk solids conveyed, as mass balances: a screw feeder under a silo, a belt conveyor with its feed chute, a bin; their flows signals in kg/s from one to the next, each drive's run-up (a first-order lag) and speed monitor within its part.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic); fluid parts on Modelica.Fluid, bulk solids and a tunnel's air as balances.
 
 <a id="fabelica-process-bulk-feeder"></a>
 
@@ -1860,6 +1861,69 @@ See example [Loading a bin with bulk solids](../examples/sequences-and-interlock
 | `Capacity` | Real | `400` | kg | What it holds |
 | `FullPercent` | Real | `85` |  | Its full switch, in % of Capacity |
 | `MassStart` | Real | `0` | kg | What it holds at the start |
+
+## Process.Traffic
+
+Road traffic: a one-way tunnel bore with its vehicles, its portal light and the CO in its air, and its jet fans; the vehicles counted at its loops, the air a balance in ppm.
+
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic); fluid parts on Modelica.Fluid, bulk solids and a tunnel's air as balances.
+
+<a id="fabelica-process-traffic-tunnelbore"></a>
+
+### TunnelBore
+
+`Fabelica.Process.Traffic.TunnelBore`: A one-way tunnel bore of one lane: vehicles drive in over its entry loop and out over its exit loop; Vehicles: how many are in it. A vehicle at the portal (Arriving rising: one vehicle) drives in only where the portal light was green the instant before (Green as a driver sees it before driving on); one at the exit (Departing rising) leaves only where one is in it. Besides those, its own traffic: ArrivalsPerHour vehicles an hour come to the portal evenly spaced (one finding the light red turns away), DeparturesPerHour leave while any are in it (0: none; the first of each at the start). The loops' signals as the PLC reads them, 1 while a vehicle is on them (EntryLoop, ExitLoop; its own vehicles' for the second about their time: periods of whole seconds and a run's Interval of 1 s see each once). The air: each vehicle in it gives off Emission cm3/s of CO, Airflow m3/s of fresh air (the jet fans' and the natural draft) carries its air out, well mixed over its Length times Area; CO in ppm (cm3 a m3). SpeedLimit, the PLC's sign at the portal, is shown on it. Capacity: the vehicles it holds in a queue.
+
+See example [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `Arriving` | Boolean input |  |  | A vehicle at the portal: each rise one more (a hand's or a test's) |
+| `Departing` | Boolean input |  |  | A vehicle at the exit: each rise one leaves, where one is in it |
+| `Green` | Boolean input |  | `true` | The portal light: 1 green, 0 red (the PLC's) |
+| `SpeedLimit` | `Modelica.Blocks.Interfaces.IntegerInput` |  | `100` | The speed limit sign at the portal, km/h (the PLC's) |
+| `Airflow` | Real input | m3/s |  | Fresh air through it (the jet fans' Airflow) |
+| `EntryLoop` | Boolean output |  |  | Its entry loop: 1 while a vehicle drives in over it |
+| `ExitLoop` | Boolean output |  |  | Its exit loop: 1 while a vehicle drives out over it |
+| `Vehicles` | Integer output |  |  | How many vehicles are in it |
+| `CO` | Real output | ppm |  | The CO in its air |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Length` | Real | `1000` | m | From portal to portal |
+| `Area` | Real | `45` | m2 | Its cross-section, for the air |
+| `Emission` | Real | `20` | cm3/s | The CO a vehicle in it gives off (a slow queue's) |
+| `Capacity` | Integer | `120` |  | The vehicles it holds in a queue |
+| `ArrivalsPerHour` | Real | `0` | 1/h | Its own vehicles coming to the portal, evenly spaced (0: none) |
+| `DeparturesPerHour` | Real | `0` | 1/h | Its own vehicles leaving while any are in it (0: none) |
+
+<a id="fabelica-process-traffic-jetfans"></a>
+
+### JetFans
+
+`Fabelica.Process.Traffic.JetFans`: Jet fans of a tunnel, two groups: Fan1 and Fan2 (their contactors) each blow Flow1 and Flow2 m3/s of fresh air through it, the natural draft NaturalFlow besides; Airflow to a TunnelBore.
+
+See example [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Fan1` | Boolean input |  | Fan group 1's contactor: 1 runs it |
+| `Fan2` | Boolean input |  | Fan group 2's contactor: 1 runs it |
+| `Airflow` | Real output | m3/s | Fresh air through the bore |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Flow1` | Real | `150` | m3/s | What fan group 1 blows |
+| `Flow2` | Real | `250` | m3/s | What fan group 2 blows |
+| `NaturalFlow` | Real | `10` | m3/s | The natural draft, the fans off |
 
 ## Thermal
 
@@ -2723,7 +2787,7 @@ Preview (`Fabelica.Previews.LookupTable2D`): A map of three by three points over
 
 ## Automation.Logic
 
-Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, duty and standby, edge detector, step chain; Boolean signals in and out; an alarm's priority.
+Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, duty and standby, edge detector, up-down counter, step chain; Boolean signals in and out; an alarm's priority.
 
 In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT), what the model is to do, watched in each run (Requirements).
 
@@ -2905,6 +2969,29 @@ Preview (`Fabelica.Previews.EdgeDetector`): Pulses of 1 s at U's rise and at its
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `Width` | Real | `1.0` | s | Length of a pulse: long enough for a pulse drive to see it and for a solver step |
+
+<a id="fabelica-automation-logic-updowncounter"></a>
+
+### UpDownCounter
+
+`Fabelica.Automation.Logic.UpDownCounter`: Up-down counter, as a PLC's CTUD: Count goes up by 1 at each rise of Up and down by 1 at each rise of Down; both rising at the same time leave it as it is (one in, one out at once). Reset sets it to 0 and holds it there while it is 1. Count starts at Start; an Up or a Down of 1 at the start is a rise there (as in a PLC's first cycle); Down rising more often than Up takes it below 0.
+
+See example [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Up` | Boolean input |  | Each rise counts up (a vehicle in, a part made) |
+| `Down` | Boolean input |  | Each rise counts down (a vehicle out) |
+| `Reset` | Boolean input |  | 1: Count 0, and held there |
+| `Count` | Integer output |  | The count |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Start` | Integer | `0` |  | Count at the start |
 
 <a id="fabelica-automation-logic-stepchain"></a>
 
@@ -5841,7 +5928,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Requirements.Always`: A requirement: Condition holds while Active, from From on. Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (never Active from From on); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
 
-See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Three pumps, two on duty](../examples/sequences-and-interlocks.md#dutystandbypumps), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading).
+See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Three pumps, two on duty](../examples/sequences-and-interlocks.md#dutystandbypumps), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic).
 
 **Connectors**
 
@@ -5869,7 +5956,7 @@ See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.
 
 `Fabelica.Automation.Requirements.InRange`: A requirement: U between Min and Max while Active, from From on (a level never above its overflow, a temperature in its band). Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (never Active from From on); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
 
-See the examples [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading).
+See the examples [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic).
 
 **Connectors**
 

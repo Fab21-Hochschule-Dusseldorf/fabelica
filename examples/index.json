@@ -54,7 +54,8 @@
     {"name": "BatchBranches", "title": "Batch by a sequence with branches"},
     {"name": "BatchAbort", "title": "Batch with a superstate and an emergency stop"},
     {"name": "FiltrationStation", "title": "Filtration station with backwash"},
-    {"name": "BinLoading", "title": "Loading a bin with bulk solids"}
+    {"name": "BinLoading", "title": "Loading a bin with bulk solids"},
+    {"name": "TunnelTraffic", "title": "Traffic in a tunnel bore"}
   ]},
   {"theme": "Measurement chains", "page": "measurement-chains.md", "examples": [
     {"name": "TemperatureTransmitter", "title": "Thermowell and 4-20 mA loop"},

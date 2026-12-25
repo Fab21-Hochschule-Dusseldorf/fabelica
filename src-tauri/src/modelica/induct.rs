@@ -135,7 +135,9 @@ enum RK {
 /// function). A product of two of these multiplied out has products of atoms only.
 type Lf = (Vec<(N, f64)>, f64);
 
-fn linear_forms(m: &Model) -> Vec<Lf> {
+/// (`fixed`: the value of a node that reads constant inputs only, a switch forcing a signal by hand
+/// kept off: its branch taken)
+fn linear_forms(m: &Model, fixed: &dyn Fn(N) -> Option<f64>) -> Vec<Lf> {
     let mut def: std::collections::HashMap<u32, N> = Default::default();
     for e in &m.eqs {
         match e {
@@ -143,9 +145,17 @@ fn linear_forms(m: &Model) -> Vec<Lf> {
                 def.insert(*var, *value);
             }
             Eqn::Res { lhs, rhs } => {
+                // (an unknown alone on either side: the other side's; an alias of a state, an
+                // InRange's U bound to it, its state's)
                 if let Node::Var(v) = m.node(*lhs) {
                     if m.vars[v as usize].kind == Kind::Unknown {
                         def.entry(v).or_insert(*rhs);
+                        continue;
+                    }
+                }
+                if let Node::Var(v) = m.node(*rhs) {
+                    if m.vars[v as usize].kind == Kind::Unknown {
+                        def.entry(v).or_insert(*lhs);
                     }
                 }
             }
@@ -168,14 +178,17 @@ fn linear_forms(m: &Model) -> Vec<Lf> {
     };
     let scale = |x: &Lf, k: f64| -> Lf { (x.0.iter().map(|(a, c)| (*a, c * k)).filter(|p| p.1 != 0.0).collect(), x.1 * k) };
     let mut memo: Vec<Option<Lf>> = vec![None; m.nodes.len()];
-    fn go(n: N, m: &Model, def: &std::collections::HashMap<u32, N>, memo: &mut Vec<Option<Lf>>, depth: usize, konst: &dyn Fn(N) -> Option<f64>, comb: &dyn Fn(&Lf, &Lf, f64) -> Lf, scale: &dyn Fn(&Lf, f64) -> Lf) -> Lf {
+    #[allow(clippy::too_many_arguments)]
+    fn go(n: N, m: &Model, def: &std::collections::HashMap<u32, N>, memo: &mut Vec<Option<Lf>>, depth: usize, konst: &dyn Fn(N) -> Option<f64>, comb: &dyn Fn(&Lf, &Lf, f64) -> Lf, scale: &dyn Fn(&Lf, f64) -> Lf, fixed: &dyn Fn(N) -> Option<f64>) -> Lf {
         if let Some(l) = &memo[n.0 as usize] {
             return l.clone();
         }
         let atom = (vec![(n, 1.0)], 0.0);
-        let mut f = |x: N| if depth < 64 { go(x, m, def, memo, depth + 1, konst, comb, scale) } else { (vec![(x, 1.0)], 0.0) };
+        let mut f = |x: N| if depth < 64 { go(x, m, def, memo, depth + 1, konst, comb, scale, fixed) } else { (vec![(x, 1.0)], 0.0) };
         let l = match m.node(n) {
             Node::Num(x) => (vec![], x),
+            Node::Bool(b) => (vec![], if b { 1.0 } else { 0.0 }),
+            Node::Ite(c, a, b) if fixed(c).is_some() => f(if fixed(c) != Some(0.0) { a } else { b }),
             Node::Var(v) if m.vars[v as usize].kind == Kind::Unknown => match def.get(&v) {
                 Some(d) => {
                     let l = f(*d);
@@ -195,7 +208,7 @@ fn linear_forms(m: &Model) -> Vec<Lf> {
         memo[n.0 as usize] = Some(l.clone());
         l
     }
-    (0..m.nodes.len()).map(|i| go(N(i as u32), m, &def, &mut memo, 0, &konst, &comb, &scale)).collect()
+    (0..m.nodes.len()).map(|i| go(N(i as u32), m, &def, &mut memo, 0, &konst, &comb, &scale, fixed)).collect()
 }
 
 /// Every node of the model at an instant, its variables `vars`; what a node needs beyond its value
@@ -345,7 +358,14 @@ fn frame(m: &Model, tag: &str, fixed: &dyn Fn(usize) -> Option<Z>, facts: &mut V
         .vars
         .iter()
         .enumerate()
-        .map(|(i, v)| fixed(i).unwrap_or_else(|| if v.boolean { Z::B(Bool::new_const(format!("v{i}@{tag}"))) } else { Z::R(Real::new_const(format!("v{i}@{tag}"))) }))
+        .map(|(i, v)| {
+            fixed(i).unwrap_or_else(|| match () {
+                _ if v.boolean => Z::B(Bool::new_const(format!("v{i}@{tag}"))),
+                // (an Integer's, a count: whole numbers, as z3's integers)
+                _ if v.integer => Z::R(Real::from_int(&z3::ast::Int::new_const(format!("v{i}@{tag}")))),
+                _ => Z::R(Real::new_const(format!("v{i}@{tag}"))),
+            })
+        })
         .collect();
     let nv = nodes(m, &vars, facts, relax, lf);
     for e in &m.eqs {
@@ -438,6 +458,12 @@ fn req_at(r: &Req, f: &Frame, time: &Real) -> Option<Bool> {
     }
 }
 
+/// The values a step starts from that the invariants bound: the states, then the discrete values that
+/// are not Boolean (a count, a time recorded), as their pre values.
+fn boxed(m: &Model) -> Vec<u32> {
+    m.states.iter().map(|(x, _)| *x).chain(m.pre.iter().map(|(pv, _)| *pv).filter(|pv| !m.vars[*pv as usize].boolean)).collect()
+}
+
 /// Each node's range over the states in a box (the step's start), and at the next instant: the
 /// interval engine's enclosure of the two instants (inputs free, discrete values any).
 fn ranges(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, bx: &[(f64, f64)], t0: f64, h: f64) -> Option<(Vec<(f64, f64)>, Vec<(f64, f64)>)> {
@@ -474,7 +500,7 @@ fn ranges(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, bx: &[(f64, f64)]
         Val::A(a) => (a.lo(), a.hi()),
     };
     let mut v0: Vec<Val> = (0..m.vars.len()).map(|i| given(&mut syms, i, t0)).collect();
-    for (j, (x, _)) in m.states.iter().enumerate() {
+    for (j, x) in boxed(m).iter().enumerate() {
         v0[*x as usize] = iv(&mut syms, bx[j].0, bx[j].1);
     }
     let mut guess = start.to_vec();
@@ -500,10 +526,11 @@ fn ranges(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, bx: &[(f64, f64)]
 fn envelopes(m: &Model, relax: &[Relax], r: &[(f64, f64)], bx: Option<&[(f64, f64)]>) -> Vec<Bool> {
     let fin = |(lo, hi): (f64, f64)| lo.is_finite() && hi.is_finite() && lo.abs() < 1e11 && hi.abs() < 1e11 && lo <= hi;
     let grid = |(lo, hi): (f64, f64)| ((lo * 1e9).floor() / 1e9, (hi * 1e9).ceil() / 1e9);
+    let xs = boxed(m);
     let state_box = |n: N| -> Option<(f64, f64)> {
         let b = bx?;
         match m.node(n) {
-            Node::Var(v) => m.states.iter().position(|(x, _)| *x == v).map(|j| b[j]),
+            Node::Var(v) => xs.iter().position(|x| *x == v).map(|j| b[j]).filter(|(lo, hi)| lo.is_finite() && hi.is_finite()),
             _ => None,
         }
     };
@@ -630,7 +657,7 @@ fn jacobi(mut a: Vec<Vec<f64>>) -> (Vec<f64>, Vec<Vec<f64>>) {
 /// The invariants guessed from the runs' instants: each a bound the runs keep, a little beyond the
 /// furthest they went (by shares of the range they spanned: the tightest one a step keeps survives).
 fn guesses(m: &Model, tape: &Tape, samples: &[Vec<f64>]) -> Vec<Cand> {
-    let xs: Vec<u32> = m.states.iter().map(|(x, _)| *x).collect();
+    let xs = boxed(m);
     let bools: Vec<u32> = m.pre.iter().map(|(pv, _)| *pv).filter(|pv| m.vars[*pv as usize].boolean).collect();
     let mut out = vec![];
     // a sum's bound over the samples (those under the guard): ≤ its largest, ≥ its smallest
@@ -780,8 +807,8 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     };
     let is_state: Vec<Option<usize>> = (0..m.vars.len()).map(|i| m.states.iter().position(|(x, _)| *x as usize == i)).collect();
     let pre_of: Vec<Option<u32>> = (0..m.vars.len()).map(|i| m.pre.iter().find(|(pv, _)| *pv as usize == i).map(|p| p.1)).collect();
-    // (real arithmetic with products: z3's nonlinear solver)
-    let solver = Solver::new_for_logic("QF_NRA").unwrap_or_else(Solver::new);
+    // (real arithmetic with products: z3's nonlinear solver; with counts, whole numbers too: its own choice)
+    let solver = if m.vars.iter().any(|v| v.integer) { Solver::new() } else { Solver::new_for_logic("QF_NRA").unwrap_or_else(Solver::new) };
     let timeout = |ms: u32| {
         let mut params = Params::new();
         params.set_u32("timeout", ms);
@@ -805,7 +832,30 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             Cand::Req(i) => req_at(&reqs[*i], f, time).unwrap_or(Bool::from_bool(true)),
         }
     };
-    let lf = linear_forms(m);
+    // (a node of constant inputs only: its value at the start)
+    let fixed = |n: N| -> Option<f64> {
+        let mut st = vec![n];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(x) = st.pop() {
+            if !seen.insert(x) {
+                continue;
+            }
+            match m.node(x) {
+                Node::Var(v) => {
+                    let free = inp.free.contains(&v) || inp.ranges.iter().any(|r| r.0 == v) || inp.constant.iter().any(|r| r.0 == v);
+                    if m.vars[v as usize].kind != Kind::Input || free {
+                        return None;
+                    }
+                }
+                Node::Un(_, a) => st.push(a),
+                Node::Bin(_, a, b) => st.extend([a, b]),
+                Node::Ite(c, a, b) => st.extend([c, a, b]),
+                Node::Num(_) | Node::Bool(_) => {}
+            }
+        }
+        Some(point::eval_node(m, n, start))
+    };
+    let lf = linear_forms(m, &fixed);
     let mut alive: Vec<bool> = vec![true; cands.len()];
     let mut drop: Vec<Option<Drop>> = (0..cands.len()).map(|_| None).collect();
     let mut rounds = 0;
@@ -892,14 +942,46 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     }
     // (all at once: a counterexample drops what it breaks; where z3 cannot tell in time, each on its
     // own, one it cannot tell dropped: each kept by the step from all of them, all of them are)
-    // (the box the states' bounds kept make: each state's tightest)
+    // (the box the bounds kept make: each state's and discrete value's tightest, an InRange kept
+    // that holds from the start on one of them too)
+    let xs = boxed(m);
+    let var_node: std::collections::HashMap<u32, usize> = (0..m.nodes.len()).filter_map(|i| if let Node::Var(v) = m.node(N(i as u32)) { Some((v, i)) } else { None }).collect();
+    // (an Active bound to true, or an input left at true: always active)
+    let always = |a: u32| -> bool {
+        if var_node.get(&a).is_some_and(|n| lf[*n].0.is_empty() && lf[*n].1 == 1.0) {
+            return true;
+        }
+        let truth = |n: N| matches!(m.node(n), Node::Bool(true));
+        let var = |n: N| matches!(m.node(n), Node::Var(x) if x == a);
+        (m.vars[a as usize].kind == Kind::Input && !inp.free.contains(&a) && start[a as usize] != 0.0)
+            || m.eqs.iter().any(|e| match *e {
+                Eqn::Def { var: x, value } => x == a && truth(value),
+                Eqn::Res { lhs, rhs } => (var(lhs) && truth(rhs)) || (var(rhs) && truth(lhs)),
+            })
+    };
+    let in_range = |k: usize| -> Option<(u32, f64, f64)> {
+        let Cand::Req(i) = cands[k] else { return None };
+        let Req::InRange { u, active, min, max, from, .. } = &reqs[i] else { return None };
+        if *from > t0 || active.is_some_and(|a| !always(a)) {
+            return None;
+        }
+        match &lf[*var_node.get(u)?] {
+            (t, c) if *c == 0.0 && t.len() == 1 && t[0].1 == 1.0 => match m.node(t[0].0) {
+                Node::Var(x) => Some((x, *min, *max)),
+                _ => None,
+            },
+            _ => None,
+        }
+    };
     let bx = |alive: &[bool]| -> Vec<(f64, f64)> {
-        m.states
-            .iter()
-            .map(|(x, _)| {
+        xs.iter()
+            .map(|x| {
                 let mut b = (f64::NEG_INFINITY, f64::INFINITY);
-                for (c, a) in cands.iter().zip(alive) {
-                    if let (true, Cand::Le { guard: None, terms, c }) = (*a, c) {
+                for (k, (c, a)) in cands.iter().zip(alive).enumerate() {
+                    if !*a {
+                        continue;
+                    }
+                    if let Cand::Le { guard: None, terms, c } = c {
                         if let [(v, k)] = terms[..] {
                             if v == *x && k == 1.0 {
                                 b.1 = b.1.min(*c);
@@ -907,6 +989,10 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                                 b.0 = b.0.max(-c);
                             }
                         }
+                    }
+                    if let Some((v, lo, hi)) = in_range(k).filter(|r| r.0 == *x) {
+                        let _ = v;
+                        b = (b.0.max(lo), b.1.min(hi));
                     }
                 }
                 b
@@ -1046,7 +1132,43 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             }
         })
         .collect();
-    let invariants = cands.iter().zip(&alive).filter(|(c, a)| **a && !matches!(c, Cand::Req(_))).map(|(c, _)| c.text(m)).collect();
+    // (as read: the tightest of each bound, none of the translation's own variables, $cond…)
+    let inner = |v: u32| m.vars[v as usize].name.contains('$');
+    let shown: Vec<&Cand> = cands
+        .iter()
+        .zip(&alive)
+        .filter(|(c, a)| **a && match c {
+            Cand::Le { guard, terms, .. } => !terms.iter().any(|(v, _)| inner(*v)) && !guard.is_some_and(|(g, _)| inner(g)),
+            Cand::Imp { p, q } => !inner(p.0) && !inner(q.0),
+            Cand::Req(_) => false,
+        })
+        .map(|(c, _)| c)
+        .collect();
+    // (one a tighter one implies left out: the same sum bound tighter, or without a guard; x - r·y ≤ c
+    // where x - y ≤ c and y ≥ 0 are, r > 1)
+    let tighter = |guard: &Option<(u32, bool)>, terms: &[(u32, f64)], k: f64| {
+        let same = |t: &[(u32, f64)]| t.len() == terms.len() && t.iter().all(|x| terms.contains(x));
+        shown.iter().any(|o| matches!(o, Cand::Le { guard: g, terms: t, c: ko } if (g == guard || g.is_none()) && same(t) && (*ko < k || (*ko == k && g.is_none() && guard.is_some()))))
+    };
+    let invariants = shown
+        .iter()
+        .filter(|c| match c {
+            Cand::Le { guard, terms, c: k } => {
+                let ratio = match terms[..] {
+                    [(p, 1.0), (q, r)] if r < -1.0 => tighter(&None, &[(p, 1.0), (q, -1.0)], k + 1e-9) && tighter(&None, &[(q, -1.0)], 1e-9),
+                    _ => false,
+                };
+                !tighter(guard, terms, *k) && !ratio
+            }
+            _ => true,
+        })
+        .map(|c| c.text(m))
+        .fold(vec![], |mut out: Vec<String>, t| {
+            if !out.contains(&t) {
+                out.push(t);
+            }
+            out
+        });
     Ok(Report { verdicts, invariants, candidates: ncands, samples: samples.len(), rounds, runs: runs.len(), run_time })
 }
 
@@ -1065,7 +1187,7 @@ fn show(v: f64) -> String {
 fn explain(m: &Model, tape: &Tape, inp: &Inputs, r: &Req, v0: &[f64], v1: &[f64], h: f64, samples: &[Vec<f64>]) -> Cti {
     let name = |v: u32| m.vars[v as usize].name.clone();
     let mut from: Vec<(u32, String)> = m.states.iter().map(|(x, _)| (*x, name(*x))).collect();
-    from.extend(m.pre.iter().filter(|(pv, src)| m.vars[*pv as usize].boolean && !name(*src).starts_with('$')).map(|(pv, src)| (*pv, name(*src))));
+    from.extend(m.pre.iter().filter(|(_, src)| !name(*src).starts_with('$')).map(|(pv, src)| (*pv, name(*src))));
     from.extend(inp.free.iter().chain(inp.ranges.iter().map(|r| &r.0)).map(|u| (*u, name(*u))));
     let reads: Vec<u32> = match r {
         Req::Always { cond, active, .. } => [Some(*cond), *active].into_iter().flatten().collect(),

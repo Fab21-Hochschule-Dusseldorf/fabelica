@@ -161,8 +161,8 @@ KV = "Internal.KvResistance"
 
 parts = {}
 # (a package of packages: its description, its packages; where the first of them stands)
-GROUPS = {"Process": ('"The plant\'s process parts: the net\'s medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances"',
-                     ["Net", "Fittings", "Valves", "Pumps", "Vessels", "Measurements", "HeatExchangers", "Combustion", "Separators", "Reactors", "Refrigeration", "Bulk"]),
+GROUPS = {"Process": ('"The plant\'s process parts: the net\'s medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic); fluid parts on Modelica.Fluid, bulk solids and a tunnel\'s air as balances"',
+                     ["Net", "Fittings", "Valves", "Pumps", "Vessels", "Measurements", "HeatExchangers", "Combustion", "Separators", "Reactors", "Refrigeration", "Bulk", "Traffic"]),
           "Automation": ('"The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT), what the model is to do, watched in each run (Requirements)"', ["Drives", "Control", "Logic", "Sequence", "Instrumentation", "Sampled", "Predictive", "Learned", "MTP", "MQTT", "Requirements"])}
 
 # System -----------------------------------------------------------------------------------------
@@ -1257,7 +1257,7 @@ def step_bar(k):
     return ("Line(points = DynamicSelect({{-15, %s}, {15, %s}}, {{-15, %s}, {15, %s}}), color = %s, thickness = 0.5, visible = DynamicSelect(%s, N > %d))"
             % (fmt(step_slot(k, 5)), fmt(step_slot(k, 5)), y, y, C, "true" if k < 5 else "false", k))
 SINE = [(-85 + 130 * k / 24, 42 * math.sin(2 * math.pi * k / 24)) for k in range(25)]
-parts["Logic"] = ('"Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, duty and standby, edge detector, step chain; Boolean signals in and out; an alarm\'s priority"', [
+parts["Logic"] = ('"Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, duty and standby, edge detector, up-down counter, step chain; Boolean signals in and out; an alarm\'s priority"', [
     'type AlarmPriority = enumeration(None "None: no alarm, a state in greys", Urgent "1 Urgent: a protective function, a trip", High "2 High", Medium "3 Medium", Low "4 Low") "An alarm\'s priority (ISA-18.2): its color and number on the symbol, from the palette (ISA-101)";\n',
     block("LimitSwitch", "Limit switch: Above as U rises above UpperLimit, Below as it falls below LowerLimit; each switches back only once U is Hysteresis inside its limit again. The alarm or trip switch on any signal: a high temperature, a low level; with a Priority its lamps light in that alarm's color, with its number. UseUpperLimit and UseLowerLimit decide its equations (a side switched off has none): set them before a run",
           par("Real", "UpperLimit", "90.0", "", "Above switches on above it, in the unit of U") + par("Real", "LowerLimit", "10.0", "", "Below switches on below it, in the unit of U")
@@ -1343,6 +1343,14 @@ parts["Logic"] = ('"Interlocks and sequences: limit switch, latch, on and off de
           protected='''      discrete Real rose(unit = "s", start = -1e10, fixed = true) "When U last rose (none yet: long before the start)";
       discrete Real fell(unit = "s", start = -1e10, fixed = true) "When U last fell (none yet: long before the start)";
 '''),
+    block("UpDownCounter", "Up-down counter, as a PLC's CTUD: Count goes up by 1 at each rise of Up and down by 1 at each rise of Down; both rising at the same time leave it as it is (one in, one out at once). Reset sets it to 0 and holds it there while it is 1. Count starts at Start; an Up or a Down of 1 at the start is a rise there (as in a PLC's first cycle); Down rising more often than Up takes it below 0",
+          "      parameter Integer Start = 0 \"Count at the start\";\n"
+          + rin("Up", pin_l(40), "", "Each rise counts up (a vehicle in, a part made)", boolean=True) + rin("Down", pin_l(0), "", "Each rise counts down (a vehicle out)", boolean=True)
+          + rin("Reset", pin_l(-40), "", "1: Count 0, and held there", boolean=True)
+          + '      Interfaces.IntegerOutput Count(start = Start, fixed = true) "The count" annotation(Placement(transformation(extent = %s)));\n' % pin_r(0),
+          "      Count = if Reset then 0 else pre(Count) + (if Up and not pre(Up) then 1 else 0) - (if Down and not pre(Down) then 1 else 0);\n",
+          block_ic(text("{{-92, 56}, {-40, 24}}", "CU"), text("{{-92, 16}, {-40, -16}}", "CD"), text("{{-92, -24}, {-40, -56}}", "R"),
+                   live("{{-30, 22}, {92, -22}}", "String(Count)"))),
     '''    model StepChain "Step chain: a sequence of N steps. Start's rising edge enters step 1 from idle (or done); step i + 1 is entered when step i is active and Transition[i] holds, and from the last step, its transition holding, the chain is done; Reset goes back to idle (step 0) and holds it there. A Start of 1 at the start starts it there. Active and Done follow the chain one event iteration later, so a transition may read its own step (a step's time: an OnDelay on its Active). A step whose transition already holds as it is entered is passed in the same instant: its Active is 1 for that instant's event iteration alone, never in a recorded value, but what reacts to its edges (an EdgeDetector, a Latch) sees a rise and a fall"
 ''' + par("Integer", "N", "5", "", "Number of steps") + rin("Start", pin_l(80), "", "Rising edge (or 1 at the start): from idle or done to step 1", boolean=True) + rin("Reset", pin_l(-80), "", "1: back to idle (step 0), and held there", boolean=True)
     + '''      Interfaces.BooleanInput Transition[N] "Transition[i]: on from step i to step i + 1 (from the last: done)" annotation(Placement(transformation(extent = {{-120, 60}, {-100, -60}})));
@@ -4110,6 +4118,49 @@ parts["Bulk"] = ('"Bulk solids conveyed, as mass balances: a screw feeder under 
                with_attr(line([(55, -80 + 1.6 * 85), (70, -80 + 1.6 * 85)]).replace("points = {{55, 56}, {70, 56}}", "points = DynamicSelect({{55, 56}, {70, 56}}, {{55, -80 + 1.6*FullPercent}, {70, -80 + 1.6*FullPercent}})"), BY_PARAMETERS),
                lamp("{{-60, 72}, {-40, 52}}", "Overflow", bad=True), lamp("{{-30, 72}, {-10, 52}}", "Full"),
                live("{{-60, 0}, {60, -25}}", 'String(Mass, format = ".0f") + " kg"'), name("{{-150, 125}, {150, 90}}"))),
+])
+
+# Traffic ------------------------------------------------------------------------------------------
+# Road traffic: a tunnel bore with its vehicles and its air, jet fans. Vehicles counted as events at
+# its loops, the air a balance whose derivative switches only where the vehicles or the fans do (at
+# events: a proof by induction steps it as it is).
+ARCH = [(-100, -60), (-100, 0), (-86.6, 50), (-50, 86.6), (0, 100), (50, 86.6), (86.6, 50), (100, 0), (100, -60)]
+parts["Traffic"] = ('"Road traffic: a one-way tunnel bore with its vehicles, its portal light and the CO in its air, and its jet fans; the vehicles counted at its loops, the air a balance in ppm"', [
+    block("TunnelBore", "A one-way tunnel bore of one lane: vehicles drive in over its entry loop and out over its exit loop; Vehicles: how many are in it. A vehicle at the portal (Arriving rising: one vehicle) drives in only where the portal light was green the instant before (Green as a driver sees it before driving on); one at the exit (Departing rising) leaves only where one is in it. Besides those, its own traffic: ArrivalsPerHour vehicles an hour come to the portal evenly spaced (one finding the light red turns away), DeparturesPerHour leave while any are in it (0: none; the first of each at the start). The loops' signals as the PLC reads them, 1 while a vehicle is on them (EntryLoop, ExitLoop; its own vehicles' for the second about their time: periods of whole seconds and a run's Interval of 1 s see each once). The air: each vehicle in it gives off Emission cm3/s of CO, Airflow m3/s of fresh air (the jet fans' and the natural draft) carries its air out, well mixed over its Length times Area; CO in ppm (cm3 a m3). SpeedLimit, the PLC's sign at the portal, is shown on it. Capacity: the vehicles it holds in a queue",
+          par("Real", "Length", "1000", "m", "From portal to portal") + par("Real", "Area", "45", "m2", "Its cross-section, for the air")
+          + par("Real", "Emission", "20", "cm3/s", "The CO a vehicle in it gives off (a slow queue's)") + par("Integer", "Capacity", "120", "", "The vehicles it holds in a queue")
+          + par("Real", "ArrivalsPerHour", "0", "1/h", "Its own vehicles coming to the portal, evenly spaced (0: none)") + par("Real", "DeparturesPerHour", "0", "1/h", "Its own vehicles leaving while any are in it (0: none)")
+          + rin("Arriving", pin_l(60), "", "A vehicle at the portal: each rise one more (a hand's or a test's)", boolean=True)
+          + rin("Departing", pin_l(20), "", "A vehicle at the exit: each rise one leaves, where one is in it", boolean=True)
+          + rin("Green", pin_l(-20), "", "The portal light: 1 green, 0 red (the PLC's)", start="true", boolean=True)
+          + '      Modelica.Blocks.Interfaces.IntegerInput SpeedLimit(start = 100) "The speed limit sign at the portal, km/h (the PLC\'s)" annotation(Placement(transformation(extent = %s)));\n' % pin_l(-60)
+          + rin("Airflow", pin_b(0), "m3/s", "Fresh air through it (the jet fans\' Airflow)", rot=90)
+          + rout("EntryLoop", pin_r(60), "", "Its entry loop: 1 while a vehicle drives in over it", boolean=True)
+          + rout("ExitLoop", pin_r(20), "", "Its exit loop: 1 while a vehicle drives out over it", boolean=True)
+          + '      Interfaces.IntegerOutput Vehicles(start = 0, fixed = true) "How many vehicles are in it" annotation(Placement(transformation(extent = %s)));\n' % pin_r(-20)
+          + rout("CO", pin_r(-60), "ppm", "The CO in its air").replace('(unit = "ppm")', '(unit = "ppm", start = 0, fixed = true)'),
+          """      // (its own traffic: a vehicle every 3600/ArrivalsPerHour s at the portal, one every
+      // 3600/DeparturesPerHour s at the exit, the first at the start, each on its loop for the second
+      // about its time: a run's samples a second apart see each one once, none at a loop's edge)
+      EntryLoop = (Arriving or ArrivalsPerHour > 0 and mod(time + 0.5, 3600/max(ArrivalsPerHour, 1e-9)) < 1) and pre(Green);
+      ExitLoop = (Departing or DeparturesPerHour > 0 and mod(time + 0.5, 3600/max(DeparturesPerHour, 1e-9)) < 1) and pre(Vehicles) > 0;
+      // (one in and one out at the same time: as many as before)
+      Vehicles = pre(Vehicles) + (if EntryLoop and not pre(EntryLoop) then 1 else 0) - (if ExitLoop and not pre(ExitLoop) then 1 else 0);
+      der(CO) = (Emission*Vehicles - Airflow*CO)/(Length*Area);
+""",
+          icon(poly(ARCH, fill=W), line([(-100, -60), (100, -60)], thick="1"), line([(0, -60), (0, -45)]), line([(0, -35), (0, -20)]),
+               rect("{{-84, 44}, {-72, 20}}", fill=C), ell("{{-82, 42}, {-74, 34}}", fill=abnormal("not Green"), line=C), ell("{{-82, 30}, {-74, 22}}", fill=state("Green"), line=C),
+               ell("{{-30, 90}, {30, 40}}", fill=W, line=ABNORMAL), live("{{-25, 78}, {25, 52}}", "String(SpeedLimit)"),
+               live("{{-70, 30}, {70, 5}}", 'String(Vehicles) + " vehicles"'), live("{{-70, 0}, {70, -25}}", 'String(CO, format = ".1f") + " ppm CO"'),
+               name("{{-150, 145}, {150, 110}}"))),
+    block("JetFans", "Jet fans of a tunnel, two groups: Fan1 and Fan2 (their contactors) each blow Flow1 and Flow2 m3/s of fresh air through it, the natural draft NaturalFlow besides; Airflow to a TunnelBore",
+          par("Real", "Flow1", "150", "m3/s", "What fan group 1 blows") + par("Real", "Flow2", "250", "m3/s", "What fan group 2 blows") + par("Real", "NaturalFlow", "10", "m3/s", "The natural draft, the fans off")
+          + rin("Fan1", pin_l(40), "", "Fan group 1's contactor: 1 runs it", boolean=True) + rin("Fan2", pin_l(-40), "", "Fan group 2's contactor: 1 runs it", boolean=True)
+          + rout("Airflow", pin_r(0), "m3/s", "Fresh air through the bore"),
+          "      Airflow = NaturalFlow + (if Fan1 then Flow1 else 0) + (if Fan2 then Flow2 else 0);\n",
+          icon(rect("{{-90, 60}, {90, -60}}"), ell("{{-75, 45}, {-15, -15}}", fill=state("Fan1")), ell("{{15, 45}, {75, -15}}", fill=state("Fan2")),
+               line([(-45, 45), (-45, -15)]), line([(-75, 15), (-15, 15)]), line([(45, 45), (45, -15)]), line([(15, 15), (75, 15)]),
+               live("{{-80, -25}, {80, -52}}", 'String(Airflow, format = ".0f") + " m3/s"'), name("{{-150, 105}, {150, 70}}"))),
 ])
 
 parts["Reactors"] = ('"Reactors"', [

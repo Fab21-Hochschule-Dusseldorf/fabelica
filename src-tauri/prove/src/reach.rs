@@ -831,6 +831,29 @@ fn switching(m: &Model, tape: &Tape) -> Switching {
             }
         }
     }
+    // (a comparison switches within a step only where a side of it changes in the step: a state, the
+    // time, or an unknown not held that reads one; one of held discrete values, a count, inputs and
+    // parameters only, keeps its side through the step)
+    let mut memo: HashMap<N, bool> = HashMap::new();
+    fn varies(n: N, m: &Model, held: &std::collections::HashSet<u32>, src: &HashMap<u32, Vec<N>>, memo: &mut HashMap<N, bool>) -> bool {
+        if let Some(&v) = memo.get(&n) {
+            return v;
+        }
+        memo.insert(n, false);
+        let v = match m.node(n) {
+            Node::Var(v) => match m.vars[v as usize].kind {
+                Kind::State | Kind::Time => true,
+                Kind::Unknown if !held.contains(&v) => src.get(&v).into_iter().flatten().any(|x| varies(*x, m, held, src, memo)),
+                _ => false,
+            },
+            Node::Un(_, a) => varies(a, m, held, src, memo),
+            Node::Bin(_, a, b) => varies(a, m, held, src, memo) || varies(b, m, held, src, memo),
+            Node::Ite(c, a, b) => varies(c, m, held, src, memo) || varies(a, m, held, src, memo) || varies(b, m, held, src, memo),
+            Node::Num(_) | Node::Bool(_) => false,
+        };
+        memo.insert(n, v);
+        v
+    }
     let mut seen = std::collections::HashSet::new();
     let mut vars = std::collections::HashSet::new();
     let mut stack: Vec<N> = m.states.iter().flat_map(|(_, d)| src.get(d).cloned().unwrap_or_default()).collect();
@@ -847,7 +870,7 @@ fn switching(m: &Model, tape: &Tape) -> Switching {
             }
             Node::Un(_, a) => stack.push(a),
             Node::Bin(o, a, b) => {
-                if matches!(o, Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge) && !m.smooth.contains(&n) {
+                if matches!(o, Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge) && !m.smooth.contains(&n) && varies(n, m, &held, &src, &mut memo) {
                     rels.push(n);
                 }
                 stack.extend([a, b]);

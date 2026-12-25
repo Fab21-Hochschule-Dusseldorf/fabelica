@@ -12,6 +12,7 @@ The package `Fabelica.Automation.Logic` holds the blocks interlocks and sequence
 | **OffDelay** | **Y** follows U's fall once U has stayed 0 for **T** | a stirrer or a fan running on |
 | **Voter2oo3** | **Y** while two of three channels are 1, **Discrepancy** while they disagree | a trip from three sensors that neither one failed sensor sets off nor one failed sensor stops |
 | **EdgeDetector** | a pulse of **Width** at **Rising** and at **Falling** | a pulse drive's start and stop from a level |
+| **UpDownCounter** | **Count** up at each rise of **Up**, down at each rise of **Down**, both at once as it was; **Reset** to 0 | vehicles in a tunnel or a car park, parts in a buffer: a PLC's CTUD |
 | **StepChain** | a sequence of N steps: **Start**, **Transition[i]**, **Reset** in; **Step**, **Active[i]**, **Done** out | a batch: fill, heat, hold, drain |
 
 The [reference](../reference/library.md#automationlogic) lists every parameter and connector, and in the Component Library each block's preview shows what it does.
