@@ -47,6 +47,9 @@ pub struct Options {
 pub struct Verdict {
     pub name: String,
     pub proven: bool,
+    /// an InRange proven: inside its bounds between the samples too (its U over the flow's enclosure
+    /// of each step)
+    pub between: Option<bool>,
     /// every state the step can be in violates it (the run's own among them): a violation, not a
     /// wide enclosure
     pub violated: bool,
@@ -57,6 +60,9 @@ pub struct Verdict {
 #[derive(Clone, Debug)]
 pub struct Report {
     pub verdicts: Vec<Verdict>,
+    /// none: every step the plant's flow between the samples; else Euler's step at each, and where and
+    /// why not the flow (a step it could not enclose, a requirement it did not prove)
+    pub flow: Option<(f64, String)>,
     pub steps: usize,
     pub most_pieces: usize,
     /// why the enclosure ended before the run's end
@@ -175,6 +181,8 @@ pub struct Problem<'a> {
 }
 
 struct Status {
+    /// an InRange: its U over every step's flow between the samples inside its bounds so far
+    between: bool,
     first: Option<(f64, String)>,
     /// this step's pieces so far: each outside the requirement as a whole
     step: f64,
@@ -184,7 +192,18 @@ struct Status {
     violated: Option<(f64, String)>,
 }
 
+/// Proves over the plant's flow between the samples; where that does not carry the proof (a step whose flow
+/// is not enclosed, a requirement it leaves open), over Euler's step at each Interval instead, and says why.
 pub fn prove(p: &Problem, opt: &Options) -> Report {
+    let r = prove_by(p, opt, true);
+    let why = r.stopped.clone().or_else(|| r.verdicts.iter().find(|v| !v.proven && !v.violated).map(|v| (v.at.unwrap_or(opt.t1), format!("{} not proven over it", v.name))));
+    match why {
+        None => r,
+        Some(why) => Report { flow: Some(why), ..prove_by(p, opt, false) },
+    }
+}
+
+fn prove_by(p: &Problem, opt: &Options, by_flow: bool) -> Report {
     let m = p.m;
     let mut syms = Syms::default();
     let mut w = Work::new(m);
@@ -205,7 +224,7 @@ pub fn prove(p: &Problem, opt: &Options) -> Report {
             }
         }
     }
-    let mut status: Vec<Status> = p.reqs.iter().map(|_| Status { first: None, step: f64::NAN, all_out: true, any: false, out: (f64::NAN, String::new()), violated: None }).collect();
+    let mut status: Vec<Status> = p.reqs.iter().map(|_| Status { between: true, first: None, step: f64::NAN, all_out: true, any: false, out: (f64::NAN, String::new()), violated: None }).collect();
     let start = Piece {
         x: m.states.iter().map(|(x, _)| Aff::konst(p.start[*x as usize])).collect(),
         pre: m
@@ -229,7 +248,8 @@ pub fn prove(p: &Problem, opt: &Options) -> Report {
     let mut stopped = None;
     let mut done_steps = 0;
     let sw = switching(m, p.tape);
-    let mut cx = Ctx { p, opt, defs: &defs, sw: &sw, syms: &mut syms, w: &mut w, status: &mut status };
+    let mut fl = (None, 4);
+    let mut cx = Ctx { by_flow, fl: &mut fl, p, opt, defs: &defs, sw: &sw, syms: &mut syms, w: &mut w, status: &mut status };
     'run: for k in 0..=steps {
         let t = opt.t0 + k as f64 * opt.h;
         // a varying input's value at this instant: one symbol for every piece
@@ -245,6 +265,10 @@ pub fn prove(p: &Problem, opt: &Options) -> Report {
                     }
                 }
             }
+        }
+        if let Some(e) = cx.fl.0.take() {
+            stopped = Some(e);
+            break;
         }
         // a requirement every piece of the step violated as a whole: violated
         for st in cx.status.iter_mut() {
@@ -290,15 +314,15 @@ pub fn prove(p: &Problem, opt: &Options) -> Report {
             break;
         }
     }
-    let verdicts = p
+    let verdicts: Vec<Verdict> = p
         .reqs
         .iter()
         .zip(&status)
         .map(|(r, s)| match (&s.violated, &s.first, &stopped) {
-            (Some((at, d)), ..) => Verdict { name: r.name().to_string(), proven: false, violated: true, at: Some(*at), detail: d.clone() },
-            (None, Some((at, d)), _) => Verdict { name: r.name().to_string(), proven: false, violated: false, at: Some(*at), detail: d.clone() },
-            (None, None, Some((at, why))) => Verdict { name: r.name().to_string(), proven: false, violated: false, at: Some(*at), detail: format!("the enclosure stopped: {why}") },
-            (None, None, None) => Verdict { name: r.name().to_string(), proven: true, violated: false, at: None, detail: String::new() },
+            (Some((at, d)), ..) => Verdict { name: r.name().to_string(), proven: false, between: None, violated: true, at: Some(*at), detail: d.clone() },
+            (None, Some((at, d)), _) => Verdict { name: r.name().to_string(), proven: false, between: None, violated: false, at: Some(*at), detail: d.clone() },
+            (None, None, Some((at, why))) => Verdict { name: r.name().to_string(), proven: false, between: None, violated: false, at: Some(*at), detail: format!("the enclosure stopped: {why}") },
+            (None, None, None) => Verdict { name: r.name().to_string(), proven: true, between: (by_flow && matches!(r, Req::InRange { .. })).then_some(s.between), violated: false, at: None, detail: String::new() },
         })
         .collect();
     let states = m
@@ -311,7 +335,7 @@ pub fn prove(p: &Problem, opt: &Options) -> Report {
             (m.vars[*x as usize].name.clone(), lo, hi)
         })
         .collect();
-    Report { verdicts, steps: done_steps, most_pieces: most, stopped, states }
+    Report { verdicts, flow: None, steps: done_steps, most_pieces: most, stopped, states }
 }
 
 enum Outcome {
@@ -374,6 +398,10 @@ fn split_symbol(pc: &Piece, culprit: Option<&Aff>) -> Option<u32> {
 }
 
 struct Ctx<'a, 'b> {
+    /// over the plant's flow between the samples, else Euler's step
+    by_flow: bool,
+    /// (the first step whose flow was not enclosed: the run given up; the substeps that last enclosed one)
+    fl: &'a mut (Option<(f64, String)>, usize),
     p: &'a Problem<'b>,
     opt: &'a Options,
     defs: &'a HashMap<u32, N>,
@@ -391,7 +419,8 @@ fn at_instant(c: Option<(Aff, Option<N>)>) -> Option<Cut> {
 /// A piece's instant and its next pieces: split where the instant cannot decide, the halves' next
 /// pieces put together again by undoing the split where their discrete values agree.
 fn explore(cx: &mut Ctx, pc: Piece, combo: usize, t: f64, last: bool, inputs: &[Aff], depth: usize, forced: &[(u32, Tri)], rels: &[Decided]) -> Result<Vec<Piece>, String> {
-    if pc.empty() {
+    // (the run given up: its flow not enclosed at a step)
+    if pc.empty() || cx.fl.0.is_some() {
         return Ok(vec![]);
     }
     let may = depth < cx.opt.max_split;
@@ -763,6 +792,19 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
     // the next instant's pieces: the states, pre values (an undecided Boolean: both)
     // (no state goes on from here: each is in another piece)
     let Some(x) = x else { return Ok(Outcome::Next(vec![])) };
+    // (the plant's flow between the samples: the step's states and its error against the flow)
+    let x = if fin || !cx.by_flow {
+        x
+    } else {
+        match flow(m, p.tape, syms, w, &vals, &pc.x, &guess, opt.h, &p.reqs, t, status, &mut cx.fl.1) {
+            Ok(x) => x,
+            // (no enclosure of the flow: this run given up, Euler's step instead; no split)
+            Err(e) => {
+                cx.fl.0.get_or_insert((t, e));
+                return Ok(Outcome::Next(vec![]));
+            }
+        }
+    };
     let mut out = vec![Piece { x, pre: vec![], fixed: pc.fixed.clone(), guess, mon: vec![] }];
     // (a monitor its Booleans left open: each of its next states)
     for ms in mons {
@@ -793,6 +835,125 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
         out.extend(more);
     }
     Ok(Outcome::Next(out))
+}
+
+/// The plant's flow over a step from the piece's states `x0` (the instant's values `vals`), in substeps:
+/// X̃ = x0 + D, the piece's own affine forms and a displacement D of hk times the derivatives' range over
+/// X̃, new symbols (grown until X̃ holds the flow: the derivatives' range over it inside the one D was made
+/// of), the discrete values held at the instant's. Along the flow the derivatives are values of f̃,
+/// their enclosure over X̃, affine in x0's symbols and D's: x(hk) = x0 + hk times f̃ at the mean of
+/// x(s) - x0 over the substep, which lies in hk/2 times their range (half of D). An InRange's U over X̃
+/// outside its bounds: not inside between the samples (`status`). Err where no X̃ is found.
+#[allow(clippy::too_many_arguments)]
+fn flow(m: &Model, tape: &Tape, syms: &mut Syms, w: &mut Work, vals: &[Val], x0: &[Aff], guess: &[f64], h: f64, reqs: &[Req], t: f64, status: &mut [Status], last_k: &mut usize) -> Result<Vec<Aff>, String> {
+    let held: std::collections::HashSet<u32> = m.pre.iter().map(|p| p.1).collect();
+    let forced: Vec<(u32, Val)> = (0..m.vars.len())
+        .filter(|&i| m.vars[i].kind == Kind::Unknown && (m.vars[i].boolean || m.vars[i].integer || held.contains(&(i as u32))))
+        .map(|i| (i as u32, vals[i].clone()))
+        .collect();
+    let range = |v: &Val| match v {
+        Val::A(a) => (a.lo(), a.hi()),
+        Val::B(_) => (0.0, 0.0),
+    };
+    let saved = std::mem::take(&mut w.force);
+    let mut why = String::from("its derivatives grow over the box they reach");
+    // (one substep of `hk` from `x`: its end, the derivatives' range over its X̃, and X̃'s values; none
+    // where no X̃ is found; `f` where to start the derivatives' range)
+    let widen = |(lo, hi): (f64, f64)| (lo - 0.1 * (hi - lo).abs() - 0.01 * lo.abs() - 1e-12, hi + 0.1 * (hi - lo).abs() + 0.01 * hi.abs() + 1e-12);
+    let sub = |x: &[Aff], hk: f64, f: Vec<(f64, f64)>, syms: &mut Syms, w: &mut Work, why: &mut String| -> Option<(Vec<Aff>, Vec<(f64, f64)>, Vec<Val>)> {
+        let mut fw: Vec<(f64, f64)> = f.into_iter().map(widen).collect();
+        // (a chain of states, each driven by the one before it: the range one link further each time)
+        for _ in 0..m.states.len() + 4 {
+            let mut v = vals.to_vec();
+            // (each state's displacement D: its symbol, center and radius)
+            let mut ds = vec![];
+            for (j, (xs, _)) in m.states.iter().enumerate() {
+                let (lo, hi) = (hk * fw[j].0.min(0.0), hk * fw[j].1.max(0.0));
+                let d = (syms.fresh(), 0.5 * (lo + hi), 0.5 * (hi - lo));
+                v[*xs as usize] = Val::A(Aff::lin(1.0, &x[j], 1.0, &Aff::sym(d.1, d.0, d.2), 0.0));
+                ds.push(d);
+            }
+            let mut g = guess.to_vec();
+            if let Err((e, _)) = enclose::instant(m, tape, &mut v, &mut g, syms, w, &forced) {
+                *why = e;
+                return None;
+            }
+            let f2: Vec<(f64, f64)> = m.states.iter().map(|(_, d)| range(&v[*d as usize])).collect();
+            let inside = |j: usize| f2[j].0 >= fw[j].0 && f2[j].1 <= fw[j].1;
+            if (0..fw.len()).all(inside) {
+                // x(hk) - x0 is hk times f's mean along the flow, f̃ at the displacements' mean over the
+                // substep (f̃ affine in them): x(s) - x0 in s f2, so the mean in hk/2 f2, half of D
+                let mean: Vec<(u32, f64, f64)> = ds
+                    .iter()
+                    .zip(&f2)
+                    .filter(|((_, _, r), _)| *r > 0.0)
+                    .map(|((s, c, r), f)| {
+                        // (rounding: the mean's range a little wider)
+                        let (a, b) = ((0.5 * hk * f.0).next_down(), (0.5 * hk * f.1).next_up());
+                        let al = (0.5 * (a + b) - c) / r;
+                        (*s, al, 0.5 * (b - a) / r * (1.0 + 1e-12) + al.abs() * 1e-12)
+                    })
+                    .collect();
+                let end = m
+                    .states
+                    .iter()
+                    .zip(x)
+                    .map(|((_, d), x)| {
+                        let mut fd = v[*d as usize].aff();
+                        for (s, k) in fd.t.iter_mut() {
+                            if let Some((_, al, be)) = mean.iter().find(|q| q.0 == *s) {
+                                fd.e += 4.0 * f64::EPSILON * ((*k * al).abs() + (*k * be).abs() + fd.c.abs());
+                                fd.c += *k * al;
+                                *k *= be;
+                            }
+                        }
+                        if fd.is_const() && fd.c == 0.0 { x.clone() } else { Aff::lin(1.0, x, hk, &fd, 0.0) }
+                    })
+                    .collect();
+                return Some((end, f2, v));
+            }
+            // (only those outside grown: one inside kept, so that what it drives can catch up with it)
+            fw = (0..fw.len()).map(|j| if inside(j) { fw[j] } else { widen((f2[j].0.min(fw[j].0), f2[j].1.max(fw[j].1))) }).collect();
+        }
+        None
+    };
+    // (substeps where one step is too long for the flow's enclosure, its derivatives' change over it
+    // as large as they are: a drive of time constant 0.5 s at an Interval of 0.5 s)
+    let f0: Vec<(f64, f64)> = m.states.iter().map(|(_, d)| range(&vals[*d as usize])).collect();
+    let mut out = None;
+    // (four at least: the enclosure's own error over a step goes as h²/k, and a level near a port's
+    // height or a monitor's threshold is decided sooner)
+    'k: for k in [4usize, 8, 16].into_iter().filter(|k| *k >= *last_k) {
+        let hk = h / k as f64;
+        let (mut x, mut f) = (x0.to_vec(), f0.clone());
+        let mut outside = vec![false; reqs.len()];
+        for _ in 0..k {
+            let Some((end, f2, v)) = sub(&x, hk, f.clone(), syms, w, &mut why) else { continue 'k };
+            // (between the samples: an InRange's U over X̃)
+            for (ri, r) in reqs.iter().enumerate() {
+                if let Req::InRange { u, active, min, max, from, .. } = r {
+                    let on = active.map_or(true, |a| vals[a as usize] != Val::B(Tri::F));
+                    let (lo, hi) = range(&v[*u as usize]);
+                    outside[ri] |= on && t >= *from && (lo < *min || hi > *max);
+                }
+            }
+            (x, f) = (end, f2);
+        }
+        for (ri, o) in outside.into_iter().enumerate() {
+            if o {
+                status[ri].between = false;
+            }
+        }
+        out = Some(x);
+        *last_k = k;
+        break;
+    }
+    // (none from the last one on: from four substeps again next time)
+    if out.is_none() {
+        *last_k = 4;
+    }
+    w.force = saved;
+    out.ok_or_else(|| format!("the plant's flow over the step from {t} s not enclosed, in up to 16 substeps: {why}"))
 }
 
 /// The switches of the states' derivatives within a step: the comparisons that make events (not under

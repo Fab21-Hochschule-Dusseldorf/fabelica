@@ -237,7 +237,13 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         let cands = reqs_kept.iter().position(|q| q.name() == v.name).map_or(&[][..], |i| &cexs[i][..]);
         let cex = if v.proven || v.violated { None } else { confirm(items, dir, libs, ask, &m, &start_kept, cands, &v.name, &model, t0, h, stop) };
         listed.push(match cex {
-            _ if v.proven => serde_json::json!({ "inst": v.name, "text": text, "verdict": "proven" }),
+            _ if v.proven => {
+                let mut o = serde_json::json!({ "inst": v.name, "text": text, "verdict": "proven" });
+                if let Some(b) = v.between {
+                    o["between_samples"] = b.into();
+                }
+                o
+            }
             Some((c, confirmed)) => serde_json::json!({ "inst": v.name, "text": text, "verdict": if confirmed { "violated" } else { "not proven" }, "at": c["at"],
                 "detail": if confirmed { c["why"].as_str().unwrap_or("").to_string() } else { format!("{}; a run of the proof's step violates it ({}), the simulator's run with the same inputs not (an Interval too coarse for the plant's fastest parts?)", v.detail, c["why"].as_str().unwrap_or("")) },
                 "counterexample": c }),
@@ -258,6 +264,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             "steps": r.steps,
             "pieces": r.most_pieces,
             "stopped": r.stopped.as_ref().map(|(t, why)| serde_json::json!({ "at": t, "why": why })),
+            "flow": match &r.flow { None => serde_json::json!({ "enclosed": true }), Some((t, why)) => serde_json::json!({ "enclosed": false, "at": t, "why": why }) },
             "states": states,
             "seconds": clock.elapsed().as_secs_f64(),
         }),
@@ -409,6 +416,13 @@ mod tests {
         assert_eq!(proved("BinLoading", &ProveAsk::default()), all(&["feederAtSpeed", "emergencyStop", "fullStopsFeeder", "noJam", "noSpill", "emptyAfterStop"]));
         let free = ProveAsk { free: vec![s("H715_ON"), s("H715_ACK")], until: Some(120.0), ..ProveAsk::default() };
         assert_eq!(proved("HeaterTrip2oo3", &free), all(&["notScalding", "heatsUp", "tripsInTime", "noSingleTrip"]));
+        // (over the plant's flow between the samples: the heater's and the level control's at every step,
+        // the water below 85 degC between the samples too; the pump's suction loop not enclosed over a
+        // step's set, Euler's step there)
+        let json = |name: &str, ask: &ProveAsk| prove_json(&load(EXAMPLES.iter().find(|e| e.0 == name).unwrap().1), None, &[], ask).unwrap().0;
+        let (heater, level, pump) = (json("HeaterTrip2oo3", &free), json("LevelControlRequirements", &ProveAsk::default()), json("PumpDryRunProtection", &ProveAsk::default()));
+        assert!(heater["flow"]["enclosed"] == true && heater["requirements"][0]["between_samples"] == true, "{} {}", heater["flow"], heater["requirements"][0]);
+        assert!(level["flow"]["enclosed"] == true && pump["flow"]["enclosed"] == false && pump["requirements"][0].get("between_samples").is_none(), "{} {}", level["flow"], pump["flow"]);
         // (two switches failed high: the trip never comes; the water too hot, proven at its step)
         let failed = ProveAsk { params: vec![(s("tsh715b.UpperLimit"), 200.0), (s("tsh715c.UpperLimit"), 200.0)], until: Some(300.0), ..ProveAsk::default() };
         let ht = proved("HeaterTrip2oo3", &failed);
