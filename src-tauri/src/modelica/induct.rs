@@ -130,15 +130,22 @@ fn parse_cand(m: &Model, line: &str) -> Option<Cand> {
         let (v, n) = s.strip_prefix("not ").map_or((s, true), |r| (r.trim(), false));
         names.get(v).filter(|x| m.vars[**x as usize].boolean).map(|x| (*x, n))
     };
-    let (guard, body) = match line.split_once("=>") {
-        Some((g, b)) => (Some(lit(g)?), b.trim()),
-        None => (None, line),
+    let (guard, guard2, body) = match line.split_once("=>") {
+        Some((g, b)) => match g.split_once(" and ") {
+            Some((g1, g2)) => (Some(lit(g1)?), Some(lit(g2)?), b.trim()),
+            None => (Some(lit(g)?), None, b.trim()),
+        },
+        None => (None, None, line),
     };
     let (lhs, rhs, flip) = match (body.split_once("<="), body.split_once(">=")) {
         (Some((l, r)), _) => (l, r, false),
         (None, Some((l, r))) => (l, r, true),
-        _ => return guard.and_then(|p| lit(body).map(|q| Cand::Imp { p, q })),
+        _ => return guard.and_then(|p| lit(body).map(|q| Cand::Imp { p, p2: guard2, q })),
     };
+    // (a bound under two: none)
+    if guard2.is_some() {
+        return None;
+    }
     let c: f64 = rhs.trim().parse().ok()?;
     // (terms: a sign, a number, `*`, a name; the names read as they are written, brackets and all)
     let spaced = lhs.replace('*', " ").replace('+', " + ");
@@ -563,7 +570,8 @@ fn frame(m: &Model, tag: &str, fixed: &dyn Fn(usize) -> Option<Z>, facts: &mut V
 #[derive(Clone)]
 enum Cand {
     Le { guard: Option<(u32, bool)>, terms: Vec<(u32, f64)>, c: f64 },
-    Imp { p: (u32, bool), q: (u32, bool) },
+    /// p (and p2) => q, discrete values' literals
+    Imp { p: (u32, bool), p2: Option<(u32, bool)>, q: (u32, bool) },
     /// a requirement (its index)
     Req(usize),
 }
@@ -581,7 +589,7 @@ impl Cand {
                 let l = lin(terms, x);
                 l <= *c + 1e-9 * c.abs().max(l.abs()).max(1.0)
             },
-            Cand::Imp { p, q } => (x[p.0 as usize] != 0.0) != p.1 || (x[q.0 as usize] != 0.0) == q.1,
+            Cand::Imp { p, p2, q } => (x[p.0 as usize] != 0.0) != p.1 || p2.is_some_and(|p2| (x[p2.0 as usize] != 0.0) != p2.1) || (x[q.0 as usize] != 0.0) == q.1,
             Cand::Req(_) => true,
         }
     }
@@ -598,7 +606,8 @@ impl Cand {
                 let body = format!("{s} <= {}", short(*c));
                 guard.map_or(body.clone(), |g| format!("{} => {body}", lit(g)))
             }
-            Cand::Imp { p, q } => format!("{} => {}", lit(*p), lit(*q)),
+            Cand::Imp { p, p2: None, q } => format!("{} => {}", lit(*p), lit(*q)),
+            Cand::Imp { p, p2: Some(p2), q } => format!("{} and {} => {}", lit(*p), lit(*p2), lit(*q)),
             Cand::Req(i) => format!("requirement {i}"),
         }
     }
@@ -1170,13 +1179,35 @@ fn guesses(m: &Model, tape: &Tape, samples: &[Vec<f64>]) -> Vec<Cand> {
             for &c in &bools {
                 for w in [true, false] {
                     if b != c || v != w {
-                        out.push(Cand::Imp { p: (b, v), q: (c, w) });
+                        out.push(Cand::Imp { p: (b, v), p2: None, q: (c, w) });
                     }
                 }
             }
         }
     }
     out.retain(|c| samples.iter().all(|x| c.holds(x)));
+    // two discrete values' implication of a third, where neither alone implies it and the two occur
+    // together in a run (a car before the arm and the arm going up: the PLC's latch for it); none of
+    // a value the runs never change
+    let varying: Vec<u32> = bools.iter().copied().filter(|&b| samples.iter().any(|x| x[b as usize] != 0.0) && samples.iter().any(|x| x[b as usize] == 0.0)).collect();
+    let held: std::collections::HashSet<((u32, bool), (u32, bool))> = out.iter().filter_map(|c| if let Cand::Imp { p, p2: None, q } = c { Some((*p, *q)) } else { None }).collect();
+    let lits: Vec<(u32, bool)> = varying.iter().flat_map(|&b| [(b, true), (b, false)]).collect();
+    let on = |x: &Vec<f64>, (b, v): (u32, bool)| (x[b as usize] != 0.0) == v;
+    let mut more = vec![];
+    for (i, &p) in lits.iter().enumerate() {
+        for &p2 in lits[i + 1..].iter().filter(|p2| p2.0 != p.0) {
+            let both: Vec<&Vec<f64>> = samples.iter().filter(|x| on(x, p) && on(x, p2)).collect();
+            if both.is_empty() {
+                continue;
+            }
+            for &q in lits.iter().filter(|q| q.0 != p.0 && q.0 != p2.0 && !held.contains(&(p, **q)) && !held.contains(&(p2, **q))) {
+                if both.iter().all(|x| on(x, q)) {
+                    more.push(Cand::Imp { p, p2: Some(p2), q });
+                }
+            }
+        }
+    }
+    out.extend(more);
     out
 }
 
@@ -1281,9 +1312,9 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                     None => body,
                 }
             }
-            Cand::Imp { p, q } => {
+            Cand::Imp { p, p2, q } => {
                 let lit = |(x, v): (u32, bool)| if v { f.vars[x as usize].b() } else { f.vars[x as usize].b().not() };
-                lit(*p).implies(lit(*q))
+                p2.map_or(lit(*p), |p2| Bool::and(&[lit(*p), lit(p2)])).implies(lit(*q))
             }
             Cand::Req(i) => req_at(&reqs[*i], f, time).unwrap_or(Bool::from_bool(true)),
         }
@@ -1916,7 +1947,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         .zip(&alive)
         .filter(|(c, a)| **a && match c {
             Cand::Le { guard, terms, .. } => !terms.iter().any(|(v, _)| inner(*v)) && !guard.is_some_and(|(g, _)| inner(g)),
-            Cand::Imp { p, q } => !inner(p.0) && !inner(q.0),
+            Cand::Imp { p, p2, q } => !inner(p.0) && !inner(q.0) && !p2.is_some_and(|p2| inner(p2.0)),
             Cand::Req(_) => false,
         })
         .map(|(c, _)| c)

@@ -294,7 +294,7 @@ fn llm_prompt(text: &str, r: &super::induct::Report, reqs: &[super::requirements
     if r.verdicts.iter().any(|v| !v.proven && v.cex.is_empty() && v.detail.contains("window")) {
         s += "\nA Within (its Response within its Time of each rise of its Trigger) is proven by its window: z3 looks for steps from any state the invariants allow where its Trigger rises, as many as its Time takes, without its Response. Invariants that bound the states by the time since a Trigger rose (a timer's start, pre(...rose), against time), or that tie the states at a Trigger's rise to the discrete values, make those windows fewer; the invariants hold at every step of them.\n";
     }
-    s += "\nPropose up to 20 new invariants that you believe hold in every state a run reaches and that rule out those states. Answer with the invariants only, one per line, nothing else, each in exactly this form:\n  [GUARD =>] SUM <= NUMBER\nSUM: terms as `2.5 name` joined by + or -; GUARD: a Boolean name, or `not` and one; NUMBER: a decimal number. As the proven ones above are written.\n";
+    s += "\nPropose up to 20 new invariants that you believe hold in every state a run reaches and that rule out those states. Answer with the invariants only, one per line, nothing else, each in exactly one of these forms:\n  [GUARD =>] SUM <= NUMBER\n  GUARD [and GUARD] => GUARD\nSUM: terms as `2.5 name` joined by + or -; GUARD: a Boolean name, or `not` and one; NUMBER: a decimal number. As the proven ones above are written.\n";
     s
 }
 
@@ -430,6 +430,22 @@ mod tests {
         assert_eq!(ht[0].1, "violated");
         assert!((ht[0].2.unwrap() - 282.5).abs() <= 0.5, "{:?}", ht[0]);
         assert_eq!(ht[1..], all(&["heatsUp", "tripsInTime", "noSingleTrip"])[..]);
+    }
+
+    /// CarPark: as given proven over its run; both car inputs free, all six for all time (the arm
+    /// linear in each of its drive's modes: the exact flow; a car before the arm and the arm going up
+    /// imply the PLC's latch for it, an implication of two). Its PLC without the check for a place:
+    /// the 21st car let in as its own traffic fills the car park, at 646 s.
+    #[test]
+    fn the_car_park_is_proven_by_induction() {
+        let s = |x: &str| x.to_string();
+        let all = ["countRight", "notOverfull", "lampWhenFull", "noHit", "notBoth", "outInTime"].map(|n| (s(n), s("proven"), None)).to_vec();
+        assert_eq!(proved("CarPark", &ProveAsk::default()), all);
+        let ask = ProveAsk { free: vec![s("CAR_IN"), s("CAR_OUT")], induct: true, ..ProveAsk::default() };
+        assert_eq!(proved("CarPark", &ask), all);
+        let text = EXAMPLES.iter().find(|e| e.0 == "CarPark").unwrap().1.replace(" and count.Count < 20, Reset", ", Reset");
+        let broken = proved_text(&text, &ProveAsk::default());
+        assert_eq!(broken[1], (s("notOverfull"), s("violated"), Some(646.0)), "{broken:?}");
     }
 
     /// BinLoading by induction, all five buttons free at every step: its requirements on the control and

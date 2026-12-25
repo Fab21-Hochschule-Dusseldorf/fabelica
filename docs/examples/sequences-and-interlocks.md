@@ -143,3 +143,34 @@ Two step chains are the program. Filtering: PL1 and the stirrer run until VA1 is
 **What you should see.** All three buttons are held from the start. The ram goes down at once, at most at 334 mm/s, and is at the bottom at 2.42 s. At 10 s the hands have been on for 10 s: the release lapses, the valve closes, and the ram is back at the top at 12.42 s. Four requirements hold; stopsInTime is not tested, no hand lets go in this run.
 
 [Download TwoHandPress.mo](TwoHandPress.mo){ download="TwoHandPress.mo" }
+
+## A car park with one barrier and two loops {#carpark}
+
+![The CarPark diagram: on the left the car buttons and the PLC's outputs OPEN, CLOSE and FULL; beside them its blocks, the latches entering and leaving and the counter; in the middle the lane with its two loops and below it the barrier; on the right the six requirement blocks](../img/examples/CarPark.png)
+
+**The plant.** A car park of 20 places with one lane in and out through one barrier ([Process.Traffic](../reference/library.md#processtraffic)' CarParkLane and Barrier). An induction loop lies on either side of the barrier, S1 outside and S2 inside. A car coming in stands on S1 until the arm is up, then drives under it over both loops for 2 s and on over S2 for 1 s. A car the arm does not let in drives away after 15 s. A car going out waits until the lane has been free for 1 s, stands on S2 until the arm is up, and leaves over S1. The lane's own cars come every 20 s and go every 50 s; CAR_IN and CAR_OUT add more. The barrier's own control runs its arm to its end, up or down, within 1 degree of it in 4.5 s. A driver goes under the arm only while it is up and was not coming down.
+
+The PLC tells the directions apart by the loop a car reaches first. entering, a Latch, is set by a car on S1 and not on S2, where no car is going out and there is a place; leaving is set by a car on S2 and not on S1. Both are reset once both loops are free. OPEN is on while one of them is set, CLOSE while neither is and both loops are free. count, an UpDownCounter, goes up where a car coming in has left S2 and down where a car going out has left S1; FULL lights at 20.
+
+Six [requirements](../how-to/requirements.md):
+
+- countRight: *whenever the lane is free, the count is the number of cars inside*.
+- notOverfull: *never more than 20 cars inside* (an InRange).
+- lampWhenFull: *the full lamp on with all places taken*.
+- noHit: *a car under the arm has it up above it*.
+- notBoth: *the barrier never told up and down at once*.
+- outInTime: *a car going out is under the arm within 25 s* (a Within). That holds even with the car park full and a car waiting in vain on S1, until that car drives away after 15 s.
+
+**What it shows.** A direction told from the order of two loops, a count that has to agree with the plant, and a barrier that must never come down on a car, proven for every way cars can come and go. `--mo-prove` proves all six for the run as given. With `--induct --free CAR_IN --free CAR_OUT` it proves all six [for all time](../how-to/requirements.md#prove-them-for-all-time-by-induction), in some 40 s. Among its invariants are implications of two discrete values, such as *a car before the arm and the arm going up: entering is set*. That is what keeps a car from driving in uncounted. outInTime is proven by its window: 50 steps from every state the invariants allow where a car asks to go out. The arm is linear in each mode of its drive, so the proof's step is its [exact flow](../how-to/requirements.md#the-plant-between-the-samples).
+
+Three versions did not hold:
+
+- Without the check for a place in entering's Set, the forward proof shows the 21st car inside at 646 s.
+- With CLOSE only until the lower end switch (`and not barrier.Down`), countRight, notOverfull and lampWhenFull are not proven by induction. z3 finds a car coming in past the arm with no latch set for it, a state no run reaches. Ruling it out takes what fabelica does not guess: that the arm never goes up below 1 degree with the lane free, which CLOSE no longer ensures. The barrier's own control stops the arm at its ends, so the PLC needs no end switches.
+- With a patience of 30 s and a Within of 45 s, its window of 90 steps is more than z3 decides in its time.
+
+**Try it.** In Real time press CAR_IN while the lane is free: the arm goes up, a car passes, and the count goes up by one. Run it on to 11 minutes: the car park is full, the lamp is on, and the lane's own cars wait on S1 and drive away, while cars going out still get out. Remove `and count.Count < 20` from entering's Set: the forward proof shows the 21st car.
+
+**What you should see.** The first car comes at the start. The arm is up at 4.5 s, the car is counted at 7.5 s, and the arm is down again at 12 s. At 607 s all 20 places are taken and FULL lights. From then on a car going out goes first: at 608 s one drives onto S2 with the car park full. The lane's own cars coming in wait on S1 and drive away, the first at 654.5 s, five by the end. All six requirements hold; the car that asks to go out at 899.5 s is not under the arm before the run ends.
+
+[Download CarPark.mo](CarPark.mo){ download="CarPark.mo" }

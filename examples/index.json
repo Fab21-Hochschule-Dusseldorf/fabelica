@@ -56,7 +56,8 @@
     {"name": "FiltrationStation", "title": "Filtration station with backwash"},
     {"name": "BinLoading", "title": "Loading a bin with bulk solids"},
     {"name": "TunnelTraffic", "title": "Traffic in a tunnel bore"},
-    {"name": "TwoHandPress", "title": "A press with a two-hand control"}
+    {"name": "TwoHandPress", "title": "A press with a two-hand control"},
+    {"name": "CarPark", "title": "A car park with one barrier and two loops"}
   ]},
   {"theme": "Measurement chains", "page": "measurement-chains.md", "examples": [
     {"name": "TemperatureTransmitter", "title": "Thermowell and 4-20 mA loop"},

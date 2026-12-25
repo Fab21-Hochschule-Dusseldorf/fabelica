@@ -1340,7 +1340,7 @@ of the modeller. Increase nPorts to add an additional port.
     end radiatorExcess;
   end Internal;
 
-  package Process "The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic), machines as their motion (Machines); fluid parts on Modelica.Fluid, bulk solids and a tunnel's air as balances"
+  package Process "The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel and at a car park (Traffic), machines as their motion (Machines); fluid parts on Modelica.Fluid, bulk solids and a tunnel's air as balances"
     package Net "Net parametrization and the net's boundaries"
       model NetMedium "Net parametrization: the medium of its fluid net; fabelica writes it into every component of the net"
         replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium of the net";
@@ -2787,7 +2787,7 @@ of the modeller. Increase nPorts to add an additional port.
       end Bin;
     end Bulk;
 
-    package Traffic "Road traffic: a one-way tunnel bore with its vehicles, its portal light and the CO in its air, and its jet fans; the vehicles counted at its loops, the air a balance in ppm"
+    package Traffic "Road traffic: a one-way tunnel bore with its vehicles, its portal light and the CO in its air, and its jet fans; the lane into a car park with its two loops and its barrier; the vehicles counted at loops, the air a balance in ppm"
       model TunnelBore "A one-way tunnel bore of one lane: vehicles drive in over its entry loop and out over its exit loop; Vehicles: how many are in it. A vehicle at the portal (Arriving rising: one vehicle) drives in only where the portal light was green the instant before (Green as a driver sees it before driving on); one at the exit (Departing rising) leaves only where one is in it. Besides those, its own traffic: ArrivalsPerHour vehicles an hour come to the portal evenly spaced (one finding the light red turns away), DeparturesPerHour leave while any are in it (0: none; the first of each at the start). The loops' signals as the PLC reads them, 1 while a vehicle is on them (EntryLoop, ExitLoop; its own vehicles' for the second about their time: periods of whole seconds and a run's Interval of 1 s see each once). The air: each vehicle in it gives off Emission cm3/s of CO, Airflow m3/s of fresh air (the jet fans' and the natural draft) carries its air out, well mixed over its Length times Area; CO in ppm (cm3 a m3). SpeedLimit, the PLC's sign at the portal, is shown on it. Capacity: the vehicles it holds in a queue"
         parameter Real Length(unit = "m") = 1000 "From portal to portal";
         parameter Real Area(unit = "m2") = 45 "Its cross-section, for the air";
@@ -2827,6 +2827,79 @@ of the modeller. Increase nPorts to add an additional port.
         Airflow = NaturalFlow + (if Fan1 then Flow1 else 0) + (if Fan2 then Flow2 else 0);
         annotation(Icon(graphics = {Line(points = {{-100, 40}, {-90, 40}}, color = {124, 58, 237}), Line(points = {{-100, -40}, {-90, -40}}, color = {124, 58, 237}), Line(points = {{100, 0}, {90, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-90, 60}, {90, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-75, 45}, {-15, -15}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Fan1 then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Ellipse(extent = {{15, 45}, {75, -15}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Fan2 then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Line(points = {{-45, 45}, {-45, -15}}, color = {63, 63, 70}), Line(points = {{-75, 15}, {-15, 15}}, color = {63, 63, 70}), Line(points = {{45, 45}, {45, -15}}, color = {63, 63, 70}), Line(points = {{15, 15}, {75, 15}}, color = {63, 63, 70}), Text(extent = {{-80, -25}, {-1.6, -52}}, textString = DynamicSelect("", String(Airflow, format = ".0f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.6, -25}, {80, -52}}, textString = DynamicSelect("", "m3/s"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end JetFans;
+
+      model Barrier "A barrier arm and its drive, which runs the arm to its end as a barrier's own control does: Open sets it going up towards 90 degrees, Close down towards 0, both at once stop it, neither leaves it as it goes (Raising, Lowering). The arm moves as a damped drive, fast at first and slower towards its end, with the time constant T: from one end within 1 degree of the other after T*ln(90) s. Up and Down: its end switches, within 1 degree of the top and of the bottom"
+        parameter Real T(unit = "s") = 1 "Its drive's time constant";
+        Interfaces.BooleanInput Open "Its drive up: 1 sets it going up" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        Interfaces.BooleanInput Close "Its drive down: 1 sets it going down" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.BooleanOutput Up "Its upper end switch: the arm within 1 degree of the top" annotation(Placement(transformation(extent = {{100, 50}, {120, 70}})));
+        Interfaces.BooleanOutput Down "Its lower end switch: the arm within 1 degree of the bottom" annotation(Placement(transformation(extent = {{100, 10}, {120, 30}})));
+        Interfaces.BooleanOutput Raising(start = false, fixed = true) "1: its drive runs up" annotation(Placement(transformation(extent = {{100, -30}, {120, -10}})));
+        Interfaces.BooleanOutput Lowering(start = false, fixed = true) "1: its drive runs down" annotation(Placement(transformation(extent = {{100, -70}, {120, -50}})));
+        Interfaces.RealOutput Angle(unit = "deg", start = 0, fixed = true) "The arm's angle: 0 down, 90 up" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      equation
+        Raising = if Open then not Close else not Close and pre(Raising);
+        Lowering = if Close then not Open else not Open and pre(Lowering);
+        der(Angle) = if Raising then (90 - Angle)/T elseif Lowering then -Angle/T else 0;
+        Up = Angle >= 89;
+        Down = Angle <= 1;
+        annotation(Icon(graphics = {Line(points = {{0, -60}, {0, -2}}, color = {37, 99, 235}), Rectangle(extent = {{-100, 70}, {100, -70}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-90, -50}, {-70, 30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-86, 4}, {-74, -8}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -2}, {90, -2}}, color = {236, 134, 41}, thickness = 2, visible = DynamicSelect(true, Angle < 45)), Line(points = {{-80, -2}, {-80, 65}}, color = {236, 134, 41}, thickness = 2, visible = DynamicSelect(false, Angle >= 45)), Text(extent = {{-60, -20}, {13.5, -45}}, textString = DynamicSelect("", String(Angle, format = ".0f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{16.5, -20}, {90, -45}}, textString = DynamicSelect("", "deg"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 104}, {150, 74}}, textString = "%name")}));
+      end Barrier;
+
+      model CarParkLane "One lane into a car park and out of it through a barrier, an induction loop on either side: Outer before the barrier, Inner behind it. A car coming in (Arriving rising, the lane free for Gap) stands on the outer loop until the arm is up and not coming down (ArmUp), then drives under it, on both loops for UnderTime, and on over the inner loop for LoopTime; then it is inside (Cars one more). One the arm does not let in drives away after Patience. A car going out (Leaving rising, a car inside that is not going out already) waits until the lane is free for Gap (OutWaiting), stands on the inner loop until the arm is up, drives under it and away over the outer loop; then Cars is one less. A car going out goes first where one could come in at the same time. Its own traffic besides: a car coming every 3600/ArrivalsPerHour s, one going every 3600/DeparturesPerHour s. UnderArm: a car under the arm; Busy: a car in the lane; Phase: where it is"
+        parameter Real UnderTime(unit = "s") = 2 "A car under the arm, on both loops";
+        parameter Real LoopTime(unit = "s") = 1 "A car past the arm, still on its loop";
+        parameter Real Patience(unit = "s") = 15 "How long a car waits at a closed arm before it drives away";
+        parameter Real Gap(unit = "s") = 1 "The lane free at least this long before the next car drives onto a loop";
+        parameter Real ArrivalsPerHour(unit = "1/h") = 0 "Its own cars coming, evenly spaced (0: none)";
+        parameter Real DeparturesPerHour(unit = "1/h") = 0 "Its own cars going, evenly spaced (0: none)";
+        Interfaces.BooleanInput Arriving "A car at the outer loop to come in: each rise one, where the lane is free" annotation(Placement(transformation(extent = {{-120, 50}, {-100, 70}})));
+        Interfaces.BooleanInput Leaving "A car inside to go out: each rise one, where a car is inside that is not going out already" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.BooleanInput ArmUp "The arm up and not coming down (the barrier's upper end switch, its drive not running down): a car drives under it only then" annotation(Placement(transformation(extent = {{-120, -70}, {-100, -50}})));
+        Interfaces.BooleanOutput Outer "The outer loop: 1 while a car is on it" annotation(Placement(transformation(extent = {{100, 70}, {120, 90}})));
+        Interfaces.BooleanOutput Inner "The inner loop: 1 while a car is on it" annotation(Placement(transformation(extent = {{100, 38}, {120, 58}})));
+        Interfaces.BooleanOutput UnderArm "1: a car under the arm" annotation(Placement(transformation(extent = {{100, 6}, {120, 26}})));
+        Interfaces.BooleanOutput Busy "1: a car in the lane" annotation(Placement(transformation(extent = {{100, -26}, {120, -6}})));
+        Interfaces.BooleanOutput OutWaiting(start = false, fixed = true) "1: a car inside waits to go out" annotation(Placement(transformation(extent = {{100, -58}, {120, -38}})));
+        Interfaces.IntegerOutput Cars(start = 0, fixed = true) "How many cars are inside" annotation(Placement(transformation(extent = {{100, -90}, {120, -70}})));
+        Interfaces.IntegerOutput Phase "Where the lane's car is: 0 none; coming in 1 before the arm, 2 under it, 3 past it; going out -1 before the arm, -2 under it, -3 past it" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      protected
+        Boolean inBefore(start = false, fixed = true), inUnder(start = false, fixed = true), inPast(start = false, fixed = true) "A car coming in: before the arm, under it, past it";
+        Boolean outBefore(start = false, fixed = true), outUnder(start = false, fixed = true), outPast(start = false, fixed = true) "A car going out: before the arm, under it, past it";
+        Boolean arrive(start = false, fixed = true) "A car to come in, its own or Arriving";
+        Boolean leave(start = false, fixed = true) "A car to go out, its own or Leaving";
+        Boolean ready "The lane free for Gap";
+        Boolean goOut "The car waiting to go out drives onto the inner loop";
+        Boolean comeIn "A car coming drives onto the outer loop";
+        discrete Real since(unit = "s", start = -Gap, fixed = true) "When the lane's car came to where it is (the lane free: since when)";
+      equation
+        // (its own traffic: a car every 3600/ArrivalsPerHour s coming, one every 3600/DeparturesPerHour s
+        // going, each its signal for the second about its time)
+        arrive = Arriving or ArrivalsPerHour > 0 and mod(time + 0.5, 3600/max(ArrivalsPerHour, 1e-9)) < 1;
+        leave = Leaving or DeparturesPerHour > 0 and mod(time + 0.5, 3600/max(DeparturesPerHour, 1e-9)) < 1;
+        // (where its car is, one Boolean each: a proof keeps them apart; the next car onto a loop only
+        // Gap after the last one left it, none in no time)
+        ready = not (pre(inBefore) or pre(inUnder) or pre(inPast) or pre(outBefore) or pre(outUnder) or pre(outPast)) and time >= pre(since) + Gap;
+        goOut = ready and pre(OutWaiting) and pre(Cars) > 0;
+        comeIn = ready and not goOut and arrive and not pre(arrive);
+        inBefore = comeIn or pre(inBefore) and not ArmUp and time < pre(since) + Patience;
+        inUnder = pre(inBefore) and ArmUp or pre(inUnder) and time < pre(since) + UnderTime;
+        inPast = pre(inUnder) and time >= pre(since) + UnderTime or pre(inPast) and time < pre(since) + LoopTime;
+        outBefore = goOut or pre(outBefore) and not ArmUp;
+        outUnder = pre(outBefore) and ArmUp or pre(outUnder) and time < pre(since) + UnderTime;
+        outPast = pre(outUnder) and time >= pre(since) + UnderTime or pre(outPast) and time < pre(since) + LoopTime;
+        Phase = if inBefore then 1 elseif inUnder then 2 elseif inPast then 3 elseif outBefore then -1 elseif outUnder then -2 elseif outPast then -3 else 0;
+        when Phase <> pre(Phase) then
+          since = time;
+        end when;
+        Cars = pre(Cars) + (if pre(inPast) and not inPast then 1 else 0) - (if pre(outPast) and not outPast then 1 else 0);
+        OutWaiting = if leave and not pre(leave) and pre(Cars) > (if pre(outBefore) or pre(outUnder) or pre(outPast) then 1 else 0) then true elseif goOut or pre(Cars) == 0 then false else pre(OutWaiting);
+        Outer = inBefore or inUnder or outUnder or outPast;
+        Inner = inUnder or inPast or outBefore or outUnder;
+        UnderArm = inUnder or outUnder;
+        Busy = Phase <> 0;
+        annotation(Icon(graphics = {Line(points = {{0, -60}, {0, 90}}, color = {14, 116, 144}), Rectangle(extent = {{-100, 90}, {100, -90}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{0, 90}, {0, -90}}, color = {236, 134, 41}, thickness = 1), Rectangle(extent = {{-80, 60}, {-20, -20}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Outer then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Rectangle(extent = {{20, 60}, {80, -20}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Inner then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-90, -35}, {-1.8, -65}}, textString = DynamicSelect("", String(Cars)), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.8, -35}, {90, -65}}, textString = DynamicSelect("", "cars"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 124}, {150, 94}}, textString = "%name")}));
+      end CarParkLane;
     end Traffic;
 
     package Machines "Machines as their motion, signals in and out: a press with its ram"

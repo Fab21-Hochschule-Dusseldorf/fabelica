@@ -161,7 +161,7 @@ KV = "Internal.KvResistance"
 
 parts = {}
 # (a package of packages: its description, its packages; where the first of them stands)
-GROUPS = {"Process": ('"The plant\'s process parts: the net\'s medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic), machines as their motion (Machines); fluid parts on Modelica.Fluid, bulk solids and a tunnel\'s air as balances"',
+GROUPS = {"Process": ('"The plant\'s process parts: the net\'s medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel and at a car park (Traffic), machines as their motion (Machines); fluid parts on Modelica.Fluid, bulk solids and a tunnel\'s air as balances"',
                      ["Net", "Fittings", "Valves", "Pumps", "Vessels", "Measurements", "HeatExchangers", "Combustion", "Separators", "Reactors", "Refrigeration", "Bulk", "Traffic", "Machines"]),
           "Automation": ('"The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT), what the model is to do, watched in each run (Requirements)"', ["Drives", "Control", "Logic", "Sequence", "Instrumentation", "Sampled", "Predictive", "Learned", "MTP", "MQTT", "Requirements"])}
 
@@ -4125,7 +4125,7 @@ parts["Bulk"] = ('"Bulk solids conveyed, as mass balances: a screw feeder under 
 # its loops, the air a balance whose derivative switches only where the vehicles or the fans do (at
 # events: a proof by induction steps it as it is).
 ARCH = [(-100, -60), (-100, 0), (-86.6, 50), (-50, 86.6), (0, 100), (50, 86.6), (86.6, 50), (100, 0), (100, -60)]
-parts["Traffic"] = ('"Road traffic: a one-way tunnel bore with its vehicles, its portal light and the CO in its air, and its jet fans; the vehicles counted at its loops, the air a balance in ppm"', [
+parts["Traffic"] = ('"Road traffic: a one-way tunnel bore with its vehicles, its portal light and the CO in its air, and its jet fans; the lane into a car park with its two loops and its barrier; the vehicles counted at loops, the air a balance in ppm"', [
     block("TunnelBore", "A one-way tunnel bore of one lane: vehicles drive in over its entry loop and out over its exit loop; Vehicles: how many are in it. A vehicle at the portal (Arriving rising: one vehicle) drives in only where the portal light was green the instant before (Green as a driver sees it before driving on); one at the exit (Departing rising) leaves only where one is in it. Besides those, its own traffic: ArrivalsPerHour vehicles an hour come to the portal evenly spaced (one finding the light red turns away), DeparturesPerHour leave while any are in it (0: none; the first of each at the start). The loops' signals as the PLC reads them, 1 while a vehicle is on them (EntryLoop, ExitLoop; its own vehicles' for the second about their time: periods of whole seconds and a run's Interval of 1 s see each once). The air: each vehicle in it gives off Emission cm3/s of CO, Airflow m3/s of fresh air (the jet fans' and the natural draft) carries its air out, well mixed over its Length times Area; CO in ppm (cm3 a m3). SpeedLimit, the PLC's sign at the portal, is shown on it. Capacity: the vehicles it holds in a queue",
           par("Real", "Length", "1000", "m", "From portal to portal") + par("Real", "Area", "45", "m2", "Its cross-section, for the air")
           + par("Real", "Emission", "20", "cm3/s", "The CO a vehicle in it gives off (a slow queue's)") + par("Integer", "Capacity", "120", "", "The vehicles it holds in a queue")
@@ -4161,6 +4161,78 @@ parts["Traffic"] = ('"Road traffic: a one-way tunnel bore with its vehicles, its
           icon(rect("{{-90, 60}, {90, -60}}"), ell("{{-75, 45}, {-15, -15}}", fill=state("Fan1")), ell("{{15, 45}, {75, -15}}", fill=state("Fan2")),
                line([(-45, 45), (-45, -15)]), line([(-75, 15), (-15, 15)]), line([(45, 45), (45, -15)]), line([(15, 15), (75, 15)]),
                live("{{-80, -25}, {80, -52}}", 'String(Airflow, format = ".0f") + " m3/s"'), name("{{-150, 105}, {150, 70}}"))),
+    block("Barrier", "A barrier arm and its drive, which runs the arm to its end as a barrier's own control does: Open sets it going up towards 90 degrees, Close down towards 0, both at once stop it, neither leaves it as it goes (Raising, Lowering). The arm moves as a damped drive, fast at first and slower towards its end, with the time constant T: from one end within 1 degree of the other after T*ln(90) s. Up and Down: its end switches, within 1 degree of the top and of the bottom",
+          par("Real", "T", "1", "s", "Its drive's time constant")
+          + rin("Open", pin_l(40), "", "Its drive up: 1 sets it going up", boolean=True)
+          + rin("Close", pin_l(-40), "", "Its drive down: 1 sets it going down", boolean=True)
+          + rout("Up", pin_r(60), "", "Its upper end switch: the arm within 1 degree of the top", boolean=True)
+          + rout("Down", pin_r(20), "", "Its lower end switch: the arm within 1 degree of the bottom", boolean=True)
+          + rout("Raising", pin_r(-20), "", "1: its drive runs up", boolean=True).replace("Raising ", "Raising(start = false, fixed = true) ")
+          + rout("Lowering", pin_r(-60), "", "1: its drive runs down", boolean=True).replace("Lowering ", "Lowering(start = false, fixed = true) ")
+          + rout("Angle", pin_b(0), "deg", "The arm's angle: 0 down, 90 up", rot=-90).replace('(unit = "deg")', '(unit = "deg", start = 0, fixed = true)'),
+          """      Raising = if Open then not Close else not Close and pre(Raising);
+      Lowering = if Close then not Open else not Open and pre(Lowering);
+      der(Angle) = if Raising then (90 - Angle)/T elseif Lowering then -Angle/T else 0;
+      Up = Angle >= 89;
+      Down = Angle <= 1;
+""",
+          icon(rect("{{-100, 70}, {100, -70}}", fill=W), rect("{{-90, -50}, {-70, 30}}", fill=C), ell("{{-86, 4}, {-74, -8}}", fill=W),
+               with_attr(line([(-80, -2), (90, -2)], color=ABNORMAL, thick="2"), "visible = DynamicSelect(true, Angle < 45)"),
+               with_attr(line([(-80, -2), (-80, 65)], color=ABNORMAL, thick="2"), "visible = DynamicSelect(false, Angle >= 45)"),
+               live("{{-60, -20}, {90, -45}}", 'String(Angle, format = ".0f") + " deg"'), name("{{-150, 115}, {150, 75}}"))),
+    block("CarParkLane", "One lane into a car park and out of it through a barrier, an induction loop on either side: Outer before the barrier, Inner behind it. A car coming in (Arriving rising, the lane free for Gap) stands on the outer loop until the arm is up and not coming down (ArmUp), then drives under it, on both loops for UnderTime, and on over the inner loop for LoopTime; then it is inside (Cars one more). One the arm does not let in drives away after Patience. A car going out (Leaving rising, a car inside that is not going out already) waits until the lane is free for Gap (OutWaiting), stands on the inner loop until the arm is up, drives under it and away over the outer loop; then Cars is one less. A car going out goes first where one could come in at the same time. Its own traffic besides: a car coming every 3600/ArrivalsPerHour s, one going every 3600/DeparturesPerHour s. UnderArm: a car under the arm; Busy: a car in the lane; Phase: where it is",
+          par("Real", "UnderTime", "2", "s", "A car under the arm, on both loops") + par("Real", "LoopTime", "1", "s", "A car past the arm, still on its loop")
+          + par("Real", "Patience", "15", "s", "How long a car waits at a closed arm before it drives away")
+          + par("Real", "Gap", "1", "s", "The lane free at least this long before the next car drives onto a loop")
+          + par("Real", "ArrivalsPerHour", "0", "1/h", "Its own cars coming, evenly spaced (0: none)") + par("Real", "DeparturesPerHour", "0", "1/h", "Its own cars going, evenly spaced (0: none)")
+          + rin("Arriving", pin_l(60), "", "A car at the outer loop to come in: each rise one, where the lane is free", boolean=True)
+          + rin("Leaving", pin_l(0), "", "A car inside to go out: each rise one, where a car is inside that is not going out already", boolean=True)
+          + rin("ArmUp", pin_l(-60), "", "The arm up and not coming down (the barrier's upper end switch, its drive not running down): a car drives under it only then", boolean=True)
+          + rout("Outer", pin_r(80), "", "The outer loop: 1 while a car is on it", boolean=True)
+          + rout("Inner", pin_r(48), "", "The inner loop: 1 while a car is on it", boolean=True)
+          + rout("UnderArm", pin_r(16), "", "1: a car under the arm", boolean=True)
+          + rout("Busy", pin_r(-16), "", "1: a car in the lane", boolean=True)
+          + rout("OutWaiting", pin_r(-48), "", "1: a car inside waits to go out", boolean=True).replace("OutWaiting ", "OutWaiting(start = false, fixed = true) ")
+          + '      Interfaces.IntegerOutput Cars(start = 0, fixed = true) "How many cars are inside" annotation(Placement(transformation(extent = %s)));\n' % pin_r(-80)
+          + '      Interfaces.IntegerOutput Phase "Where the lane\'s car is: 0 none; coming in 1 before the arm, 2 under it, 3 past it; going out -1 before the arm, -2 under it, -3 past it" annotation(Placement(transformation(%s)));\n' % placement(pin_b(0), -90),
+          """      // (its own traffic: a car every 3600/ArrivalsPerHour s coming, one every 3600/DeparturesPerHour s
+      // going, each its signal for the second about its time)
+      arrive = Arriving or ArrivalsPerHour > 0 and mod(time + 0.5, 3600/max(ArrivalsPerHour, 1e-9)) < 1;
+      leave = Leaving or DeparturesPerHour > 0 and mod(time + 0.5, 3600/max(DeparturesPerHour, 1e-9)) < 1;
+      // (where its car is, one Boolean each: a proof keeps them apart; the next car onto a loop only
+      // Gap after the last one left it, none in no time)
+      ready = not (pre(inBefore) or pre(inUnder) or pre(inPast) or pre(outBefore) or pre(outUnder) or pre(outPast)) and time >= pre(since) + Gap;
+      goOut = ready and pre(OutWaiting) and pre(Cars) > 0;
+      comeIn = ready and not goOut and arrive and not pre(arrive);
+      inBefore = comeIn or pre(inBefore) and not ArmUp and time < pre(since) + Patience;
+      inUnder = pre(inBefore) and ArmUp or pre(inUnder) and time < pre(since) + UnderTime;
+      inPast = pre(inUnder) and time >= pre(since) + UnderTime or pre(inPast) and time < pre(since) + LoopTime;
+      outBefore = goOut or pre(outBefore) and not ArmUp;
+      outUnder = pre(outBefore) and ArmUp or pre(outUnder) and time < pre(since) + UnderTime;
+      outPast = pre(outUnder) and time >= pre(since) + UnderTime or pre(outPast) and time < pre(since) + LoopTime;
+      Phase = if inBefore then 1 elseif inUnder then 2 elseif inPast then 3 elseif outBefore then -1 elseif outUnder then -2 elseif outPast then -3 else 0;
+      when Phase <> pre(Phase) then
+        since = time;
+      end when;
+      Cars = pre(Cars) + (if pre(inPast) and not inPast then 1 else 0) - (if pre(outPast) and not outPast then 1 else 0);
+      OutWaiting = if leave and not pre(leave) and pre(Cars) > (if pre(outBefore) or pre(outUnder) or pre(outPast) then 1 else 0) then true elseif goOut or pre(Cars) == 0 then false else pre(OutWaiting);
+      Outer = inBefore or inUnder or outUnder or outPast;
+      Inner = inUnder or inPast or outBefore or outUnder;
+      UnderArm = inUnder or outUnder;
+      Busy = Phase <> 0;
+""",
+          icon(rect("{{-100, 90}, {100, -90}}", fill=W), line([(0, 90), (0, -90)], color=ABNORMAL, thick="1"),
+               rect("{{-80, 60}, {-20, -20}}", fill=state("Outer")), rect("{{20, 60}, {80, -20}}", fill=state("Inner")),
+               live("{{-90, -35}, {90, -65}}", 'String(Cars) + " cars"'), name("{{-150, 135}, {150, 95}}")),
+          protected="""      Boolean inBefore(start = false, fixed = true), inUnder(start = false, fixed = true), inPast(start = false, fixed = true) "A car coming in: before the arm, under it, past it";
+      Boolean outBefore(start = false, fixed = true), outUnder(start = false, fixed = true), outPast(start = false, fixed = true) "A car going out: before the arm, under it, past it";
+      Boolean arrive(start = false, fixed = true) "A car to come in, its own or Arriving";
+      Boolean leave(start = false, fixed = true) "A car to go out, its own or Leaving";
+      Boolean ready "The lane free for Gap";
+      Boolean goOut "The car waiting to go out drives onto the inner loop";
+      Boolean comeIn "A car coming drives onto the outer loop";
+      discrete Real since(unit = "s", start = -Gap, fixed = true) "When the lane's car came to where it is (the lane free: since when)";
+"""),
 ])
 
 # Machines -----------------------------------------------------------------------------------------
