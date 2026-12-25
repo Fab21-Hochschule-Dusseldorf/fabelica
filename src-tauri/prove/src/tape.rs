@@ -161,7 +161,16 @@ pub fn tape(m: &Model, p: &Program) -> Tape {
 
 /// Evaluates a segment's nodes into `nv`, reading variables from `vals`.
 pub fn run<T: Arith>(m: &Model, seg: &Seg, nv: &mut [T], vals: &[T]) {
+    run_forced(m, seg, nv, vals, &[])
+}
+
+/// As [`run`], the comparisons in `force` taken as given (a crossing's new side, within a step).
+pub fn run_forced<T: Arith>(m: &Model, seg: &Seg, nv: &mut [T], vals: &[T], force: &[(N, bool)]) {
     for &n in &seg.nodes {
+        if let Some(f) = force.iter().find(|f| f.0 == n) {
+            nv[n.0 as usize] = T::boolean(f.1);
+            continue;
+        }
         let v = match m.node(n) {
             Node::Num(x) => T::konst(x),
             Node::Bool(b) => T::boolean(b),

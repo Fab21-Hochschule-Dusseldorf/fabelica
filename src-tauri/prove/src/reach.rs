@@ -5,8 +5,8 @@
 
 use crate::affine::{Aff, Tri, Val};
 use crate::enclose::{self, Syms, Work};
-use crate::model::{Eqn, Kind, Model, N};
-use crate::tape::Tape;
+use crate::model::{Bin, Eqn, Kind, Model, Node, N};
+use crate::tape::{run_forced, Seg, TStep, Tape};
 use std::collections::HashMap;
 
 #[derive(Clone, Debug)]
@@ -228,7 +228,8 @@ pub fn prove(p: &Problem, opt: &Options) -> Report {
     let mut most = 1;
     let mut stopped = None;
     let mut done_steps = 0;
-    let mut cx = Ctx { p, opt, defs: &defs, syms: &mut syms, w: &mut w, status: &mut status };
+    let sw = switching(m, p.tape);
+    let mut cx = Ctx { p, opt, defs: &defs, sw: &sw, syms: &mut syms, w: &mut w, status: &mut status };
     'run: for k in 0..=steps {
         let t = opt.t0 + k as f64 * opt.h;
         // a varying input's value at this instant: one symbol for every piece
@@ -236,7 +237,7 @@ pub fn prove(p: &Problem, opt: &Options) -> Report {
         let mut next: Vec<Piece> = vec![];
         for pc in &pieces {
             for combo in 0..(1usize << p.free.len()) {
-                match explore(&mut cx, pc.clone(), combo, t, k == steps, &inputs, 0, &[]) {
+                match explore(&mut cx, pc.clone(), combo, t, k == steps, &inputs, 0, &[], &[]) {
                     Ok(mut ps) => next.append(&mut ps),
                     Err(e) => {
                         stopped = Some((t, e));
@@ -315,8 +316,9 @@ pub fn prove(p: &Problem, opt: &Options) -> Report {
 
 enum Outcome {
     Next(Vec<Piece>),
-    /// where to split, and the undecided Booleans the instant read in a branch
-    Split(Option<Aff>, Vec<u32>),
+    /// where to split (the comparison it is the difference of, where it is one), and the undecided
+    /// Booleans the instant read in a branch
+    Split(Option<Cut>, Vec<u32>),
 }
 
 /// The piece where d > 0 and where d ≤ 0: the range of d's heaviest symbol (of the piece's) narrowed
@@ -375,39 +377,32 @@ struct Ctx<'a, 'b> {
     p: &'a Problem<'b>,
     opt: &'a Options,
     defs: &'a HashMap<u32, N>,
+    sw: &'a Switching,
     syms: &'a mut Syms,
     w: &'a mut Work,
     status: &'a mut [Status],
 }
 
+/// A culprit at the instant: its comparison decided there by a cut.
+fn at_instant(c: Option<(Aff, Option<N>)>) -> Option<Cut> {
+    c.map(|(d, n)| (d, n.map(|n| (n, false))))
+}
+
 /// A piece's instant and its next pieces: split where the instant cannot decide, the halves' next
 /// pieces put together again by undoing the split where their discrete values agree.
-fn explore(cx: &mut Ctx, pc: Piece, combo: usize, t: f64, last: bool, inputs: &[Aff], depth: usize, forced: &[(u32, Tri)]) -> Result<Vec<Piece>, String> {
+fn explore(cx: &mut Ctx, pc: Piece, combo: usize, t: f64, last: bool, inputs: &[Aff], depth: usize, forced: &[(u32, Tri)], rels: &[Decided]) -> Result<Vec<Piece>, String> {
     if pc.empty() {
         return Ok(vec![]);
     }
-    let first = instant(cx, &pc, combo, t, last, inputs, forced);
-    let (culprit, booleans) = match first {
+    let may = depth < cx.opt.max_split;
+    let (culprit, booleans) = match instant(cx, &pc, combo, t, last, may, inputs, forced, rels) {
         Ok(Outcome::Next(ps)) => return Ok(ps),
         Ok(Outcome::Split(c, b)) => (Ok(c), b),
         Err((e, b)) => (Err(e), b),
     };
-    if depth < cx.opt.max_split {
-        let c = culprit.as_ref().ok().cloned().flatten();
-        // a comparison that decides it: the piece cut where it changes, each side on its own
-        if let Some(d) = c.as_ref() {
-            if let Some((pos, neg)) = cut(&pc, d) {
-                let mut out = vec![];
-                for side in [pos, neg].into_iter().flatten() {
-                    out.extend(explore(cx, side, combo, t, last, inputs, depth + 1, forced)?);
-                }
-                return Ok(out);
-            }
-        }
-        if let Some(s) = split_symbol(&pc, c.as_ref()) {
-            let a = explore(cx, pc.substitute(s, -0.5, 0.5), combo, t, last, inputs, depth + 1, forced)?;
-            let b = explore(cx, pc.substitute(s, 0.5, 0.5), combo, t, last, inputs, depth + 1, forced)?;
-            return Ok(rejoin(a, b, s));
+    if may {
+        if let Some(ps) = divide(cx, &pc, culprit.as_ref().ok().cloned().flatten(), combo, t, last, inputs, depth, forced, rels)? {
+            return Ok(ps);
         }
     }
     // a Boolean the set straddles (a port's liquid above or below it): each of its values on its own
@@ -417,18 +412,70 @@ fn explore(cx: &mut Ctx, pc: Piece, combo: usize, t: f64, last: bool, inputs: &[
             for b in [Tri::T, Tri::F] {
                 let mut f = forced.to_vec();
                 f.push((v, b));
-                out.extend(explore(cx, pc.clone(), combo, t, last, inputs, depth, &f)?);
+                out.extend(explore(cx, pc.clone(), combo, t, last, inputs, depth, &f, rels)?);
             }
             return Ok(out);
         }
     }
-    match culprit {
-        Err(e) => Err(e),
-        Ok(_) => match instant(cx, &pc, combo, t, true, inputs, forced).map_err(|e| e.0)? {
-            Outcome::Next(ps) => Ok(ps),
-            Outcome::Split(..) => unreachable!(),
+    if let Err(e) = culprit {
+        return Err(e);
+    }
+    // the instant's undecided values taken as they are; a cut the step asks for still made where one
+    // can be, else the step enclosed over all of it
+    let tail = match instant(cx, &pc, combo, t, true, may, inputs, forced, rels) {
+        Ok(o) => o,
+        // (the step not enclosed over the piece: over its halves)
+        Err((e, _)) => {
+            if may {
+                if let Some(ps) = divide(cx, &pc, None, combo, t, last, inputs, depth, forced, rels)? {
+                    return Ok(ps);
+                }
+            }
+            return Err(e);
+        }
+    };
+    match tail {
+        Outcome::Next(ps) => Ok(ps),
+        Outcome::Split(c, _) => match divide(cx, &pc, c, combo, t, last, inputs, depth, forced, rels)? {
+            Some(ps) => Ok(ps),
+            None => match instant(cx, &pc, combo, t, true, false, inputs, forced, rels).map_err(|e| e.0)? {
+                Outcome::Next(ps) => Ok(ps),
+                Outcome::Split(..) => unreachable!(),
+            },
         },
     }
+}
+
+/// The piece split where the culprit tells (cut where it changes, its comparison decided on each
+/// side), else halved along its heaviest symbol; each part's next pieces. None where neither can be.
+fn divide(cx: &mut Ctx, pc: &Piece, c: Option<Cut>, combo: usize, t: f64, last: bool, inputs: &[Aff], depth: usize, forced: &[(u32, Tri)], rels: &[Decided]) -> Result<Option<Vec<Piece>>, String> {
+    if let Some((d, rel)) = c.as_ref() {
+        if let Some((pos, neg)) = cut(pc, d) {
+            let sides = match rel.map(|r| cx.p.m.node(r.0)) {
+                Some(Node::Bin(Bin::Gt | Bin::Ge, ..)) => Some((true, false)),
+                Some(Node::Bin(Bin::Lt | Bin::Le, ..)) => Some((false, true)),
+                _ => None,
+            };
+            // (a cut that decides its comparison: not counted, each one decided at most once, a few dozen
+            // at most; a sliver a rounding leaves beside a switch costs one)
+            let deeper = if sides.is_some() && rels.len() < 4 * cx.opt.max_split { depth } else { depth + 1 };
+            let mut out = vec![];
+            for (side, on) in [(pos, sides.map(|s| s.0)), (neg, sides.map(|s| s.1))] {
+                if let Some(side) = side {
+                    let mut r = rels.to_vec();
+                    r.extend(rel.zip(on).map(|((n, end), v)| (n, v, end)));
+                    out.extend(explore(cx, side, combo, t, last, inputs, deeper, forced, &r)?);
+                }
+            }
+            return Ok(Some(out));
+        }
+    }
+    if let Some(s) = split_symbol(pc, c.as_ref().map(|c| &c.0)) {
+        let a = explore(cx, pc.substitute(s, -0.5, 0.5), combo, t, last, inputs, depth + 1, forced, rels)?;
+        let b = explore(cx, pc.substitute(s, 0.5, 0.5), combo, t, last, inputs, depth + 1, forced, rels)?;
+        return Ok(Some(rejoin(a, b, s)));
+    }
+    Ok(None)
 }
 
 /// The two halves' next pieces: those with the same discrete values as one, the split undone.
@@ -501,11 +548,12 @@ pub fn unsplit(x: &Aff, y: &Aff, s: u32) -> Aff {
     Aff { c: 0.5 * (l + r), t, e: e * (1.0 + 1e-12) + 1e-15 * mag + f64::MIN_POSITIVE, b: (x.lo().min(y.lo()), x.hi().max(y.hi())) }
 }
 
-fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, inputs: &[Aff], forced: &[(u32, Tri)]) -> Result<Outcome, (String, Vec<u32>)> {
-    let (p, opt, defs) = (cx.p, cx.opt, cx.defs);
+fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_split: bool, inputs: &[Aff], forced: &[(u32, Tri)], rels: &[Decided]) -> Result<Outcome, (String, Vec<u32>)> {
+    let (p, opt, defs, sw) = (cx.p, cx.opt, cx.defs, cx.sw);
     let (syms, w) = (&mut *cx.syms, &mut *cx.w);
     let status = &mut *cx.status;
     let m = p.m;
+    w.force = rels.iter().filter(|r| !r.2).map(|r| (r.0, r.1)).collect();
     let mut vals: Vec<Val> = Vec::with_capacity(m.vars.len());
     for (i, v) in m.vars.iter().enumerate() {
         vals.push(match v.kind {
@@ -533,7 +581,8 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, input
         vals[*pv as usize] = pc.pre[j].clone();
     }
     let mut guess = pc.guess.clone();
-    let res = enclose::instant(m, p.tape, &mut vals, &mut guess, syms, w, forced);
+    let forced: Vec<(u32, Val)> = forced.iter().map(|(v, b)| (*v, Val::B(*b))).collect();
+    let res = enclose::instant(m, p.tape, &mut vals, &mut guess, syms, w, &forced);
     // the undecided Booleans branches read
     let booleans = |issues: &[N], vals: &[Val]| -> Vec<u32> {
         let mut out = vec![];
@@ -552,7 +601,7 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, input
             // a loop not enclosed: split along its undecided mode where it has one
             let b = booleans(&issues, &vals);
             if !last_try {
-                if let Some(c) = issues.iter().rev().find_map(|d| enclose::culprit(m, *d, &w.nv, defs)) {
+                if let Some(c) = issues.iter().rev().find_map(|d| at_instant(enclose::culprit(m, *d, &w.nv, defs))) {
                     return Ok(Outcome::Split(Some(c), b));
                 }
             }
@@ -591,10 +640,11 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, input
             let own = pc.symbols();
             let best = nodes
                 .iter()
-                .filter_map(|d| enclose::culprit(m, *d, &w.nv, defs))
-                .map(|a| {
+                .filter_map(|d| at_instant(enclose::culprit(m, *d, &w.nv, defs)))
+                .map(|c| {
+                    let a = &c.0;
                     let dom = a.t.iter().filter(|p| own.contains(&p.0)).map(|p| p.1.abs()).fold(0.0, f64::max);
-                    (dom / (a.rad() + 1e-300), a)
+                    (dom / (a.rad() + 1e-300), c)
                 })
                 .max_by(|x, y| x.0.total_cmp(&y.0))
                 .map(|x| x.1);
@@ -629,7 +679,7 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, input
                     definite[ri] = next.iter().all(|n| n.1) && (d.hi() < -tol || d.lo() > *tol);
                     if d.lo() < -tol || d.hi() > *tol {
                         if undecided.is_none() && (d.hi() > *tol && d.lo() <= *tol || d.lo() < -tol && d.hi() >= -tol) {
-                            undecided = Some(if d.hi() > *tol { d.shift(-tol) } else { d.shift(*tol) });
+                            undecided = Some((if d.hi() > *tol { d.shift(-tol) } else { d.shift(*tol) }, None));
                         }
                         verdicts[ri] = Some((t, format!("{} - {} in [{:.6}, {:.6}] at {} s, settled (Tolerance {})", m.vars[*u as usize].name, m.vars[*reference as usize].name, d.lo(), d.hi(), t, tol)));
                     }
@@ -651,7 +701,7 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, input
                 definite[ri] = act == Tri::T && (a.hi() < *min || a.lo() > *max);
                 if a.lo() < *min || a.hi() > *max {
                     if undecided.is_none() && (a.hi() > *max && a.lo() <= *max || a.lo() < *min && a.hi() >= *min) {
-                        undecided = Some(if a.hi() > *max { a.shift(-max) } else { a.shift(-min) });
+                        undecided = Some((if a.hi() > *max { a.shift(-max) } else { a.shift(-min) }, None));
                     }
                     // (a bound at Modelica's inf, ±1e60 or beyond: none)
                     let bounds = match (min.abs() < 1e60, max.abs() < 1e60) {
@@ -667,7 +717,7 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, input
                 definite[ri] = act == Tri::T && c == Tri::F;
                 if c != Tri::T {
                     if c == Tri::U && undecided.is_none() {
-                        undecided = defs.get(cond).and_then(|d| enclose::culprit(m, *d, &w.nv, defs));
+                        undecided = defs.get(cond).and_then(|d| at_instant(enclose::culprit(m, *d, &w.nv, defs)));
                     }
                     verdicts[ri] = Some((t, format!("{} {} at {} s", m.vars[*cond as usize].name, if c == Tri::U { "undecided" } else { "false" }, t)));
                 }
@@ -678,6 +728,22 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, input
     if !last_try && undecided.is_some() {
         return Ok(Outcome::Split(undecided, bools));
     }
+    // the next states: explicit Euler, stopped where it crosses a switch of the derivatives (after
+    // the last instant: none needed)
+    let (fin, none) = (t >= opt.t1 - 0.5 * opt.h, Switching::NONE);
+    let x = match located(m, p.tape, if fin { &none } else { sw }, syms, w, &vals, &pc.x, t, opt.h, &guess, may_split, rels) {
+        Ok(x) => x,
+        Err(Located::Split(c)) => return Ok(Outcome::Split(Some(c), bools)),
+        Err(Located::Stop(e, issues, end)) => {
+            // (cut along what it left undecided: at the step's end, decided there)
+            if may_split {
+                if let Some(c) = issues.iter().rev().find_map(|d| enclose::culprit(m, *d, &w.nv, defs)) {
+                    return Ok(Outcome::Split(Some((c.0, c.1.filter(|_| end).map(|n| (n, true)))), vec![]));
+                }
+            }
+            return Err((e, vec![]));
+        }
+    };
     for (ri, v) in verdicts.into_iter().enumerate() {
         let st = &mut status[ri];
         if st.step != t {
@@ -694,8 +760,7 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, input
             st.first = Some(d);
         }
     }
-    // the next instant's pieces: states by an explicit Euler step, pre values (an undecided Boolean: both)
-    let x: Vec<Aff> = m.states.iter().enumerate().map(|(j, (_, d))| Aff::lin(1.0, &pc.x[j], opt.h, &vals[*d as usize].aff(), 0.0)).collect();
+    // the next instant's pieces: the states, pre values (an undecided Boolean: both)
     let mut out = vec![Piece { x, pre: vec![], fixed: pc.fixed.clone(), guess, mon: vec![] }];
     // (a monitor its Booleans left open: each of its next states)
     for ms in mons {
@@ -726,6 +791,196 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, input
         out.extend(more);
     }
     Ok(Outcome::Next(out))
+}
+
+/// The switches of the states' derivatives within a step: the comparisons that make events (not under
+/// noEvent, not in a function) they read through continuous unknowns, not through a discrete value (one with a pre
+/// value: held through the step); and the nodes their two sides need.
+struct Switching {
+    rels: Vec<N>,
+    seg: Seg,
+}
+
+impl Switching {
+    const NONE: Switching = Switching { rels: vec![], seg: Seg { nodes: vec![] } };
+}
+
+fn switching(m: &Model, tape: &Tape) -> Switching {
+    let held: std::collections::HashSet<u32> = m.pre.iter().map(|p| p.1).collect();
+    // each unknown's nodes: its assignment's value; a loop's unknowns, all of the loop's
+    let mut src: HashMap<u32, Vec<N>> = HashMap::new();
+    for st in &tape.steps {
+        match st {
+            TStep::Assign { var, value, .. } => {
+                src.insert(*var, vec![*value]);
+            }
+            TStep::Loop(lp) => {
+                let mut roots = lp.residuals.1.clone();
+                roots.extend(lp.assigns.iter().map(|a| a.2));
+                roots.extend(lp.checks.1.iter().map(|c| c.1));
+                for v in lp.tears.iter().chain(&lp.modes).chain(lp.assigns.iter().map(|a| &a.1)) {
+                    src.insert(*v, roots.clone());
+                }
+            }
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut vars = std::collections::HashSet::new();
+    let mut stack: Vec<N> = m.states.iter().flat_map(|(_, d)| src.get(d).cloned().unwrap_or_default()).collect();
+    let mut rels = vec![];
+    while let Some(n) = stack.pop() {
+        if !seen.insert(n) {
+            continue;
+        }
+        match m.node(n) {
+            Node::Var(v) => {
+                if m.vars[v as usize].kind == Kind::Unknown && !held.contains(&v) && vars.insert(v) {
+                    stack.extend(src.get(&v).into_iter().flatten().copied());
+                }
+            }
+            Node::Un(_, a) => stack.push(a),
+            Node::Bin(o, a, b) => {
+                if matches!(o, Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge) && !m.smooth.contains(&n) {
+                    rels.push(n);
+                }
+                stack.extend([a, b]);
+            }
+            Node::Ite(c, a, b) => stack.extend([c, a, b]),
+            Node::Num(_) | Node::Bool(_) => {}
+        }
+    }
+    rels.sort_by_key(|n| n.0);
+    let mut need = std::collections::HashSet::new();
+    let mut st = rels.clone();
+    while let Some(n) = st.pop() {
+        if need.insert(n) {
+            match m.node(n) {
+                Node::Un(_, a) => st.push(a),
+                Node::Bin(_, a, b) => st.extend([a, b]),
+                Node::Ite(c, a, b) => st.extend([c, a, b]),
+                _ => {}
+            }
+        }
+    }
+    let mut nodes: Vec<N> = need.into_iter().collect();
+    nodes.sort_by_key(|n| n.0);
+    Switching { rels, seg: Seg { nodes } }
+}
+
+/// A difference to split a piece where it is 0, and the comparison it is of, at the instant or at the
+/// step's end (each side of the cut takes it as decided there: a state on the cut itself, in both
+/// sides, enclosed in each)
+type Cut = (Aff, Option<(N, bool)>);
+/// A comparison a cut decided: its value, whether at the step's end
+type Decided = (N, bool, bool);
+
+enum Located {
+    /// the set does not tell where (or whether) it crosses: split along this
+    Split(Cut),
+    /// an instant within the step not enclosed (its undecided values; whether the one at its end)
+    Stop(String, Vec<N>, bool),
+}
+
+/// The step from states x (the instant's values in vals): explicit Euler, stopped at the first switch
+/// of the derivatives it crosses, where that relation's two sides, interpolated linearly between the
+/// step's ends, meet; on from there to the step's end with the relation on its new side. The
+/// discrete values held through the step, its inputs too; a second switch within it is left to the
+/// next instant. Where the set does not tell and may not be split: every such step's end, x + h·f
+/// with f over all of the step's states (θ·f₀ + (1-θ)·f₁, both in it).
+// ponytail: one switch per step located, the step's later ones at the next instant; more if a model needs it
+fn located(m: &Model, tape: &Tape, sw: &Switching, syms: &mut Syms, w: &mut Work, vals: &[Val], x: &[Aff], t: f64, h: f64, guess: &[f64], may_split: bool, rels: &[Decided]) -> Result<Vec<Aff>, Located> {
+    let f: Vec<Aff> = m.states.iter().map(|(_, d)| vals[*d as usize].aff()).collect();
+    // (a state that does not move: as it was, exactly)
+    let step = |x: &Aff, k: &Aff, f: &Aff| if f.is_const() && f.c == 0.0 { x.clone() } else { Aff::lin(1.0, x, 1.0, &k.mul(f), 0.0) };
+    let euler: Vec<Aff> = x.iter().zip(&f).map(|(x, f)| step(x, &Aff::konst(h), f)).collect();
+    if sw.rels.is_empty() {
+        return Ok(euler);
+    }
+    let sides = |w: &Work| -> Vec<(Tri, Aff)> {
+        sw.rels
+            .iter()
+            .map(|r| match m.node(*r) {
+                Node::Bin(_, a, b) => (w.nv[r.0 as usize].tri(), w.nv[a.0 as usize].aff().sub(&w.nv[b.0 as usize].aff())),
+                _ => unreachable!(),
+            })
+            .collect()
+    };
+    // (at its start, the comparisons a cut decided as it decided them)
+    let now: Vec<(N, bool)> = rels.iter().filter(|r| !r.2).map(|r| (r.0, r.1)).collect();
+    run_forced(m, &sw.seg, &mut w.nv, vals, &now);
+    let at_k = sides(w);
+    let held: Vec<(u32, Val)> = m.pre.iter().map(|(_, s)| (*s, vals[*s as usize].clone())).collect();
+    // the instant at states xs, time tm, some relations on a given side
+    let at = |w: &mut Work, syms: &mut Syms, xs: &[Aff], tm: Aff, force: Vec<(N, bool)>, end: bool| -> Result<Vec<Val>, Located> {
+        let mut v = vals.to_vec();
+        for (j, (xv, _)) in m.states.iter().enumerate() {
+            v[*xv as usize] = Val::A(xs[j].clone());
+        }
+        v[m.time as usize] = Val::A(tm);
+        w.force = force;
+        let mut g = guess.to_vec();
+        let r = enclose::instant(m, tape, &mut v, &mut g, syms, w, &held);
+        r.map_err(|(e, issues)| Located::Stop(format!("{e}, within the step from {t} s"), issues, end))?;
+        run_forced(m, &sw.seg, &mut w.nv, &v, &w.force);
+        Ok(v)
+    };
+    // (at its end, the comparisons a cut decided there as it decided them)
+    let ends: Vec<(N, bool)> = rels.iter().filter(|r| r.2).map(|r| (r.0, r.1)).collect();
+    at(w, syms, &euler, Aff::konst(t + h), ends, true)?;
+    // (at its end, those a cut decided there)
+    let at_e: Vec<(Tri, Aff)> = sides(w)
+        .into_iter()
+        .zip(&sw.rels)
+        .map(|((te, ge), r)| (rels.iter().find(|d| d.2 && d.0 == *r).map_or(te, |d| if d.1 { Tri::T } else { Tri::F }), ge))
+        .collect();
+    // the first relation it crosses: θ, the fraction of the step at it; one undecided at the end
+    // matters where it could cross before that (θ ≥ |g₀|/(|g₀| + |g₁|) where it does)
+    let mut first: Option<(usize, Aff)> = None;
+    let mut unsure: Option<Cut> = None;
+    let mut maybe: Vec<(Cut, f64)> = vec![];
+    for (i, ((tk, gk), (te, ge))) in at_k.iter().zip(&at_e).enumerate() {
+        // (its difference the same at both ends: on the side it was on, one a cut decided too)
+        let te = if *te == Tri::U && ge == gk { tk } else { te };
+        if *tk == Tri::U || te == tk {
+            continue;
+        }
+        if *te == Tri::U {
+            let (k, e) = if gk.lo() > 0.0 { (gk.lo(), -ge.lo()) } else if gk.hi() < 0.0 { (-gk.hi(), ge.hi()) } else { (0.0, 1.0) };
+            let earliest = if e > 0.0 { k / (k + e) * (1.0 - 1e-12) } else { 1.0 };
+            maybe.push(((ge.clone(), Some((sw.rels[i], true))), earliest));
+            continue;
+        }
+        let theta = gk.div(&gk.sub(ge)).bound((0.0, 1.0));
+        // (which first: by their difference, its symbols shared)
+        let d = first.as_ref().map(|(_, th)| theta.sub(th));
+        match d {
+            Some(d) if d.lo() > 0.0 => {}
+            Some(d) if !(d.hi() < 0.0) => {
+                unsure = Some((d, None));
+                break;
+            }
+            _ => first = Some((i, theta)),
+        }
+    }
+    let before = first.as_ref().map_or(f64::INFINITY, |f| f.1.hi());
+    unsure = unsure.or_else(|| maybe.into_iter().find(|m| m.1 <= before).map(|m| m.0));
+    if let Some(c) = unsure {
+        if may_split {
+            return Err(Located::Split(c));
+        }
+        let theta_h = Aff::sym(0.5 * h, syms.fresh(), 0.5 * h);
+        let xs: Vec<Aff> = x.iter().zip(&f).map(|(x, f)| Aff::lin(1.0, x, 1.0, &theta_h.mul(f), 0.0)).collect();
+        let vs = at(w, syms, &xs, Aff::lin(1.0, &Aff::konst(t), 1.0, &theta_h, 0.0), vec![], false)?;
+        return Ok(x.iter().zip(&m.states).map(|(x, (_, d))| Aff::lin(1.0, x, h, &vs[*d as usize].aff(), 0.0)).collect());
+    }
+    let Some((i, theta)) = first else {
+        return Ok(euler);
+    };
+    let xc: Vec<Aff> = x.iter().zip(&f).map(|(x, f)| step(x, &theta.scale(h), f)).collect();
+    let vc = at(w, syms, &xc, Aff::lin(1.0, &Aff::konst(t), h, &theta, 0.0), vec![(sw.rels[i], at_e[i].0 == Tri::T)], false)?;
+    w.force.clear();
+    let rest = theta.scale(-h).shift(h);
+    Ok(xc.iter().zip(&m.states).map(|(x, (_, d))| step(x, &rest, &vc[*d as usize].aff())).collect())
 }
 
 /// One piece holding two (their discrete values the same): their symbols the other does not have
@@ -841,6 +1096,28 @@ fn condense(pc: &mut Piece, keep: usize, syms: &mut Syms) {
     for v in pc.pre.iter_mut() {
         if let Val::A(a) = v {
             lift(a, syms);
+        }
+    }
+    // a form's symbols no other form has: one of them (the same set of values, a cut along it exact)
+    let mut uses: HashMap<u32, usize> = HashMap::new();
+    for a in pc.forms() {
+        for (s, _) in &a.t {
+            *uses.entry(*s).or_default() += 1;
+        }
+    }
+    let merge = |a: &mut Aff, syms: &mut Syms| {
+        if a.t.iter().filter(|p| uses[&p.0] == 1).count() > 1 {
+            let r: f64 = a.t.iter().filter(|p| uses[&p.0] == 1).map(|p| p.1.abs()).sum();
+            a.t.retain(|p| uses[&p.0] != 1);
+            a.t.push((syms.fresh(), r * (1.0 + 1e-12) + f64::MIN_POSITIVE));
+        }
+    };
+    for a in pc.x.iter_mut().chain(pc.fixed.iter_mut()) {
+        merge(a, syms);
+    }
+    for v in pc.pre.iter_mut() {
+        if let Val::A(a) = v {
+            merge(a, syms);
         }
     }
 }

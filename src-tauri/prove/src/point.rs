@@ -1,8 +1,8 @@
 //! An instant solved at a point, as the simulator would: explicit blocks evaluated, loops by Newton on
 //! their torn unknowns, their discrete unknowns iterated until their definitions agree.
 
-use crate::model::{Bin, Model, Un};
-use crate::tape::{run, Arith, TLoop, TStep, Tape};
+use crate::model::{Bin, Model, Un, N};
+use crate::tape::{run, run_forced, Arith, TLoop, TStep, Tape};
 
 impl Arith for f64 {
     fn konst(x: f64) -> Self {
@@ -86,28 +86,29 @@ pub fn solve(m: &Model, t: &Tape, vals: &mut [f64]) -> Result<(), String> {
             }
             TStep::Loop(lp) => {
                 run(m, &lp.before, &mut nv, vals);
-                solve_loop(m, lp, &mut nv, vals)?;
+                solve_loop(m, lp, &mut nv, vals, &[])?;
             }
         }
     }
     Ok(())
 }
 
-pub(crate) fn residuals(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64]) -> Vec<f64> {
+/// (the comparisons in `force` taken as given: a cut's or a crossing's side)
+pub(crate) fn residuals(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64], force: &[(N, bool)]) -> Vec<f64> {
     for (seg, v, x) in &lp.assigns {
-        run(m, seg, nv, vals);
+        run_forced(m, seg, nv, vals, force);
         vals[*v as usize] = nv[x.0 as usize];
     }
-    run(m, &lp.residuals.0, nv, vals);
+    run_forced(m, &lp.residuals.0, nv, vals, force);
     lp.residuals.1.iter().map(|r| nv[r.0 as usize]).collect()
 }
 
-pub(crate) fn solve_loop(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64]) -> Result<(), String> {
+pub(crate) fn solve_loop(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64], force: &[(N, bool)]) -> Result<(), String> {
     let name = |v: &u32| m.vars[*v as usize].name.clone();
     for _round in 0..20 {
-        newton(m, lp, nv, vals).map_err(|e| format!("{e}: loop of {}", lp.tears.iter().map(name).collect::<Vec<_>>().join(", ")))?;
+        newton(m, lp, nv, vals, force).map_err(|e| format!("{e}: loop of {}", lp.tears.iter().map(name).collect::<Vec<_>>().join(", ")))?;
         // the discrete unknowns: as their definitions give them now
-        run(m, &lp.checks.0, nv, vals);
+        run_forced(m, &lp.checks.0, nv, vals, force);
         let mut changed = false;
         for (v, d) in &lp.checks.1 {
             let x = nv[d.0 as usize];
@@ -123,9 +124,9 @@ pub(crate) fn solve_loop(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64]
     Err(format!("the discrete unknowns {} do not settle", lp.modes.iter().map(name).collect::<Vec<_>>().join(", ")))
 }
 
-fn newton(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64]) -> Result<(), String> {
+fn newton(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64], force: &[(N, bool)]) -> Result<(), String> {
     let n = lp.tears.len();
-    let mut r = residuals(m, lp, nv, vals);
+    let mut r = residuals(m, lp, nv, vals, force);
     if n == 0 {
         return Ok(());
     }
@@ -140,7 +141,7 @@ fn newton(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64]) -> Result<(),
         for j in 0..n {
             let h = 1e-7 * x0[j].abs().max(1e-6);
             vals[lp.tears[j] as usize] = x0[j] + h;
-            let rj = residuals(m, lp, nv, vals);
+            let rj = residuals(m, lp, nv, vals, force);
             vals[lp.tears[j] as usize] = x0[j];
             for i in 0..n {
                 jac[i][j] = (rj[i] - r[i]) / h;
@@ -154,7 +155,7 @@ fn newton(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64]) -> Result<(),
             for j in 0..n {
                 vals[lp.tears[j] as usize] = x0[j] - lambda * dx[j];
             }
-            let rn = residuals(m, lp, nv, vals);
+            let rn = residuals(m, lp, nv, vals, force);
             let nn: f64 = rn.iter().map(|x| x.abs()).fold(0.0, f64::max);
             if nn.is_finite() && (nn < norm || nn == 0.0) {
                 r = rn;
@@ -168,7 +169,7 @@ fn newton(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64]) -> Result<(),
             for j in 0..n {
                 vals[lp.tears[j] as usize] = x0[j];
             }
-            r = residuals(m, lp, nv, vals);
+            r = residuals(m, lp, nv, vals, force);
             let norm: f64 = r.iter().map(|x| x.abs()).fold(0.0, f64::max);
             // a point near the solution is enough where it only centers an enclosure (verified after)
             let scale: f64 = x0.iter().map(|x| x.abs()).fold(1.0, f64::max);

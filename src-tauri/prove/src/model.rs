@@ -112,6 +112,9 @@ pub struct Model {
     pub params: HashMap<String, f64>,
     /// The comparisons conditions read (relations): where a set's states lie relative to them
     pub relations: Vec<N>,
+    /// The comparisons that make no events: under noEvent or smooth, in a function's body
+    pub smooth: std::collections::HashSet<N>,
+    walked: std::collections::HashSet<N>,
 }
 
 impl Model {
@@ -163,6 +166,26 @@ impl Model {
         self.vars.push(Var { name: name.to_string(), kind, boolean });
         self.by_name.insert((name.to_string(), kind), v);
         v
+    }
+    /// The comparisons under these nodes: no events
+    fn mark_smooth(&mut self, roots: Vec<N>) {
+        let mut st = roots;
+        while let Some(n) = st.pop() {
+            if !self.walked.insert(n) {
+                continue;
+            }
+            match self.node(n) {
+                Node::Bin(o, a, b) => {
+                    if matches!(o, Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge) {
+                        self.smooth.insert(n);
+                    }
+                    st.extend([a, b]);
+                }
+                Node::Un(_, a) => st.push(a),
+                Node::Ite(c, a, b) => st.extend([c, a, b]),
+                _ => {}
+            }
+        }
     }
     pub fn find(&self, name: &str, kind: Kind) -> Option<u32> {
         self.by_name.get(&(name.to_string(), kind)).copied()
@@ -957,8 +980,11 @@ impl<'a> Tr<'a> {
         }
         let arg = |i: usize| a.get(i).cloned().ok_or_else(|| format!("{name}: an argument missing"));
         Ok(match name {
-            "no_event" => arg(0)?,
-            "smooth" => arg(1)?,
+            "no_event" | "smooth" => {
+                let v = arg(if name == "smooth" { 1 } else { 0 })?;
+                self.m.mark_smooth(v.flatv());
+                v
+            }
             "homotopy" => arg(0)?,
             "integer" => self.map1(&arg(0)?, &mut |m, x| m.un(Un::Floor, x))?,
             "div" | "rem" | "mod" => {
@@ -1090,7 +1116,14 @@ impl<'a> Tr<'a> {
         let mut env = Env { params: args, ..Env::default() };
         let mut cur: HashMap<i64, V> = HashMap::new();
         let stmts = arr(&f["statements"]).to_vec();
+        // (a comparison first made in a function's body: none of its relations make events)
+        let n0 = self.m.nodes.len();
         self.run(fid, &stmts, &mut env, &mut cur).map_err(|e| format!("{e} (in {fname})"))?;
+        for i in n0..self.m.nodes.len() {
+            if let Node::Bin(Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge, ..) = self.m.nodes[i] {
+                self.m.smooth.insert(N(i as u32));
+            }
+        }
         let res = int(arr(&f["results"]).get(output).ok_or("a function output not there")?);
         env.defs.get(&res).cloned().ok_or_else(|| format!("{fname}: its output is never assigned"))
     }

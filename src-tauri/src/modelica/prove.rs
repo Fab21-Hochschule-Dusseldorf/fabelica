@@ -1,6 +1,6 @@
 //! Proofs of a diagram's requirements over its run (`--mo-prove`): its DAE as rumoca translates it,
-//! the run sampled at its Interval as one step after another (explicit Euler, loops solved as the
-//! simulator solves them), every state the run can reach with its inputs free in the ranges asked
+//! the run sampled at its Interval as one step after another (explicit Euler stopped at a switch of
+//! the derivatives, loops solved as the simulator solves them), every state the run can reach with its inputs free in the ranges asked
 //! enclosed step by step, its requirements checked at every step against the enclosure (a Within's
 //! and a Settles' monitor carried along with each piece of it; fabelica-prove). Proven: no state of the sampled run leaves them; not proven: the
 //! enclosure reaches outside (a violation, or an enclosure too wide), where and how far said.
@@ -162,7 +162,10 @@ mod tests {
     use super::*;
 
     fn proved(name: &str, ask: &ProveAsk) -> Vec<(String, String, Option<f64>)> {
-        let text = EXAMPLES.iter().find(|e| e.0 == name).unwrap().1;
+        proved_text(EXAMPLES.iter().find(|e| e.0 == name).unwrap().1, ask)
+    }
+
+    fn proved_text(text: &str, ask: &ProveAsk) -> Vec<(String, String, Option<f64>)> {
         let (v, _) = prove_json(&load(text), None, &[], ask).unwrap_or_else(|e| panic!("{e}"));
         assert!(v["stopped"].is_null(), "{}", v["stopped"]);
         v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap().to_string(), r["verdict"].as_str().unwrap().to_string(), r["at"].as_f64())).collect()
@@ -186,5 +189,16 @@ mod tests {
         assert_eq!(ht[0].1, "violated");
         assert!((ht[0].2.unwrap() - 282.5).abs() <= 0.5, "{:?}", ht[0]);
         assert_eq!(ht[1..], all(&["heatsUp", "tripsInTime", "noSingleTrip"])[..]);
+    }
+
+    /// A drive's ramp, its command free at every step: stopped at its end within the step, it stays
+    /// between standstill and full speed (one explicit Euler step of 0.5 s at 100 %/s overshoots
+    /// either end by up to 50 %).
+    #[test]
+    fn a_ramp_stops_at_its_end_within_a_step() {
+        const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+        let text = format!("model RampProof\n  Fabelica.Automation.Drives.PumpDrive drive{PL};\n  Fabelica.Interfaces.BooleanInput RUN(start = true){PL};\n  Fabelica.Automation.Requirements.InRange speed(Min = 0, Max = 100){PL};\nequation\n  connect(RUN, drive.Run);\n  connect(drive.Y, speed.U);\n  annotation(experiment(StopTime = 20, Interval = 0.5));\nend RampProof;\n");
+        let free = ProveAsk { free: vec!["RUN".into()], ..ProveAsk::default() };
+        assert_eq!(proved_text(&text, &free), [("speed".to_string(), "proven".to_string(), None)]);
     }
 }

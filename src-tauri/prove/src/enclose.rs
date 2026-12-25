@@ -5,7 +5,7 @@
 use crate::affine::{Aff, Tri, Val};
 use crate::model::{Bin, Model, Node, N};
 use crate::point;
-use crate::tape::{run, TLoop, TStep, Tape};
+use crate::tape::{run_forced, TLoop, TStep, Tape};
 
 #[derive(Default)]
 pub struct Syms {
@@ -22,38 +22,41 @@ impl Syms {
 pub struct Work {
     pub nv: Vec<Val>,
     pub nf: Vec<f64>,
+    /// comparisons taken as given (a crossing's new side, within a step)
+    pub force: Vec<(N, bool)>,
 }
 
 impl Work {
     pub fn new(m: &Model) -> Work {
-        Work { nv: vec![Val::B(Tri::F); m.nodes.len()], nf: vec![0.0; m.nodes.len()] }
+        Work { nv: vec![Val::B(Tri::F); m.nodes.len()], nf: vec![0.0; m.nodes.len()], force: vec![] }
     }
 }
 
 /// Encloses the instant: `vals` holds the given values over the set, `guess` a point solution near its
 /// center (the loops' Newton starts there; updated). Returns the discrete unknowns of loops it could
 /// not decide over the set (their definitions' nodes).
-pub fn instant(m: &Model, tape: &Tape, vals: &mut [Val], guess: &mut [f64], syms: &mut Syms, w: &mut Work, forced: &[(u32, Tri)]) -> Result<Vec<N>, (String, Vec<N>)> {
+pub fn instant(m: &Model, tape: &Tape, vals: &mut [Val], guess: &mut [f64], syms: &mut Syms, w: &mut Work, forced: &[(u32, Val)]) -> Result<Vec<N>, (String, Vec<N>)> {
     let mut issues = vec![];
     // the point solution at the set's center, beside the enclosure: the loops expand around it
     let mut cv: Vec<f64> = vals.iter().enumerate().map(|(i, v)| if m.vars[i].kind == crate::model::Kind::Unknown { guess[i] } else { v.center() }).collect();
     for s in &tape.steps {
         match s {
             TStep::Assign { seg, var, value } => {
-                run(m, seg, &mut w.nv, vals);
+                run_forced(m, seg, &mut w.nv, vals, &w.force);
                 kinks(m, seg, &w.nv, &mut issues);
                 vals[*var as usize] = w.nv[value.0 as usize].clone();
-                run(m, seg, &mut w.nf, &cv);
+                run_forced(m, seg, &mut w.nf, &cv, &w.force);
                 cv[*var as usize] = w.nf[value.0 as usize];
-                // a Boolean taken as one of its values (the other is enclosed on its own)
-                if let Some((_, b)) = forced.iter().find(|f| f.0 == *var) {
-                    vals[*var as usize] = Val::B(*b);
-                    cv[*var as usize] = if *b == Tri::T { 1.0 } else { 0.0 };
+                // a Boolean taken as one of its values (the other is enclosed on its own), a discrete
+                // value held through a step
+                if let Some((_, v)) = forced.iter().find(|f| f.0 == *var) {
+                    vals[*var as usize] = v.clone();
+                    cv[*var as usize] = v.center();
                 }
             }
             TStep::Loop(lp) => {
-                run(m, &lp.before, &mut w.nv, vals);
-                run(m, &lp.before, &mut w.nf, &cv);
+                run_forced(m, &lp.before, &mut w.nv, vals, &w.force);
+                run_forced(m, &lp.before, &mut w.nf, &cv, &w.force);
                 if let Err(e) = solve(m, lp, vals, &mut cv, syms, w, &mut issues) {
                     let names: Vec<&str> = lp.tears.iter().map(|t| m.vars[*t as usize].name.as_str()).collect();
                     return Err((format!("{e} (the loop of {})", names.join(", ")), issues));
@@ -71,10 +74,10 @@ pub fn instant(m: &Model, tape: &Tape, vals: &mut [Val], guess: &mut [f64], syms
 
 fn residuals(m: &Model, lp: &TLoop, vals: &mut [Val], w: &mut Work) -> Vec<Aff> {
     for (seg, v, x) in &lp.assigns {
-        run(m, seg, &mut w.nv, vals);
+        run_forced(m, seg, &mut w.nv, vals, &w.force);
         vals[*v as usize] = w.nv[x.0 as usize].clone();
     }
-    run(m, &lp.residuals.0, &mut w.nv, vals);
+    run_forced(m, &lp.residuals.0, &mut w.nv, vals, &w.force);
     lp.residuals.1.iter().map(|r| w.nv[r.0 as usize].aff()).collect()
 }
 
@@ -85,7 +88,7 @@ fn maxabs(a: &Aff) -> f64 {
 fn solve(m: &Model, lp: &TLoop, vals: &mut [Val], cv: &mut Vec<f64>, syms: &mut Syms, w: &mut Work, issues: &mut Vec<N>) -> Result<(), String> {
     let n = lp.tears.len();
     // the point solution at the set's center (its unknowns start from the guess in cv)
-    point::solve_loop(m, lp, &mut w.nf, cv)?;
+    point::solve_loop(m, lp, &mut w.nf, cv, &w.force)?;
     let cv_after = cv.clone();
     for &md in &lp.modes {
         vals[md as usize] = Val::B(if cv[md as usize] != 0.0 { Tri::T } else { Tri::F });
@@ -93,12 +96,12 @@ fn solve(m: &Model, lp: &TLoop, vals: &mut [Val], cv: &mut Vec<f64>, syms: &mut 
     if n > 0 {
         let zc: Vec<f64> = lp.tears.iter().map(|t| cv[*t as usize]).collect();
         // the Jacobian at the center, by differences, and its inverse C
-        let r0f = point::residuals(m, lp, &mut w.nf, cv);
+        let r0f = point::residuals(m, lp, &mut w.nf, cv, &w.force);
         let mut jac = vec![vec![0.0; n]; n];
         for j in 0..n {
             let h = 1e-7 * zc[j].abs().max(1e-6);
             cv[lp.tears[j] as usize] = zc[j] + h;
-            let rj = point::residuals(m, lp, &mut w.nf, cv);
+            let rj = point::residuals(m, lp, &mut w.nf, cv, &w.force);
             cv[lp.tears[j] as usize] = zc[j];
             for i in 0..n {
                 jac[i][j] = (rj[i] - r0f[i]) / h;
@@ -174,14 +177,14 @@ fn solve(m: &Model, lp: &TLoop, vals: &mut [Val], cv: &mut Vec<f64>, syms: &mut 
                 kinks(m, seg, &w.nv, issues);
             }
             kinks(m, &lp.residuals.0, &w.nv, issues);
-            run(m, &lp.checks.0, &mut w.nv, vals);
+            run_forced(m, &lp.checks.0, &mut w.nv, vals, &w.force);
             if let Some((_, d)) = lp.checks.1.iter().find(|(md, d)| w.nv[d.0 as usize].tri() != vals[*md as usize].tri()) {
                 issues.push(*d);
             }
             return Err("its solution could not be enclosed over the set".into());
         }
         *cv = cv_after;
-        point::residuals(m, lp, &mut w.nf, cv);
+        point::residuals(m, lp, &mut w.nf, cv, &w.force);
     } else {
         residuals(m, lp, vals, w);
     }
@@ -190,7 +193,7 @@ fn solve(m: &Model, lp: &TLoop, vals: &mut [Val], cv: &mut Vec<f64>, syms: &mut 
     }
     kinks(m, &lp.residuals.0, &w.nv, issues);
     // the discrete unknowns, as their definitions give them over the set
-    run(m, &lp.checks.0, &mut w.nv, vals);
+    run_forced(m, &lp.checks.0, &mut w.nv, vals, &w.force);
     for (md, d) in &lp.checks.1 {
         let got = w.nv[d.0 as usize].tri();
         if got != vals[*md as usize].tri() {
@@ -237,10 +240,10 @@ fn krawczyk(m: &Model, lp: &TLoop, vals: &mut [Val], a: &[Aff], c: &[Vec<f64>], 
             vd[t as usize] = Dv::var(iadd((a[i].lo(), a[i].hi()), (-e[i], e[i])), i, n);
         }
         for (seg, v, x) in &lp.assigns {
-            run(m, seg, &mut nd, &vd);
+            run_forced(m, seg, &mut nd, &vd, &w.force);
             vd[*v as usize] = nd[x.0 as usize].clone();
         }
-        run(m, &lp.residuals.0, &mut nd, &vd);
+        run_forced(m, &lp.residuals.0, &mut nd, &vd, &w.force);
         let jac: Vec<Vec<I>> = lp.residuals.1.iter().map(|r| nd[r.0 as usize].grad(n)).collect();
         let mut fits = true;
         let mut k_rad = vec![0.0; n];
@@ -297,7 +300,8 @@ fn kinks(m: &Model, seg: &crate::tape::Seg, nv: &[Val], out: &mut Vec<N>) {
 }
 
 /// The comparison an undecided Boolean comes from: its difference (lhs - rhs) over the set.
-pub fn culprit(m: &Model, n: N, nv: &[Val], defs: &std::collections::HashMap<u32, N>) -> Option<Aff> {
+/// (with the comparison it is the difference of, where it is one: Lt, Le, Gt, Ge)
+pub fn culprit(m: &Model, n: N, nv: &[Val], defs: &std::collections::HashMap<u32, N>) -> Option<(Aff, Option<N>)> {
     let mut stack = vec![n];
     let mut seen = std::collections::HashSet::new();
     while let Some(x) = stack.pop() {
@@ -309,13 +313,13 @@ pub fn culprit(m: &Model, n: N, nv: &[Val], defs: &std::collections::HashMap<u32
             Node::Bin(Bin::Min | Bin::Max, a, b) => {
                 let d = nv[a.0 as usize].aff().sub(&nv[b.0 as usize].aff());
                 if !d.t.is_empty() {
-                    return Some(d);
+                    return Some((d, None));
                 }
             }
-            Node::Bin(Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge | Bin::Eq | Bin::Ne, a, b) if undecided => {
+            Node::Bin(o @ (Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge | Bin::Eq | Bin::Ne), a, b) if undecided => {
                 let d = nv[a.0 as usize].aff().sub(&nv[b.0 as usize].aff());
                 if !d.t.is_empty() {
-                    return Some(d);
+                    return Some((d, (!matches!(o, Bin::Eq | Bin::Ne)).then_some(x)));
                 }
             }
             // an undecided variable: where it is defined
