@@ -29,8 +29,8 @@
   "emptyAfterStop.ReqResponseAt": 47.7824,
   "emptyAfterStop.ReqState": 0.2,
   "emptyAfterStop.ReqTriggerAt": -6500000000.0,
-  "emptyAfterStop.Response": 0.2,
-  "emptyAfterStop.Trigger": 0.35,
+  "emptyAfterStop.Response": 0.85,
+  "emptyAfterStop.Trigger": 0.2,
   "feederAtSpeed.Active": 1.0,
   "feederAtSpeed.Condition": 1.0,
   "feederAtSpeed.ReqFalseAt": -10000000000.0,
@@ -61,7 +61,7 @@
   "stopping.Reset": 1.0,
   "stopping.Set": 0.35
  },
- "seconds": 3.4,
+ "seconds": 1.6,
  "t": [
   7.5,
   22.5,

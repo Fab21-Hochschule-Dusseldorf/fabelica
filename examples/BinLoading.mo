@@ -16,7 +16,7 @@ model BinLoading "Loading a bin with bulk solids: screw feeder SF301 under a sil
   Fabelica.Automation.Requirements.Always fullStopsFeeder(Condition = not (b303.Full and sfOn.Q)) "A full bin stops the feeder at once" annotation(Placement(transformation(origin = {190, 60}, extent = {{-20, -20}, {20, 20}})));
   Fabelica.Automation.Requirements.InRange noJam(U = bc302.Chute, Max = 20) "No jam: the feed chute never holds more than its 20 kg" annotation(Placement(transformation(origin = {90, 0}, extent = {{-20, -20}, {20, 20}})));
   Fabelica.Automation.Requirements.InRange noSpill(U = b303.Mass, Max = 400) "The bin never spills" annotation(Placement(transformation(origin = {140, 0}, extent = {{-20, -20}, {20, 20}})));
-  Fabelica.Automation.Requirements.Within emptyAfterStop(Trigger = not BC302_STOP or b303.Full, Response = bc302.Load < 0.5 or not ES300, Time = 70) "After a stop the belt is empty within 70 s (but after an emergency stop)" annotation(Placement(transformation(origin = {190, 0}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.Within emptyAfterStop(Trigger = bcOn.Q and (not BC302_STOP or b303.Full), Response = bc302.Load < 0.5 or not stopping.Q or not ES300, Time = 70) "A stop of the running belt leaves it empty within 70 s, unless it is withdrawn by a start first or the emergency stop comes" annotation(Placement(transformation(origin = {190, 0}, extent = {{-20, -20}, {20, 20}})));
 equation
   connect(sf301.Flow, bc302.Feed) annotation(Line(points = {{-98, -64}, {-86, -64}, {-86, -48}, {-72, -48}}, color = {37, 99, 235}));
   connect(bc302.Discharge, b303.In) annotation(Line(points = {{-28, -60}, {-2, -60}}, color = {37, 99, 235}));

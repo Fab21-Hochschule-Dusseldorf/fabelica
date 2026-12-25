@@ -99,8 +99,8 @@ fabelica --mo-prove HeaterTrip2oo3.mo --free H715_ON --free H715_ACK --until 120
 Every other input keeps its value from the start. The JSON lists each requirement with its `verdict`, and for one not proven its `at` and `detail`: the time and how far the reachable values went.
 
 - `proven`: no state the run can reach leaves it.
-- `violated`: at that step every state the run can reach violates it, the run's own among them.
-- `not proven`: the reachable values reach outside it. That may be a violation, or an enclosure too wide to tell.
+- `violated`: at that step every state the run can reach violates it, the run's own among them; or, with inputs free, a run with them changing as its [counterexample](#when-one-does-not-hold-a-counterexample) says violates it.
+- `not proven`: the reachable values reach outside it. That may be a violation, or an enclosure too wide to tell; with inputs free the detail says whether any of the runs fabelica tried violated it.
 
 It also lists the range of each state at the end, the steps and pieces and the seconds it took. The exit code is 1 where a requirement is violated or not proven.
 
@@ -119,11 +119,41 @@ fabelica --mo-prove BinLoading.mo --induct --free ES300 --free SF301_START --fre
 The invariants are guessed and then proven. fabelica runs the model many times from its start with the inputs changing at random and gathers what its states keep to: bounds, differences, one state at most a multiple of another, sums of the states that a step leaves unchanged (the material on its way and in a bin), and bounds under a discrete state (a latch set). [z3](https://github.com/Z3Prover/z3) then drops every guess that one step does not keep, until what is left keeps itself. The requirements among them that are left are proven. The step is the one `--mo-prove` takes, its products of two quantities enclosed by their ranges, so that z3 decides each question quickly.
 
 - `proven`: for all time, from the start, for every value the free inputs take at every step.
-- `not proven`: one step does not keep it with the invariants found. It may be violated, or it may need an invariant fabelica did not guess.
+- `violated`: one of the runs violates it, and the simulator's run with the same inputs too: its [counterexample](#when-one-does-not-hold-a-counterexample).
+- `not proven`: one step does not keep it with the invariants found, and no run confirmed a violation. The detail says [why](#when-one-is-not-proven-why).
 
-The JSON lists the invariants kept (`invariants`), how many were guessed (`candidates`) and the instants of the runs they were guessed from (`samples`). For BinLoading with all five buttons free the five Always and InRange requirements are proven in seconds; among the invariants are *the feeder at most 1.014 times the belt's speed*, *the chute at most 2.1 kg*, *a stretch of the belt at most 10.5 kg* and *0.01·SF301's speed + chute + belt + bin at most 386.83 kg*, the material the feeder still delivers once it is stopped counted in. Its Within is not proven by induction: with free buttons it does not hold, a start during the run-on keeps the belt loaded.
+The JSON lists the invariants kept (`invariants`), how many were guessed (`candidates`), the instants of the runs they were guessed from (`samples`), the runs and their length in seconds (`runs`, `run_time`). For BinLoading with all five buttons free the five Always and InRange requirements are proven in seconds; among the invariants are *the feeder at most 1.014 times the belt's speed*, *the chute at most 2.1 kg*, *a stretch of the belt at most 10.5 kg* and *0.01·SF301's speed + chute + belt + bin at most 386.83 kg*, the material the feeder still delivers once it is stopped counted in. Its Within, emptyAfterStop, is not proven by induction, and none of the runs violates it.
 
-Within and Settles are left to `--mo-prove`, which follows their time window. A model whose states' derivatives switch within a step (a drive's ramp at its end, a level at a port's height) is not proven by induction yet: the step stopped at a switch is not encoded.
+Within and Settles are left to `--mo-prove`, which follows their time window. A model whose states' derivatives switch within a step (a drive's ramp at its end, a level at a port's height) is not proven by induction yet: the step stopped at a switch is not encoded, and fabelica names the comparison that switches.
+
+## When one does not hold: a counterexample
+
+With inputs free, `--mo-prove`, with `--induct` or without, runs the model's step 24 times from its start, each run with its inputs changing at random at a rate of its own, and watches each requirement as a run does. A run that violates one is cut down: its input changes are left out as long as it stays violated, and those left are moved as early as they still violate it (checked in four Euler steps to an Interval, so that a change does not move to where one step is too coarse for the plant). Then fabelica runs the simulator with those inputs. Where that run violates the requirement too, the verdict is `violated`, and the JSON has its `counterexample`:
+
+- `changes`: each change of an input from the start, `at` (s), `input` and `value`.
+- `run`: the simulator's verdict with them, `confirmed` where it is violated there too, and its time.
+- `case`: a [test file](../reference/command-line.md#a-test-file)'s case with these inputs as expressions of time, to keep as a test: the model must not come back to it.
+
+Where the simulator's run does not confirm it, the verdict stays `not proven`, and the detail says that a run of the step violates it and the simulator's does not: an Interval too coarse for the plant's fastest parts. Up to three counterexamples are tried.
+
+BinLoading's emptyAfterStop as it was first worded, *after a stop or the full bin the belt is empty within 70 s, but after an emergency stop*, is refuted that way, in seconds:
+
+```
+requirement emptyAfterStop violated: no Response within 70 s of the Trigger at 9.5 s
+  counterexample, from the start with: 0.5 s BC302_START false, 8.5 s ES300 false, 9 s ES300 true, 9.5 s BC302_STOP false (confirmed by a run, violated at 79.5 s)
+```
+
+The emergency stop leaves the belt standing loaded, and a stop pressed after it starts no run-on: nothing ever empties the belt. A start during the run-on is another way, the stop withdrawn and the feeder running again. The requirement asked for more than the control is meant to do. Its wording now: *a stop of the running belt (its contactor on) leaves it empty within 70 s, unless a start withdraws it first or the emergency stop comes*.
+
+## When one is not proven: why
+
+A `not proven` comes with its reason in `detail`:
+
+- *A Within or a Settles: not proven by induction yet.* Their time window is not encoded for induction; `--mo-prove` without `--induct` follows it over the experiment's time. The detail says whether one of the runs violated it.
+- *z3 found a state all the invariants found allow from which one step breaks it.* That is z3's counterexample to the step, in the JSON as `step_counterexample`: the states, discrete values and inputs it starts `from`; the requirement's values after the step, `next`; whether the plant's exact step from there breaks it too, `exact_step` (`violates`; `keeps`, where z3's step, its products enclosed by their ranges, is coarser than the plant's; `unsolved`); and `unreached`, its values that no run reached, with the least and greatest the runs did. A state no run came near points to an invariant that is missing; where the runs reached each of its values, a violation no run has found yet is possible.
+- *z3 could not decide in 65 s whether one step keeps it.* The question was too hard for z3 in that time.
+
+BinLoading with an added requirement *the bin never above 384 kg* is not proven: z3 shows the bin at 384 kg with 2.83 kg still on the belt, the plant's step from there breaks it, and no run got the bin above 382.98 kg. The invariant fabelica found for the material, at most 386.83 kg on its way and in the bin, is too loose to rule that state out.
 
 ## What a verdict is worth
 

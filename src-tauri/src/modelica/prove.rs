@@ -136,7 +136,31 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         for v in &r.verdicts {
             let text = p.reqs.iter().find(|q| q.inst == v.name).map(|q| q.text.clone()).unwrap_or_default();
             all &= v.proven;
-            listed.push(if v.proven { serde_json::json!({ "inst": v.name, "text": text, "verdict": "proven" }) } else { serde_json::json!({ "inst": v.name, "text": text, "verdict": "not proven", "detail": v.detail }) });
+            let mut o = serde_json::json!({ "inst": v.name, "text": text, "verdict": if v.proven { "proven" } else { "not proven" } });
+            if !v.proven {
+                o["detail"] = v.detail.clone().into();
+            }
+            if let Some((c, confirmed)) = confirm(items, dir, libs, ask, &m, &start, &v.cex, &v.name, &model, t0, h, stop) {
+                o["at"] = c["at"].clone();
+                if confirmed {
+                    o["verdict"] = "violated".into();
+                    o["detail"] = c["why"].clone();
+                } else {
+                    all = false;
+                    o["detail"] = format!("{}; a run of the proof's step violates it ({}), the simulator's run with the same inputs not (an Interval too coarse for the plant's fastest parts?)", v.detail, c["why"].as_str().unwrap_or("")).into();
+                }
+                o["counterexample"] = c;
+            }
+            if let Some(c) = &v.cti {
+                let vals = |xs: &mut dyn Iterator<Item = (String, serde_json::Value)>| serde_json::Value::Object(xs.collect());
+                o["step_counterexample"] = serde_json::json!({
+                    "from": vals(&mut c.from.iter().map(|(n, x, b)| (n.clone(), if *b { serde_json::json!(*x != 0.0) } else { serde_json::json!(x) }))),
+                    "next": vals(&mut c.next.iter().map(|(n, x)| (n.clone(), serde_json::json!(x)))),
+                    "exact_step": c.exact,
+                    "unreached": c.unreached.iter().map(|(n, x, lo, hi)| serde_json::json!({ "name": n, "value": x, "runs_min": lo, "runs_max": hi })).collect::<Vec<_>>(),
+                });
+            }
+            listed.push(o);
         }
         listed.extend(out_reqs);
         return Ok((
@@ -149,23 +173,45 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                 "candidates": r.candidates,
                 "samples": r.samples,
                 "rounds": r.rounds,
+                "runs": r.runs,
+                "run_time": r.run_time,
                 "seconds": clock.elapsed().as_secs_f64(),
             }),
             all,
         ));
     }
     let opt = reach::Options { t0, t1, h, max_split: 6, symbols: 24, max_pieces: 256, trace: false };
+    let inputs = super::induct::Inputs { free: free.clone(), ranges: ranges.clone(), constant: constant.clone() };
+    let reqs_kept = reqs.clone();
+    let start_kept = start.clone();
     let r = reach::prove(&reach::Problem { m: &m, tape: &tape, start, ranges, constant, free, reqs }, &opt);
+    // (one not proven, the inputs free: point runs over the time proven look for a run that violates it)
+    let steps = ((t1 - t0) / h).round() as usize;
+    let open = r.verdicts.iter().any(|v| !v.proven && !v.violated);
+    let free_any = !inputs.free.is_empty() || !inputs.ranges.is_empty() || !inputs.constant.is_empty();
+    let (cexs, nruns) = if open && free_any {
+        let runs = super::falsify::runs(&m, &tape, &start_kept, &inputs, t0, h, steps);
+        (super::falsify::falsify(&m, &tape, &start_kept, &runs, &reqs_kept, t0, h, steps), runs.len())
+    } else {
+        (vec![vec![]; reqs_kept.len()], 0)
+    };
     // (one it cannot read listed, not counted; none to prove at all fails it)
     let mut all = !r.verdicts.is_empty();
     let mut listed = vec![];
     for v in &r.verdicts {
         let text = p.reqs.iter().find(|q| q.inst == v.name).map(|q| q.text.clone()).unwrap_or_default();
         all &= v.proven;
-        listed.push(if v.proven {
-            serde_json::json!({ "inst": v.name, "text": text, "verdict": "proven" })
-        } else {
-            serde_json::json!({ "inst": v.name, "text": text, "verdict": if v.violated { "violated" } else { "not proven" }, "at": v.at, "detail": v.detail })
+        let cands = reqs_kept.iter().position(|q| q.name() == v.name).map_or(&[][..], |i| &cexs[i][..]);
+        let cex = if v.proven || v.violated { None } else { confirm(items, dir, libs, ask, &m, &start_kept, cands, &v.name, &model, t0, h, stop) };
+        listed.push(match cex {
+            _ if v.proven => serde_json::json!({ "inst": v.name, "text": text, "verdict": "proven" }),
+            Some((c, confirmed)) => serde_json::json!({ "inst": v.name, "text": text, "verdict": if confirmed { "violated" } else { "not proven" }, "at": c["at"],
+                "detail": if confirmed { c["why"].as_str().unwrap_or("").to_string() } else { format!("{}; a run of the proof's step violates it ({}), the simulator's run with the same inputs not (an Interval too coarse for the plant's fastest parts?)", v.detail, c["why"].as_str().unwrap_or("")) },
+                "counterexample": c }),
+            // (none of the runs violated it: said beside the proof's reason)
+            None if nruns > 0 && !v.violated => serde_json::json!({ "inst": v.name, "text": text, "verdict": "not proven", "at": v.at,
+                "detail": format!("{}; no violation in {nruns} runs with the inputs free (the enclosure wider than the runs reach: a proof by induction, --induct, may do it)", v.detail) }),
+            None => serde_json::json!({ "inst": v.name, "text": text, "verdict": if v.violated { "violated" } else { "not proven" }, "at": v.at, "detail": v.detail }),
         });
     }
     listed.extend(out_reqs);
@@ -184,6 +230,98 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         }),
         all,
     ))
+}
+
+/// Each input's value over time as an expression of time, as a test file's `set` has it: from `v0`,
+/// changed to each value at its time (a Boolean's: the times it is true; a value's: if-then-else).
+fn timeline(v0: f64, changes: &[(f64, f64)], boolean: bool) -> String {
+    if boolean {
+        let mut parts = vec![];
+        let (mut on, mut since) = (v0 != 0.0, None::<f64>);
+        for &(t, v) in changes {
+            match (on, v != 0.0) {
+                (false, true) => since = Some(t),
+                (true, false) => parts.push(match since {
+                    None => format!("time < {}", num(t)),
+                    Some(a) => format!("time >= {} and time < {}", num(a), num(t)),
+                }),
+                _ => {}
+            }
+            on = v != 0.0;
+        }
+        if on {
+            parts.push(since.map_or("true".into(), |a| format!("time >= {}", num(a))));
+        }
+        return match parts.len() {
+            0 => "false".into(),
+            1 => parts.remove(0),
+            _ => parts.iter().map(|p| format!("({p})")).collect::<Vec<_>>().join(" or "),
+        };
+    }
+    let mut s = String::new();
+    let mut last = v0;
+    for &(t, v) in changes {
+        s += &format!("if time < {} then {} else", num(t), num(last));
+        s += " ";
+        last = v;
+    }
+    s + &num(last)
+}
+
+/// The first of a requirement's counterexamples (the best first) a run of the simulator confirms, at
+/// most three tried; none confirmed, the first, said so; none, none.
+#[allow(clippy::too_many_arguments)]
+fn confirm(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], ask: &ProveAsk, m: &fabelica_prove::model::Model, start: &[f64], cands: &[super::falsify::Cex], inst: &str, model: &str, t0: f64, h: f64, stop: f64) -> Option<(serde_json::Value, bool)> {
+    let mut first = None;
+    for c in cands.iter().take(3) {
+        let v = counterexample(items, dir, libs, ask, m, start, c, inst, model, t0, h, stop);
+        if v["run"]["confirmed"] == true {
+            return Some((v, true));
+        }
+        first.get_or_insert(v);
+    }
+    first.map(|v| (v, false))
+}
+
+/// A counterexample of a requirement's (`inst`): its input changes, a test file's case that makes them
+/// (the model's file its class's name), and a run of the simulator with them (the experiment's
+/// StopTime past it where it comes later): confirmed where that run violates the requirement too.
+#[allow(clippy::too_many_arguments)]
+fn counterexample(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], ask: &ProveAsk, m: &fabelica_prove::model::Model, start: &[f64], c: &super::falsify::Cex, inst: &str, model: &str, t0: f64, h: f64, stop: f64) -> serde_json::Value {
+    let mut by: std::collections::BTreeMap<u32, Vec<(f64, f64)>> = Default::default();
+    for ch in &c.changes {
+        by.entry(ch.u).or_default().push((t0 + ch.k as f64 * h, ch.v));
+    }
+    let name = |u: u32| m.vars[u as usize].name.clone();
+    let boolean = |u: u32| m.vars[u as usize].boolean;
+    let sets: Vec<(String, String)> = by.iter().map(|(u, chs)| (name(*u), timeline(start[*u as usize], chs, boolean(*u)))).collect();
+    let changes: Vec<serde_json::Value> = c
+        .changes
+        .iter()
+        .map(|ch| serde_json::json!({ "at": t0 + ch.k as f64 * h, "input": name(ch.u), "value": if boolean(ch.u) { serde_json::json!(ch.v != 0.0) } else { serde_json::json!(ch.v) } }))
+        .collect();
+    let mut case = serde_json::json!({ "name": format!("counterexample: {inst}"), "model": format!("{}.mo", model.rsplit('.').next().unwrap_or(model)),
+        "set": serde_json::Value::Object(sets.iter().map(|(n, e)| (n.clone(), serde_json::json!(e))).collect()), "requirements": { inst: "violated" } });
+    if !ask.params.is_empty() {
+        case["param"] = serde_json::Value::Object(ask.params.iter().map(|(n, v)| (n.clone(), serde_json::json!(v))).collect());
+    }
+    // (the run: to a step past the violation)
+    let end = c.at + 2.0 * h;
+    let run = (|| -> Result<serde_json::Value, String> {
+        let longer;
+        let items = if end > stop {
+            longer = load(&set_experiment(&write(items)?, (end / h).ceil() * h, None)?);
+            &longer[..]
+        } else {
+            items
+        };
+        let given = Given { inputs: sets.clone(), params: ask.params.clone(), ..Given::default() };
+        let (id, _, _, stopped) = run_to_end_given(items, dir, libs, &given)?;
+        let v = requirement_verdicts(id).unwrap_or_default().into_iter().find(|v| v.inst == inst).ok_or("its run judged no such requirement")?;
+        Ok(serde_json::json!({ "confirmed": v.verdict == "violated", "verdict": v.verdict, "at": v.at, "detail": v.detail, "stopped": stopped }))
+    })()
+    .unwrap_or_else(|e| serde_json::json!({ "confirmed": false, "error": e }));
+    serde_json::json!({ "changes": changes, "at": c.at, "why": c.why, "run": run, "case": case, "past_stop_time": end > stop })
 }
 
 #[cfg(test)]
@@ -234,6 +372,31 @@ mod tests {
         assert_eq!(verdicts, [("feederAtSpeed", "proven"), ("emergencyStop", "proven"), ("fullStopsFeeder", "proven"), ("noJam", "proven"), ("noSpill", "proven"), ("emptyAfterStop", "not proven")]);
         assert!(!all);
         assert!(v["invariants"].as_array().unwrap().iter().any(|i| i.as_str() == Some("bc302.Chute <= 2.1")), "{}", v["invariants"]);
+        assert!(v["requirements"][5]["detail"].as_str().unwrap().contains("no violation in 24 runs"), "{}", v["requirements"][5]);
+        // (its Within as first worded, a stop's Response the belt empty: a stop of a belt the emergency
+        // stop left loaded, never emptied; a counterexample of four button changes a run confirms, as a
+        // test file's case)
+        let old = text.replace("Trigger = bcOn.Q and (not BC302_STOP or b303.Full), Response = bc302.Load < 0.5 or not stopping.Q or not ES300", "Trigger = not BC302_STOP or b303.Full, Response = bc302.Load < 0.5 or not ES300");
+        assert_ne!(old, text);
+        let (v, _) = prove_json(&load(&old), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        let r = &v["requirements"][5];
+        assert_eq!(r["verdict"], "violated", "{r}");
+        let c = &r["counterexample"];
+        assert_eq!(c["run"]["confirmed"], true, "{c}");
+        assert!(c["changes"].as_array().unwrap().len() <= 4, "{c}");
+        assert!(r["at"].as_f64().unwrap() < 300.0, "{r}");
+        assert_eq!(c["case"]["requirements"]["emptyAfterStop"], "violated");
+        assert!(c["case"]["set"]["BC302_STOP"].is_string(), "{c}");
+    }
+
+    /// A counterexample's inputs as a test file's expressions of time.
+    #[test]
+    fn a_counterexample_s_inputs_are_expressions_of_time() {
+        assert_eq!(timeline(1.0, &[(4.5, 0.0), (5.0, 1.0)], true), "(time < 4.5) or (time >= 5)");
+        assert_eq!(timeline(1.0, &[(0.5, 0.0)], true), "time < 0.5");
+        assert_eq!(timeline(0.0, &[(2.0, 1.0), (3.0, 0.0)], true), "time >= 2 and time < 3");
+        assert_eq!(timeline(0.0, &[], true), "false");
+        assert_eq!(timeline(2.0, &[(1.0, 5.0), (2.5, 3.0)], false), "if time < 1 then 2 else if time < 2.5 then 5 else 3");
     }
 
     /// A drive's ramp, its command free at every step: stopped at its end within the step, it stays

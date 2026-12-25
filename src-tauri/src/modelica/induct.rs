@@ -12,6 +12,7 @@ use fabelica_prove::model::{Bin, Eqn, Kind, Model, Node, Un, N};
 use fabelica_prove::point;
 use fabelica_prove::reach::Req;
 use fabelica_prove::tape::Tape;
+use super::falsify::{self, Cex, Watch};
 use z3::ast::{Bool, Real};
 use z3::{Params, SatResult, Solver};
 
@@ -22,11 +23,28 @@ pub struct Inputs {
     pub constant: Vec<(u32, f64, f64)>,
 }
 
-/// A requirement's verdict: proven for all time, or why not.
+/// A requirement's verdict: proven for all time, violated by a run, or why not proven.
 pub struct Verdict {
     pub name: String,
     pub proven: bool,
     pub detail: String,
+    /// runs of the step that violate it (their input changes the fewest found), the best first: for a
+    /// run of the simulator to confirm
+    pub cex: Vec<Cex>,
+    /// z3's state the step breaks it from (where one stopped its proof)
+    pub cti: Option<Cti>,
+}
+
+/// z3's counterexample to the step: a state all the invariants found allow (its states, discrete
+/// values and inputs, `from`), the requirement's values at the next instant (`next`); whether the
+/// plant's exact step from there breaks it too (`exact`: "violates", "keeps", "unsolved"); its values
+/// no run reached (name, value, the runs' least and greatest).
+pub struct Cti {
+    /// (name, value, a Boolean's)
+    pub from: Vec<(String, f64, bool)>,
+    pub next: Vec<(String, f64)>,
+    pub exact: &'static str,
+    pub unreached: Vec<(String, f64, f64, f64)>,
 }
 
 pub struct Report {
@@ -36,6 +54,28 @@ pub struct Report {
     pub candidates: usize,
     pub samples: usize,
     pub rounds: usize,
+    /// the point runs and their length (s)
+    pub runs: usize,
+    pub run_time: f64,
+}
+
+/// Why a requirement left the invariants: z3's values that break it at the start (the base frame's),
+/// or after a step (the two frames'), or z3 undecided.
+enum Drop {
+    Base(Vec<f64>),
+    Step(Vec<f64>, Vec<f64>),
+    Undecided,
+}
+
+/// Each variable's value in z3's model (a Boolean 0 or 1; one it leaves open NaN).
+fn values(model: &z3::Model, f: &Frame) -> Vec<f64> {
+    f.vars
+        .iter()
+        .map(|z| match z {
+            Z::B(b) => model.eval(b, true).and_then(|b| b.as_bool()).map_or(f64::NAN, |b| b as u8 as f64),
+            Z::R(r) => model.eval(r, true).map_or(f64::NAN, |r| r.approx_f64()),
+        })
+        .collect()
 }
 
 #[derive(Clone)]
@@ -501,53 +541,6 @@ fn envelopes(m: &Model, relax: &[Relax], r: &[(f64, f64)], bx: Option<&[(f64, f6
     out
 }
 
-struct Rng(u64);
-impl Rng {
-    fn next(&mut self) -> f64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 11) as f64 / (1u64 << 53) as f64
-    }
-}
-
-/// Point runs from the start with the inputs free (each run its own rate of change of them): every
-/// instant's values, and some instants' state derivatives' Jacobians (for conserved sums).
-fn runs(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, t0: f64, h: f64, steps: usize) -> Vec<Vec<f64>> {
-    let mut out = vec![];
-    for (r, rate) in [0.0005, 0.002, 0.005, 0.02, 0.05, 0.2].iter().enumerate().flat_map(|(k, p)| (0..4).map(move |s| (k * 4 + s, *p))) {
-        let mut rng = Rng(0x9e3779b97f4a7c15 ^ (r as u64 + 1).wrapping_mul(0x2545f4914f6cdd1d));
-        let mut vals = start.to_vec();
-        for &(u, lo, hi) in &inp.constant {
-            vals[u as usize] = lo + (hi - lo) * rng.next();
-        }
-        for k in 0..steps {
-            vals[m.time as usize] = t0 + k as f64 * h;
-            for &u in &inp.free {
-                if rng.next() < rate {
-                    vals[u as usize] = if vals[u as usize] != 0.0 { 0.0 } else { 1.0 };
-                }
-            }
-            for &(u, lo, hi) in &inp.ranges {
-                if k == 0 || rng.next() < rate.max(0.05) {
-                    vals[u as usize] = lo + (hi - lo) * rng.next();
-                }
-            }
-            if point::solve(m, tape, &mut vals).is_err() {
-                break;
-            }
-            out.push(vals.clone());
-            for (x, d) in &m.states {
-                vals[*x as usize] += h * vals[*d as usize];
-            }
-            for (pv, src) in &m.pre {
-                vals[*pv as usize] = vals[*src as usize];
-            }
-        }
-    }
-    out
-}
-
 /// The directions of the states a mode's derivatives leave unchanged (w with wᵀJ = 0 at its
 /// instants): the eigenvectors of Σ J Jᵀ its smallest eigenvalues have (Jacobi's method).
 fn conserved(m: &Model, tape: &Tape, samples: &[&Vec<f64>]) -> Vec<Vec<f64>> {
@@ -749,9 +742,13 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         true
     };
     if let Some(r) = fabelica_prove::reach::switches(m, tape).into_iter().find(|r| !constant(*r)) {
-        return Err(format!("induction: the states' derivatives switch within a step ({:?}); a step stopped at a switch is not encoded yet", r));
+        let (mut reads, mut seen) = (vec![], vec![false; m.nodes.len()]);
+        m.reads(r, &mut reads, &mut seen);
+        let names = reads.iter().take(4).map(|v| m.vars[*v as usize].name.clone()).collect::<Vec<_>>().join(", ");
+        return Err(format!("induction: the states' derivatives switch within a step, at a comparison of {names}; a step stopped at a switch is not encoded for induction yet (the forward proof, without --induct, steps to it)"));
     }
-    let samples = runs(m, tape, start, inp, t0, h, steps);
+    let runs = falsify::runs(m, tape, start, inp, t0, h, steps);
+    let samples: Vec<Vec<f64>> = runs.iter().flat_map(|r| r.vals.iter().cloned()).collect();
     if samples.is_empty() {
         return Err("induction: no point run from the start".into());
     }
@@ -810,6 +807,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     };
     let lf = linear_forms(m);
     let mut alive: Vec<bool> = vec![true; cands.len()];
+    let mut drop: Vec<Option<Drop>> = (0..cands.len()).map(|_| None).collect();
     let mut rounds = 0;
     // the base: the start (its states and discrete values), its inputs free
     {
@@ -848,6 +846,9 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                     for &k in &open {
                         if model.eval(&items[k], true).and_then(|b| b.as_bool()) == Some(false) {
                             alive[k] = false;
+                            if matches!(cands[k], Cand::Req(_)) {
+                                drop[k] = Some(Drop::Base(values(&model, &fb)));
+                            }
                         }
                     }
                     solver.pop(1);
@@ -944,6 +945,9 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                         if model.eval(&at1[k], true).and_then(|b| b.as_bool()) == Some(false) {
                             alive[k] = false;
                             dropped += 1;
+                            if matches!(cands[k], Cand::Req(_)) {
+                                drop[k] = Some(Drop::Step(values(&model, &f0), values(&model, &f1)));
+                            }
                         }
                     }
                     solver.pop(2);
@@ -967,6 +971,9 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                 solver.push();
                 solver.assert(at1[k].not());
                 res = solver.check();
+                if let (SatResult::Sat, Cand::Req(_), Some(model)) = (res, &cands[k], solver.get_model()) {
+                    drop[k] = Some(Drop::Step(values(&model, &f0), values(&model, &f1)));
+                }
                 solver.pop(1);
                 if res != SatResult::Unknown {
                     break;
@@ -975,6 +982,9 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             if res != SatResult::Unsat {
                 alive[k] = false;
                 dropped += 1;
+                if res == SatResult::Unknown && matches!(cands[k], Cand::Req(_)) {
+                    drop[k] = Some(Drop::Undecided);
+                }
             }
         }
         solver.set_params(&timeout(60_000));
@@ -984,20 +994,121 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         }
         each = false;
     }
+    // (a run that violates one: its counterexample; one proven that a run violates: a defect, said)
+    let cexs = falsify::falsify(m, tape, start, &runs, reqs, t0, h, steps);
+    let run_time = steps as f64 * h;
     let verdicts = reqs
         .iter()
+        .zip(cexs)
         .enumerate()
-        .map(|(i, r)| {
-            let name = match r {
-                Req::InRange { name, .. } | Req::Always { name, .. } | Req::Within { name, .. } | Req::Settles { name, .. } => name.clone(),
+        .map(|(i, (r, cex))| {
+            let name = r.name().to_string();
+            let k = cands.iter().position(|c| matches!(c, Cand::Req(j) if *j == i));
+            let proven = k.is_some_and(|k| alive[k]);
+            let quiet = format!("no violation in {} runs of {} s each with the inputs free", runs.len(), short(run_time));
+            if let Some(c) = cex.first() {
+                let detail = if proven { format!("{} (a run violates it, the induction proved it: a defect of the proof's)", c.why) } else { c.why.clone() };
+                return Verdict { name, proven: false, detail, cex, cti: None };
+            }
+            let Some(k) = k else {
+                let what = if matches!(r, Req::Within { .. }) { "Within" } else { "Settles" };
+                return Verdict { name, proven: false, detail: format!("a {what}: not proven by induction yet (its window in time: the forward proof, without --induct, proves it over the experiment's time); {quiet}"), cex: vec![], cti: None };
             };
-            match cands.iter().position(|c| matches!(c, Cand::Req(j) if *j == i)) {
-                None => Verdict { name, proven: false, detail: "a Within or Settles requirement: not proven by induction (its window: the forward proof)".into() },
-                Some(k) if alive[k] => Verdict { name, proven: true, detail: String::new() },
-                Some(_) => Verdict { name, proven: false, detail: "not kept by a step from the invariants found (it may hold: an invariant it needs not guessed)".into() },
+            if proven {
+                return Verdict { name, proven: true, detail: String::new(), cex: vec![], cti: None };
+            }
+            match drop[k].take() {
+                Some(Drop::Step(v0, v1)) => {
+                    let cti = explain(m, tape, inp, r, &v0, &v1, h, &samples);
+                    let from = cti.from.iter().map(|(n, v, b)| format!("{n} = {}", if *b { (*v != 0.0).to_string() } else { show(*v) })).collect::<Vec<_>>().join(", ");
+                    let unreached = cti.unreached.iter().map(|(n, v, lo, hi)| format!("{n} = {} (the runs: {} to {})", show(*v), show(*lo), show(*hi))).collect::<Vec<_>>().join(", ");
+                    let detail = match cti.exact {
+                        "keeps" => format!("z3's step breaks it from a state the invariants allow, the plant's exact step from there keeps it: z3's step encloses its products and functions over the invariants' bounds, too coarsely there ({from}); {quiet}"),
+                        _ => format!(
+                            "z3 found a state all the invariants found allow from which one step breaks it{}: {from}. {}; {quiet}: either it can be reached (a violation no run found) or an invariant that rules it out was not found",
+                            if cti.exact == "violates" { " (the plant's exact step too)" } else { "" },
+                            if unreached.is_empty() { "Each of its values one the runs reached, not together".to_string() } else { format!("No run reached {unreached}") }
+                        ),
+                    };
+                    Verdict { name, proven: false, detail, cex: vec![], cti: Some(cti) }
+                }
+                Some(Drop::Base(v)) => {
+                    // (z3's inputs at the start: a run with them, watched)
+                    let changes: Vec<falsify::Change> = inp.free.iter().chain(inp.ranges.iter().map(|r| &r.0)).map(|&u| falsify::Change { k: 0, u, v: v[u as usize] }).filter(|c| c.v.is_finite()).collect();
+                    let mut w = Watch::new(r);
+                    match falsify::simulate(m, tape, start, &changes, t0, h, 1, 1, Some(&mut w)).1 {
+                        Some((_, at, why)) => Verdict { name, proven: false, detail: why.clone(), cex: vec![Cex { changes, at, why }], cti: None },
+                        None => Verdict { name, proven: false, detail: format!("z3 finds it broken at the start with some inputs, a run with them not; {quiet}"), cex: vec![], cti: None },
+                    }
+                }
+                Some(Drop::Undecided) => Verdict { name, proven: false, detail: format!("z3 could not decide in 65 s whether one step keeps it; {quiet}"), cex: vec![], cti: None },
+                None => Verdict { name, proven: false, detail: format!("not kept by a step from the invariants found; {quiet}"), cex: vec![], cti: None },
             }
         })
         .collect();
     let invariants = cands.iter().zip(&alive).filter(|(c, a)| **a && !matches!(c, Cand::Req(_))).map(|(c, _)| c.text(m)).collect();
-    Ok(Report { verdicts, invariants, candidates: ncands, samples: samples.len(), rounds })
+    Ok(Report { verdicts, invariants, candidates: ncands, samples: samples.len(), rounds, runs: runs.len(), run_time })
+}
+
+/// A value as it is read: six significant digits, a Boolean's 0 or 1 as it is.
+fn show(v: f64) -> String {
+    if v == v.trunc() && v.abs() < 1e15 {
+        return format!("{}", v as i64);
+    }
+    let s = format!("{}", nice(v));
+    if s.len() > 12 { format!("{:.6e}", v) } else { s }
+}
+
+/// z3's counterexample to the step from `v0` (its next instant's `v1`), made readable: the states,
+/// the discrete values and the inputs it starts from, the requirement's values after the step; the
+/// plant's exact step from there (each instant solved as a run solves it); its values no run reached.
+fn explain(m: &Model, tape: &Tape, inp: &Inputs, r: &Req, v0: &[f64], v1: &[f64], h: f64, samples: &[Vec<f64>]) -> Cti {
+    let name = |v: u32| m.vars[v as usize].name.clone();
+    let mut from: Vec<(u32, String)> = m.states.iter().map(|(x, _)| (*x, name(*x))).collect();
+    from.extend(m.pre.iter().filter(|(pv, src)| m.vars[*pv as usize].boolean && !name(*src).starts_with('$')).map(|(pv, src)| (*pv, name(*src))));
+    from.extend(inp.free.iter().chain(inp.ranges.iter().map(|r| &r.0)).map(|u| (*u, name(*u))));
+    let reads: Vec<u32> = match r {
+        Req::Always { cond, active, .. } => [Some(*cond), *active].into_iter().flatten().collect(),
+        Req::InRange { u, active, .. } => [Some(*u), *active].into_iter().flatten().collect(),
+        _ => vec![],
+    };
+    let next = reads.iter().map(|v| (name(*v), v1[*v as usize])).collect();
+    // (the plant's step: the given values of the first instant z3's, its unknowns solved; the next's
+    // states by Euler, its inputs z3's)
+    let exact = (|| {
+        let mut x = v0.to_vec();
+        point::solve(m, tape, &mut x).ok()?;
+        let mut y = x.clone();
+        for (s, d) in &m.states {
+            y[*s as usize] = x[*s as usize] + h * x[*d as usize];
+        }
+        for (pv, src) in &m.pre {
+            y[*pv as usize] = x[*src as usize];
+        }
+        y[m.time as usize] = x[m.time as usize] + h;
+        for u in inp.free.iter().chain(inp.ranges.iter().map(|r| &r.0)) {
+            y[*u as usize] = v1[*u as usize];
+        }
+        point::solve(m, tape, &mut y).ok()?;
+        Some(Watch::new(r).see(y[m.time as usize], &y).is_some())
+    })();
+    let unreached = from
+        .iter()
+        .filter_map(|(v, n)| {
+            let (lo, hi) = samples.iter().map(|s| s[*v as usize]).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(x), b.max(x)));
+            let x = v0[*v as usize];
+            let tol = 1e-6 * (hi - lo).abs().max(x.abs()).max(1e-9);
+            (x < lo - tol || x > hi + tol).then(|| (n.clone(), x, lo, hi))
+        })
+        .collect();
+    Cti {
+        from: from.into_iter().map(|(v, n)| (n, v0[v as usize], m.vars[v as usize].boolean)).collect(),
+        next,
+        exact: match exact {
+            Some(true) => "violates",
+            Some(false) => "keeps",
+            None => "unsolved",
+        },
+        unreached,
+    }
 }

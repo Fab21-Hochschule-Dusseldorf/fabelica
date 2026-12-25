@@ -3705,6 +3705,18 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                 None if mode == "--mo-prove" && v["proven"] == false => {
                     for r in v["requirements"].as_array().into_iter().flatten().filter(|r| r["verdict"] != "proven") {
                         eprintln!("requirement {} {}{}", r["inst"].as_str().unwrap_or(""), r["verdict"].as_str().unwrap_or(""), r["detail"].as_str().map(|d| format!(": {d}")).unwrap_or_default());
+                        // (its counterexample: the input changes, and whether a run of the simulator confirms it)
+                        if let Some(c) = r.get("counterexample") {
+                            let n = |v: &serde_json::Value| v.as_f64().map(|x| (x * 1e6).round() / 1e6).map_or_else(|| v.to_string(), |x| if x.fract() == 0.0 { format!("{}", x as i64) } else { format!("{x}") });
+                            let changes: Vec<String> = c["changes"].as_array().into_iter().flatten().map(|ch| format!("{} s {} {}", n(&ch["at"]), ch["input"].as_str().unwrap_or(""), n(&ch["value"]))).collect();
+                            let run = &c["run"];
+                            let said = match (run["confirmed"].as_bool(), run["error"].as_str()) {
+                                (_, Some(e)) => format!("not run: {e}"),
+                                (Some(true), _) => format!("confirmed by a run, violated at {} s", n(&run["at"])),
+                                _ => format!("a run of the simulator with them: {} {}", run["verdict"].as_str().unwrap_or(""), run["detail"].as_str().unwrap_or("")),
+                            };
+                            eprintln!("  counterexample, from the start{}: {} ({said})", if changes.is_empty() { "" } else { " with" }, if changes.is_empty() { "the inputs as they are".to_string() } else { changes.join(", ") });
+                        }
                     }
                     1
                 }
