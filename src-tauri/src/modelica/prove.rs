@@ -372,7 +372,7 @@ mod tests {
         assert_eq!(verdicts, [("feederAtSpeed", "proven"), ("emergencyStop", "proven"), ("fullStopsFeeder", "proven"), ("noJam", "proven"), ("noSpill", "proven"), ("emptyAfterStop", "not proven")]);
         assert!(!all);
         assert!(v["invariants"].as_array().unwrap().iter().any(|i| i.as_str() == Some("bc302.Chute <= 2.1")), "{}", v["invariants"]);
-        assert!(v["requirements"][5]["detail"].as_str().unwrap().contains("no violation in 24 runs"), "{}", v["requirements"][5]);
+        assert!(v["requirements"][5]["detail"].as_str().unwrap().contains("no violation in 32 runs"), "{}", v["requirements"][5]);
         // (its Within as first worded, a stop's Response the belt empty: a stop of a belt the emergency
         // stop left loaded, never emptied; a counterexample of four button changes a run confirms, as a
         // test file's case)
@@ -414,6 +414,32 @@ mod tests {
         assert_eq!(r["counterexample"]["run"]["confirmed"], true, "{r}");
         assert_eq!(r["counterexample"]["changes"].as_array().unwrap().len(), 1, "{r}");
         assert_eq!(r["counterexample"]["changes"][0]["input"], "T0", "{r}");
+    }
+
+    /// TwoHandPress: as given proven over its run; both hands and the foot free, its four Always for all
+    /// time (an observer's latch of hands too far apart: the PLC's window started 0.51 s before), its
+    /// Within left; the hold limit as one timer on both hands, a counterexample of a hand 0.01 s after
+    /// the other, confirmed by a run.
+    #[test]
+    fn the_two_hand_press_is_proven_by_induction() {
+        let s = |x: &str| x.to_string();
+        let names = ["bothHands", "footSwitch", "together", "notHeldTooLong", "stopsInTime"];
+        assert_eq!(proved("TwoHandPress", &ProveAsk::default()), names.map(|n| (s(n), s("proven"), None)));
+        let text = EXAMPLES.iter().find(|e| e.0 == "TwoHandPress").unwrap().1;
+        let ask = ProveAsk { free: vec![s("HAND_L"), s("HAND_R"), s("FOOT")], induct: true, ..ProveAsk::default() };
+        let verdicts = |text: &str| -> serde_json::Value {
+            let (v, _) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+            v
+        };
+        let v = verdicts(text);
+        let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
+        assert_eq!(got, [("bothHands", "proven"), ("footSwitch", "proven"), ("together", "proven"), ("notHeldTooLong", "proven"), ("stopsInTime", "not proven")]);
+        assert!(v["invariants"].as_array().unwrap().iter().any(|i| i.as_str() == Some("pre(apart.Q) => pre(window.rose) - time <= -0.51")), "{}", v["invariants"]);
+        let one = text.replace("not (holdL.Y or holdR.Y), Reset = not (HAND_L and HAND_R) or holdL.Y or holdR.Y)", "not holdL.Y, Reset = not (HAND_L and HAND_R) or holdL.Y)").replace("holdL(T = 10, U = HAND_L)", "holdL(T = 10, U = HAND_L and HAND_R)");
+        assert_ne!(one, text);
+        let r = verdicts(&one)["requirements"][3].clone();
+        assert_eq!((r["inst"].as_str(), r["verdict"].as_str()), (Some("notHeldTooLong"), Some("violated")), "{r}");
+        assert_eq!(r["counterexample"]["run"]["confirmed"], true, "{r}");
     }
 
     /// A counterexample's inputs as a test file's expressions of time.

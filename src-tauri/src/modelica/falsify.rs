@@ -171,6 +171,31 @@ pub fn runs(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, t0: f64, h: f64
         let (vals, _) = simulate(m, tape, start, &changes, t0, h, steps, 1, None);
         out.push(Run { changes, vals });
     }
+    // (as an operator presses: a burst of a few changes within some steps, then a long hold, as long as
+    // the timers a two-hand control has; Booleans only)
+    for r in 0..8u64 {
+        if inp.free.is_empty() {
+            break;
+        }
+        let mut rng = Rng(0x51afd7ed558ccd ^ (r + 1).wrapping_mul(0x9e3779b97f4a7c15));
+        let mut changes: Vec<Change> = inp.constant.iter().map(|&(u, lo, hi)| Change { k: 0, u, v: lo + (hi - lo) * rng.next() }).collect();
+        let mut now: Vec<f64> = inp.free.iter().map(|u| start[*u as usize]).collect();
+        let mut k = 0;
+        while k < steps {
+            // (a burst: 1 to 4 changes, each 1 to 50 steps after the one before)
+            for _ in 0..1 + (rng.next() * 4.0) as usize {
+                let j = (rng.next() * inp.free.len() as f64) as usize % inp.free.len();
+                now[j] = if now[j] != 0.0 { 0.0 } else { 1.0 };
+                changes.push(Change { k, u: inp.free[j], v: now[j] });
+                k += 1 + (rng.next() * 50.0) as usize;
+            }
+            // (a hold: 1/20 to 1/2 of the run)
+            k += ((0.05 + 0.45 * rng.next()) * steps as f64) as usize;
+        }
+        changes.retain(|c| c.k < steps);
+        let (vals, _) = simulate(m, tape, start, &changes, t0, h, steps, 1, None);
+        out.push(Run { changes, vals });
+    }
     out
 }
 

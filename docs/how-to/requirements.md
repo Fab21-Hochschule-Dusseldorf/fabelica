@@ -128,7 +128,7 @@ Within and Settles are left to `--mo-prove`, which follows their time window. A 
 
 ## When one does not hold: a counterexample
 
-With inputs free, `--mo-prove`, with `--induct` or without, runs the model's step 24 times from its start, each run with its inputs changing at random at a rate of its own, and watches each requirement as a run does. A run that violates one is cut down: its input changes are left out as long as it stays violated, and those left are moved as early as they still violate it (checked in four Euler steps to an Interval, so that a change does not move to where one step is too coarse for the plant). Then fabelica runs the simulator with those inputs. Where that run violates the requirement too, the verdict is `violated`, and the JSON has its `counterexample`:
+With inputs free, `--mo-prove`, with `--induct` or without, runs the model's step 32 times from its start: 24 runs with its inputs changing at random, each at a rate of its own, and 8 with its Boolean inputs changing as an operator presses buttons, a few changes close together and then a long hold. It watches each requirement in them as a run does. A run that violates one is cut down: its input changes are left out as long as it stays violated, and those left are moved as early as they still violate it (checked in four Euler steps to an Interval, so that a change does not move to where one step is too coarse for the plant). Then fabelica runs the simulator with those inputs. Where that run violates the requirement too, the verdict is `violated`, and the JSON has its `counterexample`:
 
 - `changes`: each change of an input from the start, `at` (s), `input` and `value`.
 - `run`: the simulator's verdict with them, `confirmed` where it is violated there too, and its time.

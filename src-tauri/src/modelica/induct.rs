@@ -400,7 +400,11 @@ fn lin(terms: &[(u32, f64)], x: &[f64]) -> f64 {
 impl Cand {
     fn holds(&self, x: &[f64]) -> bool {
         match self {
-            Cand::Le { guard, terms, c } => guard.map_or(true, |(p, v)| (x[p as usize] != 0.0) != v) || lin(terms, x) <= *c,
+            // (a bound rounded to six digits, -0.5, held by a run's -0.4999999999: its float's noise)
+            Cand::Le { guard, terms, c } => guard.map_or(true, |(p, v)| (x[p as usize] != 0.0) != v) || {
+                let l = lin(terms, x);
+                l <= *c + 1e-9 * c.abs().max(l.abs()).max(1.0)
+            },
             Cand::Imp { p, q } => (x[p.0 as usize] != 0.0) != p.1 || (x[q.0 as usize] != 0.0) == q.1,
             Cand::Req(_) => true,
         }
@@ -684,7 +688,8 @@ fn guesses(m: &Model, tape: &Tape, samples: &[Vec<f64>]) -> Vec<Cand> {
     let range = |x: u32| samples.iter().map(|s| s[x as usize]).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(v), b.max(v)));
     for (i, &a) in xs.iter().enumerate() {
         for &b in &xs[i + 1..] {
-            bound(&mut out, None, vec![(a, 1.0), (b, -1.0)], &[1e-3, 1e-2]);
+            // (two the runs keep equal, two timers' starts: equal, and as much apart as the runs were)
+            bound(&mut out, None, vec![(a, 1.0), (b, -1.0)], &[0.0, 1e-3, 1e-2]);
             // (one at most a multiple of the other, both from 0: its largest ratio, a little more; the
             // other's values a tenth of its range and above)
             for (p, q) in [(a, b), (b, a)] {
@@ -721,6 +726,27 @@ fn guesses(m: &Model, tape: &Tape, samples: &[Vec<f64>]) -> Vec<Cand> {
         for &b in &bools {
             for v in [true, false] {
                 bound(&mut out, Some((b, v)), terms.clone(), &[1e-3]);
+            }
+        }
+    }
+    // (timers and counts: a discrete value's distance from the time, and two of them apart, each also
+    // under a discrete value: a latch set since a hand has been on 0.5 s, its timer started that long ago)
+    let reals: Vec<u32> = m.pre.iter().map(|(pv, _)| *pv).filter(|pv| !m.vars[*pv as usize].boolean).collect();
+    let time = m.time;
+    for &r in &reals {
+        bound(&mut out, None, vec![(r, 1.0), (time, -1.0)], &[0.0, 1e-3]);
+        for &b in &bools {
+            for v in [true, false] {
+                bound(&mut out, Some((b, v)), vec![(r, 1.0), (time, -1.0)], &[0.0]);
+            }
+        }
+    }
+    for (i, &r1) in reals.iter().enumerate() {
+        for &r2 in &reals[i + 1..] {
+            for &b in &bools {
+                for v in [true, false] {
+                    bound(&mut out, Some((b, v)), vec![(r1, 1.0), (r2, -1.0)], &[0.0]);
+                }
             }
         }
     }
@@ -935,6 +961,63 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         let _ = input(i, "1", &mut facts);
     }
     let t_1 = f1.vars[m.time as usize].r();
+    // (the step's start: the run's first instant, or one an instant before it led to: its pre values
+    // what that instant's discrete equations gave, its other values any, a pre value of an
+    // expression so the expression of theirs: pre(a or b) with pre(a), pre(b))
+    {
+        let mut pv: Vec<Bool> = vec![];
+        let fixedp = |i: usize| -> Option<Z> {
+            if i == m.time as usize {
+                return Some(Z::R(Real::sub(&[t_0.clone(), hh.clone()])));
+            }
+            input(i, "p", &mut vec![])
+        };
+        let vars: Vec<Z> = m
+            .vars
+            .iter()
+            .enumerate()
+            .map(|(i, v)| fixedp(i).unwrap_or_else(|| match () {
+                _ if v.boolean => Z::B(Bool::new_const(format!("v{i}@p"))),
+                _ if v.integer => Z::R(Real::from_int(&z3::ast::Int::new_const(format!("v{i}@p")))),
+                _ => Z::R(Real::new_const(format!("v{i}@p"))),
+            }))
+            .collect();
+        for i in 0..m.vars.len() {
+            let _ = input(i, "p", &mut pv);
+        }
+        // (its side conditions, a square root's, left out: fewer facts, no less sound)
+        let nv = nodes(m, &vars, &mut vec![], None, &lf);
+        let held: std::collections::HashSet<u32> = m.pre.iter().map(|p| p.1).collect();
+        let discrete = |v: u32| m.vars[v as usize].boolean || m.vars[v as usize].integer || held.contains(&v);
+        let var_of = |n: N| if let Node::Var(v) = m.node(n) { Some(v) } else { None };
+        for e in &m.eqs {
+            match *e {
+                Eqn::Def { var, value } if discrete(var) => pv.push(match (&vars[var as usize], &nv[value.0 as usize]) {
+                    (Z::B(p), q) => p.iff(q.b()),
+                    (p, q) => p.r().eq(q.r()),
+                }),
+                Eqn::Res { lhs, rhs } if var_of(lhs).is_some_and(discrete) || var_of(rhs).is_some_and(discrete) => pv.push(match (&nv[lhs.0 as usize], &nv[rhs.0 as usize]) {
+                    (Z::B(p), Z::B(q)) => p.iff(q),
+                    (p, q) => p.r().eq(q.r()),
+                }),
+                _ => {}
+            }
+        }
+        for (pre, src) in &m.pre {
+            pv.push(match (&f0.vars[*pre as usize], &vars[*src as usize]) {
+                (Z::B(p), q) => p.iff(q.b()),
+                (p, q) => p.r().eq(q.r()),
+            });
+        }
+        let value = |i: usize, z: &Z| match z {
+            Z::B(b) => if start[i] != 0.0 { b.clone() } else { b.not() },
+            Z::R(r) => r.eq(num(start[i])),
+        };
+        let mut first = vec![t_0.eq(num(t0))];
+        first.extend(m.pre.iter().map(|(p, _)| value(*p as usize, &f0.vars[*p as usize])));
+        first.extend(m.states.iter().map(|(x, _)| value(*x as usize, &f0.vars[*x as usize])));
+        facts.push(Bool::or(&[Bool::and(&first), Bool::and(&pv)]));
+    }
     let at0: Vec<Bool> = cands.iter().map(|c| item(c, &f0, &t_0)).collect();
     let at1: Vec<Bool> = cands.iter().map(|c| item(c, &f1, &t_1)).collect();
     for f in &facts {

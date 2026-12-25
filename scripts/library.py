@@ -161,8 +161,8 @@ KV = "Internal.KvResistance"
 
 parts = {}
 # (a package of packages: its description, its packages; where the first of them stands)
-GROUPS = {"Process": ('"The plant\'s process parts: the net\'s medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic); fluid parts on Modelica.Fluid, bulk solids and a tunnel\'s air as balances"',
-                     ["Net", "Fittings", "Valves", "Pumps", "Vessels", "Measurements", "HeatExchangers", "Combustion", "Separators", "Reactors", "Refrigeration", "Bulk", "Traffic"]),
+GROUPS = {"Process": ('"The plant\'s process parts: the net\'s medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic), machines as their motion (Machines); fluid parts on Modelica.Fluid, bulk solids and a tunnel\'s air as balances"',
+                     ["Net", "Fittings", "Valves", "Pumps", "Vessels", "Measurements", "HeatExchangers", "Combustion", "Separators", "Reactors", "Refrigeration", "Bulk", "Traffic", "Machines"]),
           "Automation": ('"The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT), what the model is to do, watched in each run (Requirements)"', ["Drives", "Control", "Logic", "Sequence", "Instrumentation", "Sampled", "Predictive", "Learned", "MTP", "MQTT", "Requirements"])}
 
 # System -----------------------------------------------------------------------------------------
@@ -4161,6 +4161,29 @@ parts["Traffic"] = ('"Road traffic: a one-way tunnel bore with its vehicles, its
           icon(rect("{{-90, 60}, {90, -60}}"), ell("{{-75, 45}, {-15, -15}}", fill=state("Fan1")), ell("{{15, 45}, {75, -15}}", fill=state("Fan2")),
                line([(-45, 45), (-45, -15)]), line([(-75, 15), (-15, 15)]), line([(45, 45), (45, -15)]), line([(15, 15), (75, 15)]),
                live("{{-80, -25}, {80, -52}}", 'String(Airflow, format = ".0f") + " m3/s"'), name("{{-150, 105}, {150, 70}}"))),
+])
+
+# Machines -----------------------------------------------------------------------------------------
+# Machines as their motion, signals in and out: a press's ram. Its motion a lag of second order,
+# overdamped (no end stop, no switch in its derivatives: a proof by induction steps it as it is).
+parts["Machines"] = ('"Machines as their motion, signals in and out: a press with its ram"', [
+    block("Press", "A press, its ram driven by a valve: Down 1 drives the ram down towards its bottom, 0 back up to its top. The ram follows as its valve and its mass let it: its speed heads for RamSpeed times the share of the stroke still to go (a full stroke from rest at RamSpeed at first, slower towards its end) and follows that with the time constant TimeConstant, the valve's and the ram's own lag; it never goes past either end (TimeConstant below a quarter of Stroke/RamSpeed). The valve closed while the ram goes down, it stops within some TimeConstants and goes back up. Position from its top (0) down, Speed down positive; AtTop within 1 mm of its top, AtBottom within 1 mm of its bottom (the tool closed)",
+          par("Real", "Stroke", "200", "mm", "From its top to its bottom") + par("Real", "RamSpeed", "200", "mm/s", "Its speed down at the start of a full stroke")
+          + par("Real", "TimeConstant", "0.05", "s", "How fast its speed follows its valve: the valve's and the ram's lag; below Stroke/RamSpeed/4")
+          + rin("Down", pin_l(0), "", "Its valve: 1 drives the ram down, 0 back up", boolean=True)
+          + rout("Position", pin_r(40), "mm", "The ram's position from its top, down").replace('(unit = "mm")', '(unit = "mm", start = 0, fixed = true)')
+          + rout("Speed", pin_r(0), "mm/s", "The ram's speed, down positive").replace('(unit = "mm/s")', '(unit = "mm/s", start = 0, fixed = true)')
+          + rout("AtTop", pin_r(-40), "", "1: the ram within 1 mm of its top", boolean=True)
+          + rout("AtBottom", pin_r(-80), "", "1: the ram within 1 mm of its bottom, the tool closed", boolean=True),
+          """      der(Position) = Speed;
+      der(Speed) = ((if Down then Stroke else 0) - Position)*RamSpeed/Stroke/TimeConstant - Speed/TimeConstant;
+      AtTop = Position <= 1;
+      AtBottom = Position >= Stroke - 1;
+""",
+          icon(rect("{{-100, 90}, {-80, -90}}", fill=W), rect("{{80, 90}, {100, -90}}", fill=W), rect("{{-100, 100}, {100, 80}}", fill=W),
+               rect("{{-80, -70}, {80, -90}}", fill=CONTENT, line=C),
+               rect("DynamicSelect({{-60, 80}, {60, 40}}, {{-60, 80 - 100*min(1, max(0, Position/Stroke))}, {60, 40 - 100*min(1, max(0, Position/Stroke))}})", fill=state("Down")),
+               live("{{-78, -40}, {78, -64}}", 'String(Position, format = ".0f") + " mm"'), name("{{-150, 145}, {150, 110}}"))),
 ])
 
 parts["Reactors"] = ('"Reactors"', [

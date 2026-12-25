@@ -1340,7 +1340,7 @@ of the modeller. Increase nPorts to add an additional port.
     end radiatorExcess;
   end Internal;
 
-  package Process "The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic); fluid parts on Modelica.Fluid, bulk solids and a tunnel's air as balances"
+  package Process "The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk), road traffic in a tunnel (Traffic), machines as their motion (Machines); fluid parts on Modelica.Fluid, bulk solids and a tunnel's air as balances"
     package Net "Net parametrization and the net's boundaries"
       model NetMedium "Net parametrization: the medium of its fluid net; fabelica writes it into every component of the net"
         replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium of the net";
@@ -2828,6 +2828,25 @@ of the modeller. Increase nPorts to add an additional port.
         annotation(Icon(graphics = {Line(points = {{-100, 40}, {-90, 40}}, color = {124, 58, 237}), Line(points = {{-100, -40}, {-90, -40}}, color = {124, 58, 237}), Line(points = {{100, 0}, {90, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-90, 60}, {90, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-75, 45}, {-15, -15}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Fan1 then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Ellipse(extent = {{15, 45}, {75, -15}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Fan2 then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Line(points = {{-45, 45}, {-45, -15}}, color = {63, 63, 70}), Line(points = {{-75, 15}, {-15, 15}}, color = {63, 63, 70}), Line(points = {{45, 45}, {45, -15}}, color = {63, 63, 70}), Line(points = {{15, 15}, {75, 15}}, color = {63, 63, 70}), Text(extent = {{-80, -25}, {-1.6, -52}}, textString = DynamicSelect("", String(Airflow, format = ".0f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.6, -25}, {80, -52}}, textString = DynamicSelect("", "m3/s"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end JetFans;
     end Traffic;
+
+    package Machines "Machines as their motion, signals in and out: a press with its ram"
+      model Press "A press, its ram driven by a valve: Down 1 drives the ram down towards its bottom, 0 back up to its top. The ram follows as its valve and its mass let it: its speed heads for RamSpeed times the share of the stroke still to go (a full stroke from rest at RamSpeed at first, slower towards its end) and follows that with the time constant TimeConstant, the valve's and the ram's own lag; it never goes past either end (TimeConstant below a quarter of Stroke/RamSpeed). The valve closed while the ram goes down, it stops within some TimeConstants and goes back up. Position from its top (0) down, Speed down positive; AtTop within 1 mm of its top, AtBottom within 1 mm of its bottom (the tool closed)"
+        parameter Real Stroke(unit = "mm") = 200 "From its top to its bottom";
+        parameter Real RamSpeed(unit = "mm/s") = 200 "Its speed down at the start of a full stroke";
+        parameter Real TimeConstant(unit = "s") = 0.05 "How fast its speed follows its valve: the valve's and the ram's lag; below Stroke/RamSpeed/4";
+        Interfaces.BooleanInput Down "Its valve: 1 drives the ram down, 0 back up" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealOutput Position(unit = "mm", start = 0, fixed = true) "The ram's position from its top, down" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Interfaces.RealOutput Speed(unit = "mm/s", start = 0, fixed = true) "The ram's speed, down positive" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Interfaces.BooleanOutput AtTop "1: the ram within 1 mm of its top" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+        Interfaces.BooleanOutput AtBottom "1: the ram within 1 mm of its bottom, the tool closed" annotation(Placement(transformation(extent = {{100, -90}, {120, -70}})));
+      equation
+        der(Position) = Speed;
+        der(Speed) = ((if Down then Stroke else 0) - Position)*RamSpeed/Stroke/TimeConstant - Speed/TimeConstant;
+        AtTop = Position <= 1;
+        AtBottom = Position >= Stroke - 1;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 90}, {-80, -90}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{80, 90}, {100, -90}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-100, 100}, {100, 80}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-80, -70}, {80, -90}}, lineColor = {63, 63, 70}, fillColor = {147, 194, 228}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-60, 80}, {60, 40}}, {{-60, 80 - 100*min(1, max(0, Position/Stroke))}, {60, 40 - 100*min(1, max(0, Position/Stroke))}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Down then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-78, -40}, {-1.4, -64}}, textString = DynamicSelect("", String(Position, format = ".0f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.4, -40}, {78, -64}}, textString = DynamicSelect("", "mm"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 134}, {150, 104}}, textString = "%name")}));
+      end Press;
+    end Machines;
   end Process;
 
   package Thermal "Heat losses, a vessel's wall, radiators, rooms, buffer tanks, a heat pump, a combined heat and power unit, a water-heated stove and a combustion chamber: heat flows in kW as signals, to a part's Q; temperatures from a measuring point or an input"

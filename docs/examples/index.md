@@ -86,6 +86,7 @@ Protection and sequences beside the plant.
 - [**Filtration station with backwash**](sequences-and-interlocks.md#filtrationstation) (`FiltrationStation`): a training plant's filter, its cake knocked off by compressed air under a pressure controller, run by two step chains.
 - [**Loading a bin with bulk solids**](sequences-and-interlocks.md#binloading) (`BinLoading`): a screw feeder and a belt into a bin, interlocked in the order of the flow, with requirements on the control and on the plant.
 - [**Traffic in a tunnel bore**](sequences-and-interlocks.md#tunneltraffic) (`TunnelTraffic`): vehicles counted at two loops, the portal light, the speed limit and the jet fans set by their number; the CO in the bore's air as a requirement.
+- [**A press with a two-hand control**](sequences-and-interlocks.md#twohandpress) (`TwoHandPress`): the ram driven down only by both hands within 0.5 s and the foot switch; its rules watched by observers of their own, proven for all time.
 
 ## Measurement chains
 
