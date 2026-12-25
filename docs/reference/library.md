@@ -29,6 +29,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Process.Separators](#processseparators) | Separator, Column |
 | [Process.Reactors](#processreactors) | StirredTankReactor |
 | [Process.Refrigeration](#processrefrigeration) | Evaporator, Condenser, Compressor, SuperheatIndicator, SubcoolingIndicator |
+| [Process.Bulk](#processbulk) | Feeder, BeltConveyor, Bin |
 | [Thermal](#thermal) | HeatLoss, WallCapacity, Radiator, Room, BufferTank, CombinedHeatPower, WoodStove, HeatPump, CombustionChamber |
 | [Automation.Drives](#automationdrives) | ValveDrive, ValveDriveOpenClose, ValveDrivePulse, ValvePositioner, PumpDrive, PumpDrivePulse |
 | [Automation.Control](#automationcontrol) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D |
@@ -133,7 +134,7 @@ See example [Air-to-water heat pump with R410A](../examples/steam-gas-and-refrig
 
 Net parametrization and the net's boundaries.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
 
 <a id="fabelica-process-net-netmedium"></a>
 
@@ -210,7 +211,7 @@ See the examples [Flow measuring run](../examples/flow-and-pressure.md#flowmeasu
 
 Pipes, junctions, orifices, filters.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
 
 <a id="fabelica-process-fittings-pipe"></a>
 
@@ -398,7 +399,7 @@ Preview (`Fabelica.Previews.Filter`): 2 kg/s of water through a filter of Kvs 20
 
 Valves; their drives: Automation.Drives.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
 
 | Type | Values | Description |
 |---|---|---|
@@ -678,7 +679,7 @@ Preview (`Fabelica.Previews.PressureReducer`): Outlet pressure over the flow dra
 
 Pumps, compressors and turbines; their drives: Automation.Drives.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
 
 <a id="fabelica-process-pumps-pump"></a>
 
@@ -866,7 +867,7 @@ Preview (`Fabelica.Previews.Shaft`): A shaft of 10 kg.m2 at 3000 1/min driven by
 
 Tanks and drums, and what a tank carries: jackets and an agitator.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
 
 | Type | Values | Description |
 |---|---|---|
@@ -1046,7 +1047,7 @@ See the examples [Semi-batch reactor](../examples/mixtures-and-reactions.md#semi
 
 Measuring points and indicators.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
 
 | Type | Values | Description |
 |---|---|---|
@@ -1197,7 +1198,7 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 
 Heat exchangers and heaters.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
 
 | Type | Values | Description |
 |---|---|---|
@@ -1320,7 +1321,7 @@ See the examples [Tempered water station](../examples/heat-and-temperature.md#te
 
 Burners.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
 
 <a id="fabelica-process-combustion-burner"></a>
 
@@ -1360,7 +1361,7 @@ See example [Gas turbine set](../examples/steam-gas-and-refrigeration.md#gasturb
 
 Separators.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
 
 <a id="fabelica-process-separators-separator"></a>
 
@@ -1499,7 +1500,7 @@ See example [Distillation column](../examples/mixtures-and-reactions.md#distilla
 
 Reactors.
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
 
 | Type | Values | Description |
 |---|---|---|
@@ -1571,7 +1572,7 @@ Preview (`Fabelica.Previews.StirredTankReactor`): A batch: A and B (half each) r
 
 Refrigeration and heat pump cycles: evaporator, compressor, condenser (their refrigerant Fabelica.Media.R134a or R410A, as the NetMedium sets it; the expansion valve a Valves.ControlValve).
 
-In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid.
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
 
 <a id="fabelica-process-refrigeration-evaporator"></a>
 
@@ -1765,6 +1766,100 @@ See the examples [Heat pump with R134a](../examples/steam-gas-and-refrigeration.
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `TSat` | Real | degC | Saturation temperature at its pressure |
+
+## Process.Bulk
+
+Bulk solids conveyed, as mass balances: a screw feeder under a silo, a belt conveyor with its feed chute, a bin; their flows signals in kg/s from one to the next, each drive's run-up (a first-order lag) and speed monitor within its part.
+
+In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances.
+
+<a id="fabelica-process-bulk-feeder"></a>
+
+### Feeder
+
+`Fabelica.Process.Bulk.Feeder`: Screw feeder under a silo: Run 1 (its motor's contactor) brings its screw up to full speed, 0 to a stop, as a first-order lag of time constant T (95 % of the way after 3 T); it delivers Capacity at full speed, in proportion to its speed below (the silo never runs empty). IsRunning: its speed monitor, at full speed (99 %).
+
+See example [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Run` | Boolean input |  | Its motor's contactor: 1 runs it |
+| `Speed` | Real output | % | Its speed, 0..100 % |
+| `IsRunning` | Boolean output |  | Its speed monitor: 1 at full speed (99 % and above) |
+| `Flow` | Real output | kg/s | What it delivers (to a belt's Feed) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Capacity` | Real | `2` | kg/s | What it delivers at full speed |
+| `T` | Real | `0.5` | s | Its drive's time constant: its speed follows its contactor as a first-order lag, 95 % of the way after 3 T |
+
+<a id="fabelica-process-bulk-beltconveyor"></a>
+
+### BeltConveyor
+
+`Fabelica.Process.Bulk.BeltConveyor`: Belt conveyor for bulk solids: Run 1 (its motor's contactor) brings its belt up to full speed, 0 to a stop, as a first-order lag of time constant T (95 % of the way after 3 T). What Feed brings collects in its feed chute; the running belt draws it off, the share 1/DrawTime of it a second at full speed (in proportion to its speed below), and carries it Length at BeltSpeed to its end, where it falls off (Discharge). The belt as Stretches stretches of it, each well mixed: what it carries spreads a little on the way and is off it not at once after Length/BeltSpeed but over some more time. Its chute holds ChuteCapacity: more, and it jams (Jam). IsRunning: its speed monitor, at full speed (99 %).
+
+See example [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Run` | Boolean input |  | Its motor's contactor: 1 runs it |
+| `Speed` | Real output | % | Its speed, 0..100 % |
+| `IsRunning` | Boolean output |  | Its speed monitor: 1 at full speed (99 % and above) |
+| `Feed` | Real input | kg/s | What falls into its feed chute |
+| `Discharge` | Real output | kg/s | What falls off its end |
+| `Load` | Real output | kg | What its belt carries |
+| `Chute` | Real output | kg | What its feed chute holds |
+| `Jam` | Boolean output |  | 1: its chute holds more than ChuteCapacity, a jam |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Length` | Real | `10` | m | From its feed chute to its end |
+| `BeltSpeed` | Real | `0.5` | m/s | Belt speed at full speed |
+| `ChuteCapacity` | Real | `20` | kg | What its feed chute holds: more, a jam |
+| `DrawTime` | Real | `1` | s | Its chute's time constant at full speed: the belt draws the share 1/DrawTime a second of what the chute holds |
+| `Stretches` | Integer | `4` |  | Stretches of its belt, each well mixed (more: what it carries spreads less) |
+| `T` | Real | `1` | s | Its drive's time constant: its speed follows its contactor as a first-order lag, 95 % of the way after 3 T |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `m[Stretches]` | Real | kg | What each stretch of its belt carries, from its chute on |
+
+<a id="fabelica-process-bulk-bin"></a>
+
+### Bin
+
+`Fabelica.Process.Bulk.Bin`: Bin for bulk solids: In fills it; Full (its full switch) at FullPercent of its Capacity, Overflow above its Capacity (it spills).
+
+See example [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `In` | Real input | kg/s | What falls into it |
+| `Mass` | Real output | kg | What it holds |
+| `Level` | Real output | % | Its level, in % of Capacity |
+| `Full` | Boolean output |  | Its full switch: 1 at FullPercent and above |
+| `Overflow` | Boolean output |  | 1: above its Capacity, it spills |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Capacity` | Real | `400` | kg | What it holds |
+| `FullPercent` | Real | `85` |  | Its full switch, in % of Capacity |
+| `MassStart` | Real | `0` | kg | What it holds at the start |
 
 ## Thermal
 
@@ -2671,7 +2766,7 @@ Preview (`Fabelica.Previews.LimitSwitch`): U up to 100 and back down: Above on a
 
 `Fabelica.Automation.Logic.Latch`: Latch: Set sets Q, Reset resets it, neither leaves it as it is. Both at once: with ResetPriority Reset wins (a run latch: stop before start), else Set (a trip latch whose Set is the trip). Q starts at InitialState.
 
-See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
+See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
 
 Preview (`Fabelica.Previews.Latch`): Set and Reset, twice both at once: with ResetPriority Reset wins, without it Set.
 
@@ -2696,7 +2791,7 @@ Preview (`Fabelica.Previews.Latch`): Set and Reset, twice both at once: with Res
 
 `Fabelica.Automation.Logic.OnDelay`: On delay: Y follows U's rise once U has stayed 1 for T, its fall at once; a pulse shorter than T passes nothing. Remaining: the time left until Y follows.
 
-See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), 3 more of the [examples](../examples/index.md).
+See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), 4 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.OnDelay`): A pulse shorter than T (2 s) passes nothing; a longer one passes, its rise 2 s late.
 
@@ -5746,7 +5841,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Requirements.Always`: A requirement: Condition holds while Active, from From on. Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (never Active from From on); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
 
-See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Three pumps, two on duty](../examples/sequences-and-interlocks.md#dutystandbypumps).
+See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Three pumps, two on duty](../examples/sequences-and-interlocks.md#dutystandbypumps), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading).
 
 **Connectors**
 
@@ -5774,7 +5869,7 @@ See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.
 
 `Fabelica.Automation.Requirements.InRange`: A requirement: U between Min and Max while Active, from From on (a level never above its overflow, a temperature in its band). Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (never Active from From on); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
 
-See the examples [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3).
+See the examples [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading).
 
 **Connectors**
 
@@ -5803,7 +5898,7 @@ See the examples [Level control and its requirements](../examples/tanks-and-leve
 
 `Fabelica.Automation.Requirements.Within`: A requirement: after each Trigger (as it turns true), Response true within Time (a valve open within 5 s of its command, an alarm within 2 s of a high level). Violated at the deadline of the first Trigger not answered in time; a Trigger while one waits counts from the earlier one. Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (no Trigger answered); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
 
-See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3).
+See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading).
 
 **Connectors**
 

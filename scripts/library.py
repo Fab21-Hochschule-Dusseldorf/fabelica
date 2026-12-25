@@ -161,8 +161,8 @@ KV = "Internal.KvResistance"
 
 parts = {}
 # (a package of packages: its description, its packages; where the first of them stands)
-GROUPS = {"Process": ('"The plant\'s process parts: the net\'s medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid"',
-                     ["Net", "Fittings", "Valves", "Pumps", "Vessels", "Measurements", "HeatExchangers", "Combustion", "Separators", "Reactors", "Refrigeration"]),
+GROUPS = {"Process": ('"The plant\'s process parts: the net\'s medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances"',
+                     ["Net", "Fittings", "Valves", "Pumps", "Vessels", "Measurements", "HeatExchangers", "Combustion", "Separators", "Reactors", "Refrigeration", "Bulk"]),
           "Automation": ('"The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT), what the model is to do, watched in each run (Requirements)"', ["Drives", "Control", "Logic", "Sequence", "Instrumentation", "Sampled", "Predictive", "Learned", "MTP", "MQTT", "Requirements"])}
 
 # System -----------------------------------------------------------------------------------------
@@ -4052,6 +4052,65 @@ parts["Separators"] = ('"Separators"', [
            text("{{-80, -55}, {-20, -85}}", None, VALUE, 'String(m_flow_C, format = ".2f") + " kg/s"'), name("{{-150, 95}, {150, 60}}")),
 ])
 
+
+# Bulk ---------------------------------------------------------------------------------------------
+# Bulk solids conveyed, as mass balances: a screw feeder under a silo, a belt conveyor with its feed
+# chute, a bin. Their flows signals in kg/s, from one to the next; a drive's run-up and run-down
+# within their part, a first-order lag (no switch in it: a proof steps it as it is), its speed monitor
+# (IsRunning) its feedback.
+BULK_RAMP = ("      der(Speed) = (target - Speed)/max(T, 1e-3);\n"
+             "      IsRunning = Speed >= 99;\n")
+BULK_TARGET = '      Real target(unit = "%") = if Run then 100 else 0 "Where its drive runs to";\n'
+def bulk_drive(t, run=pin_l(40), speed=pin_b(-40), running=pin_r(40), rot=None):
+    return (par("Real", "T", t, "s", "Its drive's time constant: its speed follows its contactor as a first-order lag, 95 % of the way after 3 T")
+            + rin("Run", run, "", "Its motor's contactor: 1 runs it", boolean=True)
+            + rout("Speed", speed, "%", "Its speed, 0..100 %", rot=-90).replace('(unit = "%")', '(unit = "%", start = 0)')
+            + rout("IsRunning", running, "", "Its speed monitor: 1 at full speed (99 % and above)", boolean=True, rot=rot))
+parts["Bulk"] = ('"Bulk solids conveyed, as mass balances: a screw feeder under a silo, a belt conveyor with its feed chute, a bin; their flows signals in kg/s from one to the next, each drive\'s run-up (a first-order lag) and speed monitor within its part"', [
+    block("Feeder", "Screw feeder under a silo: Run 1 (its motor\'s contactor) brings its screw up to full speed, 0 to a stop, as a first-order lag of time constant T (95 % of the way after 3 T); it delivers Capacity at full speed, in proportion to its speed below (the silo never runs empty). IsRunning: its speed monitor, at full speed (99 %)",
+          par("Real", "Capacity", "2", "kg/s", "What it delivers at full speed") + bulk_drive("0.5")
+          + rout("Flow", pin_r(-20), "kg/s", "What it delivers (to a belt\'s Feed)"),
+          BULK_RAMP + "      Flow = Capacity*Speed/100;\n",
+          icon(poly([(-60, 90), (60, 90), (60, 50), (20, 10), (-20, 10), (-60, 50), (-60, 90)], fill=CONTENT),
+               rect("{{-90, 10}, {90, -40}}", fill=state("Run")),
+               line([(-80, -15), (-65, 5), (-50, -35), (-35, 5), (-20, -35), (-5, 5), (10, -35), (25, 5), (40, -35), (55, 5), (70, -35), (80, -15)]),
+               line([(90, -15), (100, -15), (100, -20)]),
+               live("{{-60, -45}, {60, -70}}", 'String(Flow, format = ".2f") + " kg/s"'), name("{{-150, 135}, {150, 100}}")),
+          protected=BULK_TARGET),
+    block("BeltConveyor", "Belt conveyor for bulk solids: Run 1 (its motor\'s contactor) brings its belt up to full speed, 0 to a stop, as a first-order lag of time constant T (95 % of the way after 3 T). What Feed brings collects in its feed chute; the running belt draws it off, the share 1/DrawTime of it a second at full speed (in proportion to its speed below), and carries it Length at BeltSpeed to its end, where it falls off (Discharge). The belt as Stretches stretches of it, each well mixed: what it carries spreads a little on the way and is off it not at once after Length/BeltSpeed but over some more time. Its chute holds ChuteCapacity: more, and it jams (Jam). IsRunning: its speed monitor, at full speed (99 %)",
+          par("Real", "Length", "10", "m", "From its feed chute to its end") + par("Real", "BeltSpeed", "0.5", "m/s", "Belt speed at full speed")
+          + par("Real", "ChuteCapacity", "20", "kg", "What its feed chute holds: more, a jam") + par("Real", "DrawTime", "1", "s", "Its chute\'s time constant at full speed: the belt draws the share 1/DrawTime a second of what the chute holds")
+          + "      parameter Integer Stretches = 4 \"Stretches of its belt, each well mixed (more: what it carries spreads less)\";\n"
+          + bulk_drive("1", run=pin_l(0), speed=pin_b(-80), running=pin_b(-40), rot=-90)
+          + rin("Feed", pin_l(60), "kg/s", "What falls into its feed chute")
+          + rout("Discharge", pin_r(0), "kg/s", "What falls off its end")
+          + rout("Load", pin_b(0), "kg", "What its belt carries", rot=-90).replace('(unit = "kg")', '(unit = "kg", start = 0)')
+          + rout("Chute", pin_b(40), "kg", "What its feed chute holds", rot=-90).replace('(unit = "kg")', '(unit = "kg", start = 0)')
+          + rout("Jam", pin_b(80), "", "1: its chute holds more than ChuteCapacity, a jam", boolean=True, rot=-90)
+          + '      Real m[Stretches](each unit = "kg", each start = 0) "What each stretch of its belt carries, from its chute on";\n',
+          BULK_RAMP + "      der(Chute) = Feed - Speed/100*Chute/DrawTime;\n      der(m[1]) = Speed/100*Chute/DrawTime - pass*m[1];\n"
+          "      for i in 2:Stretches loop\n        der(m[i]) = pass*(m[i - 1] - m[i]);\n      end for;\n"
+          "      Discharge = pass*m[Stretches];\n      Load = sum(m);\n      Jam = Chute > ChuteCapacity;\n",
+          icon(poly([(-95, 90), (-35, 90), (-55, 35), (-75, 35), (-95, 90)], fill="DynamicSelect(%s, if Jam then %s else %s)" % (W, ABNORMAL, W)),
+               ell("{{-90, 20}, {-50, -20}}", fill=state("Run")), ell("{{50, 20}, {90, -20}}", fill=state("Run")),
+               line([(-70, 20), (70, 20)], thick="0.5"), line([(-70, -20), (70, -20)], thick="0.5"),
+               live("{{-60, -28}, {60, -52}}", 'String(Load, format = ".1f") + " kg"'), name("{{-150, 135}, {150, 100}}")),
+          protected=BULK_TARGET + '      Real pass(unit = "1/s") = Speed/100*BeltSpeed*Stretches/Length "Each stretch\'s share passed on a second";\n'),
+    block("Bin", "Bin for bulk solids: In fills it; Full (its full switch) at FullPercent of its Capacity, Overflow above its Capacity (it spills)",
+          par("Real", "Capacity", "400", "kg", "What it holds") + par("Real", "FullPercent", "85", "", "Its full switch, in % of Capacity")
+          + par("Real", "MassStart", "0", "kg", "What it holds at the start")
+          + rin("In", pin_l(0), "kg/s", "What falls into it")
+          + rout("Mass", pin_r(-40), "kg", "What it holds").replace('(unit = "kg")', '(unit = "kg", start = MassStart, fixed = true)')
+          + rout("Level", pin_r(-10), "%", "Its level, in % of Capacity")
+          + rout("Full", pin_r(20), "", "Its full switch: 1 at FullPercent and above", boolean=True)
+          + rout("Overflow", pin_r(50), "", "1: above its Capacity, it spills", boolean=True),
+          "      der(Mass) = In;\n      Level = 100*Mass/Capacity;\n      Full = Level >= FullPercent;\n      Overflow = Mass > Capacity;\n",
+          icon(rect("DynamicSelect({{-70, -80}, {70, -40}}, {{-70, -80}, {70, -80 + 160*min(1, max(0, Mass/Capacity))}})", fill=CONTENT, line=CONTENT),
+               line([(-70, 80), (-70, -80), (70, -80), (70, 80)], thick="1"),
+               with_attr(line([(55, -80 + 1.6 * 85), (70, -80 + 1.6 * 85)]).replace("points = {{55, 56}, {70, 56}}", "points = DynamicSelect({{55, 56}, {70, 56}}, {{55, -80 + 1.6*FullPercent}, {70, -80 + 1.6*FullPercent}})"), BY_PARAMETERS),
+               lamp("{{-60, 72}, {-40, 52}}", "Overflow", bad=True), lamp("{{-30, 72}, {-10, 52}}", "Full"),
+               live("{{-60, 0}, {60, -25}}", 'String(Mass, format = ".0f") + " kg"'), name("{{-150, 125}, {150, 90}}"))),
+])
 
 parts["Reactors"] = ('"Reactors"', [
     'type ReactionScheme = enumeration(AB_C "A + B > C", AB_2C "A + B > 2C", A2B_C "A + 2B > C", A2B_2C "A + 2B > 2C", AB_CD "A + B > C + D", AB_C2D "A + B > C + 2D", A2B_CD "A + 2B > C + D", A2B_C2D "A + 2B > C + 2D") "A reactor\'s reaction scheme";\n',

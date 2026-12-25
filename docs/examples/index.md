@@ -84,6 +84,7 @@ Protection and sequences beside the plant.
 - [**Batch by a sequence with branches**](sequences-and-interlocks.md#batchbranches) (`BatchBranches`): an SFC of steps and transitions, a fault branch beside the fill, heating and a dwell in parallel; exported to a PLC as it runs.
 - [**Batch with a superstate and an emergency stop**](sequences-and-interlocks.md#batchabort) (`BatchAbort`): the same batch as one superstate, aborted from any of its steps by an emergency stop, acknowledged and started again.
 - [**Filtration station with backwash**](sequences-and-interlocks.md#filtrationstation) (`FiltrationStation`): a training plant's filter, its cake knocked off by compressed air under a pressure controller, run by two step chains.
+- [**Loading a bin with bulk solids**](sequences-and-interlocks.md#binloading) (`BinLoading`): a screw feeder and a belt into a bin, interlocked in the order of the flow, with requirements on the control and on the plant.
 
 ## Measurement chains
 

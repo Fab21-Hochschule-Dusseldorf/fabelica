@@ -181,6 +181,7 @@ mod tests {
         let pump = proved("PumpDryRunProtection", &ProveAsk::default());
         assert_eq!(pump, [(s("tripsInTime"), s("proven"), None), (s("neverDry"), s("proven"), None)]);
         let all = |names: &[&str]| names.iter().map(|n| (s(n), s("proven"), None)).collect::<Vec<_>>();
+        assert_eq!(proved("BinLoading", &ProveAsk::default()), all(&["feederAtSpeed", "emergencyStop", "fullStopsFeeder", "noJam", "noSpill", "emptyAfterStop"]));
         let free = ProveAsk { free: vec![s("H715_ON"), s("H715_ACK")], until: Some(120.0), ..ProveAsk::default() };
         assert_eq!(proved("HeaterTrip2oo3", &free), all(&["notScalding", "heatsUp", "tripsInTime", "noSingleTrip"]));
         // (two switches failed high: the trip never comes; the water too hot, proven at its step)

@@ -1340,7 +1340,7 @@ of the modeller. Increase nPorts to add an additional port.
     end radiatorExcess;
   end Internal;
 
-  package Process "The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid"
+  package Process "The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration), bulk solids conveyed (Bulk); fluid parts on Modelica.Fluid, bulk solids as mass balances"
     package Net "Net parametrization and the net's boundaries"
       model NetMedium "Net parametrization: the medium of its fluid net; fabelica writes it into every component of the net"
         replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium of the net";
@@ -2718,6 +2718,74 @@ of the modeller. Increase nPorts to add an additional port.
         annotation(Icon(graphics = {Line(points = {{0, -90}, {0, -55}}, color = {37, 99, 235}), Line(points = {{100, 40}, {37.6, 40}}, color = {37, 99, 235}), Ellipse(extent = {{-55, 55}, {55, -55}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-55, 0}, {55, 0}}, color = {63, 63, 70}), Text(extent = {{-45, 42}, {45, 10}}, textString = "TDI"), Text(extent = {{-50, -8}, {-1.3, -30}}, textString = DynamicSelect("", String(PV, format = ".1f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.3, -8}, {50, -30}}, textString = DynamicSelect("", "K"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 89}, {150, 59}}, textString = "%name")}));
       end SubcoolingIndicator;
     end Refrigeration;
+
+    package Bulk "Bulk solids conveyed, as mass balances: a screw feeder under a silo, a belt conveyor with its feed chute, a bin; their flows signals in kg/s from one to the next, each drive's run-up (a first-order lag) and speed monitor within its part"
+      model Feeder "Screw feeder under a silo: Run 1 (its motor's contactor) brings its screw up to full speed, 0 to a stop, as a first-order lag of time constant T (95 % of the way after 3 T); it delivers Capacity at full speed, in proportion to its speed below (the silo never runs empty). IsRunning: its speed monitor, at full speed (99 %)"
+        parameter Real Capacity(unit = "kg/s") = 2 "What it delivers at full speed";
+        parameter Real T(unit = "s") = 0.5 "Its drive's time constant: its speed follows its contactor as a first-order lag, 95 % of the way after 3 T";
+        Interfaces.BooleanInput Run "Its motor's contactor: 1 runs it" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        Interfaces.RealOutput Speed(unit = "%", start = 0) "Its speed, 0..100 %" annotation(Placement(transformation(origin = {-40, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Interfaces.BooleanOutput IsRunning "Its speed monitor: 1 at full speed (99 % and above)" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Interfaces.RealOutput Flow(unit = "kg/s") "What it delivers (to a belt's Feed)" annotation(Placement(transformation(extent = {{100, -30}, {120, -10}})));
+      protected
+        Real target(unit = "%") = if Run then 100 else 0 "Where its drive runs to";
+      equation
+        der(Speed) = (target - Speed)/max(T, 1e-3);
+        IsRunning = Speed >= 99;
+        Flow = Capacity*Speed/100;
+        annotation(Icon(graphics = {Line(points = {{-100, 40}, {-50, 40}}, color = {124, 58, 237}), Line(points = {{-40, -60}, {-40, -40}}, color = {37, 99, 235}), Line(points = {{100, 40}, {50, 40}}, color = {124, 58, 237}), Polygon(points = {{-60, 90}, {60, 90}, {60, 50}, {20, 10}, {-20, 10}, {-60, 50}, {-60, 90}}, lineColor = {63, 63, 70}, fillColor = {147, 194, 228}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-90, 10}, {90, -40}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Run then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Line(points = {{-80, -15}, {-65, 5}, {-50, -35}, {-35, 5}, {-20, -35}, {-5, 5}, {10, -35}, {25, 5}, {40, -35}, {55, 5}, {70, -35}, {80, -15}}, color = {63, 63, 70}), Line(points = {{90, -15}, {100, -15}, {100, -20}}, color = {63, 63, 70}), Text(extent = {{-60, -45}, {-1.5, -70}}, textString = DynamicSelect("", String(Flow, format = ".2f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.5, -45}, {60, -70}}, textString = DynamicSelect("", "kg/s"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 124}, {150, 94}}, textString = "%name")}));
+      end Feeder;
+
+      model BeltConveyor "Belt conveyor for bulk solids: Run 1 (its motor's contactor) brings its belt up to full speed, 0 to a stop, as a first-order lag of time constant T (95 % of the way after 3 T). What Feed brings collects in its feed chute; the running belt draws it off, the share 1/DrawTime of it a second at full speed (in proportion to its speed below), and carries it Length at BeltSpeed to its end, where it falls off (Discharge). The belt as Stretches stretches of it, each well mixed: what it carries spreads a little on the way and is off it not at once after Length/BeltSpeed but over some more time. Its chute holds ChuteCapacity: more, and it jams (Jam). IsRunning: its speed monitor, at full speed (99 %)"
+        parameter Real Length(unit = "m") = 10 "From its feed chute to its end";
+        parameter Real BeltSpeed(unit = "m/s") = 0.5 "Belt speed at full speed";
+        parameter Real ChuteCapacity(unit = "kg") = 20 "What its feed chute holds: more, a jam";
+        parameter Real DrawTime(unit = "s") = 1 "Its chute's time constant at full speed: the belt draws the share 1/DrawTime a second of what the chute holds";
+        parameter Integer Stretches = 4 "Stretches of its belt, each well mixed (more: what it carries spreads less)";
+        parameter Real T(unit = "s") = 1 "Its drive's time constant: its speed follows its contactor as a first-order lag, 95 % of the way after 3 T";
+        Interfaces.BooleanInput Run "Its motor's contactor: 1 runs it" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealOutput Speed(unit = "%", start = 0) "Its speed, 0..100 %" annotation(Placement(transformation(origin = {-80, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Interfaces.BooleanOutput IsRunning "Its speed monitor: 1 at full speed (99 % and above)" annotation(Placement(transformation(origin = {-40, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Interfaces.RealInput Feed(unit = "kg/s") "What falls into its feed chute" annotation(Placement(transformation(extent = {{-120, 50}, {-100, 70}})));
+        Interfaces.RealOutput Discharge(unit = "kg/s") "What falls off its end" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Interfaces.RealOutput Load(unit = "kg", start = 0) "What its belt carries" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Interfaces.RealOutput Chute(unit = "kg", start = 0) "What its feed chute holds" annotation(Placement(transformation(origin = {40, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Interfaces.BooleanOutput Jam "1: its chute holds more than ChuteCapacity, a jam" annotation(Placement(transformation(origin = {80, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Real m[Stretches](each unit = "kg", each start = 0) "What each stretch of its belt carries, from its chute on";
+      protected
+        Real target(unit = "%") = if Run then 100 else 0 "Where its drive runs to";
+        Real pass(unit = "1/s") = Speed/100*BeltSpeed*Stretches/Length "Each stretch's share passed on a second";
+      equation
+        der(Speed) = (target - Speed)/max(T, 1e-3);
+        IsRunning = Speed >= 99;
+        der(Chute) = Feed - Speed/100*Chute/DrawTime;
+        der(m[1]) = Speed/100*Chute/DrawTime - pass*m[1];
+        for i in 2:Stretches loop
+          der(m[i]) = pass*(m[i - 1] - m[i]);
+        end for;
+        Discharge = pass*m[Stretches];
+        Load = sum(m);
+        Jam = Chute > ChuteCapacity;
+        annotation(Icon(graphics = {Line(points = {{-100, 0}, {-90, 0}}, color = {124, 58, 237}), Line(points = {{-80, -60}, {-80, -17.3}}, color = {37, 99, 235}), Line(points = {{-40, -60}, {-40, -20}}, color = {124, 58, 237}), Line(points = {{-100, 60}, {-84.1, 60}}, color = {37, 99, 235}), Line(points = {{100, 0}, {90, 0}}, color = {37, 99, 235}), Line(points = {{0, -60}, {0, -20}}, color = {37, 99, 235}), Line(points = {{40, -60}, {40, -20}}, color = {37, 99, 235}), Line(points = {{80, -60}, {80, -17.3}}, color = {124, 58, 237}), Polygon(points = {{-95, 90}, {-35, 90}, {-55, 35}, {-75, 35}, {-95, 90}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Jam then {236, 134, 41} else {255, 255, 255}), fillPattern = FillPattern.Solid), Ellipse(extent = {{-90, 20}, {-50, -20}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Run then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Ellipse(extent = {{50, 20}, {90, -20}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Run then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Line(points = {{-70, 20}, {70, 20}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-70, -20}, {70, -20}}, color = {63, 63, 70}, thickness = 0.5), Text(extent = {{-60, -28}, {-1.4, -52}}, textString = DynamicSelect("", String(Load, format = ".1f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.4, -28}, {60, -52}}, textString = DynamicSelect("", "kg"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 124}, {150, 94}}, textString = "%name")}));
+      end BeltConveyor;
+
+      model Bin "Bin for bulk solids: In fills it; Full (its full switch) at FullPercent of its Capacity, Overflow above its Capacity (it spills)"
+        parameter Real Capacity(unit = "kg") = 400 "What it holds";
+        parameter Real FullPercent = 85 "Its full switch, in % of Capacity";
+        parameter Real MassStart(unit = "kg") = 0 "What it holds at the start";
+        Interfaces.RealInput In(unit = "kg/s") "What falls into it" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealOutput Mass(unit = "kg", start = MassStart, fixed = true) "What it holds" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+        Interfaces.RealOutput Level(unit = "%") "Its level, in % of Capacity" annotation(Placement(transformation(extent = {{100, -20}, {120, 0}})));
+        Interfaces.BooleanOutput Full "Its full switch: 1 at FullPercent and above" annotation(Placement(transformation(extent = {{100, 10}, {120, 30}})));
+        Interfaces.BooleanOutput Overflow "1: above its Capacity, it spills" annotation(Placement(transformation(extent = {{100, 40}, {120, 60}})));
+      equation
+        der(Mass) = In;
+        Level = 100*Mass/Capacity;
+        Full = Level >= FullPercent;
+        Overflow = Mass > Capacity;
+        annotation(Icon(graphics = {Line(points = {{-100, 0}, {-70, 0}}, color = {37, 99, 235}), Line(points = {{100, -40}, {70, -40}}, color = {37, 99, 235}), Line(points = {{100, -10}, {70, -10}}, color = {37, 99, 235}), Line(points = {{100, 20}, {70, 20}}, color = {124, 58, 237}), Line(points = {{100, 50}, {70, 50}}, color = {124, 58, 237}), Rectangle(extent = DynamicSelect({{-70, -80}, {70, -40}}, {{-70, -80}, {70, -80 + 160*min(1, max(0, Mass/Capacity))}}), lineColor = {147, 194, 228}, fillColor = {147, 194, 228}, fillPattern = FillPattern.Solid), Line(points = {{-70, 80}, {-70, -80}, {70, -80}, {70, 80}}, color = {63, 63, 70}, thickness = 1), Line(points = DynamicSelect({{55, 56}, {70, 56}}, {{55, -80 + 1.6*FullPercent}, {70, -80 + 1.6*FullPercent}}), color = {63, 63, 70}, visible = DynamicSelect(true, true)), Rectangle(extent = {{-60, 72}, {-40, 52}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Overflow then {236, 134, 41} else {128, 128, 128}), fillPattern = FillPattern.Solid), Rectangle(extent = {{-30, 72}, {-10, 52}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Full then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-60, 0}, {-1.5, -25}}, textString = DynamicSelect("", String(Mass, format = ".0f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.5, 0}, {60, -25}}, textString = DynamicSelect("", "kg"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 114}, {150, 84}}, textString = "%name")}));
+      end Bin;
+    end Bulk;
   end Process;
 
   package Thermal "Heat losses, a vessel's wall, radiators, rooms, buffer tanks, a heat pump, a combined heat and power unit, a water-heated stove and a combustion chamber: heat flows in kW as signals, to a part's Q; temperatures from a measuring point or an input"
