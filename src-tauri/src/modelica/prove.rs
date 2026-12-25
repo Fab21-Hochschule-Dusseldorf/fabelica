@@ -208,6 +208,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                 "run_time": r.run_time,
                 "llm": asked,
                 "flow": match &r.flow { Ok(n) => serde_json::json!({ "exact": true, "modes": n }), Err(why) => serde_json::json!({ "exact": false, "why": why }) },
+                "cvc5": r.cvc5.map(|(asked, decided)| serde_json::json!({ "asked": asked, "decided": decided })),
                 "seconds": clock.elapsed().as_secs_f64(),
             }),
             all,

@@ -67,6 +67,49 @@ pub struct Report {
     pub names: Vec<(String, &'static str)>,
     /// the step: the flow's, exact (its modes), or Euler's and why
     pub flow: Result<usize, String>,
+    /// cvc5 beside z3 on its long questions: how many it was asked, how many it decided where z3 did
+    /// not (none: no cvc5)
+    pub cvc5: Option<(usize, usize)>,
+}
+
+/// cvc5 beside z3 on a long question: z3's assertions as SMT-LIB 2 to a cvc5 started before z3's check
+/// (`FABELICA_CVC5`, else cvc5 on the PATH; "off": none), with the same time.
+fn cvc5_start(s: &Solver, ms: u32) -> Option<std::process::Child> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let bin = std::env::var("FABELICA_CVC5").unwrap_or_else(|_| "cvc5".into());
+    if bin == "off" {
+        return None;
+    }
+    let mut c = Command::new(bin).args(["--lang", "smt2", &format!("--tlimit={ms}")]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let text = format!("(set-logic ALL)\n{}", s.to_smt2());
+    // (cvc5 gone before it read all: no answer from it)
+    if c.stdin.take()?.write_all(text.as_bytes()).is_err() {
+        let _ = c.kill();
+        let _ = c.wait();
+        return None;
+    }
+    Some(c)
+}
+
+/// z3's answer, else cvc5's (sat or unsat; its model not read); `tally`: (asked, decided by cvc5).
+fn cvc5_settle(z3: SatResult, c: Option<std::process::Child>, tally: &std::cell::Cell<Option<(usize, usize)>>) -> SatResult {
+    let Some(mut c) = c else { return z3 };
+    let (asked, decided) = tally.get().unwrap_or((0, 0));
+    if z3 != SatResult::Unknown {
+        let _ = c.kill();
+        let _ = c.wait();
+        tally.set(Some((asked + 1, decided)));
+        return z3;
+    }
+    let out = c.wait_with_output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+    let res = match out.lines().map(str::trim).find(|l| !l.is_empty()) {
+        Some("unsat") => SatResult::Unsat,
+        Some("sat") => SatResult::Sat,
+        _ => SatResult::Unknown,
+    };
+    tally.set(Some((asked + 1, decided + usize::from(res != SatResult::Unknown))));
+    res
 }
 
 /// An invariant in the words [`Cand::text`] writes it in (`[GUARD =>] SUM <= NUMBER`, `>=` too, or
@@ -137,6 +180,8 @@ enum Win {
     Proven,
     Broken(Vec<f64>, Vec<Vec<f64>>),
     Undecided,
+    /// broken by cvc5's answer, z3 undecided: no values
+    NoValues,
 }
 
 /// Why a requirement left the invariants: z3's values that break it at the start (the base frame's),
@@ -180,6 +225,32 @@ impl Z {
 }
 
 /// A number as z3 has it: by its decimal digits (f64's shortest), exactly.
+/// A sum, a conjunction, a disjunction of any number (none, one: no n-ary term of one, which cvc5 does
+/// not read in z3's SMT-LIB 2).
+fn add_all(v: &[Real]) -> Real {
+    match v {
+        [] => num(0.0),
+        [x] => x.clone(),
+        _ => Real::add(v),
+    }
+}
+
+fn all(v: &[Bool]) -> Bool {
+    match v {
+        [] => Bool::from_bool(true),
+        [x] => x.clone(),
+        _ => Bool::and(v),
+    }
+}
+
+fn any(v: &[Bool]) -> Bool {
+    match v {
+        [] => Bool::from_bool(false),
+        [x] => x.clone(),
+        _ => Bool::or(v),
+    }
+}
+
 fn num(v: f64) -> Real {
     if !v.is_finite() {
         return Real::fresh_const("nonfinite");
@@ -392,7 +463,7 @@ fn nodes(m: &Model, vars: &[Z], side: &mut Vec<Bool>, mut relax: Option<&mut Vec
                     }
                 }
                 sum.push(num(la.1 * lb.1));
-                Z::R(Real::add(&sum))
+                Z::R(add_all(&sum))
             }
             Node::Bin(o, a, b) => {
                 let (x, y) = (&nv[a.0 as usize], &nv[b.0 as usize]);
@@ -560,7 +631,7 @@ fn req_at(r: &Req, f: &Frame, time: &Real) -> Option<Bool> {
             if max.abs() < 1e60 {
                 inside.push(u.le(num(*max)));
             }
-            Some(Bool::and(&[time.ge(num(*from)), act(active)]).implies(Bool::and(&inside)))
+            Some(Bool::and(&[time.ge(num(*from)), act(active)]).implies(all(&inside)))
         }
         Req::Always { cond, active, from, .. } => Some(Bool::and(&[time.ge(num(*from)), act(active)]).implies(f.vars[*cond as usize].b())),
         _ => None,
@@ -1199,10 +1270,11 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         params
     };
     solver.set_params(&timeout(60_000));
+    let tally = std::cell::Cell::new(None);
     let item = |c: &Cand, f: &Frame, time: &Real| -> Bool {
         match c {
             Cand::Le { guard, terms, c } => {
-                let s = Real::add(&terms.iter().map(|(v, a)| Real::mul(&[num(*a), f.vars[*v as usize].r()])).collect::<Vec<_>>());
+                let s = add_all(&terms.iter().map(|(v, a)| Real::mul(&[num(*a), f.vars[*v as usize].r()])).collect::<Vec<_>>());
                 let body = s.le(num(*c));
                 match guard {
                     Some((p, v)) => (if *v { f.vars[*p as usize].b() } else { f.vars[*p as usize].b().not() }).implies(body),
@@ -1269,8 +1341,9 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             rounds += 1;
             solver.push();
             let open: Vec<usize> = (0..cands.len()).filter(|&k| alive[k]).collect();
-            solver.assert(Bool::or(&open.iter().map(|&k| items[k].not()).collect::<Vec<_>>()));
-            match solver.check() {
+            solver.assert(any(&open.iter().map(|&k| items[k].not()).collect::<Vec<_>>()));
+            let c = cvc5_start(&solver, 60_000);
+            match cvc5_settle(solver.check(), c, &tally) {
                 SatResult::Unsat => {
                     solver.pop(1);
                     break;
@@ -1314,12 +1387,12 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                     t.push(Real::mul(&[num(g[k][j]), p.vars[*dj as usize].r()]));
                 }
             }
-            Real::add(&t)
+            add_all(&t)
         };
         let mut out = branch(&fl.gamma[0].1);
         for (bits, g) in fl.gamma.iter().skip(1) {
             if g[k] != fl.gamma[0].1[k] {
-                let cond = Bool::and(&fl.modes.iter().zip(bits).map(|(v, b)| if *b { p.vars[*v as usize].b() } else { p.vars[*v as usize].b().not() }).collect::<Vec<_>>());
+                let cond = all(&fl.modes.iter().zip(bits).map(|(v, b)| if *b { p.vars[*v as usize].b() } else { p.vars[*v as usize].b().not() }).collect::<Vec<_>>());
                 out = cond.ite(&branch(g), &out);
             }
         }
@@ -1397,7 +1470,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         let mut first = vec![t_0.eq(num(t0))];
         first.extend(m.pre.iter().map(|(p, _)| value(*p as usize, &f0.vars[*p as usize])));
         first.extend(m.states.iter().map(|(x, _)| value(*x as usize, &f0.vars[*x as usize])));
-        facts.push(Bool::or(&[Bool::and(&first), Bool::and(&pv)]));
+        facts.push(Bool::or(&[all(&first), all(&pv)]));
     }
     let at0: Vec<Bool> = cands.iter().map(|c| item(c, &f0, &t_0)).collect();
     let at1: Vec<Bool> = cands.iter().map(|c| item(c, &f1, &t_1)).collect();
@@ -1481,7 +1554,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         }
         if !each {
             solver.push();
-            solver.assert(Bool::or(&open.iter().map(|&k| at1[k].not()).collect::<Vec<_>>()));
+            solver.assert(any(&open.iter().map(|&k| at1[k].not()).collect::<Vec<_>>()));
             let res = solver.check();
             match res {
                 SatResult::Unsat => {
@@ -1520,7 +1593,8 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                 solver.set_params(&timeout(*ms));
                 solver.push();
                 solver.assert(at1[k].not());
-                res = solver.check();
+                let c = if *ms > 5_000 { cvc5_start(&solver, *ms) } else { None };
+                res = cvc5_settle(solver.check(), c, &tally);
                 if let (SatResult::Sat, Cand::Req(_), Some(model)) = (res, &cands[k], solver.get_model()) {
                     drop[k] = Some(Drop::Step(values(&model, &f0), values(&model, &f1)));
                 }
@@ -1608,7 +1682,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                 if min.abs() < 1e60 {
                     t.push(uu.ge(num(min + margin)));
                 }
-                Bool::and(&t)
+                all(&t)
             };
             // (at the start, by the runs' first instant; and kept by a step)
             let at_start = samples.first().is_some_and(|s0| s0[*u as usize] <= max - margin && s0[*u as usize] >= min + margin);
@@ -1718,7 +1792,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                         c.push(fs[k - 1].vars[*trigger as usize].b().not());
                     }
                     c.extend((k..=k + n).map(|j| fs[j].vars[*response as usize].b().not()));
-                    Bool::and(&c)
+                    all(&c)
                 };
                 let ask = |from_start: bool| -> (SatResult, Option<(Vec<f64>, Vec<Vec<f64>>)>) {
                     // (the steps linear, products enclosed: z3's linear real arithmetic, where no counts)
@@ -1730,11 +1804,12 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                         s.assert(f);
                     }
                     if from_start {
-                        s.assert(Bool::or(&(0..back).map(|k| late(&fs, k, k == 0)).collect::<Vec<_>>()));
+                        s.assert(any(&(0..back).map(|k| late(&fs, k, k == 0)).collect::<Vec<_>>()));
                     } else {
                         s.assert(late(&fs, back, false));
                     }
-                    let res = s.check();
+                    let c = cvc5_start(&s, 120_000);
+                    let res = cvc5_settle(s.check(), c, &tally);
                     let model = (res == SatResult::Sat).then(|| s.get_model()).flatten().map(|md| {
                         // (the frame it rises at: the first late one)
                         let k = if from_start { (0..back).find(|&k| md.eval(&late(&fs, k, k == 0), true).and_then(|b| b.as_bool()) == Some(true)).unwrap_or(0) } else { back };
@@ -1750,10 +1825,10 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                         break;
                     }
                     (SatResult::Sat, _) => {
-                        out = wa.map_or(Win::Undecided, |(v, w)| Win::Broken(v, w));
+                        out = wa.map_or(Win::NoValues, |(v, w)| Win::Broken(v, w));
                         break;
                     }
-                    (_, SatResult::Sat) => out = wb.map_or(Win::Undecided, |(v, w)| Win::Broken(v, w)),
+                    (_, SatResult::Sat) => out = wb.map_or(Win::NoValues, |(v, w)| Win::Broken(v, w)),
                     _ => {
                         out = Win::Undecided;
                         break;
@@ -1775,6 +1850,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             let k = cands.iter().position(|c| matches!(c, Cand::Req(j) if *j == i));
             let proven = k.is_some_and(|k| alive[k]);
             let quiet = format!("no violation in {} runs of {} s each with the inputs free", runs.len(), short(run_time));
+            let who = if tally.get().is_some() { "z3 and cvc5" } else { "z3" };
             if let Some(c) = cex.first() {
                 let detail = if proven { format!("{} (a run violates it, the induction proved it: a defect of the proof's)", c.why) } else { c.why.clone() };
                 return Verdict { name, proven: false, detail, cex, cti: None, between: None };
@@ -1796,7 +1872,8 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                         };
                         Verdict { name, proven: false, detail, cex: vec![], cti: Some(cti), between: None }
                     }
-                    Some(Win::Undecided) => Verdict { name, proven: false, detail: format!("z3 could not decide its window (steps within its Time from where its Trigger rises) in 120 s; {quiet}"), cex: vec![], cti: None, between: None },
+                    Some(Win::NoValues) => Verdict { name, proven: false, detail: format!("cvc5 found steps within its Time from where its Trigger rises that miss its Response, z3 could not decide them in 120 s (cvc5 gives no values); {quiet}"), cex: vec![], cti: None, between: None },
+                    Some(Win::Undecided) => Verdict { name, proven: false, detail: format!("{who} could not decide its window (steps within its Time from where its Trigger rises) in 120 s; {quiet}"), cex: vec![], cti: None, between: None },
                     None => Verdict { name, proven: false, detail: format!("a Settles: not proven by induction yet (the forward proof, without --induct, proves it over the experiment's time); {quiet}"), cex: vec![], cti: None, between: None },
                 };
             };
@@ -1827,7 +1904,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                         None => Verdict { name, proven: false, detail: format!("z3 finds it broken at the start with some inputs, a run with them not; {quiet}"), cex: vec![], cti: None, between: None },
                     }
                 }
-                Some(Drop::Undecided) => Verdict { name, proven: false, detail: format!("z3 could not decide in 65 s whether one step keeps it; {quiet}"), cex: vec![], cti: None, between: None },
+                Some(Drop::Undecided) => Verdict { name, proven: false, detail: format!("{who} could not decide in 65 s whether one step keeps it; {quiet}"), cex: vec![], cti: None, between: None },
                 None => Verdict { name, proven: false, detail: format!("not kept by a step from the invariants found; {quiet}"), cex: vec![], cti: None, between: None },
             }
         })
@@ -1887,7 +1964,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         }))
         .chain([("time".to_string(), "the time")])
         .collect();
-    Ok(Report { verdicts, invariants, candidates: ncands, samples: samples.len(), rounds, runs: runs.len(), run_time, extra_kept, extra_fate, names, flow: flowed.map(|f| f.gamma.len()) })
+    Ok(Report { verdicts, invariants, candidates: ncands, samples: samples.len(), rounds, runs: runs.len(), run_time, extra_kept, extra_fate, names, flow: flowed.map(|f| f.gamma.len()), cvc5: tally.get() })
 }
 
 /// A value as it is read: six significant digits, a Boolean's 0 or 1 as it is.
@@ -1975,4 +2052,20 @@ fn explain_window(m: &Model, tape: &Tape, inp: &Inputs, r: &Req, v0: &[f64], w: 
         cti.next = vec![(m.vars[*trigger as usize].name.clone(), v0[*trigger as usize]), (m.vars[*response as usize].name.clone(), w.last().map_or(f64::NAN, |f| f[*response as usize]))];
     }
     cti
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// cvc5's answer taken where z3 has none, z3's where it has one (a stand-in answering unsat).
+    #[test]
+    fn cvc5_decides_where_z3_does_not() {
+        let tally = std::cell::Cell::new(None);
+        let child = || std::process::Command::new("sh").args(["-c", "echo unsat"]).stdout(std::process::Stdio::piped()).spawn().ok();
+        assert!(cvc5_settle(SatResult::Unknown, child(), &tally) == SatResult::Unsat);
+        assert!(cvc5_settle(SatResult::Sat, child(), &tally) == SatResult::Sat);
+        assert!(cvc5_settle(SatResult::Unknown, None, &tally) == SatResult::Unknown);
+        assert_eq!(tally.get(), Some((2, 1)));
+    }
 }
