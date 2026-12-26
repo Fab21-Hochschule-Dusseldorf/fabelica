@@ -1103,14 +1103,25 @@ pub(super) fn library_invariants(items: &[Item], dir: Option<&std::path::Path>, 
         (out, names)
     };
     let mut found = vec![];
-    doc.flow_in(&scope, "", 0, &[], &[], &|ty| !of(ty).0.is_empty(), false, &mut found);
-    Ok(found
-        .iter()
-        .flat_map(|f| {
-            let (lines, names) = of(&f.ty);
-            lines.into_iter().map(move |l| (f.path.clone(), prefixed(&l, &f.path, &names)))
-        })
-        .collect())
+    let has = |ty: &str| !of(ty).0.is_empty();
+    doc.flow_in(&scope, "", 0, &[], &[], &has, false, &mut found);
+    // (inside a part found, the parts found there too: a user's Gate holding a Barrier, at any depth)
+    let mut i = 0;
+    while i < found.len() && found.len() < 10_000 {
+        let (ty, at) = (found[i].ty.clone(), format!("{}.", found[i].path));
+        let mut inner = vec![];
+        doc.flow_in(&ty, &at, 1, &[], &[], &has, false, &mut inner);
+        found.extend(inner);
+        i += 1;
+    }
+    // (the diagram's own class's, its names as they are)
+    let (own, own_names) = of(&scope);
+    let mut out: Vec<(String, String)> = own.into_iter().map(|l| (String::new(), prefixed(&l, "", &own_names))).collect();
+    out.extend(found.iter().flat_map(|f| {
+        let (lines, names) = of(&f.ty);
+        lines.into_iter().map(move |l| (f.path.clone(), prefixed(&l, &f.path, &names)))
+    }));
+    Ok(out)
 }
 
 /// An invariant's names prefixed with a part's path where they are its class's (`names`: its components'),
@@ -1134,7 +1145,7 @@ fn prefixed(line: &str, path: &str, names: &[String]) -> String {
             // (a function's name, `abs(`, and the expression's words as they are)
             let call = line[end..].trim_start().starts_with('(');
             let own = names.iter().any(|n| word.split(['.', '[']).next() == Some(n.as_str()));
-            if call || !own || matches!(word, "and" | "or" | "not" | "pre" | "time" | "true" | "false" | "if" | "then" | "else" | "elseif" | "der") {
+            if path.is_empty() || call || !own || matches!(word, "and" | "or" | "not" | "pre" | "time" | "true" | "false" | "if" | "then" | "else" | "elseif" | "der") {
                 out += word;
             } else {
                 out += &format!("{path}.{word}");

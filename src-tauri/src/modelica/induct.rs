@@ -74,6 +74,9 @@ pub struct Report {
     /// cvc5 beside z3 on its long questions: how many it was asked, how many it decided where z3 did
     /// not (none: no cvc5)
     pub cvc5: Option<(usize, usize)>,
+    /// with assumptions: how many point runs broke one, and the latest time one did (all of them: the runs
+    /// the proof is about may end there, a claim about few or none)
+    pub assume_broken: Option<(usize, f64)>,
 }
 
 /// cvc5 beside z3 on a long question: z3's assertions as SMT-LIB 2 to a cvc5 started before z3's check
@@ -2099,7 +2102,9 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         }))
         .chain([("time".to_string(), "the time")])
         .collect();
-    Ok(Report { verdicts, invariants, candidates: ncands, samples: samples.len(), rounds, runs: runs.len(), run_time, extra_kept, extra_fate, names, flow: flowed.map(|f| f.gamma.len()), cvc5: tally.get() })
+    let breaking: Vec<f64> = runs.iter().filter_map(|r| r.cut).map(|k| t0 + k as f64 * h).collect();
+    let assume_broken = (!inp.assume.is_empty()).then(|| (breaking.len(), breaking.iter().cloned().fold(f64::NEG_INFINITY, f64::max)));
+    Ok(Report { verdicts, invariants, candidates: ncands, samples: samples.len(), rounds, runs: runs.len(), run_time, extra_kept, extra_fate, names, flow: flowed.map(|f| f.gamma.len()), cvc5: tally.get(), assume_broken })
 }
 
 /// A value as it is read: six significant digits, a Boolean's 0 or 1 as it is.

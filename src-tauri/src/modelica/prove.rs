@@ -287,6 +287,8 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                 "run_time": r.run_time,
                 "llm": asked,
                 "library_invariants": library_invariants,
+                "assumptions": r.assume_broken.map(|(k, at)| serde_json::json!({ "runs_breaking": k, "runs": r.runs, "latest": if k > 0 { serde_json::json!(at) } else { serde_json::Value::Null } })),
+                "note": r.assume_broken.filter(|(k, _)| *k > 0 && *k == r.runs).map(|(k, at)| format!("every one of the {k} point runs broke an assumption, the latest at {} s: the runs this proof is about may end there (a claim about few runs, or none)", num(at))),
                 "flow": match &r.flow { Ok(n) => serde_json::json!({ "exact": true, "modes": n }), Err(why) => serde_json::json!({ "exact": false, "why": why }) },
                 "cvc5": r.cvc5.map(|(asked, decided)| serde_json::json!({ "asked": asked, "decided": decided })),
                 "seconds": clock.elapsed().as_secs_f64(),
@@ -786,6 +788,9 @@ mod tests {
         let (v, all) = prove_json(&load(&never), None, &[], &ProveAsk::default()).unwrap_or_else(|e| panic!("{e}"));
         assert!(!all && v["requirements"][0]["detail"].as_str().unwrap_or("").contains("the assumptions hold in no state"), "{}", v["requirements"]);
         assert!(prove_json(&load(&never), None, &[], &ProveAsk { induct: true, ..ProveAsk::default() }).is_err_and(|e| e.contains("do not hold at the start")));
+        // (an assumption every run breaks, time < 1: the induction's proof said to be about runs that end there)
+        let (v, _) = prove_json(&load(&early), None, &[], &ProveAsk { induct: true, ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
+        assert!(v["note"].as_str().is_some_and(|n| n.starts_with("every one of the")), "{}", v["note"]);
     }
 
     /// A drive's ramp, its command free at every step: stopped at its end within the step, it stays
