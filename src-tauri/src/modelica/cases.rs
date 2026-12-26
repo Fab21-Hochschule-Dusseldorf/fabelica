@@ -164,11 +164,12 @@ fn requirement_checks(want: &Value, verdicts: &[Verdict]) -> Result<Vec<Value>, 
     const KINDS: [&str; 4] = ["holds", "violated", "not tested", "not met"];
     match want {
         Value::String(s) if s == "hold" => Ok(all("holds", &|v| v == "holds")),
-        Value::String(s) if s == "not violated" => Ok(all("not violated", &|v| v != "violated")),
+        // (an assumption not met: the run outside the claim, no check of the requirements, as --verify has it)
+        Value::String(s) if s == "not violated" => Ok(all("not violated", &|v| v != "violated" && v != "not met")),
         Value::Object(o) => o.iter().map(|(inst, w)| match w.as_str().filter(|w| KINDS.contains(w) || *w == "not violated") {
             Some(w) => {
                 let got = verdicts.iter().find(|v| v.inst == *inst);
-                Ok(check(inst, w, got, got.is_some_and(|v| if w == "not violated" { v.verdict != "violated" } else { v.verdict == w })))
+                Ok(check(inst, w, got, got.is_some_and(|v| if w == "not violated" { v.verdict != "violated" && v.verdict != "not met" } else { v.verdict == w })))
             }
             None => Err(format!("requirements {inst}: \"holds\", \"violated\", \"not tested\", \"not violated\" or (an assumption) \"not met\"")),
         }).collect(),

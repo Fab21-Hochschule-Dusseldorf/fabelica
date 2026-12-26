@@ -324,16 +324,8 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         let text = p.reqs.iter().find(|q| q.inst == v.name).map(|q| q.text.clone()).unwrap_or_default();
         all &= v.proven;
         let cands = reqs_kept.iter().position(|q| q.name() == v.name).map_or(&[][..], |i| &cexs[i][..]);
-        // (violated at the samples, assumptions present: a run decides, its assumptions judged between the
-        // samples too, the run as given, its inputs as the diagram has them)
-        // (a Real input free in a range or constant: its middle, inside what was asked, from the start)
-        let middles = inputs.ranges.iter().chain(&inputs.constant).map(|&(u, lo, hi)| super::falsify::Change { k: 0, u, v: 0.5 * (lo + hi) }).collect();
-        let as_given = [super::falsify::Cex { changes: middles, at: v.at.unwrap_or(t1), why: v.detail.clone() }];
-        let cex = match () {
-            _ if v.proven || v.violated && assume.is_empty() => None,
-            _ if v.violated => confirm(items, dir, libs, ask, &m, &start_kept, &as_given, &v.name, &model, t0, h, stop, &assumptions),
-            _ => confirm(items, dir, libs, ask, &m, &start_kept, cands, &v.name, &model, t0, h, stop, &assumptions),
-        };
+        // (violated at the samples as the enclosure decided it, its assumptions judged at the samples too)
+        let cex = if v.proven || v.violated { None } else { confirm(items, dir, libs, ask, &m, &start_kept, cands, &v.name, &model, t0, h, stop, &assumptions) };
         listed.push(match cex {
             _ if v.proven => {
                 let mut o = serde_json::json!({ "inst": v.name, "text": text, "verdict": "proven" });
