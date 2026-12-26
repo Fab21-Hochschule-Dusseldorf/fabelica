@@ -2661,7 +2661,9 @@ struct ProveRequest {
 /// The language model a proof may ask for invariants (the Language Model dialog): its spec as `--llm` takes
 /// it, kept in the app's data folder; its API key this session's alone (typed in the dialog, never in a
 /// file), else the environment's.
-static LLM_KEY: Mutex<Option<String>> = Mutex::new(None);
+/// (with the variable it was typed for: handed on only to that service, another window's spec file
+/// notwithstanding)
+static LLM_KEY: Mutex<Option<(&'static str, String)>> = Mutex::new(None);
 
 fn llm_file() -> std::path::PathBuf {
     modelica::app_data().join("language-model.txt")
@@ -2688,21 +2690,22 @@ fn llm_key_var(spec: &str) -> Option<&'static str> {
 fn llm_state() -> serde_json::Value {
     let spec = llm_spec();
     let var = spec.as_deref().and_then(llm_key_var);
-    let typed = LLM_KEY.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+    let typed = LLM_KEY.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|(v, _)| Some(*v) == var);
     serde_json::json!({ "spec": spec, "key": var.map(|v| if typed { "typed" } else if std::env::var(v).is_ok() { "environment" } else { "none" }) })
 }
 
-/// The language model set (none: off), with its API key for this session (none: as it was, while the
-/// service is the same). A command is
+/// The language model set (none: off), with its API key for this session (none: the one typed for that
+/// service before, if one). A command is
 /// set only once the user confirms it in a dialog of the core's own: it runs in a shell, the diagram's text
 /// on its standard input, and a page's script could not set one past it.
 #[tauri::command]
 async fn llm_set(app: tauri::AppHandle, spec: Option<String>, key: Option<String>) -> Result<(), String> {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
     let spec = spec.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    // (a command of one line: lines below the first could run unseen past the question's first one)
-    if spec.as_deref().is_some_and(|s| s.contains(char::is_control)) {
-        return Err("a command of one line, without control characters".into());
+    // (printable ASCII, one line, not long: a line below the first, a right-to-left mark, a character of no
+    // width could hide what the question shows)
+    if spec.as_deref().is_some_and(|s| s.len() > 400 || !s.chars().all(|c| (' '..='~').contains(&c))) {
+        return Err("a command or model name of one line, at most 400 characters, printable ASCII only".into());
     }
     let was = llm_spec();
     // (the command set already: not asked again)
@@ -2723,11 +2726,11 @@ async fn llm_set(app: tauri::AppHandle, spec: Option<String>, key: Option<String
         None => std::fs::remove_file(&f).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }),
     }
     .map_err(|e| format!("{}: {e}", f.display()))?;
-    // (a key typed for one service not handed to another: none given, it is kept while the service is)
+    // (a key for the service set, kept with its variable; none given, the one typed before kept)
     let mut k = LLM_KEY.lock().unwrap_or_else(|e| e.into_inner());
-    match key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty()) {
-        Some(key) if spec.is_some() => *k = Some(key),
-        _ if spec.as_deref().and_then(llm_key_var) != was.as_deref().and_then(llm_key_var) => *k = None,
+    match (key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty()), spec.as_deref().and_then(llm_key_var)) {
+        (Some(key), Some(var)) => *k = Some((var, key)),
+        _ if spec.is_none() => *k = None,
         _ => {}
     }
     Ok(())
@@ -2758,7 +2761,7 @@ async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, 
     // (no language model from the page: its command runs in a shell, its API gets the diagram; the one the
     // Language Model dialog set, where the page asks for it, by induction only)
     ask.llm = if use_llm == Some(true) && ask.induct { llm_spec() } else { None };
-    let key = ask.llm.as_deref().and_then(llm_key_var).and_then(|v| LLM_KEY.lock().unwrap_or_else(|e| e.into_inner()).clone().map(|k| (v, k)));
+    let key = ask.llm.as_deref().and_then(llm_key_var).and_then(|v| LLM_KEY.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|(kv, _)| *kv == v));
     let label = window.label().to_string();
     prove_turn(&label, turn);
     let me = turn;
@@ -2769,6 +2772,9 @@ async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, 
         if let Some((var, k)) = &key {
             command.env(var, k);
         }
+        // (a process group of its own: a cancel kills a language model's command it started too)
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let mut child = command
             .arg("--mo-prove-child")
             .stdin(std::process::Stdio::piped())
@@ -2804,7 +2810,7 @@ async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, 
                 break s;
             }
             if prove_latest(&label) > me || written.is_err() {
-                let _ = child.kill();
+                kill_tree(&mut child);
                 let _ = child.wait();
                 return Err(written.err().unwrap_or("cancelled").to_string());
             }
@@ -2821,6 +2827,18 @@ async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, 
         serde_json::from_slice::<Result<serde_json::Value, String>>(&out).map_err(|e| format!("the proof's process: {e}"))?
     })
     .await?
+}
+
+/// A proof's process killed with what it started (a language model's command): its process group, on
+/// Windows its tree.
+fn kill_tree(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    }
+    #[cfg(windows)]
+    let _ = crate::git::command("taskkill").args(["/T", "/F", "/PID", &child.id().to_string()]).output();
+    let _ = child.kill();
 }
 
 /// The window's proofs before turn `turn` cancelled (their processes killed).
@@ -4218,6 +4236,12 @@ fn main() {
         std::thread::spawn(|| {
             let mut b = [0u8; 64];
             while std::io::stdin().read(&mut b).is_ok_and(|n| n > 0) {}
+            // (with what it started, a language model's command: its group's, it the leader)
+            // ponytail: on Windows such a command goes on to its end
+            #[cfg(unix)]
+            unsafe {
+                libc::kill(0, libc::SIGKILL);
+            }
             std::process::exit(2);
         });
         modelica::PROVE_TELL.store(true, std::sync::atomic::Ordering::Relaxed);

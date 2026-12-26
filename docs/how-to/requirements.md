@@ -218,7 +218,7 @@ fabelica --mo-prove BinLoading.mo --induct --free ES300 --llm 'claude -p'
 fabelica --mo-prove BinLoading.mo --induct --free ES300 --llm openrouter:VENDOR/MODEL
 ```
 
-- A command: it gets the question on its standard input and answers on its standard output (`claude -p`, `codex exec -`, a script of one's own).
+- A command: it gets the question on its standard input and answers on its standard output (`claude -p`, `codex exec -`, a script of one's own). It runs in the login shell where that is zsh or bash, so it finds what a terminal finds, also in an app started from the Finder. **Cancel** stops it with the proof.
 - `openrouter:MODEL`: OpenRouter's API, the key in `OPENROUTER_API_KEY`.
 - `kiconnect:MODEL`: KI:connect.nrw's API, the key in `KICONNECT_API_KEY`, another address in `KICONNECT_BASE_URL`.
 

@@ -195,7 +195,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             Ok(r) => r,
             // (z3 undecided with the blocks' own Conditions beside the guesses: proven without them, as
             // before they were candidates)
-            Err(_) if !own.is_empty() => {
+            Err(e) if !own.is_empty() && e.contains("z3") => {
                 extra.retain(|l| !own.contains(l));
                 super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra)?
             }
