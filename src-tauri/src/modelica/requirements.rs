@@ -41,7 +41,9 @@ fn reads(k: ReqKind) -> &'static [(&'static str, bool)] {
         ReqKind::InRange => &[("U", false), ("Active", true), ("Min", false), ("Max", false), ("From", false)],
         ReqKind::Within => &[("Trigger", true), ("Response", true), ("Time", false), ("ReqTriggerAt", false), ("ReqResponseAt", false), ("ReqLateAt", false), ("ReqAnsweredAt", false)],
         ReqKind::Settles => &[("Trigger", true), ("U", false), ("Reference", false), ("Tolerance", false), ("Time", false), ("ReqTriggerAt", false)],
-        ReqKind::Invariant | ReqKind::Assumption => &[("Condition", true), ("ReqFalseAt", false)],
+        ReqKind::Invariant => &[("Condition", true), ("ReqFalseAt", false)],
+        // (judged at the samples, as a proof judges it: no event recorded)
+        ReqKind::Assumption => &[("Condition", true)],
     }
 }
 
@@ -145,7 +147,8 @@ impl Watch {
                 ReqKind::Within => v[5],
                 ReqKind::Settles => v[5],
                 ReqKind::InRange => NONE,
-                ReqKind::Invariant | ReqKind::Assumption => v[1],
+                ReqKind::Invariant => v[1],
+                ReqKind::Assumption => NONE,
             };
             // (a run from a snapshot: one recorded at the snapshot's very time too, the run before's)
             let before = |x: f64| x < t - EPS * t.abs().max(1.0) || self.resumed && x <= t + EPS * t.abs().max(1.0);
@@ -185,7 +188,11 @@ impl Watch {
                 }
             }
             // (in every state: at each sample, and false between two, at its event)
-            ReqKind::Invariant | ReqKind::Assumption => {
+            ReqKind::Assumption => {
+                self.tested |= on(v[0]);
+                (!on(v[0])).then(|| (t, "its Condition false".to_string()))
+            }
+            ReqKind::Invariant => {
                 self.tested |= on(v[0]);
                 let fell = v[1];
                 let new = fell > self.seen;
@@ -339,7 +346,8 @@ impl Watched {
             let (at, n) = (offsets[k], reads(w.part.kind).len());
             if let Some(why) = w.see(t, &values[at..at + n]) {
                 let when = w.violated.as_ref().map_or(t, |v| v.0);
-                if w.part.kind != ReqKind::Assumption && cut.is_some_and(|c| when >= c.1) {
+                // (the sample the assumption was not met at: a violation before it inside the claim, one at it not)
+                if w.part.kind != ReqKind::Assumption && cut.is_some_and(|c| when >= c.1 - EPS * c.1.abs().max(1.0)) {
                     *w = kept;
                     continue;
                 }

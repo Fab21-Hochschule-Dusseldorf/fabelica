@@ -32,7 +32,6 @@
   "redWhenFull.ReqState": 1.0,
   "redWhenFull.ReqTestedAt": 0.0,
   "resetEmpty.Condition": 1.0,
-  "resetEmpty.ReqFalseAt": -10000000000.0,
   "resetEmpty.ReqState": 1.0,
   "slowWhenBusy.Active": 1.0,
   "slowWhenBusy.Condition": 1.0,
@@ -49,7 +48,7 @@
   "tunnel.SpeedLimit": 64.0,
   "tunnel.Vehicles": 63.7
  },
- "seconds": 3.9,
+ "seconds": 2.1,
  "t": [
   90.0,
   270.0,

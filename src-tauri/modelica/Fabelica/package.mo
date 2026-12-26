@@ -7586,14 +7586,10 @@ of the modeller. Increase nPorts to add an additional port.
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if ReqState > 1.5 then {236, 134, 41} elseif ReqState > 0.5 then {46, 158, 79} else {200, 200, 200}), fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "INVARIANT", textColor = {63, 63, 70}), Text(extent = {{-94, -22}, {94, -52}}, textString = DynamicSelect("", if ReqState > 1.5 then "violated" elseif ReqState > 0.5 then "holds" else "not tested"), textColor = {63, 63, 70}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end Invariant;
 
-      model Assumption "An assumption: Condition holds in every run the requirements are claimed for, what the plant's surroundings promise (two buttons never pressed at once, a reset only with the bore empty). A proof follows only the runs where it holds. Watched in each run at its start and its steps' ends, a fall of Condition between two at its very time: holds, or not met (no violation: the run outside the claim from then on, a requirement not violated before then not tested; in the run's log, not in Problems; --verify fails on it, the run being no check of the requirements)"
+      model Assumption "An assumption: Condition holds in every run the requirements are claimed for, what the plant's surroundings promise (two buttons never pressed at once, a reset only with the bore empty). A proof follows only the runs where it holds. Judged at the run's start and its steps' ends, as a proof judges it: holds, or not met (no violation: the run outside the claim from that sample on, a requirement not violated before it not tested; in the run's log, not in Problems; --verify fails on it, the run being no check of the requirements). Its Condition must read a variable of the model's: one a constant, or an assumption declared with others, is refused by a proof"
         Interfaces.BooleanInput Condition "What the surroundings keep to" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
         Real ReqState = 0 "0 not tested (yet), 1 holds (so far), 2 violated (the run sets it)";
-        discrete Real ReqFalseAt(start = -1e10, fixed = true) "When Condition last turned false (the run reads it)";
       equation
-        when not Condition then
-          ReqFalseAt = time;
-        end when;
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if ReqState > 1.5 then {236, 134, 41} elseif ReqState > 0.5 then {46, 158, 79} else {200, 200, 200}), fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "ASSUMPTION", textColor = {63, 63, 70}), Text(extent = {{-94, -22}, {94, -52}}, textString = DynamicSelect("", if ReqState > 1.5 then "not met" elseif ReqState > 0.5 then "holds" else "not tested"), textColor = {63, 63, 70}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end Assumption;
     end Requirements;

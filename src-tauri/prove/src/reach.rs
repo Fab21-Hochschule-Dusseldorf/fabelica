@@ -728,7 +728,8 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
             Req::InRange { from, active, .. } | Req::Always { from, active, .. } => (*from, *active),
             Req::Within { trigger, response, time, .. } => {
                 let next = within(pc.mon[ri], vals[*trigger as usize].tri(), vals[*response as usize].tri(), k, t, opt.t0, opt.h, *time);
-                let missed: Vec<_> = next.iter().filter_map(|n| n.1).collect();
+                // (outside an assumption: only a deadline missed before this instant, inside the claim)
+                let missed: Vec<_> = next.iter().filter_map(|n| n.1).filter(|m| !outside || m.1 < t - 1e-9 * t.abs().max(1.0)).collect();
                 definite[ri] = missed.len() == next.len();
                 if let Some((rose, due)) = missed.first() {
                     let how = if definite[ri] { "no" } else { "not certain a" };
@@ -794,22 +795,6 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
     if !last_try && undecided.is_some() {
         return Ok(Outcome::Split(undecided, bools));
     }
-    // the next states: explicit Euler, stopped where it crosses a switch of the derivatives (after
-    // the last instant: none needed)
-    let (fin, none) = (t >= opt.t1 - 0.5 * opt.h, Switching::NONE);
-    let x = match located(m, p.tape, if fin { &none } else { sw }, syms, w, &vals, &pc.x, t, opt.h, &guess, may_split, rels) {
-        Ok(x) => x,
-        Err(Located::Split(c)) => return Ok(Outcome::Split(Some(c), bools)),
-        Err(Located::Stop(e, issues, end)) => {
-            // (cut along what it left undecided: at the step's end, decided there)
-            if may_split {
-                if let Some(c) = issues.iter().rev().find_map(|d| enclose::culprit(m, *d, &w.nv, defs)) {
-                    return Ok(Outcome::Split(Some((c.0, c.1.zip(end).map(|(n, p)| (n, Some(p))))), vec![]));
-                }
-            }
-            return Err((e, vec![]));
-        }
-    };
     // (a violation definite only where every assumption surely holds: a piece undecided on one may hold
     // only states outside the claim)
     if *doubt || unsure {
@@ -835,9 +820,26 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
             st.first = Some(d);
         }
     }
+    // (gone before its step is taken: no stop nor split for states the assumptions rule out)
     if outside {
         return Ok(Outcome::Next(vec![]));
     }
+    // the next states: explicit Euler, stopped where it crosses a switch of the derivatives (after
+    // the last instant: none needed)
+    let (fin, none) = (t >= opt.t1 - 0.5 * opt.h, Switching::NONE);
+    let x = match located(m, p.tape, if fin { &none } else { sw }, syms, w, &vals, &pc.x, t, opt.h, &guess, may_split, rels) {
+        Ok(x) => x,
+        Err(Located::Split(c)) => return Ok(Outcome::Split(Some(c), bools)),
+        Err(Located::Stop(e, issues, end)) => {
+            // (cut along what it left undecided: at the step's end, decided there)
+            if may_split {
+                if let Some(c) = issues.iter().rev().find_map(|d| enclose::culprit(m, *d, &w.nv, defs)) {
+                    return Ok(Outcome::Split(Some((c.0, c.1.zip(end).map(|(n, p)| (n, Some(p))))), vec![]));
+                }
+            }
+            return Err((e, vec![]));
+        }
+    };
     // the next instant's pieces: the states, pre values (an undecided Boolean: both)
     // (no state goes on from here: each is in another piece)
     let Some(x) = x else { return Ok(Outcome::Next(vec![])) };

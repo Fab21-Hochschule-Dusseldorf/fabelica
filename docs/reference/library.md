@@ -6159,7 +6159,7 @@ See example [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#t
 
 ### Assumption
 
-`Fabelica.Automation.Requirements.Assumption`: An assumption: Condition holds in every run the requirements are claimed for, what the plant's surroundings promise (two buttons never pressed at once, a reset only with the bore empty). A proof follows only the runs where it holds. Watched in each run at its start and its steps' ends, a fall of Condition between two at its very time: holds, or not met (no violation: the run outside the claim from then on, a requirement not violated before then not tested; in the run's log, not in Problems; --verify fails on it, the run being no check of the requirements).
+`Fabelica.Automation.Requirements.Assumption`: An assumption: Condition holds in every run the requirements are claimed for, what the plant's surroundings promise (two buttons never pressed at once, a reset only with the bore empty). A proof follows only the runs where it holds. Judged at the run's start and its steps' ends, as a proof judges it: holds, or not met (no violation: the run outside the claim from that sample on, a requirement not violated before it not tested; in the run's log, not in Problems; --verify fails on it, the run being no check of the requirements). Its Condition must read a variable of the model's: one a constant, or an assumption declared with others, is refused by a proof.
 
 See example [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic).
 
@@ -6174,7 +6174,6 @@ See example [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#t
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `ReqState` | Real |  | 0 not tested (yet), 1 holds (so far), 2 violated (the run sets it) |
-| `ReqFalseAt` | Real |  | When Condition last turned false (the run reads it) |
 
 ## Handling
 

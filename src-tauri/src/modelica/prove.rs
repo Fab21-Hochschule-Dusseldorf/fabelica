@@ -139,18 +139,15 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     let mut out_reqs = vec![];
     // (the assumptions: what the runs proven for keep to, listed as assumed; those the proof reads, by name)
     let (mut assume, mut assumed) = (vec![], vec![]);
-    // (a counterexample's run held against every assumption block: the run judges each, assumed or not)
-    let assumptions: Vec<String> = p.reqs.iter().chain(&p.unwatched).filter(|q| q.kind == ReqKind::Assumption).map(|q| q.inst.clone()).collect();
+    // (a counterexample's run held against the assumptions, each assumed and judged by the run)
+    let assumptions: Vec<String> = p.reqs.iter().filter(|q| q.kind == ReqKind::Assumption).map(|q| q.inst.clone()).collect();
     for r in &p.reqs {
+        // (an assumption its Condition, a variable of the model's: one a constant or folded away refused, the
+        // proof neither over every run nor over none without saying)
         if r.kind == ReqKind::Assumption {
-            match m.find(&format!("{}.Condition", r.inst), Kind::Unknown).or_else(|| m.find(&format!("{}.Condition", r.inst), Kind::Input)) {
-                Some(c) => {
-                    assume.push(c);
-                    assumed.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "assumed" }));
-                }
-                // (not found, a constant or an alias folded away: not assumed, the proof over every run, said)
-                None => assumed.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "not assumed", "detail": "its Condition not found in the translated model (a constant or an alias folded away): not assumed, the proof is over every run" })),
-            }
+            let c = m.find(&format!("{}.Condition", r.inst), Kind::Unknown).or_else(|| m.find(&format!("{}.Condition", r.inst), Kind::Input)).ok_or_else(|| format!("assumption {}: its Condition not a variable of the translated model (a constant, or one folded away): let it read the model's variables", r.inst))?;
+            assume.push(c);
+            assumed.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "assumed" }));
             continue;
         }
         // (a parameter as the translated model has it; none, the requirement not proven rather than proven
@@ -175,15 +172,9 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     }
     for r in &p.unwatched {
         // (an assumption the run cannot watch: the proof still reads its Condition)
+        // (an assumption the run cannot watch, declared with others: refused, a run could not judge it)
         if r.kind == ReqKind::Assumption {
-            match m.find(&format!("{}.Condition", r.inst), Kind::Unknown).or_else(|| m.find(&format!("{}.Condition", r.inst), Kind::Input)) {
-                Some(c) => {
-                    assume.push(c);
-                    assumed.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "assumed", "detail": super::requirements::UNWATCHED }));
-                }
-                None => assumed.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "not assumed", "detail": "its Condition not found in the translated model: not assumed, the proof is over every run" })),
-            }
-            continue;
+            return Err(format!("assumption {}: declared with others (`Assumption a, b;`), which a run cannot watch: one assumption a declaration", r.inst));
         }
         out_reqs.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "not supported", "detail": super::requirements::UNWATCHED }));
     }
@@ -784,7 +775,8 @@ mod tests {
         let same = format!("model Same\n  Fabelica.Automation.Requirements.Assumption soon(Condition = time < 0.9){};\n  Fabelica.Automation.Requirements.Always early(Condition = not (time > 0.6 and time < 0.7)){};\n  annotation(experiment(StopTime = 2, Interval = 1));\nend Same;\n", pl(0), pl(40));
         let (id, _, _, _) = run_to_end_given(&load(&same), None, &[], &Given::default()).unwrap_or_else(|e| panic!("{e}"));
         let got: Vec<(String, &str, Option<f64>)> = requirement_verdicts(id).unwrap().into_iter().map(|v| (v.inst, v.verdict, v.at.map(|t| (t * 1e6).round() / 1e6))).collect();
-        assert_eq!(got, [(s("soon"), "not met", Some(0.9)), (s("early"), "violated", Some(0.6))]);
+        // (the assumption judged at the samples, not met at 1 s: the violation at 0.6 s before it told)
+        assert_eq!(got, [(s("soon"), "not met", Some(1.0)), (s("early"), "violated", Some(0.6))]);
         // (an assumption false at the start: no run to prove for, said)
         let never = format!("model Never\n  Real x(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.Assumption up(Condition = x > 1){};\n  Fabelica.Automation.Requirements.Always ok(Condition = x < 5){};\nequation\n  der(x) = 0;\n  annotation(experiment(StopTime = 2, Interval = 0.5));\nend Never;\n", pl(0), pl(40));
         let (v, all) = prove_json(&load(&never), None, &[], &ProveAsk::default()).unwrap_or_else(|e| panic!("{e}"));
