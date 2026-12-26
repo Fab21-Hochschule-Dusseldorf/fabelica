@@ -77,8 +77,10 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     let tape = fabelica_prove::tape::tape(&m, &prog);
     // where it starts: the run's values at its start, with the same parameters
     progress("its run, for where the proof starts");
+    // (to its first step only: a model that ends itself later, or a long run, no matter)
     let given = Given { params: ask.params.clone(), times: vec![t0], ..Given::default() };
-    let (id, _, _, stopped) = run_to_end_given(items, dir, libs, &given)?;
+    let first = load(&run_to(&text, t0 + h)?);
+    let (id, _, _, stopped) = run_to_end_given(&first, dir, libs, &given)?;
     if let Some(e) = stopped {
         return Err(format!("its run, for where the proof starts, stopped: {e}"));
     }

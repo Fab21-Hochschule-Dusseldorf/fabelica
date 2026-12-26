@@ -40,6 +40,8 @@ Each requirement gets one of three verdicts:
 - **violated**, at a time: the first time it did not hold. For Within that is the deadline the Response missed: a Response that comes after it is late, also where the first sample after the deadline already sees it.
 - **not tested**: what it asks never came about: never Active from From on, no Trigger answered, no Trigger its Time before the end.
 
+A Boolean's change between two samples is judged at its own time, a pulse too. Where an Always' Condition falls twice within one Interval, the later fall's time is told; the verdict is the same.
+
 While the run goes on, each block's colour shows its verdict so far: grey not tested, green holds, orange violated. Its icon also shows the verdict as a word.
 
 The **Log** says a violation as it comes:

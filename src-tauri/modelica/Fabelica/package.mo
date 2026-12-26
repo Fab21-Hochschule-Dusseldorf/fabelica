@@ -7538,11 +7538,11 @@ of the modeller. Increase nPorts to add an additional port.
         Interfaces.BooleanInput Trigger(start = true) "Each time it turns true the requirement starts again (open: true from the start)" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
         Interfaces.BooleanInput Response "Its answer" annotation(Placement(transformation(extent = {{-120, -40}, {-100, -20}})));
         Real ReqState = 0 "0 not tested (yet), 1 holds (so far), 2 violated (the run sets it)";
-        discrete Real ReqTriggerAt(start = -1e10, fixed = true) "When Trigger last rose (the run reads it)";
+        discrete Real ReqTriggerAt(start = -1e10, fixed = true) "When Trigger first rose since its Response last answered it (the run reads it)";
         discrete Real ReqResponseAt(start = -1e10, fixed = true) "When Response was first on since Trigger last rose, or since the start before it rose (the run reads it)";
       equation
         when Trigger then
-          ReqTriggerAt = time;
+          ReqTriggerAt = if pre(ReqResponseAt) >= pre(ReqTriggerAt) then time else pre(ReqTriggerAt);
         end when;
         when {Trigger, Response} then
           ReqResponseAt = if Response and pre(ReqResponseAt) < max(ReqTriggerAt, -1e9) then time else pre(ReqResponseAt);

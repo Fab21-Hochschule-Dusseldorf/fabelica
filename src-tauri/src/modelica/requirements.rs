@@ -4,7 +4,9 @@
 //! steps' ends, the values it records; the blocks' ReqState set back for their icons. A Boolean's change
 //! is judged at its very time, a pulse between two samples too: the blocks record, at its event, when
 //! Condition last turned false, when Trigger and Response last rose. A value (InRange's, Settles' U)
-//! is judged at the samples: an excursion that comes and goes within one Interval is not seen.
+//! is judged at the samples: an excursion that comes and goes within one Interval is not seen. Of an
+//! Always' Condition falling twice within one Interval the later fall's time is told (its block records
+//! the last), its verdict the same; a Within's block keeps its earliest Trigger not answered yet.
 // ponytail: a value sampled at the run's steps; its crossings' own instants if that matters
 
 use super::*;
