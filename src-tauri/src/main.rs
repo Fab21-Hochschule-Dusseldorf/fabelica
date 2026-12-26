@@ -2713,7 +2713,8 @@ async fn llm_set(app: tauri::AppHandle, spec: Option<String>, key: Option<String
     // the one set already, without a key, not asked again)
     if let Some(s) = spec.as_deref().filter(|s| was.as_deref() != Some(*s) || key.is_some()) {
         let (ask, yes) = match s.split_once(':').filter(|_| llm_key_var(s).is_some()) {
-            Some((service, model)) => (format!("Send the diagram's text, its requirements and the proof's states to {} (model {model}) when a proof asks it for invariants{}?", if service == "openrouter" { "OpenRouter" } else { "KI:connect.nrw" }, if key.is_some() { ", with the key typed" } else { "" }), "Send"),
+            // (the address it goes to named: KI:connect's may be another server's, KICONNECT_BASE_URL)
+            Some((_, model)) => (format!("Send the diagram's text, its requirements and the proof's states to {} (model {model}) when a proof asks it for invariants{}?", modelica::llm_api_base(s).unwrap_or_default(), if key.is_some() { ", with the key typed" } else { "" }), "Send"),
             None => (format!("Run this command for invariants, with the diagram's text on its standard input?\n\n{s}"), "Run it"),
         };
         let ok = app.dialog().message(ask).title("Language model").buttons(MessageDialogButtons::OkCancelCustom(yes.into(), "Cancel".into())).blocking_show();

@@ -4,6 +4,16 @@
 //! `kiconnect:MODEL` (key KICONNECT_API_KEY, its URL KICONNECT_BASE_URL or KI:connect.nrw's). What it
 //! proposes z3 proves or drops: it can make a proof possible, never a wrong one.
 
+/// The address an API's spec sends to (KI:connect's from KICONNECT_BASE_URL where that is set); none: a
+/// command.
+pub fn api_base(spec: &str) -> Option<String> {
+    match spec.split_once(':')?.0 {
+        "openrouter" => Some("https://openrouter.ai/api/v1".into()),
+        "kiconnect" => Some(std::env::var("KICONNECT_BASE_URL").unwrap_or_else(|_| "https://chat.kiconnect.nrw/api/v1".into())),
+        _ => None,
+    }
+}
+
 /// The model's answer to `prompt`.
 pub fn ask(spec: &str, prompt: &str) -> Result<String, String> {
     let api = |base: String, key_var: &str, model: &str| -> Result<String, String> {
@@ -21,11 +31,9 @@ pub fn ask(spec: &str, prompt: &str) -> Result<String, String> {
             v["choices"][0]["message"]["content"].as_str().map(String::from).ok_or_else(|| format!("--llm {spec}: no answer in its reply"))
         })
     };
-    if let Some(model) = spec.strip_prefix("openrouter:") {
-        return api("https://openrouter.ai/api/v1".into(), "OPENROUTER_API_KEY", model);
-    }
-    if let Some(model) = spec.strip_prefix("kiconnect:") {
-        return api(std::env::var("KICONNECT_BASE_URL").unwrap_or_else(|_| "https://chat.kiconnect.nrw/api/v1".into()), "KICONNECT_API_KEY", model);
+    if let Some(base) = api_base(spec) {
+        let (service, model) = spec.split_once(':').unwrap_or_default();
+        return api(base, if service == "openrouter" { "OPENROUTER_API_KEY" } else { "KICONNECT_API_KEY" }, model);
     }
     // (a command: the prompt on its standard input, its answer on its standard output)
     use std::io::Write;
@@ -57,8 +65,8 @@ pub fn ask(spec: &str, prompt: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// The user's login shell's PATH (zsh or bash), asked once: its profile run with no input, the PATH on a
-/// line of its own, so what the profile prints or waits for (an `exec zsh`, a banner) touches no command
+/// The user's login shell's PATH (zsh or bash), asked once: as a terminal's (interactive, its ~/.zshrc
+/// read too, where installers put theirs), with no input, the PATH on a line of its own, so what the profile prints or waits for (an `exec zsh`, a banner) touches no command
 /// of the model's; none after 5 s, or for another shell.
 #[cfg(not(windows))]
 fn profile_path() -> Option<&'static str> {
@@ -67,7 +75,7 @@ fn profile_path() -> Option<&'static str> {
     PATH.get_or_init(|| {
         let shell = std::env::var("SHELL").ok().filter(|s| s.ends_with("/zsh") || s.ends_with("/bash"))?;
         let mut child = std::process::Command::new(shell)
-            .args(["-lc", "printf '\\n__FABELICA_PATH=%s\\n' \"$PATH\""])
+            .args(["-ilc", "printf '\\n__FABELICA_PATH=%s\\n' \"$PATH\""])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
