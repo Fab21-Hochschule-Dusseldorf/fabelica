@@ -650,7 +650,10 @@ impl<'a> Tr<'a> {
         let at = &v["attributes"];
         let n = int(&v["scalar_count"]).max(0) as usize;
         let bv = arr(&at["binding_values"]);
-        let r = if bv.len() == n && n > 0 && bv.iter().all(|x| x.is_number() || x.is_boolean()) {
+        // (rumoca's values folded from the defaults; with parameters given other values, its binding
+        // evaluated instead: a parameter derived from one given follows it, as the run's does)
+        let folded = self.overrides.is_empty() || at["binding"].is_null();
+        let r = if folded && bv.len() == n && n > 0 && bv.iter().all(|x| x.is_number() || x.is_boolean()) {
             let flat: Vec<N> = bv
                 .iter()
                 .map(|x| match x {

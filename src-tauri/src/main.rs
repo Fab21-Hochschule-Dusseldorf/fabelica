@@ -3676,6 +3676,10 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             }
         }
         if mode == "--mo-prove" {
+            // (its inputs as a proof frees them, not by expressions of time)
+            if !given.inputs.is_empty() {
+                return Err("--set: not with --mo-prove; an input free: --free NAME, --range NAME=LO..HI, --const NAME=LO..HI".into());
+            }
             let mut ask = ask.clone();
             ask.params = given.params.clone();
             // (FABELICA_LLM: the language model --llm names where none is given)

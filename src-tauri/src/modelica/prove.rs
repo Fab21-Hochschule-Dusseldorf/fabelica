@@ -59,6 +59,8 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     if !(t1 > t0) {
         return Err(format!("--until {t1}: not after the run's start ({t0} s)"));
     }
+    // (to the step at or after it: the time proven the steps', said as such)
+    let t1 = t0 + ((t1 - t0) / h - 1e-9).ceil().max(1.0) * h;
     // the DAE as a run compiles it (its switches that force signals by hand inputs kept off: the
     // run its start comes from has the same names; its requirement blocks found as a run's)
     progress("translating the model");
@@ -622,6 +624,17 @@ mod tests {
         assert_eq!(timeline(0.0, &[(2.0, 1.0), (3.0, 0.0)], true), "time >= 2 and time < 3");
         assert_eq!(timeline(0.0, &[], true), "false");
         assert_eq!(timeline(2.0, &[(1.0, 5.0), (2.5, 3.0)], false), "if time < 1 then 2 else if time < 2.5 then 5 else 3");
+    }
+
+    /// A parameter given another value: one derived from it follows, as in the run (b = a + 1, a = 2:
+    /// x = b = 3 above its Max 2.5); the default, proven.
+    #[test]
+    fn a_derived_parameter_follows_the_one_given() {
+        const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+        let text = format!("model Derived\n  parameter Real a = 1;\n  parameter Real b = a + 1;\n  Real x(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange low(U = x, Max = 2.5){PL};\nequation\n  der(x) = (b - x) * 10;\n  annotation(experiment(StopTime = 2, Interval = 0.05));\nend Derived;\n");
+        assert_eq!(proved_text(&text, &ProveAsk::default())[0].1, "proven");
+        let given = ProveAsk { params: vec![("a".into(), 2.0)], ..ProveAsk::default() };
+        assert_eq!(proved_text(&text, &given)[0].1, "violated");
     }
 
     /// A drive's ramp, its command free at every step: stopped at its end within the step, it stays

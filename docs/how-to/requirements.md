@@ -96,7 +96,7 @@ fabelica --mo-prove HeaterTrip2oo3.mo --free H715_ON --free H715_ACK --until 120
 - `--const NAME=LO..HI`: a Real input fixed through the run, anywhere between LO and HI (a valve left at an unknown opening).
 - `--free NAME`: a Boolean input true or false at every step (an operator's switch).
 - `--param NAME=VALUE`: a parameter's value, as for `--mo-run` (a limit switch failed: its limit out of reach).
-- `--until T`: the end of the time proven, the experiment's StopTime by default.
+- `--until T`: the end of the time proven, the experiment's StopTime by default (taken to the step at or after it).
 
 Every other input keeps its value from the start. The JSON lists each requirement with its `verdict`, and for one not proven its `at` and `detail`: the time and how far the reachable values went.
 
@@ -181,7 +181,7 @@ The **Requirements** tab of the bottom panel lists the diagram's requirement blo
   - *inputs free, for all time*: by induction, as `--induct`.
 - **Inputs** sets each input of the diagram: as given, or free. A Boolean is then true or false at every step. A Real is *free in* a range (a new value at every step) or *constant in* one. The setup is kept in the folder's `fabelica.json` under the diagram's file name.
 
-While it proves, the tab says what it is doing (the run to the start, z3's rounds, a Within's window, a counterexample's run) and how long it has taken. **Cancel** stops it. The proof runs in a process of its own, so the window can be used meanwhile.
+While it proves, the tab says what it is doing (the run to the start, z3's rounds, a Within's window, a counterexample's run) and how long it has taken. **Cancel** stops it. The proof runs in a process of its own, so the window can be used meanwhile. The tab asks no language model (`--llm`, `FABELICA_LLM` are the command line's): nothing of the diagram leaves the computer.
 
 Afterwards each requirement block has a mark at its bottom left: ◆ proven, ✗ violated, ? not proven. The marks turn grey when the diagram changes, until it is proven again. A violated requirement is listed in **Problems** too.
 
