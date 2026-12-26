@@ -7538,14 +7538,18 @@ of the modeller. Increase nPorts to add an additional port.
         Interfaces.BooleanInput Trigger(start = true) "Each time it turns true the requirement starts again (open: true from the start)" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
         Interfaces.BooleanInput Response "Its answer" annotation(Placement(transformation(extent = {{-120, -40}, {-100, -20}})));
         Real ReqState = 0 "0 not tested (yet), 1 holds (so far), 2 violated (the run sets it)";
-        discrete Real ReqTriggerAt(start = -1e10, fixed = true) "When Trigger first rose since its Response last answered it (the run reads it)";
-        discrete Real ReqResponseAt(start = -1e10, fixed = true) "When Response was first on since Trigger last rose, or since the start before it rose (the run reads it)";
+        discrete Real ReqTriggerAt(start = -1e10, fixed = true) "When Trigger first rose since its Response last answered it, or the start with it on (the run reads it)";
+        discrete Real ReqResponseAt(start = -1e10, fixed = true) "When Response was first on since Trigger last rose, or since the start (the run reads it)";
+        discrete Real ReqLateAt(start = -1e10, fixed = true) "When the Time of a Trigger not answered ran out (the run reads it)";
       equation
-        when Trigger then
-          ReqTriggerAt = if pre(ReqResponseAt) >= pre(ReqTriggerAt) then time else pre(ReqTriggerAt);
+        when {initial() and Trigger, edge(Trigger)} then
+          ReqTriggerAt = if initial() or pre(ReqResponseAt) >= pre(ReqTriggerAt) then time else pre(ReqTriggerAt);
         end when;
-        when {Trigger, Response} then
-          ReqResponseAt = if Response and pre(ReqResponseAt) < max(ReqTriggerAt, -1e9) then time else pre(ReqResponseAt);
+        when {initial() and Response, edge(Trigger), edge(Response)} then
+          ReqResponseAt = if Response and (initial() or pre(ReqResponseAt) < max(ReqTriggerAt, -1e9)) then time else pre(ReqResponseAt);
+        end when;
+        when time >= ReqTriggerAt + Time and pre(ReqResponseAt) < ReqTriggerAt then
+          ReqLateAt = time;
         end when;
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if ReqState > 1.5 then {236, 134, 41} elseif ReqState > 0.5 then {46, 158, 79} else {200, 200, 200}), fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "WITHIN", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -12}}, textString = "%Time s", textColor = {63, 63, 70}), Text(extent = {{-94, -22}, {94, -52}}, textString = DynamicSelect("", if ReqState > 1.5 then "violated" elseif ReqState > 0.5 then "holds" else "not tested"), textColor = {63, 63, 70}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end Within;

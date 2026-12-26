@@ -33,7 +33,7 @@ fn reads(k: ReqKind) -> &'static [(&'static str, bool)] {
     match k {
         ReqKind::Always => &[("Condition", true), ("Active", true), ("From", false), ("ReqFalseAt", false)],
         ReqKind::InRange => &[("U", false), ("Active", true), ("Min", false), ("Max", false), ("From", false)],
-        ReqKind::Within => &[("Trigger", true), ("Response", true), ("Time", false), ("ReqTriggerAt", false), ("ReqResponseAt", false)],
+        ReqKind::Within => &[("Trigger", true), ("Response", true), ("Time", false), ("ReqTriggerAt", false), ("ReqResponseAt", false), ("ReqLateAt", false)],
         ReqKind::Settles => &[("Trigger", true), ("U", false), ("Reference", false), ("Tolerance", false), ("Time", false), ("ReqTriggerAt", false)],
     }
 }
@@ -112,21 +112,18 @@ impl Watch {
         if !self.started {
             self.started = true;
             let rec = match self.part.kind {
-                ReqKind::Always | ReqKind::Within => v[3],
+                ReqKind::Always => v[3],
+                ReqKind::Within => v[5],
                 ReqKind::Settles => v[5],
                 ReqKind::InRange => NONE,
             };
             if rec < t - EPS * t.abs().max(1.0) {
                 self.seen = rec;
             }
-            if self.resumed && matches!(self.part.kind, ReqKind::Within | ReqKind::Settles) {
+            // (a Settles' last Trigger: as its block recorded it, else, on from the start, from here)
+            if self.resumed && self.part.kind == ReqKind::Settles {
                 self.was = v[0] > 0.5;
-                // (a Settles' last Trigger: as its block recorded it, else, on from the start, from here; a
-                // Within's Trigger still waiting at the snapshot, its Response not since: waiting on)
-                match self.part.kind {
-                    ReqKind::Settles => self.since = if rec > NONE { Some(rec) } else { (v[0] > 0.5).then_some(t) },
-                    _ => self.since = (rec > NONE && v[4] < rec).then_some(rec),
-                }
+                self.since = if rec > NONE { Some(rec) } else { (v[0] > 0.5).then_some(t) };
             }
         }
         let on = |x: f64| x > 0.5;
@@ -157,27 +154,19 @@ impl Watch {
                 }))
             }
             ReqKind::Within => {
-                let (trigger, response, time) = (on(v[0]), on(v[1]), v[2]);
-                // (a Trigger while one waits: the earlier one's time counts; its rise at its event, or at
-                // the start, where none is recorded)
-                if let Some(at) = self.rose(v[3], trigger, t) {
-                    self.since = self.since.or(Some(at));
-                }
-                // (answered by its deadline: a Response on now that rose by then (or before the Trigger), or
-                // one that rose since the Trigger came, by then, a pulse too; one later is late)
-                let due = |t0: f64| t0 + time + EPS * (t0 + time).abs().max(1.0);
-                let answered = self.since.is_some_and(|t0| v[4] <= due(t0) && (response || v[4] >= t0));
-                // (violated at its deadline, the sample after it the first to tell)
-                match self.since {
-                    Some(t0) if answered => {
-                        self.tested = true;
-                        // (a Trigger risen since, within the same Interval, not answered by then: its own wait)
-                        self.since = (v[3] > t0 && v[4] < v[3]).then_some(v[3]);
-                        None
-                    }
-                    Some(t0) if t > due(t0) => Some((t0 + time, format!("no Response within {} s of the Trigger at {} s", num(time), num(t0)))),
-                    _ => None,
-                }
+                // (its block's own records: the earliest Trigger not answered, the first Response since,
+                // and when a Trigger's Time ran out unanswered, at that very time; a Trigger while one
+                // waits counts from the earlier one)
+                let (time, trigger, response, late) = (v[2], v[3], v[4], v[5]);
+                self.tested |= trigger > NONE && response >= trigger;
+                // (waiting now: said with its verdict where the run ends so)
+                self.since = (trigger > NONE && response < trigger).then_some(trigger);
+                let new = late > self.seen;
+                self.seen = self.seen.max(late);
+                // (the Trigger it ran out for: the one recorded, its Time on from it to then)
+                // (the deadline as Trigger and Time give it, not as the event's search found it)
+                let (rose, due) = if (trigger + time - late).abs() <= 1e-6 * late.abs().max(1.0) { (trigger, trigger + time) } else { (late - time, late) };
+                new.then(|| (due, format!("no Response within {} s of the Trigger at {} s", num(time), num(rose))))
             }
             ReqKind::Settles => {
                 let (u, reference, tolerance, time) = (v[1], v[2], v[3], v[4]);
@@ -341,51 +330,48 @@ mod tests {
         assert_eq!(w.see(1.0, &[10.5, 1.0, 0.0, 10.0, 0.0]).as_deref(), Some("U = 10.5 above Max = 10"));
         let mut w = watch(ReqKind::InRange);
         assert_eq!(w.see(0.0, &[f64::NAN, 1.0, 0.0, 10.0, 0.0]).as_deref(), Some("U not a number"));
-        // (Within: answered in time, holds; a second Trigger not answered: violated at its deadline, told by the sample after it)
+        // (Within, by its block's records: answered in time, holds; a second Trigger not answered: violated
+        // at the deadline its block recorded)
         let mut w = watch(ReqKind::Within);
-        assert_eq!(w.see(0.0, &[0.0, 0.0, 2.0, NONE, NONE]), None);
+        assert_eq!(w.see(0.0, &[0.0, 0.0, 2.0, NONE, NONE, NONE]), None);
         assert_eq!(w.verdict().verdict, "not tested");
-        assert_eq!(w.see(1.0, &[1.0, 0.0, 2.0, NONE, NONE]), None);
-        assert_eq!(w.see(2.0, &[1.0, 1.0, 2.0, NONE, NONE]), None);
+        assert_eq!(w.see(1.0, &[1.0, 0.0, 2.0, 1.0, NONE, NONE]), None);
+        assert_eq!(w.see(2.0, &[1.0, 1.0, 2.0, 1.0, 2.0, NONE]), None);
         assert_eq!(w.verdict().verdict, "holds");
-        assert_eq!(w.see(3.0, &[0.0, 0.0, 2.0, NONE, NONE]), None);
-        assert_eq!(w.see(4.0, &[1.0, 0.0, 2.0, NONE, NONE]), None);
-        assert_eq!(w.see(6.0, &[1.0, 0.0, 2.0, NONE, NONE]), None);
-        assert_eq!(w.see(6.5, &[1.0, 0.0, 2.0, NONE, NONE]).as_deref(), Some("no Response within 2 s of the Trigger at 4 s"));
+        assert_eq!(w.see(4.0, &[1.0, 0.0, 2.0, 4.0, 2.0, NONE]), None);
+        assert_eq!(w.see(6.5, &[1.0, 0.0, 2.0, 4.0, 2.0, 6.0]).as_deref(), Some("no Response within 2 s of the Trigger at 4 s"));
         assert_eq!(w.verdict().at, Some(6.0));
-        // (a Response that rose after the deadline, first seen at the sample after it: late)
+        // (a Response after the deadline: its block recorded the deadline running out)
         let mut w = watch(ReqKind::Within);
-        assert_eq!(w.see(1.0, &[1.0, 0.0, 0.2, 1.0, NONE]), None);
-        assert_eq!(w.see(1.5, &[1.0, 1.0, 0.2, 1.0, 1.25]).as_deref(), Some("no Response within 0.2 s of the Trigger at 1 s"));
+        assert_eq!(w.see(1.0, &[1.0, 0.0, 0.2, 1.0, NONE, NONE]), None);
+        assert_eq!(w.see(1.5, &[1.0, 1.0, 0.2, 1.0, 1.25, 1.2]).as_deref(), Some("no Response within 0.2 s of the Trigger at 1 s"));
         assert_eq!(w.verdict().at, Some(1.2));
         // (a run from a snapshot: its block's time from the run before, no violation of this one)
         let mut w = watch(ReqKind::Always);
         assert_eq!(w.see(100.0, &[1.0, 1.0, 0.0, 50.0]), None);
         assert_eq!(w.verdict().verdict, "holds");
-        // (a run from a snapshot: a Trigger on at its first sample was on before, no rise of this run's)
+        // (a run from a snapshot: its block's deadline from the run before, no violation of this one)
         let mut w = Watch { resumed: true, ..watch(ReqKind::Within) };
-        assert_eq!(w.see(100.0, &[1.0, 0.0, 2.0, NONE, 3.0]), None);
-        assert_eq!(w.see(103.0, &[1.0, 0.0, 2.0, NONE, 3.0]), None);
-        assert_eq!(w.verdict().verdict, "not tested");
-        // (a Trigger answered and another rising within one Interval: the second waits on, its deadline told)
+        assert_eq!(w.see(100.0, &[1.0, 1.0, 2.0, 40.0, 41.0, 30.0]), None);
+        assert_eq!(w.see(103.0, &[1.0, 1.0, 2.0, 40.0, 41.0, 30.0]), None);
+        assert_eq!(w.verdict().verdict, "holds");
+        // (a Trigger answered and another rising within one Interval: the second's deadline, its block's)
         let mut w = watch(ReqKind::Within);
-        assert_eq!(w.see(0.0, &[0.0, 0.0, 2.0, NONE, NONE]), None);
-        assert_eq!(w.see(1.0, &[1.0, 0.0, 2.0, 0.5, NONE]), None);
-        assert_eq!(w.see(2.0, &[1.0, 0.0, 2.0, 1.8, 1.3]), None);
-        assert_eq!(w.see(3.0, &[1.0, 0.0, 2.0, 1.8, 1.3]), None);
-        assert_eq!(w.see(4.0, &[1.0, 0.0, 2.0, 1.8, 1.3]).as_deref(), Some("no Response within 2 s of the Trigger at 1.8 s"));
+        assert_eq!(w.see(0.0, &[0.0, 0.0, 2.0, NONE, NONE, NONE]), None);
+        assert_eq!(w.see(2.0, &[1.0, 0.0, 2.0, 1.8, 1.3, NONE]), None);
+        assert_eq!(w.see(4.0, &[1.0, 0.0, 2.0, 1.8, 1.3, 3.8]).as_deref(), Some("no Response within 2 s of the Trigger at 1.8 s"));
         assert_eq!(w.verdict().at, Some(3.8));
         // (a Within resumed with its Trigger at 10 s still waiting: its deadline at 15 s told)
         let mut w = Watch { resumed: true, ..watch(ReqKind::Within) };
-        assert_eq!(w.see(12.0, &[1.0, 0.0, 5.0, 10.0, NONE]), None);
-        assert_eq!(w.see(16.0, &[1.0, 0.0, 5.0, 10.0, NONE]).as_deref(), Some("no Response within 5 s of the Trigger at 10 s"));
+        assert_eq!(w.see(12.0, &[1.0, 0.0, 5.0, 10.0, NONE, NONE]), None);
+        assert_eq!(w.see(16.0, &[1.0, 0.0, 5.0, 10.0, NONE, 15.0]).as_deref(), Some("no Response within 5 s of the Trigger at 10 s"));
         // (a Settles resumed from a snapshot: its Time from the Trigger its block recorded, checked on)
         let mut w = Watch { resumed: true, ..watch(ReqKind::Settles) };
         assert_eq!(w.see(100.0, &[1.0, 1.0, 1.0, 0.1, 10.0, 20.0]), None);
         assert_eq!(w.see(150.0, &[1.0, 3.0, 1.0, 0.1, 10.0, 20.0]).as_deref(), Some("U = 3, Reference = 1: more than Tolerance = 0.1 apart 130 s after the Trigger at 20 s"));
         // (a Trigger still waiting at the end: said with its verdict)
         let mut w = watch(ReqKind::Within);
-        w.see(0.0, &[1.0, 0.0, 5.0, NONE, NONE]);
+        w.see(0.0, &[1.0, 0.0, 5.0, 0.0, NONE, NONE]);
         assert_eq!((w.verdict().verdict, w.verdict().detail.as_str()), ("not tested", "the Trigger at 0 s not answered when the run ended"));
         // (Settles: from Time after each Trigger near the Reference)
         let mut w = watch(ReqKind::Settles);
@@ -411,19 +397,16 @@ mod tests {
         assert_eq!(w.see(1.0, &[1.0, 1.0, 5.0, NONE]), None);
         assert_eq!(w.see(2.0, &[1.0, 1.0, 5.0, 1.4]), None);
         assert_eq!(w.verdict().verdict, "not tested");
-        // (a Trigger's pulse between samples, unanswered: violated at its deadline; answered by a
-        // Response's pulse after it: holds; by one before it: not)
+        // (a Trigger's pulse between samples, unanswered: violated at the deadline its block recorded;
+        // answered by a Response's pulse after it: holds)
         let mut w = watch(ReqKind::Within);
-        assert_eq!(w.see(1.0, &[0.0, 0.0, 0.5, NONE, NONE]), None);
-        assert_eq!(w.see(2.0, &[0.0, 0.0, 0.5, 1.3, NONE]).as_deref(), Some("no Response within 0.5 s of the Trigger at 1.3 s"));
+        assert_eq!(w.see(1.0, &[0.0, 0.0, 0.5, NONE, NONE, NONE]), None);
+        assert_eq!(w.see(2.0, &[0.0, 0.0, 0.5, 1.3, NONE, 1.8]).as_deref(), Some("no Response within 0.5 s of the Trigger at 1.3 s"));
         assert_eq!(w.verdict().at, Some(1.8));
         let mut w = watch(ReqKind::Within);
-        assert_eq!(w.see(1.0, &[0.0, 0.0, 0.5, NONE, NONE]), None);
-        assert_eq!(w.see(2.0, &[0.0, 0.0, 0.5, 1.3, 1.5]), None);
+        assert_eq!(w.see(1.0, &[0.0, 0.0, 0.5, NONE, NONE, NONE]), None);
+        assert_eq!(w.see(2.0, &[0.0, 0.0, 0.5, 1.3, 1.5, NONE]), None);
         assert_eq!(w.verdict().verdict, "holds");
-        let mut w = watch(ReqKind::Within);
-        assert_eq!(w.see(1.0, &[0.0, 0.0, 0.5, NONE, NONE]), None);
-        assert_eq!(w.see(2.0, &[0.0, 0.0, 0.5, 1.3, 1.2]).as_deref(), Some("no Response within 0.5 s of the Trigger at 1.3 s"));
         // (Settles: a Trigger's pulse, its Time from its event's time)
         let mut w = watch(ReqKind::Settles);
         assert_eq!(w.see(0.5, &[0.0, 0.0, 1.0, 0.1, 2.0, NONE]), None);

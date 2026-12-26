@@ -373,7 +373,7 @@ fn arr(v: &Value) -> &[Value] {
 /// Monitors the run keeps for a requirement's verdict, and the run's text's copies of what they read
 /// (`req__…`): not part of the plant or its controller.
 fn monitor(name: &str) -> bool {
-    name.starts_with("req__") || [".ReqState", ".ReqFalseAt", ".ReqTriggerAt", ".ReqResponseAt"].iter().any(|s| name.ends_with(s))
+    name.starts_with("req__") || [".ReqState", ".ReqFalseAt", ".ReqTriggerAt", ".ReqResponseAt", ".ReqLateAt"].iter().any(|s| name.ends_with(s))
 }
 
 struct Tr<'a> {

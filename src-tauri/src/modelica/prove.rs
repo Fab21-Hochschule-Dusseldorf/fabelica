@@ -255,6 +255,10 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             all,
         ));
     }
+    // (each combination of the free Booleans at every step: a dozen at most; z3, by induction, takes any number)
+    if free.len() > 12 {
+        return Err(format!("{} Boolean inputs free: the proof over the run tries each of their combinations at every step, 12 inputs at most (by induction, --induct, \"for all time\", any number)", free.len()));
+    }
     let opt = reach::Options { t0, t1, h, max_split: 6, symbols: 24, max_pieces: 256, trace: false };
     let inputs = super::induct::Inputs { free: free.clone(), ranges: ranges.clone(), constant: constant.clone() };
     let reqs_kept = reqs.clone();
