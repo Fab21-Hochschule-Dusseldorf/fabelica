@@ -240,7 +240,7 @@ export function LanguageModelDialog() {
         Where a proof by induction leaves a requirement not proven, it may ask a language model for invariants: the Requirements tab asks it where you tick it. Each invariant it gives is proven or dropped like fabelica's own guesses: it can make a proof possible, never a wrong one.
       </p>
       <Field label="Language model">
-        <select aria-label="Language model" className="h-7 rounded-control border border-border-control bg-surface-panel px-1 text-xs text-text" value={kind} onChange={(e) => (setKind(e.target.value), setText(""), setErr(""))}>
+        <select aria-label="Language model" className="h-7 rounded-control border border-border-control bg-surface-panel px-1 text-xs text-text" value={kind} onChange={(e) => (setKind(e.target.value), setText(""), setKey(""), setErr(""))}>
           <option value="off">None</option>
           <option value="cmd">A command</option>
           <option value="openrouter">OpenRouter</option>

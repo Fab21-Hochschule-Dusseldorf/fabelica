@@ -29,18 +29,16 @@ pub fn ask(spec: &str, prompt: &str) -> Result<String, String> {
     }
     // (a command: the prompt on its standard input, its answer on its standard output)
     use std::io::Write;
-    // (the user's login shell, zsh or bash: its profile's PATH after the caller's, where an app started
-    // from the Finder has a short one without claude's or codex's folder, a terminal's (a venv) going
-    // first; another shell, sh)
-    let shell = std::env::var("SHELL").ok().filter(|s| s.ends_with("/zsh") || s.ends_with("/bash"));
-    let mut cmd = crate::git::command(if cfg!(windows) { "cmd" } else { shell.as_deref().unwrap_or("sh") });
+    let mut cmd = crate::git::command(if cfg!(windows) { "cmd" } else { "sh" });
     // (cmd reads its line as typed: quotes not escaped the way a program's arguments are)
     #[cfg(windows)]
     std::os::windows::process::CommandExt::raw_arg(cmd.arg("/C"), spec);
     #[cfg(not(windows))]
-    match shell {
-        Some(_) => _ = cmd.env("FABELICA_CALLER_PATH", std::env::var_os("PATH").unwrap_or_default()).args(["-lc", &format!("PATH=\"$FABELICA_CALLER_PATH:$PATH\"; {spec}")]),
-        None => _ = cmd.args(["-c", spec]),
+    {
+        // (the login shell's PATH after the caller's: an app started from the Finder has a short one,
+        // without claude's or codex's folder; a terminal's, a venv's, goes first)
+        let caller = std::env::var("PATH").unwrap_or_default();
+        cmd.args(["-c", spec]).env("PATH", profile_path().map_or(caller.clone(), |p| format!("{caller}:{p}")));
     }
     let mut child = cmd
         .stdin(std::process::Stdio::piped())
@@ -57,4 +55,36 @@ pub fn ask(spec: &str, prompt: &str) -> Result<String, String> {
         return Err(format!("--llm {spec}: {} {}", out.status, String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or("")));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The user's login shell's PATH (zsh or bash), asked once: its profile run with no input, the PATH on a
+/// line of its own, so what the profile prints or waits for (an `exec zsh`, a banner) touches no command
+/// of the model's; none after 5 s, or for another shell.
+#[cfg(not(windows))]
+fn profile_path() -> Option<&'static str> {
+    use std::io::Read;
+    static PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        let shell = std::env::var("SHELL").ok().filter(|s| s.ends_with("/zsh") || s.ends_with("/bash"))?;
+        let mut child = std::process::Command::new(shell)
+            .args(["-lc", "printf '\\n__FABELICA_PATH=%s\\n' \"$PATH\""])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .ok()?;
+        let t = std::time::Instant::now();
+        while child.try_wait().ok()?.is_none() {
+            if t.elapsed() > std::time::Duration::from_secs(5) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let mut out = String::new();
+        child.stdout.take()?.read_to_string(&mut out).ok()?;
+        out.lines().rev().find_map(|l| l.strip_prefix("__FABELICA_PATH=")).map(str::to_string)
+    })
+    .as_deref()
 }
