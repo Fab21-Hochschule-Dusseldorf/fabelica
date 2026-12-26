@@ -92,6 +92,7 @@ pub struct Verdict {
 }
 
 /// One requirement watched.
+#[derive(Clone)]
 struct Watch {
     part: ReqPart,
     /// a time it was checked at and held
@@ -310,18 +311,26 @@ impl Watched {
         }
         let mut order: Vec<usize> = (0..self.watches.len()).collect();
         order.sort_by_key(|&k| self.watches[k].part.kind != ReqKind::Assumption);
-        let mut outside = self.watches.iter().any(|w| w.part.kind == ReqKind::Assumption && w.violated.is_some());
+        // (when the first assumption was not met, an earlier sample's or this one's: a requirement violated
+        // at or after it not told, one violated before it within this sample still)
+        let before = self.outside();
         for k in order {
-            let w = &mut self.watches[k];
-            if outside && w.part.kind != ReqKind::Assumption {
+            if before.is_some() && self.watches[k].part.kind != ReqKind::Assumption {
                 continue;
             }
+            let cut = self.outside();
+            let w = &mut self.watches[k];
+            let kept = w.clone();
             let (at, n) = (offsets[k], reads(w.part.kind).len());
             if let Some(why) = w.see(t, &values[at..at + n]) {
+                let when = w.violated.as_ref().map_or(t, |v| v.0);
+                if w.part.kind != ReqKind::Assumption && cut.is_some_and(|c| when >= c.1) {
+                    *w = kept;
+                    continue;
+                }
                 let text = if w.part.text.is_empty() { String::new() } else { format!(": {}", w.part.text) };
                 let what = if w.part.kind == ReqKind::Assumption { "assumption not met" } else { "requirement violated" };
-                said.push(format!("{what}: {} at {} s{text} ({why})", w.part.inst, num(w.violated.as_ref().map_or(t, |v| v.0))));
-                outside |= w.part.kind == ReqKind::Assumption;
+                said.push(format!("{what}: {} at {} s{text} ({why})", w.part.inst, num(when)));
             }
         }
         let set: Vec<(String, f64)> = self.watches.iter().map(|w| (req_signal(&w.part.inst, "state"), w.state())).collect();
@@ -335,9 +344,25 @@ impl Watched {
         said
     }
 
+    /// The first assumption not met, and when (none: every one met so far).
+    fn outside(&self) -> Option<(String, f64)> {
+        self.watches.iter().filter(|w| w.part.kind == ReqKind::Assumption).filter_map(|w| w.violated.as_ref().map(|v| (w.part.inst.clone(), v.0))).min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
     /// The verdicts, each said, and how many of each.
     pub(super) fn finish(&self) -> (Vec<Verdict>, Vec<String>) {
-        let verdicts: Vec<Verdict> = self.watches.iter().map(Watch::verdict).chain(self.unwatched.iter().map(|p| Verdict { inst: p.inst.clone(), text: p.text.clone(), verdict: "not tested", at: None, detail: UNWATCHED.into() })).collect();
+        // (a requirement not violated before an assumption was not met: judged only until then, not tested
+        // as a whole, the run outside the claim after it)
+        let cut = self.outside();
+        let judged = |w: &Watch| {
+            let mut v = w.verdict();
+            if let (Some((a, at)), true, true) = (&cut, w.part.kind != ReqKind::Assumption, v.verdict != "violated") {
+                v.verdict = "not tested";
+                v.detail = format!("judged until {} s only: the assumption {a} not met then (the run outside the claim)", num(*at));
+            }
+            v
+        };
+        let verdicts: Vec<Verdict> = self.watches.iter().map(judged).chain(self.unwatched.iter().map(|p| Verdict { inst: p.inst.clone(), text: p.text.clone(), verdict: "not tested", at: None, detail: UNWATCHED.into() })).collect();
         let assumed = |inst: &str| self.watches.iter().any(|w| w.part.inst == inst && w.part.kind == ReqKind::Assumption);
         let mut said: Vec<String> = verdicts.iter().map(|v| {
             let at = v.at.map_or(String::new(), |t| format!(" at {} s", num(t)));

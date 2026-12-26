@@ -190,7 +190,8 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         let inputs = super::induct::Inputs { free: free.clone(), ranges: ranges.clone(), constant: constant.clone(), assume: assume.clone() };
         let steps = super::falsify::run_steps(&m, (((stop - t0) / h).round() as usize).max(100) * 4);
         // (the library's parts' own invariants, each instance's: candidates beside the guessed ones)
-        let library: Vec<String> = p.invariants.iter().map(|(_, l)| l.clone()).collect();
+        let invariants = super::prepare::library_invariants(items, dir, libs)?;
+        let library: Vec<String> = invariants.iter().map(|(_, l)| l.clone()).collect();
         let mut extra: Vec<String> = library.clone();
         let mut r = super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra)?;
         // (a language model asked for invariants that would rule out z3's states, up to three times,
@@ -269,7 +270,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         listed.extend(out_reqs);
         listed.extend(assumed);
         kinds(&mut listed, &p.reqs);
-        let library_invariants: Vec<serde_json::Value> = p.invariants.iter().map(|(inst, l)| serde_json::json!({ "inst": inst, "invariant": l, "fate": r.extra_fate.iter().find(|f| f.0 == *l).map(|f| f.1) })).collect();
+        let library_invariants: Vec<serde_json::Value> = invariants.iter().map(|(inst, l)| serde_json::json!({ "inst": inst, "invariant": l, "fate": r.extra_fate.iter().find(|f| f.0 == *l).map(|f| f.1) })).collect();
         return Ok((
             serde_json::json!({
                 "requirements": listed,
@@ -762,9 +763,16 @@ mod tests {
         let early = format!("model Early\n  Fabelica.Automation.Requirements.Assumption soon(Condition = time < 1){};\n  Fabelica.Automation.Requirements.Always later(Condition = time < 1.5){};\n  annotation(experiment(StopTime = 2, Interval = 0.5));\nend Early;\n", pl(0), pl(40));
         let (id, _, log, _) = run_to_end_given(&load(&early), None, &[], &Given::default()).unwrap_or_else(|e| panic!("{e}"));
         assert!(log.iter().any(|l| l.starts_with("assumption not met: soon at 1 s")), "{log:?}");
-        // (its verdict its own, not met; a requirement false only after it not judged: the run outside the claim)
-        let got: Vec<(String, &str)> = requirement_verdicts(id).unwrap().into_iter().map(|v| (v.inst, v.verdict)).collect();
-        assert_eq!(got, [(s("soon"), "not met"), (s("later"), "holds")]);
+        // (its verdict its own, not met; a requirement false only after it not judged: the run outside the
+        // claim, its verdict not tested, said why)
+        let got: Vec<(String, &str, String)> = requirement_verdicts(id).unwrap().into_iter().map(|v| (v.inst, v.verdict, v.detail)).collect();
+        assert_eq!((got[0].1, got[1].1), ("not met", "not tested"), "{got:?}");
+        assert!(got[1].2.starts_with("judged until 1 s only: the assumption soon not met then"), "{got:?}");
+        // (a requirement violated before the assumption broke, both first seen at one sample: told)
+        let same = format!("model Same\n  Fabelica.Automation.Requirements.Assumption soon(Condition = time < 0.9){};\n  Fabelica.Automation.Requirements.Always early(Condition = not (time > 0.6 and time < 0.7)){};\n  annotation(experiment(StopTime = 2, Interval = 1));\nend Same;\n", pl(0), pl(40));
+        let (id, _, _, _) = run_to_end_given(&load(&same), None, &[], &Given::default()).unwrap_or_else(|e| panic!("{e}"));
+        let got: Vec<(String, &str, Option<f64>)> = requirement_verdicts(id).unwrap().into_iter().map(|v| (v.inst, v.verdict, v.at.map(|t| (t * 1e6).round() / 1e6))).collect();
+        assert_eq!(got, [(s("soon"), "not met", Some(0.9)), (s("early"), "violated", Some(0.6))]);
         // (an assumption false at the start: no run to prove for, said)
         let never = format!("model Never\n  Real x(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.Assumption up(Condition = x > 1){};\n  Fabelica.Automation.Requirements.Always ok(Condition = x < 5){};\nequation\n  der(x) = 0;\n  annotation(experiment(StopTime = 2, Interval = 0.5));\nend Never;\n", pl(0), pl(40));
         let (v, all) = prove_json(&load(&never), None, &[], &ProveAsk::default()).unwrap_or_else(|e| panic!("{e}"));
