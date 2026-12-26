@@ -259,7 +259,7 @@ fn prove_by(p: &Problem, opt: &Options, by_flow: bool) -> Report {
     let mut done_steps = 0;
     let sw = switching(m, p.tape);
     let mut fl = (None, 4);
-    let mut cx = Ctx { by_flow, fl: &mut fl, p, opt, defs: &defs, sw: &sw, syms: &mut syms, w: &mut w, status: &mut status };
+    let mut cx = Ctx { by_flow, fl: &mut fl, p, opt, defs: &defs, sw: &sw, syms: &mut syms, w: &mut w, status: &mut status, doubt: false };
     'run: for k in 0..=steps {
         let t = opt.t0 + k as f64 * opt.h;
         // a varying input's value at this instant: one symbol for every piece
@@ -425,6 +425,9 @@ struct Ctx<'a, 'b> {
     syms: &'a mut Syms,
     w: &'a mut Work,
     status: &'a mut [Status],
+    /// an assumption left undecided on a piece kept whole: states outside the claim may go on in it, no
+    /// later violation definite
+    doubt: bool,
 }
 
 /// A culprit at the instant: its comparison decided there by a cut.
@@ -597,6 +600,7 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
     let (p, opt, defs, sw) = (cx.p, cx.opt, cx.defs, cx.sw);
     let (syms, w) = (&mut *cx.syms, &mut *cx.w);
     let status = &mut *cx.status;
+    let doubt = &mut cx.doubt;
     let m = p.m;
     w.force = rels.iter().filter(|r| r.2.is_none()).map(|r| (r.0, r.1)).collect();
     let mut vals: Vec<Val> = Vec::with_capacity(m.vars.len());
@@ -706,6 +710,7 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
     if p.assume.iter().any(|&c| vals[c as usize].tri() == Tri::F) {
         return Ok(Outcome::Next(vec![]));
     }
+    *doubt |= p.assume.iter().any(|&c| vals[c as usize].tri() == Tri::U);
     // the requirements at this instant
     let mut undecided = None;
     let mut verdicts: Vec<Option<(f64, String)>> = vec![None; p.reqs.len()];
@@ -802,7 +807,7 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
     };
     // (a violation definite only where every assumption surely holds: a piece undecided on one may hold
     // only states outside the claim)
-    if !p.assume.iter().all(|&c| vals[c as usize].tri() == Tri::T) {
+    if *doubt || !p.assume.iter().all(|&c| vals[c as usize].tri() == Tri::T) {
         definite.iter_mut().for_each(|d| *d = false);
     }
     for (ri, v) in verdicts.into_iter().enumerate() {

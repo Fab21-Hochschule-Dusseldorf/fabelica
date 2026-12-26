@@ -1899,19 +1899,21 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                     c.extend((k..=k + n).map(|j| fs[j].vars[*response as usize].b().not()));
                     all(&c)
                 };
-                let ask = |from_start: bool| -> (SatResult, Option<(Vec<f64>, Vec<Vec<f64>>)>) {
+                // (`only`: one rise from the start, its frames as many as its deadline takes: with assumptions a frame
+                // past it would ask them of a run beyond the violation, ruling out some that break them later)
+                let ask_k = |from_start: bool, only: Option<usize>| -> (SatResult, Option<(Vec<f64>, Vec<Vec<f64>>)>) {
                     // (the steps linear, products enclosed: z3's linear real arithmetic, where no counts)
                     let s = if m.vars.iter().any(|v| v.integer) { Solver::new() } else { Solver::new_for_logic("QF_LRA").unwrap_or_else(Solver::new) };
                     s.set_params(&timeout(120_000));
                     let mut facts = vec![];
-                    let fs = chain(back + n + 1, from_start, if from_start { "ws" } else { "wb" }, &mut facts, back);
+                    let fs = chain(only.map_or(back, |k| k) + n + 1, from_start, if from_start { "ws" } else { "wb" }, &mut facts, back);
                     for f in &facts {
                         s.assert(f);
                     }
-                    if from_start {
-                        s.assert(any(&(0..back).map(|k| late(&fs, k, k == 0)).collect::<Vec<_>>()));
-                    } else {
-                        s.assert(late(&fs, back, false));
+                    match only {
+                        Some(k) => s.assert(late(&fs, k, k == 0)),
+                        None if from_start => s.assert(any(&(0..back).map(|k| late(&fs, k, k == 0)).collect::<Vec<_>>())),
+                        None => s.assert(late(&fs, back, false)),
                     }
                     let c = cvc5_start(&s, 120_000);
                     let z = s.check();
@@ -1919,10 +1921,29 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                     // (z3's own sat only: after cvc5's its model is no witness, no values)
                     let model = (res == SatResult::Sat && z == SatResult::Sat).then(|| s.get_model()).flatten().map(|md| {
                         // (the frame it rises at: the first late one)
-                        let k = if from_start { (0..back).find(|&k| md.eval(&late(&fs, k, k == 0), true).and_then(|b| b.as_bool()) == Some(true)).unwrap_or(0) } else { back };
+                        let k = match only {
+                            Some(k) => k,
+                            None if from_start => (0..back).find(|&k| md.eval(&late(&fs, k, k == 0), true).and_then(|b| b.as_bool()) == Some(true)).unwrap_or(0),
+                            None => back,
+                        };
                         (values(&md, &fs[k]), (k..=k + n).map(|j| values(&md, &fs[j])).collect())
                     });
                     (res, model)
+                };
+                let ask = |from_start: bool| -> (SatResult, Option<(Vec<f64>, Vec<Vec<f64>>)>) {
+                    if !from_start || inp.assume.is_empty() {
+                        return ask_k(from_start, None);
+                    }
+                    // (with assumptions: each rise from the start on its own, the first a run breaks it with)
+                    let mut undecided = false;
+                    for k in 0..back {
+                        match ask_k(true, Some(k)) {
+                            (SatResult::Sat, w) => return (SatResult::Sat, w),
+                            (SatResult::Unknown, _) => undecided = true,
+                            _ => {}
+                        }
+                    }
+                    (if undecided { SatResult::Unknown } else { SatResult::Unsat }, None)
                 };
                 let (a, wa) = ask(true);
                 let (b, wb) = if a == SatResult::Unsat { ask(false) } else { (SatResult::Unknown, None) };
