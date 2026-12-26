@@ -645,6 +645,16 @@ mod tests {
         assert_eq!(proved_text(&text, &given)[0].1, "violated");
     }
 
+    /// A requirement turned off, its Active a constant false or wired to one: never active, proven (as
+    /// the run's "not tested"), not judged as if always active.
+    #[test]
+    fn a_requirement_turned_off_is_not_judged() {
+        const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+        let text = format!("model Off\n  Real x(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = x, Max = 1, Active = false){PL};\n  Modelica.Blocks.Sources.BooleanConstant off(k = false){PL};\n  Fabelica.Automation.Requirements.InRange wired(U = x, Max = 1){PL};\nequation\n  der(x) = 1;\n  connect(off.y, wired.Active);\n  annotation(experiment(StopTime = 2, Interval = 0.5));\nend Off;\n");
+        let got: Vec<String> = proved_text(&text, &ProveAsk::default()).into_iter().map(|r| r.1).collect();
+        assert_eq!(got, ["proven", "proven"]);
+    }
+
     /// A drive's ramp, its command free at every step: stopped at its end within the step, it stays
     /// between standstill and full speed (one explicit Euler step of 0.5 s at 100 %/s overshoots
     /// either end by up to 50 %).

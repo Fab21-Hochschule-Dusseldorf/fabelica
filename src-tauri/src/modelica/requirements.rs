@@ -240,6 +240,8 @@ pub(super) struct Watched {
     watches: Vec<Watch>,
     /// the variables read, all requirements' in a row
     names: Vec<String>,
+    /// their states could not be set for their icons (said once)
+    unshown: bool,
 }
 
 impl Watched {
@@ -247,7 +249,7 @@ impl Watched {
     pub(super) fn new(parts: &[ReqPart], resumed: bool) -> Self {
         let names = parts.iter().flat_map(|p| reads(p.kind).iter().map(|(v, _)| req_signal(&p.inst, v))).collect();
         let watches = parts.iter().map(|p| Watch { part: p.clone(), tested: false, violated: None, was: false, since: None, seen: NONE, started: false, resumed }).collect();
-        Watched { watches, names }
+        Watched { watches, names, unshown: false }
     }
 
     /// The model's values now: each requirement's violation the first time, said; their states set, each
@@ -269,8 +271,11 @@ impl Watched {
         }
         let set: Vec<(String, f64)> = self.watches.iter().map(|w| (req_signal(&w.part.inst, "state"), w.state())).collect();
         let batch: Vec<(&str, f64)> = set.iter().map(|(n, v)| (n.as_str(), *v)).collect();
+        // (said once: not at every step)
         if let Err(e) = s.set_inputs(&batch) {
-            said.push(format!("requirements: their states not shown ({e})"));
+            if !std::mem::replace(&mut self.unshown, true) {
+                said.push(format!("requirements: their states not shown ({e})"));
+            }
         }
         said
     }

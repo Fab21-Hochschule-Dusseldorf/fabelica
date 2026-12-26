@@ -38,8 +38,10 @@ const diagram = (s: State) => (s.view === "icon" && s.icon ? s.icon.stash.items 
  *  shown (the diagram it proved: another since, its verdicts greyed), the last run's verdicts (the
  *  diagram it ran, `ranOn`: another since, greyed too). */
 export const useProve = create<{ doc: number; setup: Setup; busy: boolean; step: string; since: number; error: string; note: string; proof: Proof | null; proved: Item[] | null; open: string | null; run: { id: number; verdicts: RunVerdict[] } | null; ranOn: Item[] | null }>(() => ({ doc: -1, setup: NO_SETUP, busy: false, step: "", since: 0, error: "", note: "", proof: null, proved: null, open: null, run: null, ranOn: null }));
-/** The proofs asked: one asked since (or another document) takes the tab's, the earlier one's end not its. */
+/** The proofs asked: one asked since (or another document) takes the tab's, the earlier one's end not
+ *  its. Their numbers rise across a reload of the page too (the core keeps the latest a window asked). */
 let proofs = 0;
+const nextTurn = () => (proofs = Math.max(proofs + 1, Date.now()));
 useProve.subscribe((p) => setTask("prove", p.busy ? { label: "Prove", detail: p.step || "starting", panel: "requirements" } : null));
 
 // (another document: its own setup, none of the other's verdicts, one under way cancelled; each run's
@@ -47,7 +49,7 @@ useProve.subscribe((p) => setTask("prove", p.busy ? { label: "Prove", detail: p.
 useS.subscribe((s, was) => {
   if (s.doc !== useProve.getState().doc) {
     const doc = s.doc;
-    proofs++;
+    nextTurn();
     if (useProve.getState().busy) void invoke("mo_prove_stop", { turn: proofs });
     useProve.setState({ doc, setup: NO_SETUP, busy: false, step: "", proof: null, proved: null, run: null, ranOn: null, open: null, error: "", note: "" });
     void projectEntry("prove").then((v) => useS.getState().doc === doc && useProve.setState({ setup: setupOf(v) ?? NO_SETUP }));
@@ -106,7 +108,7 @@ function askOf(setup: Setup, inputs: [string, boolean][]) {
 export async function prove() {
   const st = useProve.getState();
   if (st.busy) return;
-  const doc = useS.getState().doc, me = ++proofs, mine = () => proofs === me && useS.getState().doc === doc;
+  const doc = useS.getState().doc, me = nextTurn(), mine = () => proofs === me && useS.getState().doc === doc;
   useProve.setState({ busy: true, step: "", since: Date.now(), error: "", note: "" });
   // (its steps as it tells them, listened for beside it: asked at once, a Cancel finds it under way)
   const listening = getCurrentWebviewWindow().listen<string>("prove:progress", ({ payload }) => mine() && useProve.setState({ step: payload }));
@@ -130,7 +132,7 @@ export async function prove() {
 
 /** The proof under way cancelled: its process killed, the tab free at once. */
 function cancel() {
-  proofs++;
+  nextTurn();
   useProve.setState({ busy: false, step: "" });
   void invoke("mo_prove_stop", { turn: proofs });
 }

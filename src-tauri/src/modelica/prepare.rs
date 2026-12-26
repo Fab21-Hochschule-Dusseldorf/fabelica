@@ -1137,7 +1137,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     let (mut mqtts, mqtt_binds) = mqtt_parts(&mut kept, &all, &text0, &scope0, force);
     flow_binds.extend(mqtt_binds);
     // (its requirements: a run's only)
-    let (reqs, req_binds) = if force { requirement_parts(&mut kept, &all, &text0, &scope0) } else { (vec![], vec![]) };
+    let (mut reqs, req_binds) = if force { requirement_parts(&mut kept, &all, &text0, &scope0) } else { (vec![], vec![]) };
     flow_binds.extend(req_binds);
     let (forced_classes, value_decls, value_forces) = match lib {
         Some(lib) => forceable_values(&mut kept, items, lib, &scope0),
@@ -1162,6 +1162,8 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     }
     let top_of = |inst: &str| inst.split(['.', '[']).next().unwrap_or(inst).to_string();
     flows.retain(|f| !unbound.contains(&top_of(&f.inst)));
+    // (a requirement of one not bound, `Always a, b;`: not watched, its state no input of the run's)
+    reqs.retain(|r| !unbound.contains(&top_of(&r.inst)));
     for m in mqtts.iter_mut().filter(|m| unbound.contains(&top_of(&m.inst)) && !mqtt_outputs(m).is_empty()) {
         m.bad = Some(format!("MQTT: {}: not bound to the run: its component's declaration not read, one component a declaration (`Station {}[2];`, not a list `Station a, b;`)", m.inst, top_of(&m.inst)));
     }
