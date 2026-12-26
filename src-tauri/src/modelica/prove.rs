@@ -138,13 +138,14 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     let mut reqs = vec![];
     let mut out_reqs = vec![];
     // (the assumptions: what the runs proven for keep to, listed as assumed; those the proof reads, by name)
-    let (mut assume, mut assumed, mut assumptions) = (vec![], vec![], vec![]);
+    let (mut assume, mut assumed) = (vec![], vec![]);
+    // (a counterexample's run held against every assumption block: the run judges each, assumed or not)
+    let assumptions: Vec<String> = p.reqs.iter().chain(&p.unwatched).filter(|q| q.kind == ReqKind::Assumption).map(|q| q.inst.clone()).collect();
     for r in &p.reqs {
         if r.kind == ReqKind::Assumption {
             match m.find(&format!("{}.Condition", r.inst), Kind::Unknown).or_else(|| m.find(&format!("{}.Condition", r.inst), Kind::Input)) {
                 Some(c) => {
                     assume.push(c);
-                    assumptions.push(r.inst.clone());
                     assumed.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "assumed" }));
                 }
                 // (not found, a constant or an alias folded away: not assumed, the proof over every run, said)
@@ -175,12 +176,14 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     for r in &p.unwatched {
         // (an assumption the run cannot watch: the proof still reads its Condition)
         if r.kind == ReqKind::Assumption {
-            if let Some(c) = m.find(&format!("{}.Condition", r.inst), Kind::Unknown).or_else(|| m.find(&format!("{}.Condition", r.inst), Kind::Input)) {
-                assume.push(c);
-                assumptions.push(r.inst.clone());
-                assumed.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "assumed", "detail": super::requirements::UNWATCHED }));
-                continue;
+            match m.find(&format!("{}.Condition", r.inst), Kind::Unknown).or_else(|| m.find(&format!("{}.Condition", r.inst), Kind::Input)) {
+                Some(c) => {
+                    assume.push(c);
+                    assumed.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "assumed", "detail": super::requirements::UNWATCHED }));
+                }
+                None => assumed.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "not assumed", "detail": "its Condition not found in the translated model: not assumed, the proof is over every run" })),
             }
+            continue;
         }
         out_reqs.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "not supported", "detail": super::requirements::UNWATCHED }));
     }
@@ -488,11 +491,10 @@ fn counterexample(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     if !ask.params.is_empty() {
         case["param"] = serde_json::Value::Object(ask.params.iter().map(|(n, v)| (n.clone(), serde_json::json!(v))).collect());
     }
-    // (the run: to a step past the violation, the case's too)
+    // (the run: to a step past the violation, the case's too, always: past it its inputs stay as last set,
+    // and an assumption they break later would fail the case after the model is fixed)
     let end = c.at + 2.0 * h;
-    if end > stop {
-        case["stop"] = ((end / h).ceil() * h).into();
-    }
+    case["stop"] = ((end / h).ceil() * h).into();
     let run = (|| -> Result<serde_json::Value, String> {
         let longer;
         let items = if end > stop {

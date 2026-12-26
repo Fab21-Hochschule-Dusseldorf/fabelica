@@ -708,10 +708,9 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
             return Ok(Outcome::Split(best, bools));
         }
     }
-    // (outside an assumption at this instant: no run the requirements are claimed for, the piece gone)
-    if p.assume.iter().any(|&c| vals[c as usize].tri() == Tri::F) {
-        return Ok(Outcome::Next(vec![]));
-    }
+    // (outside an assumption at this instant: no run the requirements are claimed for from here, the piece
+    // gone once a Within's deadline missed before it is told, its own requirements not judged)
+    let outside = p.assume.iter().any(|&c| vals[c as usize].tri() == Tri::F);
     // (an assumption undecided on this piece, kept whole if the instant goes on to its successors)
     let unsure = p.assume.iter().any(|&c| vals[c as usize].tri() == Tri::U);
     // the requirements at this instant
@@ -722,6 +721,9 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
     let mut mons: Vec<Vec<Mon>> = pc.mon.iter().map(|m| vec![*m]).collect();
     let k = ((t - opt.t0) / opt.h).round() as u32;
     for (ri, r) in p.reqs.iter().enumerate() {
+        if outside && !matches!(r, Req::Within { .. }) {
+            continue;
+        }
         let (from, active) = match r {
             Req::InRange { from, active, .. } | Req::Always { from, active, .. } => (*from, *active),
             Req::Within { trigger, response, time, .. } => {
@@ -814,6 +816,10 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
         definite.iter_mut().for_each(|d| *d = false);
     }
     for (ri, v) in verdicts.into_iter().enumerate() {
+        // (a piece outside the claim tells only a deadline missed before it)
+        if outside && v.is_none() {
+            continue;
+        }
         let st = &mut status[ri];
         if st.step != t {
             (st.step, st.all_out, st.any) = (t, true, false);
@@ -828,6 +834,9 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
         if let (Some(d), None) = (v, &st.first) {
             st.first = Some(d);
         }
+    }
+    if outside {
+        return Ok(Outcome::Next(vec![]));
     }
     // the next instant's pieces: the states, pre values (an undecided Boolean: both)
     // (no state goes on from here: each is in another piece)

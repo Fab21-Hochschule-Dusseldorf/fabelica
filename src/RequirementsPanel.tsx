@@ -151,7 +151,8 @@ async function counterRun(r: ProofReq, realtime: boolean) {
   const given: Given = {
     inputs: Object.entries((c.case.set ?? {}) as Record<string, string>),
     params: Object.entries((c.case.param ?? {}) as Record<string, number>),
-    stop: typeof c.case.stop === "number" ? c.case.stop : null,
+    // (to the StopTime, past it where the violation comes later)
+    stop: c.past_stop_time && typeof c.case.stop === "number" ? c.case.stop : null,
   };
   await simulateWith(given);
   const mo = useS.getState().mo;
