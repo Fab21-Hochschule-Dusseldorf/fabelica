@@ -2678,8 +2678,10 @@ fn prove_latest(label: &str) -> u64 {
 /// cancels it (`mo_prove_stop`); its steps told to the window as `prove:progress` as it takes them.
 /// ponytail: a cvc5 it started goes on to its own time limit (at most 120 s) once it is killed
 #[tauri::command]
-async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, libraries: Option<Vec<String>>, ask: modelica::ProveAsk, turn: u64) -> Result<serde_json::Value, String> {
+async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, libraries: Option<Vec<String>>, mut ask: modelica::ProveAsk, turn: u64) -> Result<serde_json::Value, String> {
     use std::io::{BufRead, Read, Write};
+    // (no language model from the page: its command runs in a shell, its API gets the diagram)
+    ask.llm = None;
     let label = window.label().to_string();
     prove_turn(&label, turn);
     let me = turn;
