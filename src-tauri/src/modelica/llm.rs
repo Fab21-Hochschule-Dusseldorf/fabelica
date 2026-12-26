@@ -29,15 +29,19 @@ pub fn ask(spec: &str, prompt: &str) -> Result<String, String> {
     }
     // (a command: the prompt on its standard input, its answer on its standard output)
     use std::io::Write;
-    // (the user's login shell, zsh or bash: its PATH, where an app started from the Finder has a short
-    // one without claude's or codex's folder; another shell, sh)
+    // (the user's login shell, zsh or bash: its profile's PATH after the caller's, where an app started
+    // from the Finder has a short one without claude's or codex's folder, a terminal's (a venv) going
+    // first; another shell, sh)
     let shell = std::env::var("SHELL").ok().filter(|s| s.ends_with("/zsh") || s.ends_with("/bash"));
     let mut cmd = crate::git::command(if cfg!(windows) { "cmd" } else { shell.as_deref().unwrap_or("sh") });
     // (cmd reads its line as typed: quotes not escaped the way a program's arguments are)
     #[cfg(windows)]
     std::os::windows::process::CommandExt::raw_arg(cmd.arg("/C"), spec);
     #[cfg(not(windows))]
-    cmd.args([if shell.is_some() { "-lc" } else { "-c" }, spec]);
+    match shell {
+        Some(_) => _ = cmd.env("FABELICA_CALLER_PATH", std::env::var_os("PATH").unwrap_or_default()).args(["-lc", &format!("PATH=\"$FABELICA_CALLER_PATH:$PATH\"; {spec}")]),
+        None => _ = cmd.args(["-c", spec]),
+    }
     let mut child = cmd
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())

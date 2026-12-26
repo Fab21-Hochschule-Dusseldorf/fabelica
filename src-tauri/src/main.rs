@@ -2695,9 +2695,9 @@ fn llm_state() -> serde_json::Value {
 }
 
 /// The language model set (none: off), with its API key for this session (none: the one typed for that
-/// service before, if one). A command is
-/// set only once the user confirms it in a dialog of the core's own: it runs in a shell, the diagram's text
-/// on its standard input, and a page's script could not set one past it.
+/// service before, if one). Another one, or a key, set only once the user confirms it in a dialog of the
+/// core's own (a command runs in a shell, an API gets the diagram's text): a page's script could not set
+/// one past it.
 #[tauri::command]
 async fn llm_set(app: tauri::AppHandle, spec: Option<String>, key: Option<String>) -> Result<(), String> {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
@@ -2708,16 +2708,17 @@ async fn llm_set(app: tauri::AppHandle, spec: Option<String>, key: Option<String
         return Err("a command or model name of one line, at most 400 characters, printable ASCII only".into());
     }
     let was = llm_spec();
-    // (the command set already: not asked again)
-    if let Some(s) = spec.as_deref().filter(|s| llm_key_var(s).is_none() && was.as_deref() != Some(*s)) {
-        let ok = app
-            .dialog()
-            .message(format!("Run this command for invariants, with the diagram's text on its standard input?\n\n{s}"))
-            .title("Language model")
-            .buttons(MessageDialogButtons::OkCancelCustom("Run it".into(), "Cancel".into()))
-            .blocking_show();
+    let key = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
+    // (another one, or a key typed: asked, the core's question, what is run or where the diagram goes;
+    // the one set already, without a key, not asked again)
+    if let Some(s) = spec.as_deref().filter(|s| was.as_deref() != Some(*s) || key.is_some()) {
+        let (ask, yes) = match s.split_once(':').filter(|_| llm_key_var(s).is_some()) {
+            Some((service, model)) => (format!("Send the diagram's text, its requirements and the proof's states to {} (model {model}) when a proof asks it for invariants{}?", if service == "openrouter" { "OpenRouter" } else { "KI:connect.nrw" }, if key.is_some() { ", with the key typed" } else { "" }), "Send"),
+            None => (format!("Run this command for invariants, with the diagram's text on its standard input?\n\n{s}"), "Run it"),
+        };
+        let ok = app.dialog().message(ask).title("Language model").buttons(MessageDialogButtons::OkCancelCustom(yes.into(), "Cancel".into())).blocking_show();
         if !ok {
-            return Err("not set: the command was not confirmed".into());
+            return Err("not set: not confirmed".into());
         }
     }
     let f = llm_file();
@@ -2728,7 +2729,7 @@ async fn llm_set(app: tauri::AppHandle, spec: Option<String>, key: Option<String
     .map_err(|e| format!("{}: {e}", f.display()))?;
     // (a key for the service set, kept with its variable; none given, the one typed before kept)
     let mut k = LLM_KEY.lock().unwrap_or_else(|e| e.into_inner());
-    match (key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty()), spec.as_deref().and_then(llm_key_var)) {
+    match (key, spec.as_deref().and_then(llm_key_var)) {
         (Some(key), Some(var)) => *k = Some((var, key)),
         _ if spec.is_none() => *k = None,
         _ => {}

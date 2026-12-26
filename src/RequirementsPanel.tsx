@@ -262,7 +262,7 @@ export function LanguageModelDialog() {
           {kind === "cmd" ? "The command gets" : `${kind === "openrouter" ? "OpenRouter" : "KI:connect.nrw"} gets`} the diagram's text, its requirements, the invariants proven and the states that broke the proof's step. Only when a proof asks it.
         </p>
       )}
-      {saving && kind === "cmd" && <p className="text-2xs text-text-secondary">Confirm the command in fabelica's question…</p>}
+      {saving && kind !== "off" && <p className="text-2xs text-text-secondary">Confirm it in fabelica's question…</p>}
       {err && <p className="whitespace-pre-wrap text-2xs text-status-warning">⚠ {err}</p>}
     </Modal>
   );
