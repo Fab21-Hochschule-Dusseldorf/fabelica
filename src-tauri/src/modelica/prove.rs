@@ -122,9 +122,9 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     let mut reqs = vec![];
     let mut out_reqs = vec![];
     for r in &p.reqs {
-        // (a parameter as the translated model has it, else the run's value of it at the start (its
-        // requirement's signal, `req__…`): none, the requirement not proven rather than proven weaker)
-        let param = |n: &str| m.params.get(&format!("{}.{n}", r.inst)).copied().or_else(|| m.find(&super::requirements::req_signal(&r.inst, n), Kind::Unknown).map(|v| start[v as usize]));
+        // (a parameter as the translated model has it; none, the requirement not proven rather than proven
+        // against a default)
+        let param = |n: &str| m.params.get(&format!("{}.{n}", r.inst)).copied();
         let var = |n: &str| m.find(&format!("{}.{n}", r.inst), Kind::Unknown).or_else(|| m.find(&format!("{}.{n}", r.inst), Kind::Input));
         let name = r.inst.clone();
         let req = (|| match r.kind {
@@ -353,14 +353,16 @@ fn timeline(v0: f64, changes: &[(f64, f64)], boolean: bool) -> String {
             _ => parts.iter().map(|p| format!("({p})")).collect::<Vec<_>>().join(" or "),
         };
     }
+    // (a value as found, every digit: rounded, a small flow became 0)
+    let full = |v: f64| format!("{v}");
     let mut s = String::new();
     let mut last = v0;
     for &(t, v) in changes {
-        s += &format!("if time < {} then {} else", num(t), num(last));
+        s += &format!("if time < {} then {} else", num(t), full(last));
         s += " ";
         last = v;
     }
-    s + &num(last)
+    s + &full(last)
 }
 
 /// The first of a requirement's counterexamples (the best first) a run of the simulator confirms, at
@@ -397,7 +399,7 @@ fn counterexample(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         .map(|ch| serde_json::json!({ "at": t0 + ch.k as f64 * h, "input": name(ch.u), "value": if boolean(ch.u) { serde_json::json!(ch.v != 0.0) } else { serde_json::json!(ch.v) } }))
         .collect();
     let mut case = serde_json::json!({ "name": format!("counterexample: {inst}"), "model": format!("{}.mo", model.rsplit('.').next().unwrap_or(model)),
-        "set": serde_json::Value::Object(sets.iter().map(|(n, e)| (n.clone(), serde_json::json!(e))).collect()), "requirements": { inst: "violated" } });
+        "set": serde_json::Value::Object(sets.iter().map(|(n, e)| (n.clone(), serde_json::json!(e))).collect()), "requirements": { inst: "not violated" } });
     if !ask.params.is_empty() {
         case["param"] = serde_json::Value::Object(ask.params.iter().map(|(n, v)| (n.clone(), serde_json::json!(v))).collect());
     }
@@ -514,7 +516,7 @@ mod tests {
         assert_eq!(c["run"]["confirmed"], true, "{c}");
         assert!(c["changes"].as_array().unwrap().len() <= 4, "{c}");
         assert!(r["at"].as_f64().unwrap() < 300.0, "{r}");
-        assert_eq!(c["case"]["requirements"]["emptyAfterStop"], "violated");
+        assert_eq!(c["case"]["requirements"]["emptyAfterStop"], "not violated");
         assert!(c["case"]["set"]["BC302_STOP"].is_string(), "{c}");
     }
 

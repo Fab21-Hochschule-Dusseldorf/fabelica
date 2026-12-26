@@ -6099,7 +6099,7 @@ See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.
 |---|---|---|---|
 | `ReqState` | Real |  | 0 not tested (yet), 1 holds (so far), 2 violated (the run sets it) |
 | `ReqTriggerAt` | Real |  | When Trigger last rose (the run reads it) |
-| `ReqResponseAt` | Real |  | When Response first rose since Trigger last rose, or Trigger rose with Response on (the run reads it) |
+| `ReqResponseAt` | Real |  | When Response was first on since Trigger last rose, or since the start before it rose (the run reads it) |
 
 <a id="fabelica-automation-requirements-settles"></a>
 

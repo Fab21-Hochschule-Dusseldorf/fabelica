@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { addTrace, applyView, dirOf, fileName, isModelicaDoc, moRunning, moStop, projectEntry, saveProject, setMoMode, setPlot, setTimeA, simulateWith, useS, type Given } from "./store";
+import { addTrace, applyView, dirOf, fileName, isModelicaDoc, moRunning, moStop, projectEntry, saveProject, setMoMode, setPlot, setTimeA, simulateWith, useS, type Given, type State } from "./store";
 import { goTo } from "./problems";
 import { setTask, Spinner } from "./activity";
 import { useTests } from "./TestsPanel";
@@ -30,6 +30,9 @@ const KINDS = /(^|\.)Requirements\.(Always|InRange|Within|Settles)$/;
 /** What each kind of requirement reads, plotted with its counterexample. */
 const READS: Record<string, string[]> = { Always: ["Condition"], InRange: ["U"], Within: ["Trigger", "Response"], Settles: ["U", "Reference"] };
 const NO_SETUP: Setup = { scope: "run", inputs: {} };
+/** The diagram's items, in the Icon view too (its graphics there the view's items).
+ *  ponytail: the Text view's edits count once applied (leaving it, Prove): a proof stays current while one is typed */
+const diagram = (s: State) => (s.view === "icon" && s.icon ? s.icon.stash.items : s.items);
 
 /** The tab's state, kept while other tabs are shown: the setup, the proof under way (its step) or
  *  shown (the diagram it proved: another since, its verdicts greyed), the last run's verdicts (the
@@ -57,7 +60,7 @@ useS.subscribe((s, was) => {
     else void projectEntry("prove").then((v) => useS.getState().path === path && useProve.setState({ setup: setupOf(v) ?? NO_SETUP }));
   }
   // (a run that starts: the last one's verdicts no longer this diagram's)
-  if (s.mo && s.mo.id !== was.mo?.id) useProve.setState({ run: null, ranOn: s.items });
+  if (s.mo && s.mo.id !== was.mo?.id) useProve.setState({ run: null, ranOn: diagram(s) });
   if (!isModelicaDoc(s.path) || !s.mo?.done || (was.mo?.done && was.mo.id === s.mo.id)) return;
   const id = s.mo.id, doc = s.doc;
   void invoke<RunVerdict[] | null>("mo_requirements", { run: id }).then((v) => {
@@ -110,7 +113,7 @@ export async function prove() {
     // (the diagram as it is in the window, its Text view's edits taken first; a range not given said)
     if (useS.getState().view !== "diagram") await applyView();
     if (!mine()) return;
-    const { items, path, libraries } = useS.getState();
+    const { path, libraries } = useS.getState(), items = diagram(useS.getState());
     const ask = askOf(st.setup, inputsOf(items));
     const proof = await invoke<Proof>("mo_prove", { items, dir: dirOf(path), libraries, ask });
     if (!mine()) return;
@@ -171,7 +174,7 @@ async function addToTests(r: ProofReq) {
   try {
     await invoke("tests_add", { file, case: { ...r.counterexample!.case, model: fileName(path) } });
     useTests.setState({ result: null });
-    useProve.setState({ note: `Added to ${fileName(file)} as "${r.counterexample!.case.name}"${!chosen || chosen === file ? ": the Tests tab runs it" : ` (the Tests tab has ${fileName(chosen)} open)`}.`, error: "" });
+    useProve.setState({ note: `Added to ${fileName(file)} as "${r.counterexample!.case.name}"${!chosen || chosen === file ? ": the Tests tab runs it" : ` (the Tests tab has ${fileName(chosen)} open)`}, failing until the model keeps ${r.inst} under these inputs.`, error: "" });
   } catch (e) {
     useProve.setState({ error: String(e) });
   }
@@ -184,7 +187,7 @@ const partOf = (name: string) => name.replace(/^pre\(/, "").split(/[.[]/)[0];
 /** The proof's verdicts by the part each stands in, for the diagram's badges and the Problems: the
  *  worst of a part's; `stale`: the diagram changed since. */
 export function useProofMarks() {
-  const proof = useProve((p) => p.proof), proved = useProve((p) => p.proved), items = useS((s) => s.items);
+  const proof = useProve((p) => p.proof), proved = useProve((p) => p.proved), items = useS(diagram);
   return useMemo(() => {
     const out = new Map<string, { verdict: ProofReq["verdict"]; lines: string[]; stale: boolean; reqs: ProofReq[] }>();
     const rank = { violated: 3, "not proven": 2, "not supported": 1, proven: 0 };
@@ -206,7 +209,7 @@ const FIELD = "h-6 w-16 rounded-control border border-border-control bg-surface-
 const RUN: Record<RunVerdict["verdict"], [string, string]> = { holds: ["●", "text-status-success"], violated: ["✗", "text-status-danger"], "not tested": ["○", "text-text-tertiary"] };
 
 export function RequirementsPanel() {
-  const items = useS((s) => s.items), path = useS((s) => s.path), unwritten = useS((s) => s.unwritten);
+  const items = useS(diagram), path = useS((s) => s.path), unwritten = useS((s) => s.unwritten);
   const { setup, busy, step, since, error, note, proof, proved, open, run, ranOn } = useProve();
   const [, tick] = useState(0);
   // (the time it has taken, each second)

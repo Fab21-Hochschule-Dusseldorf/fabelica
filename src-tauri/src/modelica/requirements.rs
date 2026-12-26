@@ -494,14 +494,15 @@ mod tests {
             {{"name": "not violated", "model": "PumpDryRunProtection.mo", "requirements": "not violated"}},
             {{"name": "hold, one not tested", "model": "PumpDryRunProtection.mo", "requirements": "hold"}},
             {{"name": "none", "model": "LevelControl.mo", "requirements": "hold"}},
-            {{"name": "misspelt", "model": "LevelControl.mo", "requirements": {{"a": "held"}}}}
+            {{"name": "misspelt", "model": "LevelControl.mo", "requirements": {{"a": "held"}}}},
+            {{"name": "not violated each", "model": "LevelControlRequirements.mo", "requirements": {{"noOverflow": "not violated", "settled": "not violated"}}}}
         ]}}"#);
         std::fs::write(dir.join("tests.json"), tests).unwrap();
         let r = run_tests(&dir.join("tests.json"), &[], None, false).unwrap_or_else(|e| panic!("{e}"));
         let _ = std::fs::remove_dir_all(&dir);
         let cases = r["tests"].as_array().unwrap();
         let passed: Vec<bool> = cases.iter().map(|c| c["passed"] == true).collect();
-        assert_eq!(passed, [false, true, false, true, false, false, false], "{r:#}");
+        assert_eq!(passed, [false, true, false, true, false, false, false, false], "{r:#}");
         // (each verdict a check of its own, its time and why where it fails)
         let first = cases[0]["checks"].as_array().unwrap();
         assert_eq!(first.iter().map(|c| (c["expr"].as_str().unwrap(), c["actual"].as_str().unwrap(), c["passed"] == true)).collect::<Vec<_>>(), [("requirement noOverflow", "holds", true), ("requirement settled", "violated", false), ("requirement reserve", "violated", false)]);
@@ -510,6 +511,7 @@ mod tests {
         assert_eq!(named.iter().map(|c| c["passed"] == true).collect::<Vec<_>>(), [true, true, false]);
         assert_eq!(named[2]["error"], "no such requirement block");
         assert_eq!(cases[5]["checks"][0]["error"], "the model has no requirement blocks");
-        assert!(cases[6]["error"].as_str().unwrap().contains("\"holds\", \"violated\" or \"not tested\""), "{:#}", cases[6]);
+        assert_eq!(cases[7]["checks"].as_array().unwrap().iter().map(|c| c["passed"] == true).collect::<Vec<_>>(), [true, false]);
+        assert!(cases[6]["error"].as_str().unwrap().contains("\"holds\", \"violated\", \"not tested\" or \"not violated\""), "{:#}", cases[6]);
     }
 }

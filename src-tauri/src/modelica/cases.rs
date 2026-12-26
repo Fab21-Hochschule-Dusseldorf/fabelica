@@ -145,7 +145,8 @@ fn case(c: &Value, dir: &std::path::Path, libs: &[std::path::PathBuf], open: Opt
 
 /// A case's `requirements`, checked against its run's verdicts: "hold" (each requirement holds),
 /// "not violated" (none is violated: one not tested passes), or each named one's verdict, `{"settled":
-/// "holds", "reserve": "violated"}`. One check each; a model without requirements fails the first two.
+/// "holds", "reserve": "violated"}` ("not violated" there too: a counterexample's case, the model must not
+/// come back to it). One check each; a model without requirements fails the first two.
 fn requirement_checks(want: &Value, verdicts: &[Verdict]) -> Result<Vec<Value>, String> {
     let check = |inst: &str, value: &str, got: Option<&Verdict>, ok: bool| {
         let mut o = json!({ "at": got.and_then(|v| v.at), "expr": format!("requirement {inst}"), "value": value, "actual": got.map(|v| v.verdict), "passed": ok });
@@ -164,12 +165,12 @@ fn requirement_checks(want: &Value, verdicts: &[Verdict]) -> Result<Vec<Value>, 
     match want {
         Value::String(s) if s == "hold" => Ok(all("holds", &|v| v == "holds")),
         Value::String(s) if s == "not violated" => Ok(all("not violated", &|v| v != "violated")),
-        Value::Object(o) => o.iter().map(|(inst, w)| match w.as_str().filter(|w| KINDS.contains(w)) {
+        Value::Object(o) => o.iter().map(|(inst, w)| match w.as_str().filter(|w| KINDS.contains(w) || *w == "not violated") {
             Some(w) => {
                 let got = verdicts.iter().find(|v| v.inst == *inst);
-                Ok(check(inst, w, got, got.is_some_and(|v| v.verdict == w)))
+                Ok(check(inst, w, got, got.is_some_and(|v| if w == "not violated" { v.verdict != "violated" } else { v.verdict == w })))
             }
-            None => Err(format!("requirements {inst}: \"holds\", \"violated\" or \"not tested\"")),
+            None => Err(format!("requirements {inst}: \"holds\", \"violated\", \"not tested\" or \"not violated\"")),
         }).collect(),
         _ => Err("requirements: \"hold\", \"not violated\", or each requirement's verdict by its name ({\"settled\": \"holds\"})".into()),
     }

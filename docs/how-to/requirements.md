@@ -140,7 +140,7 @@ With inputs free, `--mo-prove`, with `--induct` or without, runs the model's ste
 
 - `changes`: each change of an input from the start, `at` (s), `input` and `value`.
 - `run`: the simulator's verdict with them, `confirmed` where it is violated there too, and its time.
-- `case`: a [test file](../reference/command-line.md#a-test-file)'s case with these inputs as expressions of time, to keep as a test: the model must not come back to it. Where the violation comes after the experiment's StopTime, its `stop` runs it that far.
+- `case`: a [test file](../reference/command-line.md#a-test-file)'s case with these inputs as expressions of time, the requirement `"not violated"`, to keep as a test: it fails until the model keeps the requirement under these inputs, and then it guards against a change that brings the violation back. Where the violation comes after the experiment's StopTime, its `stop` runs it that far.
 
 Where the simulator's run does not confirm it, the verdict stays `not proven`, and the detail says that a run of the step violates it and the simulator's does not: an Interval too coarse for the plant's fastest parts. Up to three counterexamples are tried.
 
@@ -189,7 +189,7 @@ A row opened says more:
 - **Violated**: its counterexample's input changes, and whether the simulator's run with them violates it too. Three buttons:
   - **Show in plot** runs the diagram with those inputs. The plot gets the inputs it changes and what the requirement reads, with the cursor at the violation.
   - **Replay in Real time** makes the same run in Real time, to watch the plant go wrong. The couplings stay off: the inputs are the counterexample's, not a PLC's.
-  - **Add to tests** writes the case into `tests.json` beside the diagram, which is made where there is none. The Tests tab runs it.
+  - **Add to tests** writes the case into `tests.json` beside the diagram, which is made where there is none. The Tests tab runs it: it fails until the model keeps the requirement under these inputs.
 - **Not proven**: the reason, and z3's state next to what the runs reached, each value no run reached marked. **Select its parts** selects the parts it names in the diagram.
 
 ## Let a language model propose invariants
