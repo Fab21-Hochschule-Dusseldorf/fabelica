@@ -171,7 +171,8 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             None => out_reqs.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "not supported", "detail": "a value or a parameter it reads not found in the translated model (a constant given in a variable's place, a parameter folded away)" })),
         }
     }
-    let assumptions: Vec<String> = p.reqs.iter().filter(|q| q.kind == ReqKind::Assumption).map(|q| q.inst.clone()).collect();
+    // (each assumption a counterexample's run must keep, those the run cannot watch too: then not confirmed)
+    let assumptions: Vec<String> = p.reqs.iter().chain(&p.unwatched).filter(|q| q.kind == ReqKind::Assumption).map(|q| q.inst.clone()).collect();
     for r in &p.unwatched {
         // (an assumption the run cannot watch: the proof still reads its Condition)
         if r.kind == ReqKind::Assumption {
@@ -322,7 +323,14 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         let text = p.reqs.iter().find(|q| q.inst == v.name).map(|q| q.text.clone()).unwrap_or_default();
         all &= v.proven;
         let cands = reqs_kept.iter().position(|q| q.name() == v.name).map_or(&[][..], |i| &cexs[i][..]);
-        let cex = if v.proven || v.violated { None } else { confirm(items, dir, libs, ask, &m, &start_kept, cands, &v.name, &model, t0, h, stop, &assumptions) };
+        // (violated at the samples, assumptions present: a run decides, its assumptions judged between the
+        // samples too, the run as given, its inputs as the diagram has them)
+        let as_given = [super::falsify::Cex { changes: vec![], at: v.at.unwrap_or(t1), why: v.detail.clone() }];
+        let cex = match () {
+            _ if v.proven || v.violated && assume.is_empty() => None,
+            _ if v.violated => confirm(items, dir, libs, ask, &m, &start_kept, &as_given, &v.name, &model, t0, h, stop, &assumptions),
+            _ => confirm(items, dir, libs, ask, &m, &start_kept, cands, &v.name, &model, t0, h, stop, &assumptions),
+        };
         listed.push(match cex {
             _ if v.proven => {
                 let mut o = serde_json::json!({ "inst": v.name, "text": text, "verdict": "proven" });
@@ -366,6 +374,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
 /// violating it.
 fn not_confirmed(c: &serde_json::Value) -> String {
     match c["run"]["assumption"]["inst"].as_str() {
+        Some(a) if c["run"]["assumption"]["unwatched"] == true => format!("the simulator's run cannot watch the assumption {a} (declared with others): not confirmed"),
         Some(a) => format!("the simulator's run with the same inputs breaks the assumption {a} first"),
         None => "the simulator's run with the same inputs not (an Interval too coarse for the plant's fastest parts?)".into(),
     }
@@ -502,9 +511,13 @@ fn counterexample(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         // (a run that breaks an assumption first is none the requirement is claimed for: not confirmed)
         let at = v.at.unwrap_or(f64::INFINITY);
         let first = all.iter().find(|a| assumptions.contains(&a.inst) && a.verdict == "not met" && a.at.unwrap_or(f64::INFINITY) <= at);
-        let mut o = serde_json::json!({ "confirmed": v.verdict == "violated" && first.is_none(), "verdict": v.verdict, "at": v.at, "detail": v.detail, "stopped": stopped });
+        // (one the run cannot watch, declared with others: not judged, so not confirmed)
+        let unwatched = all.iter().find(|a| assumptions.contains(&a.inst) && a.detail == super::requirements::UNWATCHED);
+        let mut o = serde_json::json!({ "confirmed": v.verdict == "violated" && first.is_none() && unwatched.is_none(), "verdict": v.verdict, "at": v.at, "detail": v.detail, "stopped": stopped });
         if let Some(a) = first {
             o["assumption"] = serde_json::json!({ "inst": a.inst, "at": a.at });
+        } else if let Some(a) = unwatched {
+            o["assumption"] = serde_json::json!({ "inst": a.inst, "unwatched": true });
         }
         Ok(o)
     })()
