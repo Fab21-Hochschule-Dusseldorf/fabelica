@@ -516,7 +516,9 @@ fn counterexample(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     // instant, before any sample an assumption breaks at; the tab's replay to a step past it, the StopTime
     // at least)
     if let Some(at) = run["at"].as_f64().filter(|_| run["confirmed"] == true) {
-        case["stop"] = at.into();
+        // (a hair past it, its event's rounding: an off-grid deadline at the run's very end judged; a run of
+        // some length where it is at the start)
+        case["stop"] = (at + 1e-9 * at.abs().max(1.0)).max(t0 + 1e-3 * h).into();
     }
     let replay = if end > stop { (end / h).ceil() * h } else { stop };
     serde_json::json!({ "changes": changes, "at": c.at, "why": c.why, "run": run, "case": case, "past_stop_time": end > stop, "replay_stop": replay })
