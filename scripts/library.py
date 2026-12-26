@@ -3774,6 +3774,7 @@ REQ_ACTIVE = rin("Active", pin_l(-30), "", "Watched while true (open: always)", 
 # (the moments a Boolean changes, recorded at their events: the run reads them at its samples, so a
 # pulse shorter than its Interval is judged at its very time)
 REQ_FALSE_AT = '      discrete Real ReqFalseAt(start = -1e10, fixed = true) "When Condition last turned false while Active (the run reads it)";\n'
+REQ_TESTED_AT = '      discrete Real ReqTestedAt(start = -1e10, fixed = true) "When Condition last held as it became Active from From on (the run reads it)";\n'
 REQ_TRIGGER_AT = '      discrete Real ReqTriggerAt(start = -1e10, fixed = true) "When Trigger last rose (the run reads it)";\n'
 REQ_RESPONSE_AT = '      discrete Real ReqResponseAt(start = -1e10, fixed = true) "When Response was first on since Trigger last rose, or since the start (the run reads it)";\n'
 REQ_TRIGGER_EQ = "      when Trigger then\n        ReqTriggerAt = time;\n      end when;\n"
@@ -3806,9 +3807,11 @@ def req_ic(tag, what):
                 name("{{-150, 105}, {150, 70}}"))
 parts["Requirements"] = ('"What the model is to do, as blocks: a condition that always holds, a value in its range, a response within a time, a value settled near its reference. Each run watches them and gives each its verdict (holds, violated at a time, not tested): in its log, in Problems, on their icons, and on the command line (--mo-run --verify) for a check in CI or a grader. Sampled at the run\'s steps: evidence of the runs made, no proof"', [
     block("Always", "A requirement: Condition holds while Active, from From on." + REQ_HOW % "never Active from From on",
-          REQ_FROM + rin("Condition", pin_l(30), "", "What must hold", boolean=True) + REQ_ACTIVE + REQ_STATE + REQ_FALSE_AT,
+          REQ_FROM + rin("Condition", pin_l(30), "", "What must hold", boolean=True) + REQ_ACTIVE + REQ_STATE + REQ_FALSE_AT + REQ_TESTED_AT,
           # (also at From where Condition is false then: a fall before it that lasts into it)
-          "      when {Active and not Condition, time >= From and Active and not Condition} then\n        ReqFalseAt = time;\n      end when;\n", req_ic("ALWAYS", "")),
+          "      when {Active and not Condition, time >= From and Active and not Condition} then\n        ReqFalseAt = time;\n      end when;\n"
+          # (and where it held while Active from From on: an Active period between two samples tested it)
+          "      when time >= From and Active and Condition then\n        ReqTestedAt = time;\n      end when;\n", req_ic("ALWAYS", "")),
     block("InRange", "A requirement: U between Min and Max while Active, from From on (a level never above its overflow, a temperature in its band)." + REQ_HOW % "never Active from From on",
           REQ_FROM + par("Real", "Min", "-Modelica.Constants.inf", "", "U not below it") + par("Real", "Max", "Modelica.Constants.inf", "", "U not above it")
           + rin("U", pin_l(30), "", "The value watched") + REQ_ACTIVE + REQ_STATE,

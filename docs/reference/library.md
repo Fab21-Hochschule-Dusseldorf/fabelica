@@ -6042,6 +6042,7 @@ See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.
 |---|---|---|---|
 | `ReqState` | Real |  | 0 not tested (yet), 1 holds (so far), 2 violated (the run sets it) |
 | `ReqFalseAt` | Real |  | When Condition last turned false while Active (the run reads it) |
+| `ReqTestedAt` | Real |  | When Condition last held as it became Active from From on (the run reads it) |
 
 <a id="fabelica-automation-requirements-inrange"></a>
 

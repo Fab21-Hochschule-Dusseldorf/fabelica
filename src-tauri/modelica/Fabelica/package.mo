@@ -7515,9 +7515,13 @@ of the modeller. Increase nPorts to add an additional port.
         Interfaces.BooleanInput Active(start = true) "Watched while true (open: always)" annotation(Placement(transformation(extent = {{-120, -40}, {-100, -20}})));
         Real ReqState = 0 "0 not tested (yet), 1 holds (so far), 2 violated (the run sets it)";
         discrete Real ReqFalseAt(start = -1e10, fixed = true) "When Condition last turned false while Active (the run reads it)";
+        discrete Real ReqTestedAt(start = -1e10, fixed = true) "When Condition last held as it became Active from From on (the run reads it)";
       equation
         when {Active and not Condition, time >= From and Active and not Condition} then
           ReqFalseAt = time;
+        end when;
+        when time >= From and Active and Condition then
+          ReqTestedAt = time;
         end when;
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if ReqState > 1.5 then {236, 134, 41} elseif ReqState > 0.5 then {46, 158, 79} else {200, 200, 200}), fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "ALWAYS", textColor = {63, 63, 70}), Text(extent = {{-94, -22}, {94, -52}}, textString = DynamicSelect("", if ReqState > 1.5 then "violated" elseif ReqState > 0.5 then "holds" else "not tested"), textColor = {63, 63, 70}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end Always;

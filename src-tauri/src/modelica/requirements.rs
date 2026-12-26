@@ -31,7 +31,7 @@ pub(super) const REQ_CLASSES: [(&str, ReqKind); 4] = [
 /// times its block records last (`ReqFalseAt`, `ReqTriggerAt`, `ReqResponseAt`: -1e10, none yet).
 fn reads(k: ReqKind) -> &'static [(&'static str, bool)] {
     match k {
-        ReqKind::Always => &[("Condition", true), ("Active", true), ("From", false), ("ReqFalseAt", false)],
+        ReqKind::Always => &[("Condition", true), ("Active", true), ("From", false), ("ReqFalseAt", false), ("ReqTestedAt", false)],
         ReqKind::InRange => &[("U", false), ("Active", true), ("Min", false), ("Max", false), ("From", false)],
         ReqKind::Within => &[("Trigger", true), ("Response", true), ("Time", false), ("ReqTriggerAt", false), ("ReqResponseAt", false), ("ReqLateAt", false), ("ReqAnsweredAt", false)],
         ReqKind::Settles => &[("Trigger", true), ("U", false), ("Reference", false), ("Tolerance", false), ("Time", false), ("ReqTriggerAt", false)],
@@ -101,8 +101,8 @@ struct Watch {
     started: bool,
     /// a run from a snapshot: a Trigger on at its first sample was on before it, no rise of this run's
     resumed: bool,
-    /// Within: when its block last saw a Trigger answered, as of the run's start (a snapshot's: the run
-    /// before's); a later one tested it
+    /// when its block last recorded it tested (a Within's Trigger answered, an Always' Condition holding
+    /// as it became Active), as of the run's start (a snapshot's: the run before's); a later one tested it
     answered: f64,
 }
 
@@ -128,8 +128,14 @@ impl Watch {
             if before(rec) {
                 self.seen = rec;
             }
-            if self.part.kind == ReqKind::Within && before(v[6]) {
-                self.answered = v[6];
+            // (its block's record of being tested, as of the run's start: a Within's answer, an Always' hold)
+            let tested_at = match self.part.kind {
+                ReqKind::Within => v[6],
+                ReqKind::Always => v[4],
+                _ => NONE,
+            };
+            if before(tested_at) {
+                self.answered = tested_at;
             }
             // (a Settles' last Trigger: as its block recorded it, else, on from the start, from here)
             if self.resumed && self.part.kind == ReqKind::Settles {
@@ -142,7 +148,8 @@ impl Watch {
         let bad = match self.part.kind {
             ReqKind::Always => {
                 let ok = on(v[1]) && after(v[2]);
-                self.tested |= ok && on(v[0]);
+                // (held while Active: at a sample, or by its block's record, an Active period between two)
+                self.tested |= ok && on(v[0]) || v[4] > self.answered;
                 // (false since the sample before, at its event, from From on: at that time, a pulse too)
                 let fell = v[3];
                 let new = fell > self.seen && fell >= v[2] - EPS * v[2].abs().max(1.0);
@@ -334,13 +341,13 @@ mod tests {
     fn requirements_are_judged() {
         // (Always: before From not looked at; inactive not either)
         let mut w = watch(ReqKind::Always);
-        assert_eq!(w.see(0.0, &[0.0, 1.0, 1.0, NONE]), None);
+        assert_eq!(w.see(0.0, &[0.0, 1.0, 1.0, NONE, NONE]), None);
         assert_eq!(w.verdict().verdict, "not tested");
-        assert_eq!(w.see(1.0, &[1.0, 1.0, 1.0, NONE]), None);
+        assert_eq!(w.see(1.0, &[1.0, 1.0, 1.0, NONE, NONE]), None);
         assert_eq!((w.state(), w.verdict().verdict), (1.0, "holds"));
-        assert_eq!(w.see(2.0, &[0.0, 0.0, 1.0, NONE]), None);
-        assert_eq!(w.see(3.0, &[0.0, 1.0, 1.0, NONE]).as_deref(), Some("its Condition false"));
-        assert_eq!(w.see(4.0, &[0.0, 1.0, 1.0, NONE]), None);
+        assert_eq!(w.see(2.0, &[0.0, 0.0, 1.0, NONE, NONE]), None);
+        assert_eq!(w.see(3.0, &[0.0, 1.0, 1.0, NONE, NONE]).as_deref(), Some("its Condition false"));
+        assert_eq!(w.see(4.0, &[0.0, 1.0, 1.0, NONE, NONE]), None);
         assert_eq!((w.state(), w.verdict().verdict, w.verdict().at), (2.0, "violated", Some(3.0)));
         // (InRange: its bounds and their words)
         let mut w = watch(ReqKind::InRange);
@@ -366,7 +373,7 @@ mod tests {
         assert_eq!(w.verdict().at, Some(1.2));
         // (a run from a snapshot: its block's time from the run before, no violation of this one)
         let mut w = watch(ReqKind::Always);
-        assert_eq!(w.see(100.0, &[1.0, 1.0, 0.0, 50.0]), None);
+        assert_eq!(w.see(100.0, &[1.0, 1.0, 0.0, 50.0, NONE]), None);
         assert_eq!(w.verdict().verdict, "holds");
         // (a run from a snapshot: its block's deadline and answer from the run before, neither this run's)
         let mut w = Watch { resumed: true, ..watch(ReqKind::Within) };
@@ -412,13 +419,13 @@ mod tests {
         assert_eq!(w.verdict().verdict, "holds");
         // (a pulse between two samples, recorded at its event by the block: judged at its time)
         let mut w = watch(ReqKind::Always);
-        assert_eq!(w.see(1.0, &[1.0, 1.0, 0.0, NONE]), None);
-        assert_eq!(w.see(2.0, &[1.0, 1.0, 0.0, 1.4]).as_deref(), Some("its Condition false"));
+        assert_eq!(w.see(1.0, &[1.0, 1.0, 0.0, NONE, NONE]), None);
+        assert_eq!(w.see(2.0, &[1.0, 1.0, 0.0, 1.4, NONE]).as_deref(), Some("its Condition false"));
         assert_eq!(w.verdict().at, Some(1.4));
         // (one before From: not watched then)
         let mut w = watch(ReqKind::Always);
-        assert_eq!(w.see(1.0, &[1.0, 1.0, 5.0, NONE]), None);
-        assert_eq!(w.see(2.0, &[1.0, 1.0, 5.0, 1.4]), None);
+        assert_eq!(w.see(1.0, &[1.0, 1.0, 5.0, NONE, NONE]), None);
+        assert_eq!(w.see(2.0, &[1.0, 1.0, 5.0, 1.4, NONE]), None);
         assert_eq!(w.verdict().verdict, "not tested");
         // (a Trigger's pulse between samples, unanswered: violated at the deadline its block recorded;
         // answered by a Response's pulse after it: holds)
@@ -444,12 +451,12 @@ mod tests {
         let r = "Fabelica.Automation.Requirements";
         // (a Response at the deadline's very instant: in time; 0.05 s after it: late. A deadline missed,
         // then a second Trigger answered at its deadline, all within one Interval: the first told)
-        let text = format!("model Deadlines\n  {r}.Within exact(Trigger = time > 1, Response = time > 1.25, Time = 0.25){PL};\n  {r}.Within late(Trigger = time > 1, Response = time > 1.3, Time = 0.25){PL};\n  {r}.Within twice(Trigger = time > 0.1 and time < 0.15 or time > 0.4, Response = time > 0.3 and time < 0.35 or time > 0.5, Time = 0.1){PL};\n  {r}.Within pending(Trigger = time > 0.2 and time < 0.25 or time > 0.8, Response = time > 0.3 and time < 0.35, Time = 5){PL};\n  {r}.Always spanning(Condition = not (time > 0.4 and time < 0.6), From = 0.5){PL};\n  annotation(experiment(StopTime = 3, Interval = 1));\nend Deadlines;\n");
+        let text = format!("model Deadlines\n  {r}.Within exact(Trigger = time > 1, Response = time > 1.25, Time = 0.25){PL};\n  {r}.Within late(Trigger = time > 1, Response = time > 1.3, Time = 0.25){PL};\n  {r}.Within twice(Trigger = time > 0.1 and time < 0.15 or time > 0.4, Response = time > 0.3 and time < 0.35 or time > 0.5, Time = 0.1){PL};\n  {r}.Within pending(Trigger = time > 0.2 and time < 0.25 or time > 0.8, Response = time > 0.3 and time < 0.35, Time = 5){PL};\n  {r}.Always spanning(Condition = not (time > 0.4 and time < 0.6), From = 0.5){PL};\n  {r}.Always brief(Condition = true, Active = time > 0.3 and time < 0.4){PL};\n  annotation(experiment(StopTime = 3, Interval = 1));\nend Deadlines;\n");
         let (id, _, _, _) = run_to_end_given(&load(&text), None, &[], &Given::default()).unwrap_or_else(|e| panic!("{e}"));
         let got: Vec<(String, &str, Option<f64>)> = requirement_verdicts(id).unwrap().into_iter().map(|v| (v.inst, v.verdict, v.at.map(|t| (t * 1e6).round() / 1e6))).collect();
         // (a Trigger answered and another still waiting at the end within one Interval: tested, holds; an
         // Always' Condition false from before its From into it, back before the next sample: violated at From)
-        assert_eq!(got, [("exact".to_string(), "holds", None), ("late".to_string(), "violated", Some(1.25)), ("twice".to_string(), "violated", Some(0.2)), ("pending".to_string(), "holds", None), ("spanning".to_string(), "violated", Some(0.5))]);
+        assert_eq!(got, [("exact".to_string(), "holds", None), ("late".to_string(), "violated", Some(1.25)), ("twice".to_string(), "violated", Some(0.2)), ("pending".to_string(), "holds", None), ("spanning".to_string(), "violated", Some(0.5)), ("brief".to_string(), "holds", None)]);
     }
 
     /// A run of each kind: its verdicts in its log, by its id, its blocks' states as it went.
