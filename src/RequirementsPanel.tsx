@@ -83,6 +83,10 @@ function setupOf(v: unknown): Setup | null {
   return { scope: o.scope as Scope, inputs };
 }
 
+/** An input's mode as its kind has them (a hand-written fabelica.json, an input since of the other kind:
+ *  a Boolean free or as given, a Real as given, free in or constant in a range). */
+const modeOf = (i: InputSetup | undefined, boolean: boolean): Mode => (!i || i.mode === "given" ? "given" : boolean ? "free" : i.mode === "free" ? "given" : i.mode);
+
 /** The diagram's own inputs (connectors at its boundary placed as parts), each whether a Boolean. */
 function inputsOf(items: Item[]): [string, boolean][] {
   return items.flatMap((it) => (it.t === "sym" && it.attrs.InstName && /(^|\.)(Boolean|Real)Input$/.test(it.sym) ? [[it.attrs.InstName, /BooleanInput$/.test(it.sym)] as [string, boolean]] : []));
@@ -93,14 +97,14 @@ function askOf(setup: Setup, inputs: [string, boolean][]) {
   const ask = { ranges: [] as [string, number, number][], constant: [] as [string, number, number][], free: [] as string[], induct: setup.scope === "always" };
   if (setup.scope === "run") return ask;
   for (const [n, boolean] of inputs) {
-    const i = setup.inputs[n];
-    if (!i || i.mode === "given") continue;
+    const i = setup.inputs[n], mode = modeOf(i, boolean);
+    if (mode === "given") continue;
     if (boolean) {
       ask.free.push(n);
       continue;
     }
     if (!(Number.isFinite(i.lo) && Number.isFinite(i.hi) && i.lo! <= i.hi!)) throw new Error(`${n}: its range, from and to, the first not above the second`);
-    (i.mode === "const" ? ask.constant : ask.ranges).push([n, i.lo!, i.hi!]);
+    (mode === "const" ? ask.constant : ask.ranges).push([n, i.lo!, i.hi!]);
   }
   return ask;
 }
@@ -261,11 +265,11 @@ export function RequirementsPanel() {
               return (
                 <div key={n} className="flex items-center gap-1 py-0.5">
                   <span className="min-w-0 flex-1 truncate font-mono text-2xs" title={n}>{n}</span>
-                  <select aria-label={`${n}: how`} className="h-6 rounded-control border border-border-control bg-surface-panel px-1 text-2xs text-text" value={boolean && i.mode !== "given" ? "free" : i.mode} disabled={busy} onChange={(e) => set({ ...i, mode: e.target.value as Mode })}>
+                  <select aria-label={`${n}: how`} className="h-6 rounded-control border border-border-control bg-surface-panel px-1 text-2xs text-text" value={modeOf(i, boolean)} disabled={busy} onChange={(e) => set({ ...i, mode: e.target.value as Mode })}>
                     <option value="given">as given</option>
                     {boolean ? <option value="free">free</option> : <><option value="range">free in</option><option value="const">constant in</option></>}
                   </select>
-                  {!boolean && i.mode !== "given" && <>{bound("lo")}{bound("hi")}</>}
+                  {modeOf(i, boolean) !== "given" && !boolean && <>{bound("lo")}{bound("hi")}</>}
                 </div>
               );
             })}

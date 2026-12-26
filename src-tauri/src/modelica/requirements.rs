@@ -117,7 +117,8 @@ impl Watch {
                 ReqKind::Settles => v[5],
                 ReqKind::InRange => NONE,
             };
-            if rec < t - EPS * t.abs().max(1.0) {
+            // (a run from a snapshot: one recorded at the snapshot's very time too, the run before's)
+            if rec < t - EPS * t.abs().max(1.0) || self.resumed && rec <= t + EPS * t.abs().max(1.0) {
                 self.seen = rec;
             }
             // (a Settles' last Trigger: as its block recorded it, else, on from the start, from here)
@@ -355,6 +356,10 @@ mod tests {
         assert_eq!(w.see(100.0, &[1.0, 1.0, 2.0, 40.0, 41.0, 30.0]), None);
         assert_eq!(w.see(103.0, &[1.0, 1.0, 2.0, 40.0, 41.0, 30.0]), None);
         assert_eq!(w.verdict().verdict, "holds");
+        // (resumed at the very time a deadline ran out in the run before: that one's, not this run's)
+        let mut w = Watch { resumed: true, ..watch(ReqKind::Within) };
+        assert_eq!(w.see(15.0, &[1.0, 0.0, 5.0, 10.0, NONE, 15.0]), None);
+        assert_eq!(w.verdict().verdict, "not tested");
         // (a Trigger answered and another rising within one Interval: the second's deadline, its block's)
         let mut w = watch(ReqKind::Within);
         assert_eq!(w.see(0.0, &[0.0, 0.0, 2.0, NONE, NONE, NONE]), None);
