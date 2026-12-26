@@ -154,6 +154,9 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             None => out_reqs.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "not supported", "detail": "a value or a parameter it reads not found in the translated model (a constant given in a variable's place, a parameter folded away)" })),
         }
     }
+    for r in &p.unwatched {
+        out_reqs.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "not supported", "detail": super::requirements::UNWATCHED }));
+    }
     if reqs.is_empty() && out_reqs.is_empty() {
         return Err("the diagram has no requirement blocks (Fabelica.Automation.Requirements) to prove".into());
     }
@@ -623,12 +626,12 @@ mod tests {
     #[test]
     fn a_language_model_s_invariants_are_proven_or_dropped() {
         let text = EXAMPLES.iter().find(|e| e.0 == "TunnelTraffic").unwrap().1.replace("Fan1 = count.Count > 30 and", "Fan1 = count.Count > 40 and");
-        let llm = "printf '%s\\n' 'tunnel.CO <= 100' 'tunnel.CO <= 0.5' 'foo.bar <= 3' 'tunnel.CO <= 30' 'tunnel.CO + 5 <= 100'";
+        let llm = "printf '%s\\n' 'tunnel.CO <= 100' 'tunnel.CO <= 0.5' 'foo.bar <= 3' 'tunnel.CO <= 30' 'tunnel.CO + 5 <= 100' '5 + tunnel.CO <= 100'";
         let ask = ProveAsk { free: vec!["CAR_IN".into(), "CAR_OUT".into()], induct: true, llm: Some(llm.into()), ..ProveAsk::default() };
         let (v, _) = prove_json(&load(&text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(v["requirements"][5]["verdict"], "not proven", "{}", v["requirements"][5]);
         let fates: Vec<(&str, &str)> = v["llm"]["proposed"].as_array().unwrap().iter().map(|p| (p["invariant"].as_str().unwrap(), p["fate"].as_str().unwrap())).collect();
-        assert_eq!(fates, [("tunnel.CO <= 100", "kept"), ("tunnel.CO <= 0.5", "a run breaks it"), ("foo.bar <= 3", "unreadable"), ("tunnel.CO <= 30", "not kept by a step"), ("tunnel.CO + 5 <= 100", "unreadable")], "{}", v["llm"]);
+        assert_eq!(fates, [("tunnel.CO <= 100", "kept"), ("tunnel.CO <= 0.5", "a run breaks it"), ("foo.bar <= 3", "unreadable"), ("tunnel.CO <= 30", "not kept by a step"), ("tunnel.CO + 5 <= 100", "unreadable"), ("5 + tunnel.CO <= 100", "unreadable")], "{}", v["llm"]);
         assert_eq!(v["llm"]["rounds"], 2, "{}", v["llm"]);
     }
 
@@ -661,6 +664,20 @@ mod tests {
         let text = format!("model Off\n  Real x(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = x, Max = 1, Active = false){PL};\n  Modelica.Blocks.Sources.BooleanConstant off(k = false){PL};\n  Fabelica.Automation.Requirements.InRange wired(U = x, Max = 1){PL};\nequation\n  der(x) = 1;\n  connect(off.y, wired.Active);\n  annotation(experiment(StopTime = 2, Interval = 0.5));\nend Off;\n");
         let got: Vec<String> = proved_text(&text, &ProveAsk::default()).into_iter().map(|r| r.1).collect();
         assert_eq!(got, ["proven", "proven"]);
+    }
+
+    /// Requirement blocks declared together (`Always a, b;`), the later ones a run cannot bind: not
+    /// watched in a run ("not tested", said why), not supported in a proof, the proof not proven.
+    #[test]
+    fn requirements_declared_together_are_said_unwatched() {
+        let text = "model Two\n  Real x(start = 1, fixed = true);\n  Fabelica.Automation.Requirements.Always a(Condition = x > 0), b(Condition = x > 0) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  der(x) = 0;\n  annotation(experiment(StopTime = 1, Interval = 0.5));\nend Two;\n";
+        let (id, _, _, _) = run_to_end_given(&load(text), None, &[], &Given::default()).unwrap_or_else(|e| panic!("{e}"));
+        // (the first one of the declaration bound, the other not)
+        let run: Vec<(String, &str, String)> = requirement_verdicts(id).unwrap().into_iter().map(|v| (v.inst, v.verdict, v.detail)).collect();
+        assert_eq!(run, [("a".to_string(), "holds", String::new()), ("b".to_string(), "not tested", super::super::requirements::UNWATCHED.to_string())]);
+        let (v, all) = prove_json(&load(text), None, &[], &ProveAsk::default()).unwrap_or_else(|e| panic!("{e}"));
+        let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
+        assert!(!all && got == [("a", "proven"), ("b", "not supported")], "{got:?}");
     }
 
     /// A drive's ramp, its command free at every step: stopped at its end within the step, it stays

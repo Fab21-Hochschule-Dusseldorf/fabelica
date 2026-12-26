@@ -96,6 +96,8 @@ pub(super) struct Prepared {
     pub(super) mqtts: Vec<MqttPart>,
     /// its requirement blocks at any depth, a run's only
     pub(super) reqs: Vec<ReqPart>,
+    /// those of a component the run cannot bind (`Always a, b;`): not watched, said so in their verdicts
+    pub(super) unwatched: Vec<ReqPart>,
 }
 
 impl Prepared {
@@ -1137,7 +1139,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     let (mut mqtts, mqtt_binds) = mqtt_parts(&mut kept, &all, &text0, &scope0, force);
     flow_binds.extend(mqtt_binds);
     // (its requirements: a run's only)
-    let (mut reqs, req_binds) = if force { requirement_parts(&mut kept, &all, &text0, &scope0) } else { (vec![], vec![]) };
+    let (reqs, req_binds) = if force { requirement_parts(&mut kept, &all, &text0, &scope0) } else { (vec![], vec![]) };
     flow_binds.extend(req_binds);
     let (forced_classes, value_decls, value_forces) = match lib {
         Some(lib) => forceable_values(&mut kept, items, lib, &scope0),
@@ -1162,8 +1164,10 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     }
     let top_of = |inst: &str| inst.split(['.', '[']).next().unwrap_or(inst).to_string();
     flows.retain(|f| !unbound.contains(&top_of(&f.inst)));
-    // (a requirement of one not bound, `Always a, b;`: not watched, its state no input of the run's)
-    reqs.retain(|r| !unbound.contains(&top_of(&r.inst)));
+    // (a requirement of one not bound, `Always a, b;`: not watched, its state no input of the run's; its
+    // verdict says so)
+    let (unwatched, kept_reqs): (Vec<ReqPart>, Vec<ReqPart>) = reqs.into_iter().partition(|r| unbound.contains(&top_of(&r.inst)));
+    let reqs = kept_reqs;
     for m in mqtts.iter_mut().filter(|m| unbound.contains(&top_of(&m.inst)) && !mqtt_outputs(m).is_empty()) {
         m.bad = Some(format!("MQTT: {}: not bound to the run: its component's declaration not read, one component a declaration (`Station {}[2];`, not a list `Station a, b;`)", m.inst, top_of(&m.inst)));
     }
@@ -1373,7 +1377,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     // (said after a compile that fails: a loaded library made for another Standard Library is the
     // likely reason for a list of names not found)
     broken.extend(library_misfits(libs));
-    Ok(Prepared { name, src, stubs, used, placed, root, broken, added, library, file, prefix, forces, shaped, msl, flows, mqtts, reqs })
+    Ok(Prepared { name, src, stubs, used, placed, root, broken, added, library, file, prefix, forces, shaped, msl, flows, mqtts, reqs, unwatched })
 }
 
 /// The Modelica text a run of the diagram compiles and the model's name in it (the command line's

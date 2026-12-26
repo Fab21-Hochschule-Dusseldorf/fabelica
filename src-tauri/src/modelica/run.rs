@@ -517,7 +517,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     // (the text without the variables for its parts of a 3D look, where it has them: made and compiled
     // instead when the compiler refuses those, the run without its parts' values, said)
     let plain = p.shaped.may_be_refused().then(|| (items.to_vec(), dir.map(|d| d.to_path_buf())));
-    let Prepared { name, src, stubs, used, placed, root, broken, forces, shaped, msl, flows, mqtts, reqs, library, .. } = p;
+    let Prepared { name, src, stubs, used, placed, root, broken, forces, shaped, msl, flows, mqtts, reqs, unwatched, library, .. } = p;
     // (a preview: from its start, a step of a millisecond; its text as the check's, its compile that one)
     let (t_start, stop, dt) = match experiment3(&src) {
         (t0, ..) if preview => (t0, t0 + 0.001, 0.001),
@@ -1013,7 +1013,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // (what the run says for its log between its reports: its sides', its own)
         let mut said: Vec<String> = vec![];
         // (its requirements watched from its start on: by the values it records; a preview's not)
-        let mut watched = (!preview && !reqs.is_empty()).then(|| super::requirements::Watched::new(&reqs, resumed));
+        let mut watched = (!preview && !(reqs.is_empty() && unwatched.is_empty())).then(|| super::requirements::Watched::new(&reqs, resumed, &unwatched));
         if let Some(w) = watched.as_mut() {
             said.extend(w.sample(&mut s));
         }

@@ -153,7 +153,9 @@ fn parse_cand(m: &Model, line: &str) -> Option<Cand> {
     // (terms: a sign, a number, `*`, a name; the names read as they are written, brackets and all)
     let spaced = lhs.replace('*', " ").replace('+', " + ");
     let mut terms: Vec<(u32, f64)> = vec![];
-    let (mut sign, mut coef, mut dangling) = (1.0, 1.0, false);
+    // (dangling: a sign or a number waiting for its name; number: a number among them, which a `+` or a
+    // `-` may not follow, `0.5 + x` a constant, not a coefficient)
+    let (mut sign, mut coef, mut dangling, mut number) = (1.0, 1.0, false, false);
     for tok in spaced.split_whitespace() {
         let tok = if let Some(rest) = tok.strip_prefix('-').filter(|r| !r.is_empty()) {
             sign = -sign;
@@ -162,12 +164,13 @@ fn parse_cand(m: &Model, line: &str) -> Option<Cand> {
             tok
         };
         match tok {
+            "+" | "-" if number => return None,
             "+" => {}
             "-" => (sign, dangling) = (-sign, true),
             _ => match tok.parse::<f64>() {
-                Ok(k) => (coef, dangling) = (coef * k, true),
+                Ok(k) => (coef, dangling, number) = (coef * k, true, true),
                 Err(_) => {
-                    dangling = false;
+                    (dangling, number) = (false, false);
                     let v = *names.get(tok)?;
                     if m.vars[v as usize].boolean {
                         return None;

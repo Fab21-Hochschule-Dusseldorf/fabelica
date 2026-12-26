@@ -38,6 +38,9 @@ fn reads(k: ReqKind) -> &'static [(&'static str, bool)] {
     }
 }
 
+/// Why a requirement block was not watched.
+pub(super) const UNWATCHED: &str = "not watched: its component declared with others (`Always a, b;`), which a run cannot bind; one component a declaration";
+
 /// No time recorded yet (the blocks' start value of their `Req…At`).
 const NONE: f64 = -1e10;
 
@@ -238,14 +241,16 @@ pub(super) struct Watched {
     names: Vec<String>,
     /// their states could not be set for their icons (said once)
     unshown: bool,
+    /// requirement blocks the run cannot bind (`Always a, b;`): their verdicts "not tested", said why
+    unwatched: Vec<ReqPart>,
 }
 
 impl Watched {
-    /// `resumed`: the run starts from a snapshot.
-    pub(super) fn new(parts: &[ReqPart], resumed: bool) -> Self {
+    /// `resumed`: the run starts from a snapshot; `unwatched`: blocks it cannot watch.
+    pub(super) fn new(parts: &[ReqPart], resumed: bool, unwatched: &[ReqPart]) -> Self {
         let names = parts.iter().flat_map(|p| reads(p.kind).iter().map(|(v, _)| req_signal(&p.inst, v))).collect();
         let watches = parts.iter().map(|p| Watch { part: p.clone(), tested: false, violated: None, was: false, since: None, seen: NONE, started: false, resumed }).collect();
-        Watched { watches, names, unshown: false }
+        Watched { watches, names, unshown: false, unwatched: unwatched.to_vec() }
     }
 
     /// The model's values now: each requirement's violation the first time, said; their states set, each
@@ -278,7 +283,7 @@ impl Watched {
 
     /// The verdicts, each said, and how many of each.
     pub(super) fn finish(&self) -> (Vec<Verdict>, Vec<String>) {
-        let verdicts: Vec<Verdict> = self.watches.iter().map(Watch::verdict).collect();
+        let verdicts: Vec<Verdict> = self.watches.iter().map(Watch::verdict).chain(self.unwatched.iter().map(|p| Verdict { inst: p.inst.clone(), text: p.text.clone(), verdict: "not tested", at: None, detail: UNWATCHED.into() })).collect();
         let mut said: Vec<String> = verdicts.iter().map(|v| {
             let at = v.at.map_or(String::new(), |t| format!(" at {} s", num(t)));
             let why = if v.detail.is_empty() { String::new() } else { format!(" ({})", v.detail) };
