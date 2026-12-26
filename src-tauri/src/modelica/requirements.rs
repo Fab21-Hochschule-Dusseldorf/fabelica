@@ -165,12 +165,11 @@ impl Watch {
                 self.tested |= trigger > NONE && response >= trigger;
                 // (waiting now: said with its verdict where the run ends so)
                 self.since = (trigger > NONE && response < trigger).then_some(trigger);
-                // (a Response at the deadline's very instant is in time, as the proof has it: rumoca may take the
-                // two as one event and record the deadline before it sees the Response)
+                // (a Response at the deadline's very instant is in time, as the proof has it: its block records
+                // no deadline then)
+                let new = late > self.seen;
                 // (within an event time's rounding: relative, at most a microsecond however long the run)
                 let tol = (EPS * late.abs().max(1.0)).min(1e-6);
-                let at_deadline = trigger > NONE && response >= trigger && response <= late + tol;
-                let new = late > self.seen && !at_deadline;
                 self.seen = self.seen.max(late);
                 // (the Trigger it ran out for: the one recorded, its Time on from it to then)
                 // (the deadline as Trigger and Time give it, not as the event's search found it)
@@ -366,15 +365,6 @@ mod tests {
         assert_eq!(w.see(100.0, &[1.0, 1.0, 2.0, 40.0, 41.0, 30.0]), None);
         assert_eq!(w.see(103.0, &[1.0, 1.0, 2.0, 40.0, 41.0, 30.0]), None);
         assert_eq!(w.verdict().verdict, "holds");
-        // (a Response at the deadline's very instant, the deadline recorded with it: in time)
-        let mut w = watch(ReqKind::Within);
-        assert_eq!(w.see(1.0, &[1.0, 0.0, 0.25, 1.0, NONE, NONE]), None);
-        assert_eq!(w.see(1.5, &[1.0, 1.0, 0.25, 1.0, 1.25, 1.25]), None);
-        assert_eq!(w.verdict().verdict, "holds");
-        // (a Response a second after a deadline a million seconds in: late, not within the tolerance)
-        let mut w = watch(ReqKind::Within);
-        assert_eq!(w.see(1e6, &[1.0, 0.0, 10.0, 1e6, NONE, NONE]), None);
-        assert_eq!(w.see(1e6 + 20.0, &[1.0, 1.0, 10.0, 1e6, 1e6 + 11.0, 1e6 + 10.0]).as_deref(), Some("no Response within 10 s of the Trigger at 1000000 s"));
         // (resumed at the very time a deadline ran out in the run before: that one's, not this run's)
         let mut w = Watch { resumed: true, ..watch(ReqKind::Within) };
         assert_eq!(w.see(15.0, &[1.0, 0.0, 5.0, 10.0, NONE, 15.0]), None);
@@ -436,6 +426,19 @@ mod tests {
         assert_eq!(w.see(0.5, &[0.0, 0.0, 1.0, 0.1, 2.0, NONE]), None);
         assert_eq!(w.see(1.0, &[0.0, 0.0, 1.0, 0.1, 2.0, 0.6]), None);
         assert_eq!(w.see(3.0, &[0.0, 0.0, 1.0, 0.1, 2.0, 0.6]).as_deref(), Some("U = 0, Reference = 1: more than Tolerance = 0.1 apart 2.4 s after the Trigger at 0.6 s"));
+    }
+
+    /// A Within's deadlines as its block judges them in a run, at their very times.
+    #[test]
+    fn a_within_s_block_judges_its_deadlines() {
+        const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+        let r = "Fabelica.Automation.Requirements";
+        // (a Response at the deadline's very instant: in time; 0.05 s after it: late. A deadline missed,
+        // then a second Trigger answered at its deadline, all within one Interval: the first told)
+        let text = format!("model Deadlines\n  {r}.Within exact(Trigger = time > 1, Response = time > 1.25, Time = 0.25){PL};\n  {r}.Within late(Trigger = time > 1, Response = time > 1.3, Time = 0.25){PL};\n  {r}.Within twice(Trigger = time > 0.1 and time < 0.15 or time > 0.4, Response = time > 0.3 and time < 0.35 or time > 0.5, Time = 0.1){PL};\n  annotation(experiment(StopTime = 3, Interval = 1));\nend Deadlines;\n");
+        let (id, _, _, _) = run_to_end_given(&load(&text), None, &[], &Given::default()).unwrap_or_else(|e| panic!("{e}"));
+        let got: Vec<(String, &str, Option<f64>)> = requirement_verdicts(id).unwrap().into_iter().map(|v| (v.inst, v.verdict, v.at.map(|t| (t * 1e6).round() / 1e6))).collect();
+        assert_eq!(got, [("exact".to_string(), "holds", None), ("late".to_string(), "violated", Some(1.25)), ("twice".to_string(), "violated", Some(0.2))]);
     }
 
     /// A run of each kind: its verdicts in its log, by its id, its blocks' states as it went.

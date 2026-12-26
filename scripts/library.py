@@ -3783,13 +3783,14 @@ REQ_WITHIN_TRIGGER_AT = '      discrete Real ReqTriggerAt(start = -1e10, fixed =
 REQ_LATE_AT = '      discrete Real ReqLateAt(start = -1e10, fixed = true) "When the Time of a Trigger not answered ran out (the run reads it)";\n'
 # (its block judges each deadline itself, at its very time: the run reads when one ran out, however many
 # Triggers and Responses come within one Interval; a Response at the deadline's very instant in time, as
-# the proof has it)
+# the proof has it: not Response, its value at that instant, which rumoca has where it takes the two as one
+# event before it records the Response)
 REQ_WITHIN_EQ = (
     "      when {initial() and Trigger, edge(Trigger)} then\n"
     "        ReqTriggerAt = if initial() or pre(ReqResponseAt) >= pre(ReqTriggerAt) then time else pre(ReqTriggerAt);\n      end when;\n"
     "      when {initial() and Response, edge(Trigger), edge(Response)} then\n"
     "        ReqResponseAt = if Response and (initial() or pre(ReqResponseAt) < max(ReqTriggerAt, -1e9)) then time else pre(ReqResponseAt);\n      end when;\n"
-    "      when time >= ReqTriggerAt + Time and ReqResponseAt < ReqTriggerAt then\n        ReqLateAt = time;\n      end when;\n")
+    "      when time >= ReqTriggerAt + Time and ReqResponseAt < ReqTriggerAt and not Response then\n        ReqLateAt = time;\n      end when;\n")
 REQ_TRIGGER = rin("Trigger", pin_l(40), "", "Each time it turns true the requirement starts again (open: true from the start)", start="true", boolean=True)
 REQ_HOW = (" Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (%s);"
            " in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated)."
