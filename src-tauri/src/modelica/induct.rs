@@ -1987,7 +1987,8 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                 }
                 Some(Drop::Base(v)) => {
                     // (z3's inputs at the start: a run with them, watched)
-                    let changes: Vec<falsify::Change> = inp.free.iter().chain(inp.ranges.iter().map(|r| &r.0)).map(|&u| falsify::Change { k: 0, u, v: v[u as usize] }).filter(|c| c.v.is_finite()).collect();
+                    // (every input z3 chose, a constant's too)
+                    let changes: Vec<falsify::Change> = inp.free.iter().chain(inp.ranges.iter().map(|r| &r.0)).chain(inp.constant.iter().map(|r| &r.0)).map(|&u| falsify::Change { k: 0, u, v: v[u as usize] }).filter(|c| c.v.is_finite()).collect();
                     let mut w = Watch::new(r);
                     match falsify::simulate(m, tape, start, &changes, t0, h, 1, 1, Some(&mut w), fl).1 {
                         Some((_, at, why)) => Verdict { name, proven: false, detail: why.clone(), cex: vec![Cex { changes, at, why }], cti: None, between: None, needs: None },
@@ -2079,7 +2080,7 @@ fn explain(m: &Model, tape: &Tape, inp: &Inputs, r: &Req, v0: &[f64], v1: &[f64]
     let name = |v: u32| m.vars[v as usize].name.clone();
     let mut from: Vec<(u32, String)> = m.states.iter().map(|(x, _)| (*x, name(*x))).collect();
     from.extend(m.pre.iter().filter(|(_, src)| !name(*src).starts_with('$')).map(|(pv, src)| (*pv, name(*src))));
-    from.extend(inp.free.iter().chain(inp.ranges.iter().map(|r| &r.0)).map(|u| (*u, name(*u))));
+    from.extend(inp.free.iter().chain(inp.ranges.iter().map(|r| &r.0)).chain(inp.constant.iter().map(|r| &r.0)).map(|u| (*u, name(*u))));
     let reads: Vec<u32> = match r {
         Req::Always { cond, active, .. } => [Some(*cond), *active].into_iter().flatten().collect(),
         Req::InRange { u, active, .. } => [Some(*u), *active].into_iter().flatten().collect(),

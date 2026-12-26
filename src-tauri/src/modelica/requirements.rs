@@ -121,6 +121,10 @@ impl Watch {
             }
             if self.resumed && matches!(self.part.kind, ReqKind::Within | ReqKind::Settles) {
                 self.was = v[0] > 0.5;
+                // (a Settles' last Trigger: as its block recorded it, else, on from the start, from here)
+                if self.part.kind == ReqKind::Settles {
+                    self.since = if rec > NONE { Some(rec) } else { (v[0] > 0.5).then_some(t) };
+                }
             }
         }
         let on = |x: f64| x > 0.5;
@@ -355,6 +359,10 @@ mod tests {
         assert_eq!(w.see(100.0, &[1.0, 0.0, 2.0, NONE, 3.0]), None);
         assert_eq!(w.see(103.0, &[1.0, 0.0, 2.0, NONE, 3.0]), None);
         assert_eq!(w.verdict().verdict, "not tested");
+        // (a Settles resumed from a snapshot: its Time from the Trigger its block recorded, checked on)
+        let mut w = Watch { resumed: true, ..watch(ReqKind::Settles) };
+        assert_eq!(w.see(100.0, &[1.0, 1.0, 1.0, 0.1, 10.0, 20.0]), None);
+        assert_eq!(w.see(150.0, &[1.0, 3.0, 1.0, 0.1, 10.0, 20.0]).as_deref(), Some("U = 3, Reference = 1: more than Tolerance = 0.1 apart 130 s after the Trigger at 20 s"));
         // (a Trigger still waiting at the end: said with its verdict)
         let mut w = watch(ReqKind::Within);
         w.see(0.0, &[1.0, 0.0, 5.0, NONE, NONE]);

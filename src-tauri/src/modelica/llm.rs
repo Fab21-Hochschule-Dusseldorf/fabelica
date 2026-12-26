@@ -30,7 +30,11 @@ pub fn ask(spec: &str, prompt: &str) -> Result<String, String> {
     // (a command: the prompt on its standard input, its answer on its standard output)
     use std::io::Write;
     let mut cmd = crate::git::command(if cfg!(windows) { "cmd" } else { "sh" });
-    cmd.args(if cfg!(windows) { ["/C", spec] } else { ["-c", spec] });
+    // (cmd reads its line as typed: quotes not escaped the way a program's arguments are)
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::raw_arg(cmd.arg("/C"), spec);
+    #[cfg(not(windows))]
+    cmd.args(["-c", spec]);
     let mut child = cmd
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
