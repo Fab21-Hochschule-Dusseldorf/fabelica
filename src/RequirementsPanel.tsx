@@ -106,10 +106,9 @@ export async function prove() {
   }
   const me = ++proofs, mine = () => proofs === me && useS.getState().doc === doc;
   useProve.setState({ busy: true, step: "", since: Date.now(), error: "", note: "" });
-  let off = () => {};
+  // (its steps as it tells them, listened for beside it: asked at once, a Cancel finds it under way)
+  const listening = getCurrentWebviewWindow().listen<string>("prove:progress", ({ payload }) => mine() && useProve.setState({ step: payload }));
   try {
-    off = await getCurrentWebviewWindow().listen<string>("prove:progress", ({ payload }) => mine() && useProve.setState({ step: payload }));
-    if (!mine()) return;
     const proof = await invoke<Proof>("mo_prove", { items, dir: dirOf(path), libraries, ask });
     if (!mine()) return;
     // (the first not proven opened)
@@ -117,9 +116,16 @@ export async function prove() {
   } catch (e) {
     if (mine() && String(e) !== "cancelled") useProve.setState({ error: String(e) });
   } finally {
-    off();
+    void listening.then((off) => off(), () => {});
     if (proofs === me) useProve.setState({ busy: false, step: "" });
   }
+}
+
+/** The proof under way cancelled: its process killed, the tab free at once. */
+function cancel() {
+  proofs++;
+  useProve.setState({ busy: false, step: "" });
+  void invoke("mo_prove_stop");
 }
 
 /** A counterexample's run in this window, its inputs as it sets them: in the plot (the inputs it
@@ -228,7 +234,7 @@ export function RequirementsPanel() {
           </select>
           <div className="mt-1 flex flex-wrap items-center gap-1">
             <button type="button" disabled={busy} onClick={() => void prove()} className="h-6 rounded-control bg-selection px-3 text-2xs font-medium text-white disabled:opacity-40">{busy ? "Proving …" : "Prove"}</button>
-            {busy && <button type="button" className={BTN} onClick={() => void invoke("mo_prove_stop")}>Cancel</button>}
+            {busy && <button type="button" className={BTN} onClick={cancel}>Cancel</button>}
           </div>
           {busy && <div className="mt-1 flex items-center gap-1.5 text-2xs text-text-secondary"><Spinner className="text-status-info" />{step || "starting"} · {Math.round((Date.now() - since) / 1000)} s</div>}
         </div>

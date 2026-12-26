@@ -91,6 +91,9 @@ struct Watch {
     since: Option<f64>,
     /// the last recorded time read of its block's (ReqFalseAt, ReqTriggerAt): a new one, a change since
     seen: f64,
+    /// a sample seen: at the first, its block's times from before it (a run from a snapshot's, from the
+    /// run the snapshot was taken in) taken as seen
+    started: bool,
 }
 
 const EPS: f64 = 1e-9;
@@ -101,6 +104,17 @@ impl Watch {
     fn see(&mut self, t: f64, v: &[f64]) -> Option<String> {
         if self.violated.is_some() {
             return None;
+        }
+        if !self.started {
+            self.started = true;
+            let rec = match self.part.kind {
+                ReqKind::Always | ReqKind::Within => v[3],
+                ReqKind::Settles => v[5],
+                ReqKind::InRange => NONE,
+            };
+            if rec < t - EPS * t.abs().max(1.0) {
+                self.seen = rec;
+            }
         }
         let on = |x: f64| x > 0.5;
         let after = |from: f64| t >= from - EPS * from.abs().max(1.0);
@@ -220,7 +234,7 @@ pub(super) struct Watched {
 impl Watched {
     pub(super) fn new(parts: &[ReqPart]) -> Self {
         let names = parts.iter().flat_map(|p| reads(p.kind).iter().map(|(v, _)| req_signal(&p.inst, v))).collect();
-        let watches = parts.iter().map(|p| Watch { part: p.clone(), tested: false, violated: None, was: false, since: None, seen: NONE }).collect();
+        let watches = parts.iter().map(|p| Watch { part: p.clone(), tested: false, violated: None, was: false, since: None, seen: NONE, started: false }).collect();
         Watched { watches, names }
     }
 
@@ -284,7 +298,7 @@ mod tests {
     use super::*;
 
     fn watch(kind: ReqKind) -> Watch {
-        Watch { part: ReqPart { inst: "r".into(), kind, text: String::new() }, tested: false, violated: None, was: false, since: None, seen: NONE }
+        Watch { part: ReqPart { inst: "r".into(), kind, text: String::new() }, tested: false, violated: None, was: false, since: None, seen: NONE, started: false }
     }
 
     /// Each kind's verdicts over a few samples: the first violation kept, its time; not tested where
@@ -324,6 +338,10 @@ mod tests {
         assert_eq!(w.see(1.0, &[1.0, 0.0, 0.2, 1.0, NONE]), None);
         assert_eq!(w.see(1.5, &[1.0, 1.0, 0.2, 1.0, 1.25]).as_deref(), Some("no Response within 0.2 s of the Trigger at 1 s"));
         assert_eq!(w.verdict().at, Some(1.2));
+        // (a run from a snapshot: its block's time from the run before, no violation of this one)
+        let mut w = watch(ReqKind::Always);
+        assert_eq!(w.see(100.0, &[1.0, 1.0, 0.0, 50.0]), None);
+        assert_eq!(w.verdict().verdict, "holds");
         // (a Trigger still waiting at the end: said with its verdict)
         let mut w = watch(ReqKind::Within);
         w.see(0.0, &[1.0, 0.0, 5.0, NONE, NONE]);
@@ -349,6 +367,7 @@ mod tests {
         assert_eq!(w.verdict().at, Some(1.4));
         // (one before From: not watched then)
         let mut w = watch(ReqKind::Always);
+        assert_eq!(w.see(1.0, &[1.0, 1.0, 5.0, NONE]), None);
         assert_eq!(w.see(2.0, &[1.0, 1.0, 5.0, 1.4]), None);
         assert_eq!(w.verdict().verdict, "not tested");
         // (a Trigger's pulse between samples, unanswered: violated at its deadline; answered by a
@@ -362,9 +381,11 @@ mod tests {
         assert_eq!(w.see(2.0, &[0.0, 0.0, 0.5, 1.3, 1.5]), None);
         assert_eq!(w.verdict().verdict, "holds");
         let mut w = watch(ReqKind::Within);
+        assert_eq!(w.see(1.0, &[0.0, 0.0, 0.5, NONE, NONE]), None);
         assert_eq!(w.see(2.0, &[0.0, 0.0, 0.5, 1.3, 1.2]).as_deref(), Some("no Response within 0.5 s of the Trigger at 1.3 s"));
         // (Settles: a Trigger's pulse, its Time from its event's time)
         let mut w = watch(ReqKind::Settles);
+        assert_eq!(w.see(0.5, &[0.0, 0.0, 1.0, 0.1, 2.0, NONE]), None);
         assert_eq!(w.see(1.0, &[0.0, 0.0, 1.0, 0.1, 2.0, 0.6]), None);
         assert_eq!(w.see(3.0, &[0.0, 0.0, 1.0, 0.1, 2.0, 0.6]).as_deref(), Some("U = 0, Reference = 1: more than Tolerance = 0.1 apart 2.4 s after the Trigger at 0.6 s"));
     }

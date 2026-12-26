@@ -249,13 +249,17 @@ pub fn falsify(m: &Model, tape: &Tape, start: &[f64], runs: &[Run], reqs: &[Req]
 /// violated, the parts halved where none can be); and those moved as early as they still violate it.
 // ponytail: at most 400 runs; a counterexample of hundreds of changes stays longer than it must
 #[allow(clippy::too_many_arguments)]
-fn shrink(m: &Model, tape: &Tape, start: &[f64], r: &Req, mut cur: Vec<Change>, t0: f64, h: f64, steps: usize, flow: Option<&Flow>) -> (Cex, Cex) {
+fn shrink(m: &Model, tape: &Tape, start: &[f64], r: &Req, all: Vec<Change>, t0: f64, h: f64, steps: usize, flow: Option<&Flow>) -> (Cex, Cex) {
+    // (a Real input's value at the start kept: without it the input keeps its value from before the run,
+    // maybe outside the range or the constant asked)
+    let (kept, mut cur): (Vec<Change>, Vec<Change>) = all.into_iter().partition(|c| c.k == 0 && !m.vars[c.u as usize].boolean);
+    let with = |c: &[Change]| kept.iter().chain(c).copied().collect::<Vec<Change>>();
     let tries = std::cell::Cell::new(0);
     let test_in = |c: &[Change], fine: usize| -> Option<(usize, f64, String)> {
         tries.set(tries.get() + 1);
         let mut w = Watch::new(r);
         // (a flow exact already: no finer steps)
-        simulate(m, tape, start, c, t0, h, steps, if flow.is_some() { 1 } else { fine }, Some(&mut w), flow).1
+        simulate(m, tape, start, &with(c), t0, h, steps, if flow.is_some() { 1 } else { fine }, Some(&mut w), flow).1
     };
     let test = |c: &[Change]| test_in(c, 1);
     let (_, mut at, mut why) = test(&cur).unwrap_or((0, t0, String::new()));
@@ -282,7 +286,7 @@ fn shrink(m: &Model, tape: &Tape, start: &[f64], r: &Req, mut cur: Vec<Change>, 
             n = (n * 2).min(cur.len());
         }
     }
-    let cut = Cex { changes: cur.clone(), at: (at * 1e9).round() / 1e9, why: why.clone() };
+    let cut = Cex { changes: with(&cur), at: (at * 1e9).round() / 1e9, why: why.clone() };
     // (each change as early as it still violates it: the time before it, and all after it with it,
     // halved while it does; in four Euler steps to a step, a change not moved into where the step's
     // one Euler step is too coarse for the plant's fastest parts)
@@ -307,5 +311,5 @@ fn shrink(m: &Model, tape: &Tape, start: &[f64], r: &Req, mut cur: Vec<Change>, 
             }
         }
     }
-    (cut, Cex { changes: cur, at: (at * 1e9).round() / 1e9, why })
+    (cut, Cex { changes: with(&cur), at: (at * 1e9).round() / 1e9, why })
 }
