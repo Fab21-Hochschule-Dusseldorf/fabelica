@@ -553,7 +553,7 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
         // (a counterexample's run: its inputs and parameters, to its end where that is past the StopTime)
         let given = given.unwrap_or_default();
         let items = match given.stop {
-            Some(t) => modelica::load(&modelica::set_experiment(&modelica::write(&items)?, t, None)?),
+            Some(t) => modelica::load(&modelica::run_to(&modelica::write(&items)?, t)?),
             None => items,
         };
         let given = modelica::Given { inputs: given.inputs, params: given.params, mqtt, ..Default::default() };

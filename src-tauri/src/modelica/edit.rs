@@ -770,6 +770,12 @@ pub fn set_icon_ports(src: &str, ports: &[Item]) -> Result<String, String> {
     Ok(out)
 }
 
+/// The source run to `stop` in its StopTime's place, its steps as they were (an Interval it does not
+/// give would grow with the StopTime): a counterexample's run past it, a test case's `stop`.
+pub fn run_to(src: &str, stop: f64) -> Result<String, String> {
+    set_experiment(src, stop, Some(experiment3(src).2))
+}
+
 /// The source with the model's `experiment(StopTime, Interval)` set: replaced in its annotation,
 /// or added (with the annotation, if the model has none).
 /// `interval`: None, the model's own (or none) stays.

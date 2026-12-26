@@ -411,7 +411,7 @@ fn counterexample(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     let run = (|| -> Result<serde_json::Value, String> {
         let longer;
         let items = if end > stop {
-            longer = load(&set_experiment(&write(items)?, (end / h).ceil() * h, None)?);
+            longer = load(&run_to(&write(items)?, (end / h).ceil() * h)?);
             &longer[..]
         } else {
             items

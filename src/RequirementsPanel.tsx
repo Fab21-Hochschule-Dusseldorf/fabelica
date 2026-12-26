@@ -63,8 +63,9 @@ useS.subscribe((s, was) => {
   if (s.mo && s.mo.id !== was.mo?.id) useProve.setState({ run: null, ranOn: diagram(s) });
   if (!isModelicaDoc(s.path) || !s.mo?.done || (was.mo?.done && was.mo.id === s.mo.id)) return;
   const id = s.mo.id, doc = s.doc;
+  // (still this document's latest run when they come: a newer one's would be greyed under its name)
   void invoke<RunVerdict[] | null>("mo_requirements", { run: id }).then((v) => {
-    if (useS.getState().doc === doc) useProve.setState({ run: v ? { id, verdicts: v } : null });
+    if (useS.getState().doc === doc && useS.getState().mo?.id === id) useProve.setState({ run: v ? { id, verdicts: v } : null });
   });
 });
 
@@ -222,9 +223,9 @@ export function RequirementsPanel() {
   const inputs = useMemo(() => inputsOf(items), [items]);
   const blocks = useMemo(() => items.flatMap((it) => (it.t === "sym" && it.attrs.InstName && KINDS.test(it.sym) ? [it.attrs.InstName] : [])), [items]);
   const stale = !!proof && proved !== items;
-  // (the rows: the proof's, else the run's, else the diagram's blocks; each with its run's verdict)
+  // (the rows: the proof's, the run's, the diagram's blocks, each once; each with its run's verdict)
   const rows = useMemo(() => {
-    const names = proof?.requirements.map((r) => r.inst) ?? run?.verdicts.map((v) => v.inst) ?? blocks;
+    const names = [...new Set([...(proof?.requirements.map((r) => r.inst) ?? []), ...(run?.verdicts.map((v) => v.inst) ?? []), ...blocks])];
     return names.map((inst) => ({ inst, p: proof?.requirements.find((r) => r.inst === inst), r: run?.verdicts.find((v) => v.inst === inst) }));
   }, [proof, run, blocks]);
   const count = (v: ProofReq["verdict"]) => proof?.requirements.filter((r) => r.verdict === v).length ?? 0;
