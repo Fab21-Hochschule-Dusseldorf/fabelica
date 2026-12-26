@@ -3852,7 +3852,7 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                 }
                 // (--mo-prove: 1 where a requirement is not proven)
                 None if mode == "--mo-prove" && v["proven"] == false => {
-                    for r in v["requirements"].as_array().into_iter().flatten().filter(|r| r["verdict"] != "proven") {
+                    for r in v["requirements"].as_array().into_iter().flatten().filter(|r| r["verdict"] != "proven" && r["verdict"] != "assumed") {
                         eprintln!("requirement {} {}{}", r["inst"].as_str().unwrap_or(""), r["verdict"].as_str().unwrap_or(""), r["detail"].as_str().map(|d| format!(": {d}")).unwrap_or_default());
                         // (its counterexample: the input changes, and whether a run of the simulator confirms it)
                         if let Some(c) = r.get("counterexample") {

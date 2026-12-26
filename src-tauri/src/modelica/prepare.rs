@@ -1132,9 +1132,11 @@ fn prefixed(line: &str, path: &str, names: &[String]) -> String {
     let mut chars = line.char_indices().peekable();
     while let Some((i, ch)) = chars.next() {
         if ch.is_ascii_alphabetic() || ch == '_' {
+            // (a name's dotted parts with it; its subscripts' names on their own, prefixed too)
+            let after = out.ends_with('.');
             let mut end = i + ch.len_utf8();
             while let Some(&(j, c)) = chars.peek() {
-                if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '[' | ']') {
+                if c.is_ascii_alphanumeric() || matches!(c, '_' | '.') {
                     end = j + c.len_utf8();
                     chars.next();
                 } else {
@@ -1145,7 +1147,7 @@ fn prefixed(line: &str, path: &str, names: &[String]) -> String {
             // (a function's name, `abs(`, and the expression's words as they are)
             let call = line[end..].trim_start().starts_with('(');
             let own = names.iter().any(|n| word.split(['.', '[']).next() == Some(n.as_str()));
-            if path.is_empty() || call || !own || matches!(word, "and" | "or" | "not" | "pre" | "time" | "true" | "false" | "if" | "then" | "else" | "elseif" | "der") {
+            if path.is_empty() || after || call || !own || matches!(word, "and" | "or" | "not" | "pre" | "time" | "true" | "false" | "if" | "then" | "else" | "elseif" | "der") {
                 out += word;
             } else {
                 out += &format!("{path}.{word}");
@@ -1563,5 +1565,7 @@ mod invariant_tests {
         assert_eq!(prefixed("pre(Up) and not Down => 1e-3 Angle <= 90", "b[2]", &names), "pre(b[2].Up) and not b[2].Down => 1e-3 b[2].Angle <= 90");
         assert_eq!(prefixed("abs(Angle) <= max(Limit, 90)", "b", &names), "abs(b.Angle) <= max(b.Limit, 90)");
         assert_eq!(prefixed("Angle <= Modelica.Constants.pi", "b", &names), "b.Angle <= Modelica.Constants.pi");
+        let names: Vec<String> = ["x", "n", "a"].map(String::from).to_vec();
+        assert_eq!(prefixed("x[n] >= 0 and a[1].n <= 3", "b", &names), "b.x[b.n] >= 0 and b.a[1].n <= 3");
     }
 }

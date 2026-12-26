@@ -289,7 +289,7 @@ fn prove_by(p: &Problem, opt: &Options, by_flow: bool) -> Report {
         done_steps = k;
         // (no state left that keeps the assumptions, the last step's too: nothing from here proven, said
         // rather than vacuously)
-        if next.is_empty() && !p.assume.is_empty() {
+        if next.is_empty() && !p.assume.is_empty() && k < steps {
             stopped = Some((t, "the assumptions hold in no state the run reaches: nothing proven from here".into()));
             break;
         }
@@ -801,8 +801,29 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
     if *doubt || unsure {
         definite.iter_mut().for_each(|d| *d = false);
     }
+    // (a piece outside the claim: not stepped, its verdicts recorded now, only a deadline missed before it;
+    // one inside: recorded once its step is taken, a piece split there recording nothing)
+    // the next states: explicit Euler, stopped where it crosses a switch of the derivatives (after
+    // the last instant: none needed)
+    let (fin, none) = (t >= opt.t1 - 0.5 * opt.h, Switching::NONE);
+    let x = if outside {
+        None
+    } else {
+        match located(m, p.tape, if fin { &none } else { sw }, syms, w, &vals, &pc.x, t, opt.h, &guess, may_split, rels) {
+            Ok(x) => x,
+            Err(Located::Split(c)) => return Ok(Outcome::Split(Some(c), bools)),
+            Err(Located::Stop(e, issues, end)) => {
+                // (cut along what it left undecided: at the step's end, decided there)
+                if may_split {
+                    if let Some(c) = issues.iter().rev().find_map(|d| enclose::culprit(m, *d, &w.nv, defs)) {
+                        return Ok(Outcome::Split(Some((c.0, c.1.zip(end).map(|(n, p)| (n, Some(p))))), vec![]));
+                    }
+                }
+                return Err((e, vec![]));
+            }
+        }
+    };
     for (ri, v) in verdicts.into_iter().enumerate() {
-        // (a piece outside the claim tells only a deadline missed before it)
         if outside && v.is_none() {
             continue;
         }
@@ -825,22 +846,6 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
     if outside {
         return Ok(Outcome::Next(vec![]));
     }
-    // the next states: explicit Euler, stopped where it crosses a switch of the derivatives (after
-    // the last instant: none needed)
-    let (fin, none) = (t >= opt.t1 - 0.5 * opt.h, Switching::NONE);
-    let x = match located(m, p.tape, if fin { &none } else { sw }, syms, w, &vals, &pc.x, t, opt.h, &guess, may_split, rels) {
-        Ok(x) => x,
-        Err(Located::Split(c)) => return Ok(Outcome::Split(Some(c), bools)),
-        Err(Located::Stop(e, issues, end)) => {
-            // (cut along what it left undecided: at the step's end, decided there)
-            if may_split {
-                if let Some(c) = issues.iter().rev().find_map(|d| enclose::culprit(m, *d, &w.nv, defs)) {
-                    return Ok(Outcome::Split(Some((c.0, c.1.zip(end).map(|(n, p)| (n, Some(p))))), vec![]));
-                }
-            }
-            return Err((e, vec![]));
-        }
-    };
     // the next instant's pieces: the states, pre values (an undecided Boolean: both)
     // (no state goes on from here: each is in another piece)
     let Some(x) = x else { return Ok(Outcome::Next(vec![])) };

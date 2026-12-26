@@ -87,7 +87,7 @@ def text(ext, s, color=None, dyn=None):
 def name(ext="{{-150, 140}, {150, 100}}"): return text(ext, "%name")
 def icon(*gs): return "annotation(Icon(graphics = {" + ", ".join(gs) + "}))"
 # (a class's own invariants, each instance's candidates for a proof by induction: `__fabelica(invariants = {…})`)
-def invariants(ic, *inv): return ic[:-1] + ", __fabelica(invariants = {%s}))" % ", ".join('"%s"' % i for i in inv)
+def invariants(ic, *inv): return ic[:-1] + ", __fabelica(invariants = {%s}))" % ", ".join('"%s"' % i.replace("\\", "\\\\").replace('"', '\\"') for i in inv)
 def poly(p, fill=W, line=C, pat="Solid"):
     return "Polygon(points = %s, lineColor = %s, fillColor = %s, fillPattern = FillPattern.%s)" % (pts(p), line, fill, pat)
 def line(p, color=C, thick=None):

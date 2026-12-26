@@ -342,14 +342,17 @@ impl Watched {
             }
             let cut = self.outside();
             let w = &mut self.watches[k];
-            let kept = w.clone();
+            // (kept to roll back only where an assumption broke at this sample: a violation at it or after it)
+            let kept = cut.as_ref().filter(|_| w.part.kind != ReqKind::Assumption).map(|_| w.clone());
             let (at, n) = (offsets[k], reads(w.part.kind).len());
             if let Some(why) = w.see(t, &values[at..at + n]) {
                 let when = w.violated.as_ref().map_or(t, |v| v.0);
                 // (the sample the assumption was not met at: a violation before it inside the claim, one at it not)
-                if w.part.kind != ReqKind::Assumption && cut.is_some_and(|c| when >= c.1 - EPS * c.1.abs().max(1.0)) {
-                    *w = kept;
-                    continue;
+                if let (Some(k), Some(c)) = (&kept, &cut) {
+                    if when >= c.1 - EPS * c.1.abs().max(1.0) {
+                        *w = k.clone();
+                        continue;
+                    }
                 }
                 let text = if w.part.text.is_empty() { String::new() } else { format!(": {}", w.part.text) };
                 let what = if w.part.kind == ReqKind::Assumption { "assumption not met" } else { "requirement violated" };

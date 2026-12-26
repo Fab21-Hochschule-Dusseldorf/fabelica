@@ -160,20 +160,30 @@ fn requirement_checks(want: &Value, verdicts: &[Verdict]) -> Result<Vec<Value>, 
     // ("hold", "not violated": over the requirements, an assumption not met failing "not violated" too; one
     // of assumptions alone has none)
     let reqs: Vec<&Verdict> = verdicts.iter().filter(|v| v.kind != "Assumption").collect();
-    let unmet = verdicts.iter().any(|v| v.kind == "Assumption" && v.verdict == "not met");
+    let unmet_by = verdicts.iter().find(|v| v.kind == "Assumption" && v.verdict == "not met");
+    let unmet = unmet_by.is_some();
     let all = |value: &str, ok: &dyn Fn(&str) -> bool| match &reqs[..] {
         [] => vec![json!({ "at": null, "expr": "requirements", "value": value, "actual": null, "passed": false, "error": "the model has no requirement blocks" })],
         vs => vs.iter().map(|v| check(&v.inst, value, Some(*v), ok(v.verdict))).collect(),
+    };
+    // (a check failed by an assumption not met: said so, its row naming it)
+    let said = |mut rows: Vec<Value>| {
+        if let Some(a) = unmet_by {
+            for r in rows.iter_mut().filter(|r| r["passed"] == false && r["error"].is_null()) {
+                r["error"] = format!("the assumption {} not met at {} s: the run outside the claim", a.inst, num(a.at.unwrap_or(f64::NAN))).into();
+            }
+        }
+        rows
     };
     const KINDS: [&str; 4] = ["holds", "violated", "not tested", "not met"];
     match want {
         Value::String(s) if s == "hold" => Ok(all("holds", &|v| v == "holds")),
         // (an assumption not met: the run outside the claim, no check of the requirements, as --verify has it)
-        Value::String(s) if s == "not violated" => Ok(all("not violated", &|v| v != "violated" && !unmet)),
+        Value::String(s) if s == "not violated" => Ok(said(all("not violated", &|v| v != "violated" && !unmet))),
         Value::Object(o) => o.iter().map(|(inst, w)| match w.as_str().filter(|w| KINDS.contains(w) || *w == "not violated") {
             Some(w) => {
                 let got = verdicts.iter().find(|v| v.inst == *inst);
-                Ok(check(inst, w, got, got.is_some_and(|v| if w == "not violated" { v.verdict != "violated" && v.verdict != "not met" && !unmet } else { v.verdict == w })))
+                Ok(said(vec![check(inst, w, got, got.is_some_and(|v| if w == "not violated" { v.verdict != "violated" && v.verdict != "not met" && !unmet } else { v.verdict == w }))]).remove(0))
             }
             None => Err(format!("requirements {inst}: \"holds\", \"violated\", \"not tested\", \"not violated\" or (an assumption) \"not met\"")),
         }).collect(),

@@ -1940,6 +1940,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                     }
                     // (with assumptions: each rise from the start on its own, the first a run breaks it with; one z3
                     // cannot decide ends it, undecided, not each of the others its full time too)
+                    // ponytail: a fresh solver for each rise, up to 10 of 120 s; one solver with push/pop if it shows
                     for k in 0..back {
                         match ask_k(true, Some(k)) {
                             (SatResult::Unsat, _) => {}
