@@ -650,6 +650,8 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
         Ok(i) => i,
         Err((e, issues)) => {
             // a loop not enclosed: split along its undecided mode where it has one
+            // (its values only partly found: an assumption read from them could drop states inside the claim,
+            // so a piece outside one but not enclosed stops the proof, the sound way, rather than go)
             let b = booleans(&issues, &vals);
             if !last_try {
                 if let Some(c) = issues.iter().rev().find_map(|d| at_instant(enclose::culprit(m, *d, &w.nv, defs))) {

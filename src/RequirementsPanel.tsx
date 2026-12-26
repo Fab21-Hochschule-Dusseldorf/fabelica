@@ -19,7 +19,7 @@ type Scope = "run" | "free" | "always";
 type Mode = "given" | "free" | "range" | "const";
 type InputSetup = { mode: Mode; lo?: number; hi?: number };
 type Setup = { scope: Scope; inputs: Record<string, InputSetup> };
-type Cex = { changes: { at: number; input: string; value: boolean | number }[]; at: number; why: string; run: { confirmed: boolean; verdict?: string; at?: number; error?: string }; case: Record<string, unknown>; past_stop_time: boolean };
+type Cex = { changes: { at: number; input: string; value: boolean | number }[]; at: number; why: string; run: { confirmed: boolean; verdict?: string; at?: number; error?: string }; case: Record<string, unknown>; past_stop_time: boolean; replay_stop?: number };
 type Cti = { from: Record<string, number | boolean>; next: Record<string, number>; exact_step: string; unreached: { name: string; value: number; runs_min: number; runs_max: number }[] };
 type ProofReq = { inst: string; text: string; kind?: string; verdict: "proven" | "violated" | "not proven" | "not supported" | "assumed"; at?: number | null; detail?: string; between_samples?: boolean; needs?: string[]; counterexample?: Cex; step_counterexample?: Cti };
 type Proof = { requirements: ProofReq[]; note?: string | null; library_invariants?: { inst: string; invariant: string; fate: string | null }[]; by?: "induction"; from: number; until?: number; step: number; invariants?: string[]; flow?: { enclosed?: boolean; exact?: boolean; at?: number; why?: string }; stopped?: { at: number; why: string } | null; seconds: number; proven: boolean };
@@ -151,8 +151,8 @@ async function counterRun(r: ProofReq, realtime: boolean) {
   const given: Given = {
     inputs: Object.entries((c.case.set ?? {}) as Record<string, string>),
     params: Object.entries((c.case.param ?? {}) as Record<string, number>),
-    // (to the StopTime, past it where the violation comes later)
-    stop: c.past_stop_time && typeof c.case.stop === "number" ? c.case.stop : null,
+    // (to the StopTime, a step past the violation where it comes later)
+    stop: c.past_stop_time && typeof c.replay_stop === "number" ? c.replay_stop : null,
   };
   await simulateWith(given);
   const mo = useS.getState().mo;

@@ -512,12 +512,14 @@ fn counterexample(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         Ok(o)
     })()
     .unwrap_or_else(|e| serde_json::json!({ "confirmed": false, "error": e }));
-    // (the case to the sample the confirming run told it at, where that is later than the step's)
+    // (the case to the confirming run's violation itself: its run ends there and judges it at that last
+    // instant, before any sample an assumption breaks at; the tab's replay to a step past it, the StopTime
+    // at least)
     if let Some(at) = run["at"].as_f64().filter(|_| run["confirmed"] == true) {
-        let told = t0 + ((at.max(c.at) - t0) / h - 1e-9).ceil().max(1.0) * h;
-        case["stop"] = told.into();
+        case["stop"] = at.into();
     }
-    serde_json::json!({ "changes": changes, "at": c.at, "why": c.why, "run": run, "case": case, "past_stop_time": end > stop })
+    let replay = if end > stop { (end / h).ceil() * h } else { stop };
+    serde_json::json!({ "changes": changes, "at": c.at, "why": c.why, "run": run, "case": case, "past_stop_time": end > stop, "replay_stop": replay })
 }
 
 #[cfg(test)]
@@ -613,6 +615,18 @@ mod tests {
         assert!(r["at"].as_f64().unwrap() < 300.0, "{r}");
         assert_eq!(c["case"]["requirements"]["emptyAfterStop"], "not violated");
         assert!(c["case"]["set"]["BC302_STOP"].is_string(), "{c}");
+        // (its case, run to the violation itself, fails on the model as it is: the Within's deadline at its
+        // run's very end judged)
+        let dir = std::env::temp_dir().join(format!("fabelica-cex-case-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("BinLoading.mo"), &old).unwrap();
+        let mut case = c["case"].clone();
+        case["model"] = "BinLoading.mo".into();
+        std::fs::write(dir.join("tests.json"), serde_json::json!({ "tests": [case] }).to_string()).unwrap();
+        let r = super::super::cases::run_tests(&dir.join("tests.json"), &[], None, false).unwrap_or_else(|e| panic!("{e}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(r["tests"][0]["passed"], false, "{r:#}");
+        assert_eq!(r["tests"][0]["checks"][0]["actual"], "violated", "{r:#}");
     }
 
     /// TunnelTraffic: as given proven over its run; its vehicles free at both loops, all six for all time
