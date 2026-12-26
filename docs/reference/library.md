@@ -6138,7 +6138,9 @@ See example [Level control and its requirements](../examples/tanks-and-levels.md
 
 ### Invariant
 
-`Fabelica.Automation.Requirements.Invariant`: An invariant: Condition holds in every state the model can reach, stated to help prove its requirements (a bound the plant keeps, a relation of the PLC's states). Watched in each run as an Always is, its verdict with the requirements'; proven with them, and each requirement's proof by induction may use it (the requirements a proof needed name it). Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (never checked); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
+`Fabelica.Automation.Requirements.Invariant`: An invariant: Condition holds in every state the model can reach, stated to help prove its requirements (a bound the plant keeps, a relation of the PLC's states). Watched in each run at its start and its steps' ends, a fall of Condition between two at its very time: holds or violated, in the run's log and in Problems where violated, --verify failing on it as on a requirement. Proven with the requirements; each requirement's proof by induction may use it (those a proof needed name it).
+
+See example [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic).
 
 **Connectors**
 
@@ -6151,13 +6153,15 @@ See example [Level control and its requirements](../examples/tanks-and-levels.md
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `ReqState` | Real |  | 0 not tested (yet), 1 holds (so far), 2 violated (the run sets it) |
-| `ReqFalseAt` | Real |  | When Condition last turned false while Active (the run reads it) |
+| `ReqFalseAt` | Real |  | When Condition last turned false (the run reads it) |
 
 <a id="fabelica-automation-requirements-assumption"></a>
 
 ### Assumption
 
-`Fabelica.Automation.Requirements.Assumption`: An assumption: Condition holds in every run the requirements are claimed for, what the plant's surroundings promise (two buttons never pressed at once, a reset only with the bore empty). A proof follows only the runs where it holds; a run is watched for it, where it does not hold the run is outside the claim (its log says so: assumption not met). Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (never checked); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
+`Fabelica.Automation.Requirements.Assumption`: An assumption: Condition holds in every run the requirements are claimed for, what the plant's surroundings promise (two buttons never pressed at once, a reset only with the bore empty). A proof follows only the runs where it holds. Watched in each run at its start and its steps' ends, a fall of Condition between two at its very time: holds, or not met (no violation: the run outside the claim from then on, a requirement not violated before then not tested; in the run's log, not in Problems; --verify fails on it, the run being no check of the requirements).
+
+See example [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic).
 
 **Connectors**
 
@@ -6170,7 +6174,7 @@ See example [Level control and its requirements](../examples/tanks-and-levels.md
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `ReqState` | Real |  | 0 not tested (yet), 1 holds (so far), 2 violated (the run sets it) |
-| `ReqFalseAt` | Real |  | When Condition last turned false while Active (the run reads it) |
+| `ReqFalseAt` | Real |  | When Condition last turned false (the run reads it) |
 
 ## Handling
 

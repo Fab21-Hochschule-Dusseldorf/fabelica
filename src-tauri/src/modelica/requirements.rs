@@ -89,6 +89,21 @@ pub struct Verdict {
     /// why, in words (a violated one's values; one not tested, what did not come about)
     #[serde(skip_serializing_if = "String::is_empty")]
     pub detail: String,
+    /// its block's kind: Always, InRange, Within, Settles, Invariant, Assumption
+    pub kind: &'static str,
+}
+
+impl ReqKind {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            ReqKind::Always => "Always",
+            ReqKind::InRange => "InRange",
+            ReqKind::Within => "Within",
+            ReqKind::Settles => "Settles",
+            ReqKind::Invariant => "Invariant",
+            ReqKind::Assumption => "Assumption",
+        }
+    }
 }
 
 /// One requirement watched.
@@ -270,7 +285,7 @@ impl Watch {
             (ReqKind::Within, Some(t0)) if verdict != "violated" => format!("the Trigger at {} s not answered when the run ended", num(t0)),
             _ => detail,
         };
-        Verdict { inst: self.part.inst.clone(), text: self.part.text.clone(), verdict, at, detail }
+        Verdict { inst: self.part.inst.clone(), text: self.part.text.clone(), verdict, at, detail, kind: self.part.kind.name() }
     }
 }
 
@@ -333,7 +348,9 @@ impl Watched {
                 said.push(format!("{what}: {} at {} s{text} ({why})", w.part.inst, num(when)));
             }
         }
-        let set: Vec<(String, f64)> = self.watches.iter().map(|w| (req_signal(&w.part.inst, "state"), w.state())).collect();
+        // (outside the claim: a requirement not violated before then not tested, its icon so too)
+        let out = self.outside().is_some();
+        let set: Vec<(String, f64)> = self.watches.iter().map(|w| (req_signal(&w.part.inst, "state"), if out && w.part.kind != ReqKind::Assumption && w.violated.is_none() { 0.0 } else { w.state() })).collect();
         let batch: Vec<(&str, f64)> = set.iter().map(|(n, v)| (n.as_str(), *v)).collect();
         // (said once: not at every step)
         if let Err(e) = s.set_inputs(&batch) {
@@ -362,7 +379,7 @@ impl Watched {
             }
             v
         };
-        let verdicts: Vec<Verdict> = self.watches.iter().map(judged).chain(self.unwatched.iter().map(|p| Verdict { inst: p.inst.clone(), text: p.text.clone(), verdict: "not tested", at: None, detail: UNWATCHED.into() })).collect();
+        let verdicts: Vec<Verdict> = self.watches.iter().map(judged).chain(self.unwatched.iter().map(|p| Verdict { inst: p.inst.clone(), text: p.text.clone(), verdict: "not tested", at: None, detail: UNWATCHED.into(), kind: p.kind.name() })).collect();
         let assumed = |inst: &str| self.watches.iter().any(|w| w.part.inst == inst && w.part.kind == ReqKind::Assumption);
         let mut said: Vec<String> = verdicts.iter().map(|v| {
             let at = v.at.map_or(String::new(), |t| format!(" at {} s", num(t)));

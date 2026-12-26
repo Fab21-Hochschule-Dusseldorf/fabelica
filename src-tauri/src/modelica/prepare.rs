@@ -1076,13 +1076,22 @@ pub(super) fn library_invariants(items: &[Item], dir: Option<&std::path::Path>, 
     let scope = scope_of(&text);
     let lib = MoLib::for_dir(dir, libs);
     let (doc, _) = lib.with_diagram(&text);
-    let of = |ty: &str| -> Vec<String> {
-        let Some(c) = doc.find(ty) else { return vec![] };
-        match super::molib::annotation(&c.annotation).get("__fabelica").and_then(|f| f.get("invariants")) {
+    // (its class's own and those of the classes it extends, a user's `MyBarrier extends Barrier` too)
+    fn of(doc: &MoLib, ty: &str, depth: usize) -> Vec<String> {
+        let Some(c) = doc.find(ty).filter(|_| depth < 8) else { return vec![] };
+        let mut out: Vec<String> = match super::molib::annotation(&c.annotation).get("__fabelica").and_then(|f| f.get("invariants")) {
             Some(V::Arr(xs)) => xs.iter().filter_map(|x| if let V::Str(t) = x { Some(t.clone()) } else { None }).collect(),
             _ => vec![],
+        };
+        let up = ty.rsplit_once('.').map_or("", |p| p.0);
+        for e in &c.extends {
+            if let Some(b) = doc.resolve(up, &e.base_name.to_string()) {
+                out.extend(of(doc, &b, depth + 1));
+            }
         }
-    };
+        out
+    }
+    let of = |ty: &str| of(&doc, ty, 0);
     let mut found = vec![];
     doc.flow_in(&scope, "", 0, &[], &[], &|ty| !of(ty).is_empty(), false, &mut found);
     Ok(found.iter().flat_map(|f| of(&f.ty).into_iter().map(|l| (f.path.clone(), prefixed(&l, &f.path)))).collect())
@@ -1105,7 +1114,9 @@ fn prefixed(line: &str, path: &str) -> String {
                 }
             }
             let word = &line[i..end];
-            if matches!(word, "and" | "or" | "not" | "pre" | "time" | "true" | "false") {
+            // (a function's name, `abs(`, and the expression's words as they are)
+            let call = line[end..].trim_start().starts_with('(');
+            if call || matches!(word, "and" | "or" | "not" | "pre" | "time" | "true" | "false" | "if" | "then" | "else" | "elseif" | "der") {
                 out += word;
             } else {
                 out += &format!("{path}.{word}");
@@ -1507,5 +1518,19 @@ mod tests {
         assert_eq!(super::element("{\"t/1\", \"t/2\"}", &[2]), "\"t/2\"");
         assert_eq!(super::element("{{1, 2}, {3, 4}}", &[2, 1]), "3");
         assert_eq!(super::element("\"t\"", &[2]), "\"t\"");
+    }
+}
+
+#[cfg(test)]
+mod invariant_tests {
+    use super::prefixed;
+
+    /// A library invariant's names prefixed with its part's path: its words, numbers and functions' names
+    /// as they are.
+    #[test]
+    fn a_library_invariant_s_names_are_prefixed() {
+        assert_eq!(prefixed("Angle >= 0", "barrier"), "barrier.Angle >= 0");
+        assert_eq!(prefixed("pre(Up) and not Down => 1e-3 Angle <= 90", "b[2]"), "pre(b[2].Up) and not b[2].Down => 1e-3 b[2].Angle <= 90");
+        assert_eq!(prefixed("abs(Angle) <= max(Limit, 90)", "b"), "abs(b.Angle) <= max(b.Limit, 90)");
     }
 }

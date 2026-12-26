@@ -3873,8 +3873,14 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                 None if flags.iter().any(|f| f == "--verify") => {
                     let runs = v["runs"].as_array().map_or(vec![&v], |r| r.iter().collect());
                     let all: Vec<&serde_json::Value> = runs.iter().filter_map(|r| r["requirements"].as_array()).flatten().collect();
-                    let violated: Vec<String> = all.iter().filter(|r| r["verdict"] == "violated").map(|r| format!("requirement {} violated at {} s: {}", r["inst"].as_str().unwrap_or(""), r["at"].as_f64().unwrap_or(f64::NAN), r["detail"].as_str().unwrap_or(""))).collect();
-                    match (all.is_empty(), violated.is_empty()) {
+                    // (an assumption not met fails it too: the run outside the claim, no check of the requirements;
+                    // one of assumptions alone has nothing to verify)
+                    let violated: Vec<String> = all.iter().filter(|r| r["verdict"] == "violated" || r["verdict"] == "not met").map(|r| if r["verdict"] == "not met" {
+                        format!("assumption {} not met at {} s: the run is outside what the requirements are claimed for", r["inst"].as_str().unwrap_or(""), r["at"].as_f64().unwrap_or(f64::NAN))
+                    } else {
+                        format!("requirement {} violated at {} s: {}", r["inst"].as_str().unwrap_or(""), r["at"].as_f64().unwrap_or(f64::NAN), r["detail"].as_str().unwrap_or(""))
+                    }).collect();
+                    match (all.iter().all(|r| r["kind"] == "Assumption"), violated.is_empty()) {
                         (true, _) => {
                             eprintln!("--verify: the model has no requirement blocks (Fabelica.Automation.Requirements)");
                             1

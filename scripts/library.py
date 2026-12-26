@@ -3776,6 +3776,7 @@ REQ_ACTIVE = rin("Active", pin_l(-30), "", "Watched while true (open: always)", 
 # (the moments a Boolean changes, recorded at their events: the run reads them at its samples, so a
 # pulse shorter than its Interval is judged at its very time)
 REQ_FALSE_AT = '      discrete Real ReqFalseAt(start = -1e10, fixed = true) "When Condition last turned false while Active (the run reads it)";\n'
+REQ_FALSE_AT_PLAIN = '      discrete Real ReqFalseAt(start = -1e10, fixed = true) "When Condition last turned false (the run reads it)";\n'
 REQ_TESTED_AT = '      discrete Real ReqTestedAt(start = -1e10, fixed = true) "When Condition last held as it became Active from From on (the run reads it)";\n'
 REQ_TRIGGER_AT = '      discrete Real ReqTriggerAt(start = -1e10, fixed = true) "When Trigger last rose (the run reads it)";\n'
 REQ_RESPONSE_AT = '      discrete Real ReqResponseAt(start = -1e10, fixed = true) "When Response was first on since Trigger last rose, or since the start (the run reads it)";\n'
@@ -3800,12 +3801,12 @@ REQ_TRIGGER = rin("Trigger", pin_l(40), "", "Each time it turns true the require
 REQ_HOW = (" Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (%s);"
            " in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated)."
            " What it requires in words: its description in the diagram (Always noOverflow \\\"The tank never overflows\\\")")
-def req_ic(tag, what):
+def req_ic(tag, what, bad="violated"):
     fill = "DynamicSelect(%s, if ReqState > 1.5 then %s elseif ReqState > 0.5 then %s else %s)" % (W, ABNORMAL, isa("good_green"), isa("non_operating"))
     middle = [text("{{-94, 20}, {94, -12}}", what, C)] if what else []
     return icon('Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (C, fill),
                 text("{{-90, 54}, {90, 26}}", tag, C), *middle,
-                text("{{-94, -22}, {94, -52}}", None, C, 'if ReqState > 1.5 then "violated" elseif ReqState > 0.5 then "holds" else "not tested"'),
+                text("{{-94, -22}, {94, -52}}", None, C, 'if ReqState > 1.5 then "%s" elseif ReqState > 0.5 then "holds" else "not tested"' % bad),
                 name("{{-150, 105}, {150, 70}}"))
 parts["Requirements"] = ('"What the model is to do, as blocks: a condition that always holds, a value in its range, a response within a time, a value settled near its reference. Each run watches them and gives each its verdict (holds, violated at a time, not tested): in its log, in Problems, on their icons, and on the command line (--mo-run --verify) for a check in CI or a grader; a proof (the Requirements tab, --mo-prove) proves them for every run asked. Two more say what a proof may use: an invariant, a lemma proven with them, and an assumption, what the plant\'s surroundings promise"', [
     block("Always", "A requirement: Condition holds while Active, from From on." + REQ_HOW % "never Active from From on",
@@ -3826,12 +3827,12 @@ parts["Requirements"] = ('"What the model is to do, as blocks: a condition that 
           + REQ_TRIGGER + rin("Reference", pin_l(0), "", "Where it is to settle (a set point)") + rin("U", pin_l(-40), "", "The value watched") + REQ_STATE + REQ_TRIGGER_AT,
           REQ_TRIGGER_EQ, req_ic("SETTLES", "%Time s")),
     # (what a proof may use rather than what the model is to do: a lemma, a promise of its surroundings)
-    block("Invariant", "An invariant: Condition holds in every state the model can reach, stated to help prove its requirements (a bound the plant keeps, a relation of the PLC's states). Watched in each run as an Always is, its verdict with the requirements'; proven with them, and each requirement's proof by induction may use it (the requirements a proof needed name it)." + REQ_HOW % "never checked",
-          rin("Condition", pin_l(0), "", "What holds in every state", boolean=True) + REQ_STATE + REQ_FALSE_AT,
+    block("Invariant", "An invariant: Condition holds in every state the model can reach, stated to help prove its requirements (a bound the plant keeps, a relation of the PLC's states). Watched in each run at its start and its steps' ends, a fall of Condition between two at its very time: holds or violated, in the run's log and in Problems where violated, --verify failing on it as on a requirement. Proven with the requirements; each requirement's proof by induction may use it (those a proof needed name it)",
+          rin("Condition", pin_l(0), "", "What holds in every state", boolean=True) + REQ_STATE + REQ_FALSE_AT_PLAIN,
           "      when not Condition then\n        ReqFalseAt = time;\n      end when;\n", req_ic("INVARIANT", "")),
-    block("Assumption", "An assumption: Condition holds in every run the requirements are claimed for, what the plant's surroundings promise (two buttons never pressed at once, a reset only with the bore empty). A proof follows only the runs where it holds; a run is watched for it, where it does not hold the run is outside the claim (its log says so: assumption not met)." + REQ_HOW % "never checked",
-          rin("Condition", pin_l(0), "", "What the surroundings keep to", boolean=True) + REQ_STATE + REQ_FALSE_AT,
-          "      when not Condition then\n        ReqFalseAt = time;\n      end when;\n", req_ic("ASSUMPTION", "")),
+    block("Assumption", "An assumption: Condition holds in every run the requirements are claimed for, what the plant's surroundings promise (two buttons never pressed at once, a reset only with the bore empty). A proof follows only the runs where it holds. Watched in each run at its start and its steps' ends, a fall of Condition between two at its very time: holds, or not met (no violation: the run outside the claim from then on, a requirement not violated before then not tested; in the run's log, not in Problems; --verify fails on it, the run being no check of the requirements)",
+          rin("Condition", pin_l(0), "", "What the surroundings keep to", boolean=True) + REQ_STATE + REQ_FALSE_AT_PLAIN,
+          "      when not Condition then\n        ReqFalseAt = time;\n      end when;\n", req_ic("ASSUMPTION", "", bad="not met")),
 ])
 
 # Instrumentation ----------------------------------------------------------------------------------

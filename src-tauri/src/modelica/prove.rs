@@ -228,7 +228,8 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                 }
             }
             let fates: Vec<serde_json::Value> = r.extra_fate.iter().filter(|(l, _)| !library.contains(l)).map(|(l, f)| serde_json::json!({ "invariant": l, "fate": f })).collect();
-            asked = serde_json::json!({ "spec": spec, "rounds": rounds, "proposed": fates, "kept": r.extra_kept, "error": error });
+            let kept: Vec<&String> = r.extra_kept.iter().filter(|l| !library.contains(l)).collect();
+            asked = serde_json::json!({ "spec": spec, "rounds": rounds, "proposed": fates, "kept": kept, "error": error });
         }
         let mut all = !r.verdicts.is_empty();
         let mut listed = vec![];
@@ -325,7 +326,9 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         let cands = reqs_kept.iter().position(|q| q.name() == v.name).map_or(&[][..], |i| &cexs[i][..]);
         // (violated at the samples, assumptions present: a run decides, its assumptions judged between the
         // samples too, the run as given, its inputs as the diagram has them)
-        let as_given = [super::falsify::Cex { changes: vec![], at: v.at.unwrap_or(t1), why: v.detail.clone() }];
+        // (a Real input free in a range or constant: its middle, inside what was asked, from the start)
+        let middles = inputs.ranges.iter().chain(&inputs.constant).map(|&(u, lo, hi)| super::falsify::Change { k: 0, u, v: 0.5 * (lo + hi) }).collect();
+        let as_given = [super::falsify::Cex { changes: middles, at: v.at.unwrap_or(t1), why: v.detail.clone() }];
         let cex = match () {
             _ if v.proven || v.violated && assume.is_empty() => None,
             _ if v.violated => confirm(items, dir, libs, ask, &m, &start_kept, &as_given, &v.name, &model, t0, h, stop, &assumptions),
