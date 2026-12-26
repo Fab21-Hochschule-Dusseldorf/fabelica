@@ -21,7 +21,7 @@ type InputSetup = { mode: Mode; lo?: number; hi?: number };
 type Setup = { scope: Scope; inputs: Record<string, InputSetup> };
 type Cex = { changes: { at: number; input: string; value: boolean | number }[]; at: number; why: string; run: { confirmed: boolean; verdict?: string; at?: number; error?: string }; case: Record<string, unknown>; past_stop_time: boolean };
 type Cti = { from: Record<string, number | boolean>; next: Record<string, number>; exact_step: string; unreached: { name: string; value: number; runs_min: number; runs_max: number }[] };
-type ProofReq = { inst: string; text: string; kind?: string; verdict: "proven" | "violated" | "not proven" | "not supported" | "assumed"; at?: number | null; detail?: string; between_samples?: boolean; needs?: string[]; counterexample?: Cex; step_counterexample?: Cti };
+type ProofReq = { inst: string; text: string; kind?: string; verdict: "proven" | "violated" | "not proven" | "not supported" | "assumed" | "not assumed"; at?: number | null; detail?: string; between_samples?: boolean; needs?: string[]; counterexample?: Cex; step_counterexample?: Cti };
 type Proof = { requirements: ProofReq[]; note?: string | null; library_invariants?: { inst: string; invariant: string; fate: string | null }[]; by?: "induction"; from: number; until?: number; step: number; invariants?: string[]; flow?: { enclosed?: boolean; exact?: boolean; at?: number; why?: string }; stopped?: { at: number; why: string } | null; seconds: number; proven: boolean };
 type RunVerdict = { inst: string; text: string; verdict: "holds" | "violated" | "not tested" | "not met"; at?: number; detail?: string };
 
@@ -197,7 +197,7 @@ export function useProofMarks() {
   const proof = useProve((p) => p.proof), proved = useProve((p) => p.proved), items = useS(diagram);
   return useMemo(() => {
     const out = new Map<string, { verdict: ProofReq["verdict"]; lines: string[]; stale: boolean; reqs: ProofReq[] }>();
-    const rank = { violated: 3, "not proven": 2, "not supported": 1, proven: 0, assumed: -1 };
+    const rank = { violated: 3, "not proven": 2, "not supported": 1, proven: 0, assumed: -1, "not assumed": -1 };
     for (const r of proof?.requirements ?? []) {
       const k = partOf(r.inst), m = out.get(k) ?? { verdict: r.verdict, lines: [], stale: proved !== items, reqs: [] };
       if (rank[r.verdict] > rank[m.verdict]) m.verdict = r.verdict;
@@ -209,7 +209,7 @@ export function useProofMarks() {
   }, [proof, proved, items]);
 }
 
-export const BADGE: Record<ProofReq["verdict"], [string, string]> = { proven: ["◆", "var(--status-success)"], violated: ["✗", "var(--danger, #dc2626)"], "not proven": ["?", "var(--status-warning)"], "not supported": ["–", "var(--text-tertiary)"], assumed: ["A", "var(--selection)"] };
+export const BADGE: Record<ProofReq["verdict"], [string, string]> = { proven: ["◆", "var(--status-success)"], violated: ["✗", "var(--danger, #dc2626)"], "not proven": ["?", "var(--status-warning)"], "not supported": ["–", "var(--text-tertiary)"], assumed: ["A", "var(--selection)"], "not assumed": ["A", "var(--text-tertiary)"] };
 const BTN = "h-6 rounded-control border border-border-control bg-surface-panel px-2 text-2xs text-text hover:bg-surface-hover disabled:opacity-40";
 const HEAD = "mb-1 text-2xs font-medium tracking-wide text-text-tertiary uppercase";
 const FIELD = "h-6 w-16 rounded-control border border-border-control bg-surface-panel px-1 text-2xs text-text";

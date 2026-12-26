@@ -173,7 +173,7 @@ fn requirement_checks(want: &Value, verdicts: &[Verdict]) -> Result<Vec<Value>, 
         Value::Object(o) => o.iter().map(|(inst, w)| match w.as_str().filter(|w| KINDS.contains(w) || *w == "not violated") {
             Some(w) => {
                 let got = verdicts.iter().find(|v| v.inst == *inst);
-                Ok(check(inst, w, got, got.is_some_and(|v| if w == "not violated" { v.verdict != "violated" && v.verdict != "not met" } else { v.verdict == w })))
+                Ok(check(inst, w, got, got.is_some_and(|v| if w == "not violated" { v.verdict != "violated" && v.verdict != "not met" && !unmet } else { v.verdict == w })))
             }
             None => Err(format!("requirements {inst}: \"holds\", \"violated\", \"not tested\", \"not violated\" or (an assumption) \"not met\"")),
         }).collect(),

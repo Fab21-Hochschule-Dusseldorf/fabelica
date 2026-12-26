@@ -181,9 +181,14 @@ pub fn runs(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, t0: f64, h: f64
             // (a free Boolean's toggle only: a Real input's draws stay within what was asked)
             let toggle = |c: &Change| inp.free.contains(&c.u);
             let Some(last) = changes.iter().filter(|c| toggle(c)).map(|c| c.k).filter(|&j| j <= k).max() else { break };
-            changes.retain(|c| !(c.k == last && toggle(c)));
-            vals = simulate(m, tape, start, &changes, t0, h, steps, 1, None, flow).0;
-            cut = vals.iter().position(|x| broken(&inp.assume, x));
+            let fewer: Vec<Change> = changes.iter().filter(|c| !(c.k == last && toggle(c))).copied().collect();
+            let again = simulate(m, tape, start, &fewer, t0, h, steps, 1, None, flow).0;
+            let later = again.iter().position(|x| broken(&inp.assume, x));
+            // (kept only where it moves the break later: one time or the plant breaks keeps its toggles)
+            if later.is_some_and(|l| l <= k) {
+                break;
+            }
+            (changes, vals, cut) = (fewer, again, later);
         }
         Run { changes, vals, cut }
     };
