@@ -162,7 +162,10 @@ impl Watch {
                 self.tested |= trigger > NONE && response >= trigger;
                 // (waiting now: said with its verdict where the run ends so)
                 self.since = (trigger > NONE && response < trigger).then_some(trigger);
-                let new = late > self.seen;
+                // (a Response at the deadline's very instant is in time, as the proof has it: rumoca may take the
+                // two as one event and record the deadline before it sees the Response)
+                let at_deadline = trigger > NONE && response >= trigger && response <= late + 1e-6 * late.abs().max(1.0);
+                let new = late > self.seen && !at_deadline;
                 self.seen = self.seen.max(late);
                 // (the Trigger it ran out for: the one recorded, its Time on from it to then)
                 // (the deadline as Trigger and Time give it, not as the event's search found it)
@@ -355,6 +358,11 @@ mod tests {
         let mut w = Watch { resumed: true, ..watch(ReqKind::Within) };
         assert_eq!(w.see(100.0, &[1.0, 1.0, 2.0, 40.0, 41.0, 30.0]), None);
         assert_eq!(w.see(103.0, &[1.0, 1.0, 2.0, 40.0, 41.0, 30.0]), None);
+        assert_eq!(w.verdict().verdict, "holds");
+        // (a Response at the deadline's very instant, the deadline recorded with it: in time)
+        let mut w = watch(ReqKind::Within);
+        assert_eq!(w.see(1.0, &[1.0, 0.0, 0.25, 1.0, NONE, NONE]), None);
+        assert_eq!(w.see(1.5, &[1.0, 1.0, 0.25, 1.0, 1.25, 1.25]), None);
         assert_eq!(w.verdict().verdict, "holds");
         // (resumed at the very time a deadline ran out in the run before: that one's, not this run's)
         let mut w = Watch { resumed: true, ..watch(ReqKind::Within) };

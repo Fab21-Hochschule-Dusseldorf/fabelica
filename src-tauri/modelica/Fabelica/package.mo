@@ -7548,7 +7548,7 @@ of the modeller. Increase nPorts to add an additional port.
         when {initial() and Response, edge(Trigger), edge(Response)} then
           ReqResponseAt = if Response and (initial() or pre(ReqResponseAt) < max(ReqTriggerAt, -1e9)) then time else pre(ReqResponseAt);
         end when;
-        when time >= ReqTriggerAt + Time and pre(ReqResponseAt) < ReqTriggerAt then
+        when time >= ReqTriggerAt + Time and ReqResponseAt < ReqTriggerAt then
           ReqLateAt = time;
         end when;
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if ReqState > 1.5 then {236, 134, 41} elseif ReqState > 0.5 then {46, 158, 79} else {200, 200, 200}), fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "WITHIN", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -12}}, textString = "%Time s", textColor = {63, 63, 70}), Text(extent = {{-94, -22}, {94, -52}}, textString = DynamicSelect("", if ReqState > 1.5 then "violated" elseif ReqState > 0.5 then "holds" else "not tested"), textColor = {63, 63, 70}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
