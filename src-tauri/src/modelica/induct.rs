@@ -35,6 +35,8 @@ pub struct Verdict {
     pub cti: Option<Cti>,
     /// an InRange proven where the flow is exact: whether it holds between the samples too
     pub between: Option<bool>,
+    /// proven by a step: the invariants (other requirements among them) its step needs, z3's core
+    pub needs: Option<Vec<String>>,
 }
 
 /// z3's counterexample to the step: a state all the invariants found allow (its states, discrete
@@ -1248,6 +1250,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     // (the flow between the samples, exact where linear in each mode; else Euler's step, said)
     let flowed = flow(m, tape, inp, start, t0, h);
     let fl = flowed.as_ref().ok();
+    super::prove::progress("induction: runs with the inputs free");
     let runs = falsify::runs(m, tape, start, inp, t0, h, steps, fl);
     let samples: Vec<Vec<f64>> = runs.iter().flat_map(|r| r.vals.iter().cloned()).collect();
     if samples.is_empty() {
@@ -1571,6 +1574,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     loop {
         rounds += 1;
         let open: Vec<usize> = (0..cands.len()).filter(|&k| alive[k]).collect();
+        super::prove::progress(&format!("induction: z3's round {rounds}, {} of {} invariants guessed still kept", open.len(), cands.len()));
         solver.push();
         // (the products' and quotients' envelopes over the box the bounds still kept allow)
         let rr = ranges(m, tape, start, inp, &bx(&alive), t0, h);
@@ -1649,6 +1653,39 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         }
         each = false;
     }
+    // (each requirement kept: the invariants its step needs, z3's core of those it was given, the
+    // envelopes over the box the invariants make asserted as in the rounds; none: z3 did not tell)
+    let needs: Vec<Option<Vec<usize>>> = {
+        super::prove::progress("induction: the invariants each requirement needs");
+        let kept: Vec<usize> = (0..cands.len()).filter(|&k| alive[k]).collect();
+        solver.push();
+        let b = bx(&alive);
+        if let Some((r0, r1)) = &ranges(m, tape, start, inp, &b, t0, h) {
+            for e in envelopes(m, &relax0, r0, Some(&b)).iter().chain(&envelopes(m, &relax1, r1, None)) {
+                solver.assert(e);
+            }
+        }
+        let marks: Vec<Bool> = kept.iter().map(|k| Bool::new_const(format!("need{k}"))).collect();
+        for (mk, &k) in marks.iter().zip(&kept) {
+            solver.assert(mk.implies(&at0[k]));
+        }
+        let mut p = timeout(5_000);
+        p.set_bool("core.minimize", true);
+        solver.set_params(&p);
+        let out = (0..reqs.len())
+            .map(|i| {
+                let k = cands.iter().position(|c| matches!(c, Cand::Req(j) if *j == i)).filter(|&k| alive[k])?;
+                solver.push();
+                solver.assert(at1[k].not());
+                let core = (solver.check_assumptions(&marks) == SatResult::Unsat).then(|| solver.get_unsat_core());
+                solver.pop(1);
+                core.map(|core| kept.iter().zip(&marks).filter(|(&j, mk)| j != k && core.contains(*mk)).map(|(&j, _)| j).collect())
+            })
+            .collect();
+        solver.set_params(&timeout(60_000));
+        solver.pop(1);
+        out
+    };
     // (an InRange proven where the flow is exact, its U the states' linear sum and values held through a
     // step: between the samples too, where U keeps its margin inside its bounds at the samples, the
     // most the flow strays from the line between two of them; that margin's bound kept by a step with
@@ -1813,6 +1850,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                 return Some(Win::Undecided);
             }
             let n = (time / h + 1e-9).floor() as usize + 1;
+            super::prove::progress(&format!("induction: {}'s window, {n} steps", r.name()));
             let mut out = Win::Undecided;
             // (ponytail: at most 10 steps before; 40 made the query from the start take minutes)
             for back in [1usize, 10] {
@@ -1884,11 +1922,11 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             let who = if tally.get().is_some() { "z3 and cvc5" } else { "z3" };
             if let Some(c) = cex.first() {
                 let detail = if proven { format!("{} (a run violates it, the induction proved it: a defect of the proof's)", c.why) } else { c.why.clone() };
-                return Verdict { name, proven: false, detail, cex, cti: None, between: None };
+                return Verdict { name, proven: false, detail, cex, cti: None, between: None, needs: None };
             }
             let Some(k) = k else {
                 return match windows[i].take() {
-                    Some(Win::Proven) => Verdict { name, proven: true, detail: String::new(), cex: vec![], cti: None, between: None },
+                    Some(Win::Proven) => Verdict { name, proven: true, detail: String::new(), cex: vec![], cti: None, between: None, needs: None },
                     Some(Win::Broken(v0, w)) => {
                         let cti = explain_window(m, tape, inp, r, &v0, &w, h, &samples, fl);
                         let from = cti.from.iter().map(|(n, v, b)| format!("{n} = {}", if *b { (*v != 0.0).to_string() } else { show(*v) })).collect::<Vec<_>>().join(", ");
@@ -1901,15 +1939,15 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                                 if unreached.is_empty() { "Each of its values one the runs reached, not together".to_string() } else { format!("No run reached {unreached}") }
                             ),
                         };
-                        Verdict { name, proven: false, detail, cex: vec![], cti: Some(cti), between: None }
+                        Verdict { name, proven: false, detail, cex: vec![], cti: Some(cti), between: None, needs: None }
                     }
-                    Some(Win::NoValues) => Verdict { name, proven: false, detail: format!("cvc5 found steps within its Time from where its Trigger rises that miss its Response, z3 could not decide them in 120 s (cvc5 gives no values); {quiet}"), cex: vec![], cti: None, between: None },
-                    Some(Win::Undecided) => Verdict { name, proven: false, detail: format!("{who} could not decide its window (steps within its Time from where its Trigger rises) in 120 s; {quiet}"), cex: vec![], cti: None, between: None },
-                    None => Verdict { name, proven: false, detail: format!("a Settles: not proven by induction yet (the forward proof, without --induct, proves it over the experiment's time); {quiet}"), cex: vec![], cti: None, between: None },
+                    Some(Win::NoValues) => Verdict { name, proven: false, detail: format!("cvc5 found steps within its Time from where its Trigger rises that miss its Response, z3 could not decide them in 120 s (cvc5 gives no values); {quiet}"), cex: vec![], cti: None, between: None, needs: None },
+                    Some(Win::Undecided) => Verdict { name, proven: false, detail: format!("{who} could not decide its window (steps within its Time from where its Trigger rises) in 120 s; {quiet}"), cex: vec![], cti: None, between: None, needs: None },
+                    None => Verdict { name, proven: false, detail: format!("a Settles: not proven by induction yet (the forward proof, without --induct, proves it over the experiment's time); {quiet}"), cex: vec![], cti: None, between: None, needs: None },
                 };
             };
             if proven {
-                return Verdict { name, proven: true, detail: String::new(), cex: vec![], cti: None, between: None };
+                return Verdict { name, proven: true, detail: String::new(), cex: vec![], cti: None, between: None, needs: None };
             }
             match drop[k].take() {
                 Some(Drop::Step(v0, v1)) => {
@@ -1924,32 +1962,33 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                             if unreached.is_empty() { "Each of its values one the runs reached, not together".to_string() } else { format!("No run reached {unreached}") }
                         ),
                     };
-                    Verdict { name, proven: false, detail, cex: vec![], cti: Some(cti), between: None }
+                    Verdict { name, proven: false, detail, cex: vec![], cti: Some(cti), between: None, needs: None }
                 }
                 Some(Drop::Base(v)) => {
                     // (z3's inputs at the start: a run with them, watched)
                     let changes: Vec<falsify::Change> = inp.free.iter().chain(inp.ranges.iter().map(|r| &r.0)).map(|&u| falsify::Change { k: 0, u, v: v[u as usize] }).filter(|c| c.v.is_finite()).collect();
                     let mut w = Watch::new(r);
                     match falsify::simulate(m, tape, start, &changes, t0, h, 1, 1, Some(&mut w), fl).1 {
-                        Some((_, at, why)) => Verdict { name, proven: false, detail: why.clone(), cex: vec![Cex { changes, at, why }], cti: None, between: None },
-                        None => Verdict { name, proven: false, detail: format!("z3 finds it broken at the start with some inputs, a run with them not; {quiet}"), cex: vec![], cti: None, between: None },
+                        Some((_, at, why)) => Verdict { name, proven: false, detail: why.clone(), cex: vec![Cex { changes, at, why }], cti: None, between: None, needs: None },
+                        None => Verdict { name, proven: false, detail: format!("z3 finds it broken at the start with some inputs, a run with them not; {quiet}"), cex: vec![], cti: None, between: None, needs: None },
                     }
                 }
-                Some(Drop::Undecided) => Verdict { name, proven: false, detail: format!("{who} could not decide in 65 s whether one step keeps it; {quiet}"), cex: vec![], cti: None, between: None },
-                None => Verdict { name, proven: false, detail: format!("not kept by a step from the invariants found; {quiet}"), cex: vec![], cti: None, between: None },
+                Some(Drop::Undecided) => Verdict { name, proven: false, detail: format!("{who} could not decide in 65 s whether one step keeps it; {quiet}"), cex: vec![], cti: None, between: None, needs: None },
+                None => Verdict { name, proven: false, detail: format!("not kept by a step from the invariants found; {quiet}"), cex: vec![], cti: None, between: None, needs: None },
             }
         })
         .collect();
     // (as read: the tightest of each bound, none of the translation's own variables, $cond…)
     let inner = |v: u32| m.vars[v as usize].name.contains('$');
+    let readable = |c: &Cand| match c {
+        Cand::Le { guard, terms, .. } => !terms.iter().any(|(v, _)| inner(*v)) && !guard.is_some_and(|(g, _)| inner(g)),
+        Cand::Imp { p, p2, q } => !inner(p.0) && !inner(q.0) && !p2.is_some_and(|p2| inner(p2.0)),
+        Cand::Req(_) => true,
+    };
     let shown: Vec<&Cand> = cands
         .iter()
         .zip(&alive)
-        .filter(|(c, a)| **a && match c {
-            Cand::Le { guard, terms, .. } => !terms.iter().any(|(v, _)| inner(*v)) && !guard.is_some_and(|(g, _)| inner(g)),
-            Cand::Imp { p, p2, q } => !inner(p.0) && !inner(q.0) && !p2.is_some_and(|p2| inner(p2.0)),
-            Cand::Req(_) => false,
-        })
+        .filter(|(c, a)| **a && !matches!(c, Cand::Req(_)) && readable(c))
         .map(|(c, _)| c)
         .collect();
     // (one a tighter one implies left out: the same sum bound tighter, or without a guard; x - r·y ≤ c
@@ -1978,9 +2017,14 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             out
         });
     let mut verdicts = verdicts;
-    for (v, b) in verdicts.iter_mut().zip(&between) {
+    for ((v, b), need) in verdicts.iter_mut().zip(&between).zip(&needs) {
         if v.proven {
             v.between = *b;
+            // (the translation's own values, $cond…, left out)
+            v.needs = need.as_ref().map(|ks| ks.iter().filter(|&&k| readable(&cands[k])).map(|&k| match cands[k] {
+                Cand::Req(j) => format!("requirement {}", reqs[j].name()),
+                _ => cands[k].text(m),
+            }).collect());
         }
     }
     let extra_kept = given.filter(|k| alive[*k]).map(|k| cands[k].text(m)).collect();

@@ -7,6 +7,7 @@ import { useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AlertTriangle, CircleX, ListChecks, LoaderCircle } from "lucide-react";
 import { dirOf, isModelicaDoc, setView, useS, type State } from "./store";
+import { useProofMarks } from "./RequirementsPanel";
 import { cn } from "@/lib/utils";
 
 export type Severity = "error" | "warning";
@@ -22,8 +23,8 @@ export type Problem = {
   notes: string[];
   /** the diagram's part it is at */
   inst: string | null;
-  /** who found it: rumoca's check, fabelica's look at the diagram, a run */
-  source: "check" | "lint" | "run";
+  /** who found it: rumoca's check, fabelica's look at the diagram, a run, a proof (the Requirements tab) */
+  source: "check" | "lint" | "run" | "proof";
 };
 
 /** What the checks say of the text on show: the full one's (rumoca compiles the model as a run
@@ -189,13 +190,16 @@ function fromRun(s: Pick<State, "sim" | "items" | "path">): Problem[] {
   });
 }
 
-/** Every problem of the document: the check's, fabelica's, the run's; errors first. */
+/** Every problem of the document: the check's, fabelica's, the run's, the proof's violations (of the
+ *  diagram as it is); errors first. */
 export function useProblems() {
   const problems = useS((s) => s.problems), sim = useS((s) => s.sim), items = useS((s) => (s.view === "icon" && s.icon ? s.icon.stash.items : s.items)), path = useS((s) => s.path);
+  const proof = useProofMarks();
   return useMemo(() => {
-    const all = [...problems.check, ...problems.lint, ...fromRun({ sim, items, path })];
+    const proven = [...proof].flatMap(([inst, m]) => (m.stale ? [] : m.reqs.filter((r) => r.verdict === "violated").map((r) => ({ ...of(`requirement ${r.inst} violated at ${r.at ?? "?"} s, proven by a counterexample: ${r.detail ?? ""}`, "proof"), inst }))));
+    const all = [...problems.check, ...problems.lint, ...fromRun({ sim, items, path }), ...proven];
     return [...all.filter((p) => p.severity === "error"), ...all.filter((p) => p.severity !== "error")];
-  }, [problems, sim, items, path]);
+  }, [problems, sim, items, path, proof]);
 }
 
 // ------------------------------------------------------------------------------- going to them
@@ -233,7 +237,7 @@ export function placeOf(p: Problem, text = useS.getState().check.text) {
   return [p.inst, lc && `Ln ${lc[0]}, Col ${lc[1]}`].filter(Boolean).join(" · ");
 }
 
-const WHO: Record<Problem["source"], string> = { check: "rumoca", lint: "fabelica", run: "run" };
+const WHO: Record<Problem["source"], string> = { check: "rumoca", lint: "fabelica", run: "run", proof: "proof" };
 
 /** How many of the check's warnings only the Log says. */
 const inLog = (c: Check) => (c.all ?? []).filter((p) => p.severity !== "error" && p.from == null).length;

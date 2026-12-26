@@ -15,6 +15,7 @@ import {
 } from "./geom";
 import { canProbe, commit, NEW_MCU, placeMo, currentNets, dirOf as folderOf, isModelicaDoc, isSymbolDoc, loadSymbols, moSet, nextInst, openClass, openFaceplate, openInstance, powerMode, powerName, probe, probeMode, recentMo, shownGoing, shownPrefix, shownRun, simulate, usedMo, useS, useStatus } from "./store";
 import { useProblems } from "./problems";
+import { BADGE, useProofMarks } from "./RequirementsPanel";
 import { pinSide, rankClasses, type MoClass } from "./catalog";
 import { useMoClasses } from "./moClasses";
 import { copySelection, deleteSelection, duplicate, newItem, pasteClipboard, transform } from "./actions";
@@ -770,7 +771,7 @@ export const Schematic = memo(function Schematic() {
   const still = useMemo(() => designShapes(items, lib), [items, lib]);
   // (what is wrong at which part: rumoca's check, fabelica's look at the diagram, a run's errors
   // and warnings (problems.tsx); a mark at each, red for an error, its messages on hover)
-  const problems = useProblems();
+  const problems = useProblems(), proofMarks = useProofMarks();
   const marks = useMemo(() => {
     const out = new Map<string, { error: boolean; lines: string[] }>();
     if (!moDoc) return out;
@@ -1666,6 +1667,19 @@ export const Schematic = memo(function Schematic() {
                 {/* (the same size on screen at any zoom) */}
                 <circle cx={x1} cy={y0} r={9 / view.k} fill={m.error ? "var(--danger, #dc2626)" : "var(--status-warning)"} stroke="var(--sch-paper)" strokeWidth={2 / view.k} />
                 <text x={x1} y={y0} textAnchor="middle" dominantBaseline="central" fill="#fff" stroke="none" style={{ fontSize: 13 / view.k, fontWeight: 700 }}>!</text>
+              </g>
+            );
+          })}
+          {/* (a proof's verdicts, the Requirements tab's: at its bottom left, grey once the diagram changed) */}
+          {moDoc && proofMarks.size > 0 && items.map((it, i) => {
+            const m = it.t === "sym" ? proofMarks.get(it.attrs.InstName ?? "") : undefined;
+            if (!m || it.t !== "sym" || !inPicture(it)) return null;
+            const [x0, , , y1] = symBox(it, defOf(lib, it)), [glyph, color] = BADGE[m.verdict];
+            return (
+              <g key={`proof${i}`} aria-label={`Proof: ${it.attrs.InstName} ${m.verdict}`} style={{ cursor: "help" }}>
+                <title>{[...m.lines, ...(m.stale ? ["(the diagram changed since the proof)"] : [])].join("\n")}</title>
+                <rect x={x0 - 9 / view.k} y={y1 - 8 / view.k} width={18 / view.k} height={16 / view.k} rx={4 / view.k} fill={m.stale ? "var(--text-tertiary)" : color} stroke="var(--sch-paper)" strokeWidth={1.5 / view.k} />
+                <text x={x0} y={y1} textAnchor="middle" dominantBaseline="central" fill="#fff" stroke="none" style={{ fontSize: 12 / view.k, fontWeight: 700 }}>{glyph}</text>
               </g>
             );
           })}

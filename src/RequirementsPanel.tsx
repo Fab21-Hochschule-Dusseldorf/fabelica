@@ -1,0 +1,363 @@
+// The bottom panel's Requirements tab: each requirement block of the diagram, its verdict in the last
+// run beside its proof's (fabelica --mo-prove): over the run as given, its inputs free over the run, or
+// its inputs free for all time (by induction); the inputs' setup kept in the folder's fabelica.json. A
+// violation's counterexample shown in the plot, replayed in Real time or added to the test file; why
+// one is not proven (z3's state beside what the runs reached); the invariants a step needs for one
+// proven by induction. Its proof a process of its own (mo_prove): Cancel kills it.
+import { useEffect, useMemo, useState } from "react";
+import { create } from "zustand";
+import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { addTrace, applyView, dirOf, fileName, isModelicaDoc, moRunning, moStop, projectEntry, saveProject, setMoMode, setPlot, setTimeA, simulateWith, useS, type Given } from "./store";
+import { goTo } from "./problems";
+import { setTask, Spinner } from "./activity";
+import { useTests } from "./TestsPanel";
+import type { Item } from "./types";
+import { cn } from "@/lib/utils";
+
+type Scope = "run" | "free" | "always";
+type Mode = "given" | "free" | "range" | "const";
+type InputSetup = { mode: Mode; lo?: number; hi?: number };
+type Setup = { scope: Scope; inputs: Record<string, InputSetup> };
+type Cex = { changes: { at: number; input: string; value: boolean | number }[]; at: number; why: string; run: { confirmed: boolean; verdict?: string; at?: number; error?: string }; case: Record<string, unknown>; past_stop_time: boolean };
+type Cti = { from: Record<string, number | boolean>; next: Record<string, number>; exact_step: string; unreached: { name: string; value: number; runs_min: number; runs_max: number }[] };
+type ProofReq = { inst: string; text: string; verdict: "proven" | "violated" | "not proven" | "not supported"; at?: number | null; detail?: string; between_samples?: boolean; needs?: string[]; counterexample?: Cex; step_counterexample?: Cti };
+type Proof = { requirements: ProofReq[]; by?: "induction"; from: number; until?: number; step: number; invariants?: string[]; flow?: { enclosed?: boolean; exact?: boolean; at?: number; why?: string }; stopped?: { at: number; why: string } | null; seconds: number; proven: boolean };
+type RunVerdict = { inst: string; text: string; verdict: "holds" | "violated" | "not tested"; at?: number; detail?: string };
+
+const SCOPES: [Scope, string][] = [["run", "over the run as given"], ["free", "inputs free, over the run"], ["always", "inputs free, for all time"]];
+const KINDS = /(^|\.)Requirements\.(Always|InRange|Within|Settles)$/;
+/** Whether the tab is shown: requirement blocks in the diagram, or verdicts of a run or a proof. */
+export function useHasRequirements() {
+  const blocks = useS((s) => s.items.some((it) => it.t === "sym" && KINDS.test(it.sym))), verdicts = useProve((p) => !!p.run || !!p.proof);
+  return blocks || verdicts;
+}
+/** What each kind of requirement reads, plotted with its counterexample. */
+const READS: Record<string, string[]> = { Always: ["Condition"], InRange: ["U"], Within: ["Trigger", "Response"], Settles: ["U", "Reference"] };
+const NO_SETUP: Setup = { scope: "run", inputs: {} };
+
+/** The tab's state, kept while other tabs are shown: the setup, the proof under way (its step) or
+ *  shown (the diagram it proved: another since, its verdicts greyed), the last run's verdicts. */
+export const useProve = create<{ doc: number; setup: Setup; busy: boolean; step: string; since: number; error: string; note: string; proof: Proof | null; proved: Item[] | null; open: string | null; run: { id: number; verdicts: RunVerdict[] } | null }>(() => ({ doc: -1, setup: NO_SETUP, busy: false, step: "", since: 0, error: "", note: "", proof: null, proved: null, open: null, run: null }));
+useProve.subscribe((p) => setTask("prove", p.busy ? { label: "Prove", detail: p.step || "starting", panel: "requirements" } : null));
+
+// (another document: its own setup, none of the other's verdicts, one under way cancelled; each run's
+// verdicts once it has ended, this window's document's)
+useS.subscribe((s, was) => {
+  if (s.doc !== useProve.getState().doc) {
+    const doc = s.doc;
+    if (useProve.getState().busy) void invoke("mo_prove_stop");
+    useProve.setState({ doc, setup: NO_SETUP, proof: null, proved: null, run: null, open: null, error: "", note: "" });
+    void projectEntry("prove").then((v) => useS.getState().doc === doc && useProve.setState({ setup: setupOf(v) ?? NO_SETUP }));
+  }
+  if (!isModelicaDoc(s.path) || !s.mo?.done || (was.mo?.done && was.mo.id === s.mo.id)) return;
+  const id = s.mo.id, doc = s.doc;
+  void invoke<RunVerdict[] | null>("mo_requirements", { run: id }).then((v) => {
+    if (useS.getState().doc === doc) useProve.setState({ run: v ? { id, verdicts: v } : null });
+  });
+});
+
+/** A setup as fabelica.json has it, if it is one (written by hand: else none, the default). */
+function setupOf(v: unknown): Setup | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  if (!SCOPES.some(([k]) => k === o.scope) || !o.inputs || typeof o.inputs !== "object") return null;
+  const inputs: Record<string, InputSetup> = {};
+  for (const [n, i] of Object.entries(o.inputs as Record<string, Partial<InputSetup>>)) {
+    if (i && ["given", "free", "range", "const"].includes(i.mode as string)) inputs[n] = { mode: i.mode as Mode, lo: typeof i.lo === "number" ? i.lo : undefined, hi: typeof i.hi === "number" ? i.hi : undefined };
+  }
+  return { scope: o.scope as Scope, inputs };
+}
+
+/** The diagram's own inputs (connectors at its boundary placed as parts), each whether a Boolean. */
+function inputsOf(items: Item[]): [string, boolean][] {
+  return items.flatMap((it) => (it.t === "sym" && it.attrs.InstName && /(^|\.)(Boolean|Real)Input$/.test(it.sym) ? [[it.attrs.InstName, /BooleanInput$/.test(it.sym)] as [string, boolean]] : []));
+}
+
+/** What the backend is asked (ProveAsk); Err: a range not given. */
+function askOf(setup: Setup, inputs: [string, boolean][]) {
+  const ask = { ranges: [] as [string, number, number][], constant: [] as [string, number, number][], free: [] as string[], induct: setup.scope === "always" };
+  if (setup.scope === "run") return ask;
+  for (const [n, boolean] of inputs) {
+    const i = setup.inputs[n];
+    if (!i || i.mode === "given") continue;
+    if (boolean) {
+      ask.free.push(n);
+      continue;
+    }
+    if (!(Number.isFinite(i.lo) && Number.isFinite(i.hi) && i.lo! <= i.hi!)) throw new Error(`${n}: its range, from and to, the first not above the second`);
+    (i.mode === "const" ? ask.constant : ask.ranges).push([n, i.lo!, i.hi!]);
+  }
+  return ask;
+}
+
+export async function prove() {
+  const st = useProve.getState();
+  if (st.busy) return;
+  // (the diagram as it is in the window, its Text view's edits taken first)
+  if (useS.getState().view !== "diagram") await applyView();
+  const { items, path, libraries, doc } = useS.getState();
+  let ask;
+  try {
+    ask = askOf(st.setup, inputsOf(items));
+  } catch (e) {
+    return useProve.setState({ error: (e as Error).message });
+  }
+  useProve.setState({ busy: true, step: "", since: Date.now(), error: "", note: "" });
+  let off = () => {};
+  try {
+    off = await getCurrentWebviewWindow().listen<string>("prove:progress", ({ payload }) => useS.getState().doc === doc && useProve.setState({ step: payload }));
+    const proof = await invoke<Proof>("mo_prove", { items, dir: dirOf(path), libraries, ask });
+    if (useS.getState().doc !== doc) return;
+    // (the first not proven opened)
+    useProve.setState({ proof, proved: items, open: proof.requirements.find((r) => r.verdict !== "proven")?.inst ?? null });
+  } catch (e) {
+    if (useS.getState().doc === doc && String(e) !== "cancelled") useProve.setState({ error: String(e) });
+  } finally {
+    off();
+    useProve.setState({ busy: false, step: "" });
+  }
+}
+
+/** A counterexample's run in this window, its inputs as it sets them: in the plot (the inputs it
+ *  changes and what the requirement reads, the cursor at the violation), or in Real time. */
+async function counterRun(r: ProofReq, kind: string | undefined, realtime: boolean) {
+  const c = r.counterexample!;
+  if (moRunning(useS.getState())) await moStop();
+  setMoMode(realtime ? "realtime" : "simulate");
+  const given: Given = {
+    inputs: Object.entries((c.case.set ?? {}) as Record<string, string>),
+    params: Object.entries((c.case.param ?? {}) as Record<string, number>),
+    stop: typeof c.case.stop === "number" ? c.case.stop : null,
+  };
+  await simulateWith(given);
+  const mo = useS.getState().mo;
+  if (!mo) return;
+  for (const n of [...new Set(c.changes.map((ch) => ch.input)), ...(READS[kind ?? ""] ?? []).map((x) => `${r.inst}.${x}`)]) void addTrace(n, n, "");
+  // (the violation where the simulator's run has it, the step's where it has none)
+  const at = c.run.confirmed && c.run.at != null ? c.run.at : c.at;
+  useProve.setState({ note: `${realtime ? "Real time replays" : "The plot shows"} ${r.inst}'s counterexample: its inputs as it sets them, the violation at ${num(at)} s${realtime ? "" : " under the cursor"}.` });
+  if (realtime) return;
+  // (zoomed to its input changes and the violation; its end clears the cursor: set after it)
+  const first = Math.min(at, ...c.changes.map((ch) => ch.at)), span = Math.max(at - first, 10 * (useProve.getState().proof?.step ?? 1));
+  const place = () => (setPlot({ zoom: [Math.max(0, first - span / 4), at + span / 2] }), setTimeA(at));
+  if (mo.done) return place();
+  const off = useS.subscribe((s) => {
+    if (s.mo?.id !== mo.id) off();
+    else if (s.mo.done) (off(), place());
+  });
+}
+
+/** A counterexample put into the test file beside the diagram (made where there is none). */
+async function addToTests(r: ProofReq) {
+  const path = useS.getState().path, dir = dirOf(path);
+  if (!dir) return;
+  const sep = dir.includes("\\") && !dir.includes("/") ? "\\" : "/";
+  const file = `${dir}${dir.endsWith(sep) ? "" : sep}tests.json`;
+  try {
+    await invoke("tests_add", { file, case: { ...r.counterexample!.case, model: fileName(path) } });
+    useTests.setState({ result: null });
+    useProve.setState({ note: `Added to ${fileName(file)} as "${r.counterexample!.case.name}": the Tests tab runs it.`, error: "" });
+  } catch (e) {
+    useProve.setState({ error: String(e) });
+  }
+}
+
+const num = (v: number | null | undefined, d = 5) => (v == null || !Number.isFinite(v) ? "–" : String(Number(v.toPrecision(d))));
+/** The diagram's part a requirement (or a variable) of it stands in: `tank.notFull` in `tank`. */
+const partOf = (name: string) => name.replace(/^pre\(/, "").split(/[.[]/)[0];
+
+/** The proof's verdicts by the part each stands in, for the diagram's badges and the Problems: the
+ *  worst of a part's; `stale`: the diagram changed since. */
+export function useProofMarks() {
+  const proof = useProve((p) => p.proof), proved = useProve((p) => p.proved), items = useS((s) => s.items);
+  return useMemo(() => {
+    const out = new Map<string, { verdict: ProofReq["verdict"]; lines: string[]; stale: boolean; reqs: ProofReq[] }>();
+    const rank = { violated: 3, "not proven": 2, "not supported": 1, proven: 0 };
+    for (const r of proof?.requirements ?? []) {
+      const k = partOf(r.inst), m = out.get(k) ?? { verdict: r.verdict, lines: [], stale: proved !== items, reqs: [] };
+      if (rank[r.verdict] > rank[m.verdict]) m.verdict = r.verdict;
+      m.lines.push(`${r.inst}: ${r.verdict}${r.verdict === "proven" ? (proof!.by ? " for all time" : ` over ${num(proof!.from)}–${num(proof!.until)} s`) : r.at != null ? ` at ${num(r.at)} s` : ""}`);
+      m.reqs.push(r);
+      out.set(k, m);
+    }
+    return out;
+  }, [proof, proved, items]);
+}
+
+export const BADGE: Record<ProofReq["verdict"], [string, string]> = { proven: ["◆", "var(--status-success)"], violated: ["✗", "var(--danger, #dc2626)"], "not proven": ["?", "var(--status-warning)"], "not supported": ["–", "var(--text-tertiary)"] };
+const BTN = "h-6 rounded-control border border-border-control bg-surface-panel px-2 text-2xs text-text hover:bg-surface-hover disabled:opacity-40";
+const HEAD = "mb-1 text-2xs font-medium tracking-wide text-text-tertiary uppercase";
+const FIELD = "h-6 w-16 rounded-control border border-border-control bg-surface-panel px-1 text-2xs text-text";
+const RUN: Record<RunVerdict["verdict"], [string, string]> = { holds: ["●", "text-status-success"], violated: ["✗", "text-status-danger"], "not tested": ["○", "text-text-tertiary"] };
+
+export function RequirementsPanel() {
+  const items = useS((s) => s.items), path = useS((s) => s.path);
+  const { setup, busy, step, since, error, note, proof, proved, open, run } = useProve();
+  const [, tick] = useState(0);
+  // (the time it has taken, each second)
+  useEffect(() => {
+    if (!busy) return;
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [busy]);
+  const change = (s: Setup) => (useProve.setState({ setup: s }), saveProject("prove", s));
+  const inputs = useMemo(() => inputsOf(items), [items]);
+  const kinds = useMemo(() => new Map(items.flatMap((it) => (it.t === "sym" && it.attrs.InstName && KINDS.test(it.sym) ? [[it.attrs.InstName, KINDS.exec(it.sym)![2]] as [string, string]] : []))), [items]);
+  const stale = !!proof && proved !== items;
+  // (the rows: the proof's, else the run's, else the diagram's blocks; each with its run's verdict)
+  const rows = useMemo(() => {
+    const names = proof?.requirements.map((r) => r.inst) ?? run?.verdicts.map((v) => v.inst) ?? [...kinds.keys()];
+    return names.map((inst) => ({ inst, p: proof?.requirements.find((r) => r.inst === inst), r: run?.verdicts.find((v) => v.inst === inst) }));
+  }, [proof, run, kinds]);
+  const count = (v: ProofReq["verdict"]) => proof?.requirements.filter((r) => r.verdict === v).length ?? 0;
+  const scope = proof?.by ? "for all time" : proof ? `over ${num(proof.from)}–${num(proof.until)} s` : "";
+
+  return (
+    <div className="flex h-full min-h-0 gap-3 font-sans text-xs">
+      <div className="flex w-[19rem] shrink-0 flex-col gap-2 overflow-auto pr-3">
+        <div>
+          <div className={HEAD}>Prove</div>
+          <select aria-label="What to prove" className="h-6 w-full rounded-control border border-border-control bg-surface-panel px-1 text-2xs text-text" value={setup.scope} disabled={busy} onChange={(e) => change({ ...setup, scope: e.target.value as Scope })}>
+            {SCOPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            <button type="button" disabled={busy || !rows.length} onClick={() => void prove()} className="h-6 rounded-control bg-selection px-3 text-2xs font-medium text-white disabled:opacity-40">{busy ? "Proving …" : "Prove"}</button>
+            {busy && <button type="button" className={BTN} onClick={() => void invoke("mo_prove_stop")}>Cancel</button>}
+          </div>
+          {busy && <div className="mt-1 flex items-center gap-1.5 text-2xs text-text-secondary"><Spinner className="text-status-info" />{step || "starting"} · {Math.round((Date.now() - since) / 1000)} s</div>}
+        </div>
+        {setup.scope !== "run" && (
+          <div>
+            <div className={HEAD}>Inputs</div>
+            {!inputs.length && <div className="text-2xs text-text-tertiary">The diagram has no inputs of its own (Boolean or Real inputs at its boundary).</div>}
+            {inputs.map(([n, boolean]) => {
+              const i = setup.inputs[n] ?? { mode: "given" as Mode };
+              const set = (j: InputSetup) => change({ ...setup, inputs: { ...setup.inputs, [n]: j } });
+              const bound = (k: "lo" | "hi") => (
+                <input aria-label={`${n}: ${k === "lo" ? "from" : "to"}`} type="number" className={FIELD} value={i[k] ?? ""} disabled={busy}
+                  onChange={(e) => set({ ...i, [k]: e.target.value === "" ? undefined : Number(e.target.value) })} />
+              );
+              return (
+                <div key={n} className="flex items-center gap-1 py-0.5">
+                  <span className="min-w-0 flex-1 truncate font-mono text-2xs" title={n}>{n}</span>
+                  <select aria-label={`${n}: how`} className="h-6 rounded-control border border-border-control bg-surface-panel px-1 text-2xs text-text" value={boolean && i.mode !== "given" ? "free" : i.mode} disabled={busy} onChange={(e) => set({ ...i, mode: e.target.value as Mode })}>
+                    <option value="given">as given</option>
+                    {boolean ? <option value="free">free</option> : <><option value="range">free in</option><option value="const">constant in</option></>}
+                  </select>
+                  {!boolean && i.mode !== "given" && <>{bound("lo")}{bound("hi")}</>}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {proof && (
+          <div className="text-2xs text-text-secondary">
+            <b className="text-status-success">✓ {count("proven")}</b> · <b className="text-status-danger">✗ {count("violated")}</b> · <b className="text-status-warning">? {count("not proven")}</b> · {num(proof.seconds, 2)} s
+            {proof.by ? ` · by induction, ${proof.invariants?.length ?? 0} invariants` : ""}
+            {proof.flow && (proof.flow.enclosed || proof.flow.exact ? " · over the plant's flow" : " · over Euler's step")}
+            {stale && <div className="mt-1 text-status-warning">The diagram changed since: Prove again.</div>}
+          </div>
+        )}
+        {note && <div className="text-2xs text-text-secondary">{note}</div>}
+        {error && <div className="text-2xs whitespace-pre-wrap text-status-danger">{error}</div>}
+      </div>
+      <div className="min-w-0 flex-1 overflow-auto">
+        {!rows.length && <p className="text-text-tertiary">No requirement blocks in this diagram: Fabelica.Automation.Requirements (Always, InRange, Within, Settles) say what it is to do; each run judges them, Prove proves them.</p>}
+        {!!rows.length && (
+          <table className={cn("w-full border-collapse", stale && "opacity-60")}>
+            <thead><tr className="text-left text-2xs text-text-tertiary"><th className="w-[1%] py-0.5 pr-6 font-normal whitespace-nowrap">requirement</th><th className="w-[1%] py-0.5 pr-6 font-normal whitespace-nowrap">this run</th><th className="py-0.5 font-normal">proof {scope}</th></tr></thead>
+            <tbody>
+              {rows.map(({ inst, p, r }) => (
+                <Row key={inst} inst={inst} p={p} r={r} kind={kinds.get(inst)} open={open === inst} proof={proof} canAdd={!!dirOf(path)} />
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Row({ inst, p, r, kind, open, proof, canAdd }: { inst: string; p?: ProofReq; r?: RunVerdict; kind?: string; open: boolean; proof: Proof | null; canAdd: boolean }) {
+  const text = p?.text || r?.text;
+  const select = () => void goTo({ from: null, to: null, message: "", severity: "warning", code: null, notes: [], inst: partOf(inst), source: "proof" });
+  const [glyph, color] = p ? BADGE[p.verdict] : ["", ""];
+  const c = p?.counterexample, cti = p?.step_counterexample;
+  return (
+    <>
+      <tr className={cn("cursor-pointer align-top hover:bg-surface-hover", open && "bg-surface-hover")} onClick={() => (useProve.setState({ open: open ? null : inst }), select())}>
+        <td className="py-0.5 pr-6 font-mono text-2xs whitespace-nowrap" title={text}>{open ? "▾" : "▸"} {inst}</td>
+        <td className="py-0.5 pr-6 text-2xs whitespace-nowrap">{r ? <><span className={RUN[r.verdict][1]}>{RUN[r.verdict][0]}</span> {r.verdict}{r.at != null && ` at ${num(r.at)} s`}</> : <span className="text-text-tertiary">–</span>}</td>
+        <td className="py-0.5 text-2xs">{p ? <><span style={{ color }}>{glyph}</span> {p.verdict}{p.verdict === "violated" && p.at != null ? ` at ${num(p.at)} s` : ""}{c ? ` · ${c.changes.length} input change${c.changes.length === 1 ? "" : "s"}${c.run.confirmed ? " · a run confirms" : ""}` : ""}</> : <span className="text-text-tertiary">–</span>}</td>
+      </tr>
+      {open && (
+        <tr>
+          <td colSpan={3} className="pb-2 pl-4 text-2xs text-text-secondary">
+            {text && <div className="text-text-strong">{text}</div>}
+            {r && r.detail && <div>This run: {r.detail}</div>}
+            {p?.verdict === "proven" && (
+              <div>
+                {proof?.by ? "Proven for all time: it holds at the start, and a step from any state the invariants allow keeps it." : `Proven over ${num(proof?.from)}–${num(proof?.until)} s: no state the run can reach leaves it.`}
+                {p.between_samples === true && " It holds between the samples too."}
+                {p.between_samples === false && " Between the samples not proven."}
+                {p.needs && (p.needs.length ? <><div className="mt-1">A step keeps it, given:</div><ul className="ml-4 list-disc font-mono">{p.needs.map((n) => <li key={n}>{n}</li>)}</ul></> : <div>A step keeps it on its own.</div>)}
+              </div>
+            )}
+            {p && p.verdict !== "proven" && p.detail && <div className="whitespace-pre-wrap">{p.detail}</div>}
+            {c && (
+              <div className="mt-1">
+                <table className="border-collapse font-mono">
+                  <thead><tr className="text-left text-text-tertiary"><th className="pr-3 font-normal">at s</th><th className="pr-3 font-normal">input</th><th className="font-normal">set to</th></tr></thead>
+                  <tbody>{c.changes.map((ch, k) => <tr key={k}><td className="pr-3">{num(ch.at)}</td><td className="pr-3">{ch.input}</td><td>{String(ch.value)}</td></tr>)}</tbody>
+                </table>
+                <div>{c.run.confirmed ? `A run of the simulator with these inputs violates it too, at ${num(c.run.at)} s.` : `A run of the simulator with these inputs does not violate it${c.run.error ? ` (${c.run.error})` : ""}.`}</div>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  <button type="button" className={BTN} onClick={() => void counterRun(p!, kind, false)}>Show in plot</button>
+                  <button type="button" className={BTN} onClick={() => void counterRun(p!, kind, true)}>Replay in Real time</button>
+                  <button type="button" className={BTN} disabled={!canAdd} title={canAdd ? "Into tests.json beside the diagram" : "Save the diagram first: its folder's tests.json"} onClick={() => void addToTests(p!)}>Add to tests</button>
+                </div>
+              </div>
+            )}
+            {cti && <Why cti={cti} />}
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+/** Why one is not proven: z3's state the invariants allow, from which a step breaks it, beside what
+ *  the runs reached (a value none reached marked); its parts selected in the diagram. */
+function Why({ cti }: { cti: Cti }) {
+  const unreached = new Map(cti.unreached.map((u) => [u.name, u]));
+  const names = Object.keys(cti.from);
+  const parts = [...new Set(names.map(partOf))];
+  const show = () => {
+    const items = useS.getState().items;
+    const sel = items.flatMap((it, k) => (it.t === "sym" && parts.includes(it.attrs.InstName ?? "") ? [k] : []));
+    useS.setState({ sel });
+    window.dispatchEvent(new CustomEvent("nomospice:show", { detail: sel }));
+  };
+  return (
+    <div className="mt-1">
+      <div>z3's state, which the invariants found allow{cti.exact_step === "violates" ? " (the plant's exact step from it breaks it too)" : cti.exact_step === "keeps" ? " (the plant's exact step from it keeps it: z3's step too coarse there)" : ""}:</div>
+      <table className="border-collapse font-mono">
+        <thead><tr className="text-left text-text-tertiary"><th className="pr-3 font-normal">value</th><th className="pr-3 font-normal">z3</th><th className="font-normal">the runs reached</th></tr></thead>
+        <tbody>
+          {names.map((n) => {
+            const v = cti.from[n], u = unreached.get(n);
+            return (
+              <tr key={n} className={cn(u && "text-status-warning")}>
+                <td className="pr-3">{n}</td>
+                <td className="pr-3">{typeof v === "boolean" ? String(v) : num(v)}</td>
+                <td>{u ? `${num(u.runs_min)} to ${num(u.runs_max)}: never this` : ""}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {parts.length > 0 && <button type="button" className={cn(BTN, "mt-1")} onClick={show}>Select its parts</button>}
+    </div>
+  );
+}

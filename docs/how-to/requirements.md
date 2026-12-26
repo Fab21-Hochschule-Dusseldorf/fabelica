@@ -124,7 +124,7 @@ The invariants are guessed and then proven. fabelica runs the model many times f
 - `violated`: one of the runs violates it, and the simulator's run with the same inputs too: its [counterexample](#when-one-does-not-hold-a-counterexample).
 - `not proven`: one step does not keep it with the invariants found, and no run confirmed a violation. The detail says [why](#when-one-is-not-proven-why).
 
-The JSON lists the invariants kept (`invariants`), how many were guessed (`candidates`), the instants of the runs they were guessed from (`samples`), the runs and their length in seconds (`runs`, `run_time`). For BinLoading with all five buttons free the five Always and InRange requirements are proven in seconds; among the invariants are *the feeder at most 1.014 times the belt's speed*, *the chute at most 2.1 kg*, *a stretch of the belt at most 10.5 kg* and *0.01·SF301's speed + chute + belt + bin at most 386.83 kg*, the material the feeder still delivers once it is stopped counted in.
+The JSON lists the invariants kept (`invariants`), how many were guessed (`candidates`), the instants of the runs they were guessed from (`samples`), the runs and their length in seconds (`runs`, `run_time`). Each requirement proven gets `needs`: the invariants its step needs, other requirements among them, z3's unsat core over all it was given (empty: a step keeps it on its own). For BinLoading with all five buttons free the five Always and InRange requirements are proven in seconds; among the invariants are *the feeder at most 1.014 times the belt's speed*, *the chute at most 2.1 kg*, *a stretch of the belt at most 10.5 kg* and *0.01·SF301's speed + chute + belt + bin at most 386.83 kg*, the material the feeder still delivers once it is stopped counted in.
 
 A Within is proven by its window: z3 looks for steps from any state the invariants allow where its Trigger rises, as many as its Time takes, without its Response, every state on the way one the invariants allow (they are proven: every state a run reaches is one), and from the start for the first steps. None: proven for all time. Where it finds some from a state no steps lead to, it looks again with the 10 steps before that state too. [TwoHandPress](../examples/sequences-and-interlocks.md#twohandpress)'s stopsInTime, the ram standing within 0.25 s of a hand leaving, is proven so, its 26 steps in a fraction of a second, from invariants on the ram's position and speed. A long window with many free inputs is more than z3 decides in its 120 s: BinLoading's emptyAfterStop, 141 steps with five buttons free at each. Settles is left to `--mo-prove`, which follows its time window. A model whose states' derivatives switch within a step (a drive's ramp at its end, a level at a port's height) is not proven by induction yet: the step stopped at a switch is not encoded, and fabelica names the comparison that switches.
 
@@ -140,7 +140,7 @@ With inputs free, `--mo-prove`, with `--induct` or without, runs the model's ste
 
 - `changes`: each change of an input from the start, `at` (s), `input` and `value`.
 - `run`: the simulator's verdict with them, `confirmed` where it is violated there too, and its time.
-- `case`: a [test file](../reference/command-line.md#a-test-file)'s case with these inputs as expressions of time, to keep as a test: the model must not come back to it.
+- `case`: a [test file](../reference/command-line.md#a-test-file)'s case with these inputs as expressions of time, to keep as a test: the model must not come back to it. Where the violation comes after the experiment's StopTime, its `stop` runs it that far.
 
 Where the simulator's run does not confirm it, the verdict stays `not proven`, and the detail says that a run of the step violates it and the simulator's does not: an Interval too coarse for the plant's fastest parts. Up to three counterexamples are tried.
 
@@ -166,6 +166,31 @@ A `not proven` comes with its reason in `detail`:
 Where [cvc5](https://cvc5.github.io/) is installed, fabelica asks it the long questions beside z3: the start, a requirement's step given 60 s, a Within's window. fabelica finds cvc5 on the PATH, or where `FABELICA_CVC5` names it (`off`: not at all). cvc5 gets z3's question as SMT-LIB 2 at the same moment and the same time. Where z3 gives no answer in it, cvc5's decides: *unsat* proves; *sat* breaks the requirement, but without the values z3 gives for a counterexample. A detail then says *z3 and cvc5 could not decide*, or *cvc5 found steps … (cvc5 gives no values)*. The JSON's `cvc5` gives how many questions it was asked and how many it decided where z3 did not.
 
 BinLoading with an added requirement *the bin never above 384 kg* is not proven: z3 shows the bin at 384 kg with 2.83 kg still on the belt, the plant's step from there breaks it, and no run got the bin above 382.98 kg. The invariant fabelica found for the material, at most 386.83 kg on its way and in the bin, is too loose to rule that state out.
+
+## Prove them in the window
+
+The **Requirements** tab of the bottom panel lists the diagram's requirement blocks. Each row shows the block's verdict in the last run (● holds, ✗ violated, ○ not tested) next to its proof's. A click on a row selects the block and opens what the verdicts say.
+
+![CarPark in the Requirements tab, its two car inputs free, proven for all time: each requirement block marked ◆, countRight opened with the invariants a step needs for it](../img/requirements/prove.png)
+
+- **Prove** proves them over one of three scopes:
+  - *over the run as given*: the inputs as the diagram gives them, as `--mo-prove` alone;
+  - *inputs free, over the run*: the inputs set below free, through the experiment's time;
+  - *inputs free, for all time*: by induction, as `--induct`.
+- **Inputs** sets each input of the diagram: as given, or free. A Boolean is then true or false at every step. A Real is *free in* a range (a new value at every step) or *constant in* one. The setup is kept in the folder's `fabelica.json` under the diagram's file name.
+
+While it proves, the tab says what it is doing (the run to the start, z3's rounds, a Within's window, a counterexample's run) and how long it has taken. **Cancel** stops it. The proof runs in a process of its own, so the window can be used meanwhile.
+
+Afterwards each requirement block has a mark at its bottom left: ◆ proven, ✗ violated, ? not proven. The marks turn grey when the diagram changes, until it is proven again. A violated requirement is listed in **Problems** too.
+
+A row opened says more:
+
+- **Proven** by induction: the invariants a step needs for it (`needs`).
+- **Violated**: its counterexample's input changes, and whether the simulator's run with them violates it too. Three buttons:
+  - **Show in plot** runs the diagram with those inputs. The plot gets the inputs it changes and what the requirement reads, with the cursor at the violation.
+  - **Replay in Real time** makes the same run in Real time, to watch the plant go wrong. The couplings stay off: the inputs are the counterexample's, not a PLC's.
+  - **Add to tests** writes the case into `tests.json` beside the diagram, which is made where there is none. The Tests tab runs it.
+- **Not proven**: the reason, and z3's state next to what the runs reached, each value no run reached marked. **Select its parts** selects the parts it names in the diagram.
 
 ## Let a language model propose invariants
 

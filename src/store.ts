@@ -79,7 +79,7 @@ export interface State {
   stale: boolean;
   traces: Trace[];
   live: boolean;
-  panel: "log" | "problems" | "netlist" | "op" | "history" | "signals" | "variables" | "linear" | "ident" | "learn" | "apc" | "tests" | null;
+  panel: "log" | "problems" | "netlist" | "op" | "history" | "signals" | "variables" | "linear" | "ident" | "learn" | "apc" | "tests" | "requirements" | null;
   /** A Modelica document's problems by who found them (problems.tsx): rumoca's check, fabelica's look */
   problems: { check: Problem[]; lint: Problem[] };
   /** The last model check (problems.tsx) */
@@ -286,11 +286,12 @@ let projectQueue: Promise<unknown> = Promise.resolve();
 /** What this window changed of its project, written to its folder's fabelica.json: the coupling,
  *  the library folders, or this diagram's snapshots (under its file name: the other diagrams' of
  *  the folder stay); the rest as the file has it (another window of the folder may have set it). */
-export function saveProject(what: "coupling" | "snapshots" | "learn") {
+export function saveProject(what: "coupling" | "snapshots" | "learn" | "prove", own?: unknown) {
   const s = useS.getState(), dir = isModelicaDoc(s.path) && s.path !== s.unwritten ? dirOf(s.path) : null;
   if (!dir) return;
-  // (read, changed and written by the core under one lock: another window's change stays)
-  const value = what === "coupling" ? noPassword(s.coupling) : s[what];
+  // (read, changed and written by the core under one lock: another window's change stays; `own`: a
+  // tab's own setting, the Requirements tab's proof)
+  const value = what === "coupling" ? noPassword(s.coupling) : what === "prove" ? own : s[what];
   projectQueue = projectQueue.catch(() => {}).then(() => invoke("project_update", { dir, key: what, value, file: what === "coupling" ? null : fileName(s.path) })).catch(() => {});
 }
 /** A diagram saved in a folder for the first time, or in another one: the project there gets
@@ -347,6 +348,18 @@ function learnTask(t: unknown): LearnTask | null {
   const o = t as Record<string, unknown>;
   const lists = ["cost", "limits", "success", "starts", "parameters"].every((k) => (k === "cost" ? Array.isArray(o[k]) : o[k] === undefined || Array.isArray(o[k])));
   return lists && typeof o.block === "string" && typeof o.episode === "number" ? (o as LearnTask) : null;
+}
+/** This diagram's own entry under `key` in its folder's fabelica.json (the Requirements tab's proof
+ *  setup); none: not saved in a folder, or none there. */
+export async function projectEntry(key: string): Promise<unknown> {
+  const s = useS.getState(), dir = isModelicaDoc(s.path) && s.path !== s.unwritten ? dirOf(s.path) : null;
+  if (!dir) return undefined;
+  try {
+    const p = JSON.parse((await invoke<string | null>("project_read", { dir })) ?? "{}");
+    return p?.[key]?.[fileName(s.path)];
+  } catch {
+    return undefined;
+  }
 }
 /** A project folder's fabelica.json as written (none, damaged or not ours: empty) and its parts,
  *  each as far as it is what it should be. */
@@ -689,7 +702,7 @@ export async function loadDoc(items: Item[], path: string | null, unwritten = fa
   await loadSymbols(items, dirOf(path), { fresh: true, force: true, mo: isModelicaDoc(path) }); // reopening reads edited symbols
   docGen++; // (and again: a run started while this loaded ran the old document)
   autoPlotted = new Set();
-  set({ dialog: null, menu: null, tab: null, tabs: {}, shown: null, items, path, unwritten: unwritten ? path : null, parents: path && path === get().path ? get().parents : [], past: [], future: [], sel: [], dirty: false, sim: null, traces: [], stale: false, nets: null, netsItems: null, plot: NO_PLOT, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, panel: get().panel === "op" || (!isModelicaDoc(path) && ["signals", "variables", "problems", "linear", "ident", "learn", "apc", "tests"].includes(get().panel ?? "")) ? null : get().panel, diff: null, tool: { k: "select" }, fitToken: get().fitToken + 1, doc: get().doc + 1 });
+  set({ dialog: null, menu: null, tab: null, tabs: {}, shown: null, items, path, unwritten: unwritten ? path : null, parents: path && path === get().path ? get().parents : [], past: [], future: [], sel: [], dirty: false, sim: null, traces: [], stale: false, nets: null, netsItems: null, plot: NO_PLOT, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, panel: get().panel === "op" || (!isModelicaDoc(path) && ["signals", "variables", "problems", "linear", "ident", "learn", "apc", "tests", "requirements"].includes(get().panel ?? "")) ? null : get().panel, diff: null, tool: { k: "select" }, fitToken: get().fitToken + 1, doc: get().doc + 1 });
   refreshNets();
   refreshGit();
 }
@@ -938,9 +951,17 @@ export const isModelicaDoc = (path: string | null) => !!path && /\.mo$/i.test(pa
 export async function simulate() {
   if (await runOnce()) await runOnce();
 }
+/** [simulate] with what the run is given beside the diagram (a counterexample's run). */
+export async function simulateWith(given: Given) {
+  if (await runOnce(given)) await runOnce(given);
+}
+
+/** What a run is given beside the diagram (a counterexample's run, the Requirements tab): inputs by
+ *  expressions of time, parameters' values, the end it runs to in its StopTime's place. */
+export type Given = { inputs: [string, string][]; params: [string, number][]; stop: number | null };
 
 /** One run; true: its results were gone before its traces were read. */
-async function runOnce(): Promise<boolean> {
+async function runOnce(given?: Given): Promise<boolean> {
   if (get().running || isSymbolDoc(get().path)) return false;
   const mo = isModelicaDoc(get().path); // (rumoca runs it: a time plot of its variables)
   if (mo && get().mo && !get().mo!.done) return false; // (under way: stopped first; its mode as it is)
@@ -957,10 +978,11 @@ async function runOnce(): Promise<boolean> {
   moHalted = false;
   if (mo) useStart.setState({ phase: "wait", since: Date.now(), started: Date.now(), took: {}, path });
   let started = false;
-  // (the couplings are Real time's, where they are set; each on or off, side by side)
-  const c = get().coupling, rt = get().moMode === "realtime", on = { server: rt && c.server, client: rt && c.client, profinet: rt && c.profinet, mqtt: rt && !!c.mqtt };
+  // (the couplings are Real time's, where they are set; each on or off, side by side; a counterexample's
+  // run none: its inputs are its own, not a PLC's)
+  const c = get().coupling, rt = get().moMode === "realtime" && !given, on = { server: rt && c.server, client: rt && c.client, profinet: rt && c.profinet, mqtt: rt && !!c.mqtt };
   try {
-    const sim = mo ? await invoke<Sim>("simulate_mo", { items, dir: dirOf(path), libraries: get().libraries, pace: get().pace, endless: get().endless, opcua: on.server ? c.port : null, client: on.client ? [c.url, c.template] : null, profinet: on.profinet ? c.pn?.trim() ?? "" : null, nodes: c.nodes ?? null, channels: c.channels ?? null, login: c.user ? [c.user, c.password ?? ""] : null, secure: !!c.secure, serverLogin: c.serverUser ? [c.serverUser, c.serverPassword ?? ""] : null, serverSecure: !!c.serverSecure, from: get().snapshots[get().from ?? -1]?.snap ?? null, host: get().coupling.host?.trim() || null, mqtt: on.mqtt ? { url: c.broker ?? "", user: c.mqttUser ?? "", password: c.mqttPassword ?? "", client_id: c.clientId ?? "", status: c.statusTopic ?? "" } : null }) : await invoke<Sim>("simulate", { items: deck, dir: dirOf(path) });
+    const sim = mo ? await invoke<Sim>("simulate_mo", { items, dir: dirOf(path), libraries: get().libraries, pace: get().pace, endless: get().endless, opcua: on.server ? c.port : null, client: on.client ? [c.url, c.template] : null, profinet: on.profinet ? c.pn?.trim() ?? "" : null, nodes: c.nodes ?? null, channels: c.channels ?? null, login: c.user ? [c.user, c.password ?? ""] : null, secure: !!c.secure, serverLogin: c.serverUser ? [c.serverUser, c.serverPassword ?? ""] : null, serverSecure: !!c.serverSecure, from: get().snapshots[get().from ?? -1]?.snap ?? null, host: get().coupling.host?.trim() || null, mqtt: on.mqtt ? { url: c.broker ?? "", user: c.mqttUser ?? "", password: c.mqttPassword ?? "", client_id: c.clientId ?? "", status: c.statusTopic ?? "" } : null, given: given ?? null }) : await invoke<Sim>("simulate", { items: deck, dir: dirOf(path) });
     started = mo && !!sim.run;
     if (gen !== docGen) {
       if (mo && sim.run) void invoke("mo_stop", { run: sim.run.id }).catch(() => {}); // (its document is gone: its run too)

@@ -98,6 +98,11 @@ fn case(c: &Value, dir: &std::path::Path, libs: &[std::path::PathBuf], open: Opt
         return Ok((checks, None));
     }
     let given = Given { inputs, params, limit: Some(limit), ..Default::default() };
+    // (its run to "stop", where given, in its experiment's StopTime's place: a counterexample past it)
+    let src = match c.get("stop") {
+        Some(v) => set_experiment(&src, v.as_f64().filter(|t| t.is_finite()).ok_or("stop: the run's end, a number of seconds")?, None)?,
+        None => src,
+    };
     let (id, _, _, stopped) = run_to_end_given(&load(&src), path.parent(), libs, &given)?;
     for e in expect.into_iter().flatten() {
         let expr = e.get("expr").and_then(Value::as_str).ok_or("an expect without \"expr\"")?;

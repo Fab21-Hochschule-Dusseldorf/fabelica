@@ -387,15 +387,16 @@ pub type Phase = Arc<dyn Fn(&'static str) + Send + Sync>;
 /// [`start`], telling its phases.
 #[allow(clippy::too_many_arguments)]
 pub fn start_telling(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static, phase: Phase) -> Result<Started, String> {
-    start_coupled(items, dir, libs, pace, endless, from, tick, phase, None)
+    start_coupled(items, dir, libs, pace, endless, from, tick, phase, &Given::default())
 }
 
-/// [`start_telling`], its MQTT blocks over `mqtt` (the Coupling's broker; none, MQTT off).
+/// [`start_telling`] with what `given` gives: its MQTT blocks over its broker (the Coupling's; none,
+/// MQTT off), inputs by expressions of time and parameters' values (a counterexample's run).
 #[allow(clippy::too_many_arguments)]
-pub fn start_coupled(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static, phase: Phase, mqtt: Option<super::mqtt::Broker>) -> Result<Started, String> {
+pub fn start_coupled(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static, phase: Phase, given: &Given) -> Result<Started, String> {
     // (the app's run; in the tests each test's own, so that they run beside each other)
     let owner = if cfg!(test) { this_thread() } else { APP };
-    start_as(owner, items, dir, libs, pace, endless, from, tick, phase, false, &Given { mqtt, ..Default::default() })
+    start_as(owner, items, dir, libs, pace, endless, from, tick, phase, false, given)
 }
 
 /// A class's look at its start, alone: a run of no time (its MultiBody frames where its start puts

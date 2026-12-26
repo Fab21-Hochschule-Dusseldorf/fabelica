@@ -11,7 +11,8 @@ use fabelica_prove::model::Kind;
 use fabelica_prove::reach;
 
 /// What a proof is asked for beyond the run as given.
-#[derive(Default, Clone, Debug)]
+#[derive(Default, Clone, Debug, Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct ProveAsk {
     /// real inputs free at every step between lo and hi
     pub ranges: Vec<(String, f64, f64)>,
@@ -27,6 +28,16 @@ pub struct ProveAsk {
     pub induct: bool,
     /// a language model asked for invariants where the induction leaves one not proven (super::llm)
     pub llm: Option<String>,
+}
+
+/// A proof's steps said as it takes them, on standard error (`--mo-prove-child`, the app's
+/// Requirements tab shows them; the command line says nothing of them).
+pub static TELL: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn progress(what: &str) {
+    if TELL.load(Ordering::Relaxed) {
+        eprintln!("progress: {what}");
+    }
 }
 
 /// `NAME=LO..HI`
@@ -50,6 +61,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     }
     // the DAE as a run compiles it (its switches that force signals by hand inputs kept off: the
     // run its start comes from has the same names; its requirement blocks found as a run's)
+    progress("translating the model");
     let p = prepare(items, dir, libs, true)?;
     let (src, model, roots) = p.compiled_with(&p.prefix, libs);
     let dae = rumoca::Compiler::new()
@@ -64,6 +76,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     let prog = fabelica_prove::causal::program(&mut m)?;
     let tape = fabelica_prove::tape::tape(&m, &prog);
     // where it starts: the run's values at its start, with the same parameters
+    progress("its run, for where the proof starts");
     let given = Given { params: ask.params.clone(), times: vec![t0], ..Given::default() };
     let (id, _, _, stopped) = run_to_end_given(items, dir, libs, &given)?;
     if let Some(e) = stopped {
@@ -142,6 +155,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             let mut error = None;
             while rounds < 3 && r.verdicts.iter().any(|v| !v.proven && v.cex.is_empty()) {
                 rounds += 1;
+                progress(&format!("asking the language model for invariants (round {rounds})"));
                 let answer = match super::llm::ask(spec, &llm_prompt(&text, &r, &p.reqs, &ask.free)) {
                     Ok(a) => a,
                     Err(e) => {
@@ -170,6 +184,9 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             }
             if let Some(b) = v.between {
                 o["between_samples"] = b.into();
+            }
+            if let Some(n) = &v.needs {
+                o["needs"] = n.clone().into();
             }
             if let Some((c, confirmed)) = confirm(items, dir, libs, ask, &m, &start, &v.cex, &v.name, &model, t0, h, stop) {
                 o["at"] = c["at"].clone();
@@ -218,12 +235,14 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     let inputs = super::induct::Inputs { free: free.clone(), ranges: ranges.clone(), constant: constant.clone() };
     let reqs_kept = reqs.clone();
     let start_kept = start.clone();
+    progress("enclosing every state the run can reach");
     let r = reach::prove(&reach::Problem { m: &m, tape: &tape, start, ranges, constant, free, reqs }, &opt);
     // (one not proven, the inputs free: point runs over the time proven look for a run that violates it)
     let steps = ((t1 - t0) / h).round() as usize;
     let open = r.verdicts.iter().any(|v| !v.proven && !v.violated);
     let free_any = !inputs.free.is_empty() || !inputs.ranges.is_empty() || !inputs.constant.is_empty();
     let (cexs, nruns) = if open && free_any {
+        progress("runs with the inputs free, looking for a violation");
         let runs = super::falsify::runs(&m, &tape, &start_kept, &inputs, t0, h, steps, None);
         (super::falsify::falsify(&m, &tape, &start_kept, &runs, &reqs_kept, t0, h, steps, None), runs.len())
     } else {
@@ -340,6 +359,7 @@ fn timeline(v0: f64, changes: &[(f64, f64)], boolean: bool) -> String {
 fn confirm(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], ask: &ProveAsk, m: &fabelica_prove::model::Model, start: &[f64], cands: &[super::falsify::Cex], inst: &str, model: &str, t0: f64, h: f64, stop: f64) -> Option<(serde_json::Value, bool)> {
     let mut first = None;
     for c in cands.iter().take(3) {
+        progress(&format!("a run of the simulator with {inst}'s counterexample"));
         let v = counterexample(items, dir, libs, ask, m, start, c, inst, model, t0, h, stop);
         if v["run"]["confirmed"] == true {
             return Some((v, true));
@@ -371,8 +391,11 @@ fn counterexample(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     if !ask.params.is_empty() {
         case["param"] = serde_json::Value::Object(ask.params.iter().map(|(n, v)| (n.clone(), serde_json::json!(v))).collect());
     }
-    // (the run: to a step past the violation)
+    // (the run: to a step past the violation, the case's too)
     let end = c.at + 2.0 * h;
+    if end > stop {
+        case["stop"] = ((end / h).ceil() * h).into();
+    }
     let run = (|| -> Result<serde_json::Value, String> {
         let longer;
         let items = if end > stop {
@@ -442,7 +465,12 @@ mod tests {
         let all = ["countRight", "notOverfull", "lampWhenFull", "noHit", "notBoth", "outInTime"].map(|n| (s(n), s("proven"), None)).to_vec();
         assert_eq!(proved("CarPark", &ProveAsk::default()), all);
         let ask = ProveAsk { free: vec![s("CAR_IN"), s("CAR_OUT")], induct: true, ..ProveAsk::default() };
-        assert_eq!(proved("CarPark", &ask), all);
+        let (v, _) = prove_json(&load(EXAMPLES.iter().find(|e| e.0 == "CarPark").unwrap().1), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        let got: Vec<(String, String, Option<f64>)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap().to_string(), r["verdict"].as_str().unwrap().to_string(), r["at"].as_f64())).collect();
+        assert_eq!(got, all);
+        // (what countRight's step needs: the count against the cars, none of the translation's own values)
+        let needs: Vec<&str> = v["requirements"][0]["needs"].as_array().unwrap_or_else(|| panic!("{}", v["requirements"][0])).iter().filter_map(|n| n.as_str()).collect();
+        assert!(needs.iter().any(|n| n.contains("count.Count")) && !needs.iter().any(|n| n.contains('$') || n.contains("countRight")), "{needs:?}");
         let text = EXAMPLES.iter().find(|e| e.0 == "CarPark").unwrap().1.replace(" and count.Count < 20, Reset", ", Reset");
         let broken = proved_text(&text, &ProveAsk::default());
         assert_eq!(broken[1], (s("notOverfull"), s("violated"), Some(646.0)), "{broken:?}");

@@ -34,7 +34,7 @@ mod falsify;
 mod llm;
 mod prove;
 pub use requirements::{requirement_verdicts, Verdict};
-pub use prove::{parse_range, prove_json, ProveAsk};
+pub use prove::{parse_range, prove_json, ProveAsk, TELL as PROVE_TELL};
 mod structure;
 pub use mqtt::Broker;
 pub use structure::structure_json;

@@ -666,7 +666,7 @@ mod tests {
             if t.done {
                 void(end.send(t.error));
             }
-        }, Arc::new(|_| {}), Some(broker_of_run)).unwrap_or_else(|e| panic!("{e}"));
+        }, Arc::new(|_| {}), &Given { mqtt: Some(broker_of_run), ..Default::default() }).unwrap_or_else(|e| panic!("{e}"));
         std::thread::sleep(std::time::Duration::from_millis(1000));
         // (the same message twice: two)
         for _ in 0..2 {

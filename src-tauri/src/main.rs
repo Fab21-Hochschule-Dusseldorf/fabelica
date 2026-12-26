@@ -530,7 +530,7 @@ async fn simulate(window: tauri::Window, items: Vec<Item>, dir: Option<String>, 
 /// `profinet`: a pn-device-sim's address, its stations coupled instead (crate::profinet), `nodes`
 /// the signals' channels there (`station/channel id`). What a coupling says later: `mo:log` events.
 #[tauri::command]
-async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String>, pace: f64, endless: bool, opcua: Option<u16>, client: Option<(String, String)>, nodes: Option<std::collections::HashMap<String, String>>, login: Option<(String, String)>, secure: Option<bool>, from: Option<modelica::Snapshot>, libraries: Option<Vec<String>>, host: Option<String>, profinet: Option<String>, channels: Option<std::collections::HashMap<String, String>>, server_login: Option<(String, String)>, server_secure: Option<bool>, mqtt: Option<modelica::Broker>) -> Result<Sim, String> {
+async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String>, pace: f64, endless: bool, opcua: Option<u16>, client: Option<(String, String)>, nodes: Option<std::collections::HashMap<String, String>>, login: Option<(String, String)>, secure: Option<bool>, from: Option<modelica::Snapshot>, libraries: Option<Vec<String>>, host: Option<String>, profinet: Option<String>, channels: Option<std::collections::HashMap<String, String>>, server_login: Option<(String, String)>, server_secure: Option<bool>, mqtt: Option<modelica::Broker>, given: Option<GivenIn>) -> Result<Sim, String> {
     use tauri::Emitter;
     // (the server's login, its clients': its own; the OPC UA client's, the PLC's: `login`)
     let login_given = server_login.as_ref().is_some_and(|l| !l.0.is_empty());
@@ -550,6 +550,13 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
         // (its texts, nodes of their own on the server: no signals of the run)
         let texts = pea.as_ref().map_or_else(Vec::new, |p| modelica::mtp::texts(&p.1));
         let items = pea.as_ref().map_or(items, |p| p.0.clone());
+        // (a counterexample's run: its inputs and parameters, to its end where that is past the StopTime)
+        let given = given.unwrap_or_default();
+        let items = match given.stop {
+            Some(t) => modelica::load(&modelica::set_experiment(&modelica::write(&items)?, t, None)?),
+            None => items,
+        };
+        let given = modelica::Given { inputs: given.inputs, params: given.params, mqtt, ..Default::default() };
         // (to the window that runs it: another window's run is not this one's)
         let to = tauri::EventTarget::webview_window(window.label());
         let to2 = to.clone();
@@ -594,7 +601,7 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
                 _ = w.emit_to(format!("plot-{label}").as_str(), "mo:tick", &t);
             }
             _ = w.emit_to(to.clone(), "mo:tick", t);
-        }, phase, mqtt);
+        }, phase, &given);
         let mut st = match st {
             Ok(st) => st,
             Err(e) => {
@@ -2631,6 +2638,132 @@ async fn mo_state_feedback(lin: linear::Lin, input: usize, x0: Vec<(String, f64)
     blocking(move || linear::state_feedback(&lin, input, &x0, u0)).await?
 }
 
+/// A run's inputs and parameters given beside the diagram's (a counterexample's run, the Requirements
+/// tab), and the end it runs to in its StopTime's place.
+#[derive(serde::Deserialize, Default)]
+struct GivenIn {
+    inputs: Vec<(String, String)>,
+    params: Vec<(String, f64)>,
+    stop: Option<f64>,
+}
+
+/// What a `fabelica --mo-prove-child` process proves: the window's diagram as it is, where, as asked.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ProveRequest {
+    items: Vec<Item>,
+    dir: Option<String>,
+    libs: Vec<std::path::PathBuf>,
+    msl: std::path::PathBuf,
+    ask: modelica::ProveAsk,
+}
+
+/// Each window's latest proof asked (Prove, Cancel): a proof goes on while it is its window's latest.
+static PROVES: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
+
+/// Window `label`'s proofs one more: the one under way is no longer its latest.
+fn prove_turn(label: &str) -> u64 {
+    let mut p = PROVES.lock().unwrap_or_else(|e| e.into_inner());
+    let k = p.iter().position(|x| x.0 == label).unwrap_or_else(|| (p.push((label.to_string(), 0)), p.len() - 1).1);
+    p[k].1 += 1;
+    p[k].1
+}
+
+fn prove_latest(label: &str) -> u64 {
+    PROVES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|x| x.0 == label).map_or(0, |x| x.1)
+}
+
+/// The window's diagram `items` as it is, its requirements proven (the Requirements tab) by a
+/// `fabelica --mo-prove-child` process of its own: killed when the window asks another proof or
+/// cancels it (`mo_prove_stop`); its steps told to the window as `prove:progress` as it takes them.
+/// ponytail: a cvc5 it started goes on to its own time limit (at most 120 s) once it is killed
+#[tauri::command]
+async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, libraries: Option<Vec<String>>, ask: modelica::ProveAsk) -> Result<serde_json::Value, String> {
+    use std::io::{BufRead, Read, Write};
+    let label = window.label().to_string();
+    let me = prove_turn(&label);
+    blocking(move || {
+        let req = ProveRequest { items, dir, libs: lib_dirs(libraries), msl: modelica::msl_dir().to_path_buf(), ask };
+        let mut child = std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+            .arg("--mo-prove-child")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        let mut stdout = child.stdout.take().ok_or("no stdout")?;
+        let out = std::thread::spawn(move || {
+            let mut b = Vec::new();
+            let _ = stdout.read_to_end(&mut b);
+            b
+        });
+        // (its steps to the window; anything else it says kept, its last line the error of one that failed)
+        let stderr = child.stderr.take().ok_or("no stderr")?;
+        let w = window.clone();
+        let said = std::thread::spawn(move || {
+            let mut last = String::new();
+            for l in std::io::BufReader::new(stderr).lines().map_while(Result::ok) {
+                match l.strip_prefix("progress: ") {
+                    Some(p) => _ = tauri::Emitter::emit_to(&w, w.label(), "prove:progress", p),
+                    None if !l.trim().is_empty() => last = l,
+                    None => {}
+                }
+            }
+            last
+        });
+        let written = child.stdin.take().ok_or("no stdin").and_then(|mut i| i.write_all(&serde_json::to_vec(&req).unwrap_or_default()).map_err(|_| "the proof's process took no request"));
+        let status = loop {
+            if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
+                break s;
+            }
+            if prove_latest(&label) != me || written.is_err() {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(written.err().unwrap_or("cancelled").to_string());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        let (out, last) = (out.join().unwrap_or_default(), said.join().unwrap_or_default());
+        if prove_latest(&label) != me {
+            return Err("cancelled".into());
+        }
+        if !status.success() {
+            return Err(if last.is_empty() { "the proof's process ended without a result".into() } else { last });
+        }
+        serde_json::from_slice::<Result<serde_json::Value, String>>(&out).map_err(|e| format!("the proof's process: {e}"))?
+    })
+    .await?
+}
+
+/// The window's proof under way cancelled (its process killed).
+#[tauri::command]
+fn mo_prove_stop(window: tauri::Window) {
+    prove_turn(window.label());
+}
+
+/// Run `run`'s requirements' verdicts, once it has ended (the Requirements tab); none: a model
+/// without requirement blocks, or a run not ended.
+#[tauri::command]
+fn mo_requirements(run: u64) -> Option<Vec<modelica::Verdict>> {
+    modelica::requirement_verdicts(run)
+}
+
+/// `case` added to test file `file` (a counterexample, the Requirements tab): the file made where
+/// there is none; its other cases and settings as they are.
+#[tauri::command]
+async fn tests_add(file: String, case: serde_json::Value) -> Result<(), String> {
+    blocking(move || {
+        let p = std::path::Path::new(&file);
+        let mut spec: serde_json::Value = match std::fs::read_to_string(p) {
+            Ok(t) => serde_json::from_str(&t).map_err(|e| format!("{file}: {e}"))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::json!({ "tests": [] }),
+            Err(e) => return Err(format!("{file}: {e}")),
+        };
+        spec.get_mut("tests").and_then(|t| t.as_array_mut()).ok_or_else(|| format!("{file}: no \"tests\", the list of its cases"))?.push(case);
+        write_atomic(p, &serde_json::to_vec_pretty(&spec).map_err(|e| e.to_string())?).map_err(|e| format!("{file}: {e}"))
+    })
+    .await?
+}
+
 /// What a `fabelica --mo-preview` process runs: a class's preview experiment, where.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct PreviewRequest {
@@ -3973,6 +4106,23 @@ fn main() {
         println!("{}", serde_json::to_string(&got).unwrap_or_default());
         return;
     }
+    if std::env::args().any(|a| a == "--mo-prove-child") {
+        // the Requirements tab's proof (mo_prove): its request on stdin, its result as JSON out, its
+        // steps on standard error, in a process of its own the window can kill
+        use std::io::Read;
+        let mut input = String::new();
+        let _ = std::io::stdin().read_to_string(&mut input);
+        modelica::PROVE_TELL.store(true, std::sync::atomic::Ordering::Relaxed);
+        let got = serde_json::from_str::<ProveRequest>(&input).map_err(|e| e.to_string()).and_then(|r| {
+            modelica::set_msl_dir(r.msl);
+            modelica::prove_json(&r.items, r.dir.as_deref().map(std::path::Path::new), &r.libs, &r.ask).map(|(mut v, all)| {
+                v["proven"] = all.into();
+                v
+            })
+        });
+        println!("{}", serde_json::to_string(&got).unwrap_or_default());
+        return;
+    }
     // (the APC process: beside its PLC until stopped)
     if let Some(k) = std::env::args().position(|a| a == "--apc") {
         let Some(file) = std::env::args().nth(k + 1) else {
@@ -4034,7 +4184,7 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![symbols, examples, example, example_dir, learn_train, learn_stop, path_exists, open_asc, save_asc, block_symbol, export_svg, export_bytes, export_raw, netlist, simulate, root_locus, cancel_locus, folder_symbols, trace, run_id, halt, cli_args, recovery_save, recovery_take, recovery_count, recovery_resolve, recovery_clear,
             new_window, plot_window, linear_window, window_count, doc_path, doc_window, quit_answer, quit_waiting, unsaved_windows, scene, scene_shot, scene_log, scene_done, opcua_browse, opcua_browse_end, profinet_browse, mo_experiment, mo_set_experiment, mo_set_solver, mo_rename, mo_text, mo_parse, mo_check, mo_check_model, mo_quick_check, mo_lint, mo_picture, mo_format, mo_names, mo_members, mo_origin, mo_copy_fabelica_lib, mo_force, mo_graphic, mo_icon, mo_set_icon, mo_subsystem, mo_export_code, mo_export_mtp, mo_export_batchml, mo_export_fmu, mo_classes, mo_examples, mo_snapshot, project_read, project_update, mo_values, mo_pick, mo_displays, mo_adopt_chips, mo_convert_nomosim, mo_step, mo_range, mo_shape_file, mo_scad_look, mo_shape_export, mo_class_file, mo_inherited, layout_boxes, simulate_mo, mo_set, mo_pace, mo_pause, mo_stop,
-            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, mo_state_feedback, mo_make_look, mo_read_looks, open_look, mo_look_preview, mo_doc_preview, view3d_window, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, mo_test, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, example_page, open_source, mcu_config, mcu_set_config, mcu_new, mcu_setup_vscode, cc_state, cc_set, cc_check, cc_download, mo_workpieces, mo_workpiece_looks,
+            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, mo_state_feedback, mo_make_look, mo_read_looks, open_look, mo_look_preview, mo_doc_preview, view3d_window, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, mo_test, mo_prove, mo_prove_stop, mo_requirements, tests_add, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, example_page, open_source, mcu_config, mcu_set_config, mcu_new, mcu_setup_vscode, cc_state, cc_set, cc_check, cc_download, mo_workpieces, mo_workpiece_looks,
             git_status, git_log, git_show, git_commit, git_init, menu_kind, mo_libraries, mo_library_versions, mo_library_install, mo_library_uninstall, mo_user_libraries, mo_project_libraries, mo_set_uses])
         .setup(|app| {
             // the MSL the app brings (bundled beside it; a dev build's is the source tree's), parsed

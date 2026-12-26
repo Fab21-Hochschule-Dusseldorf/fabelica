@@ -81,6 +81,7 @@ On macOS the program is `fabelica.app/Contents/MacOS/fabelica`.
 | `check` | what the model's check should say, without a run: `equations`, `unknowns`, `states`, `errors`, `warnings` as numbers, `absent` and `present` as lists of texts a problem's message contains or not (`"absent": ["can come to a stop"]`: the sequence never comes to a stop). A case may have a `check` and no `expect` |
 | `requirements` | the verdicts of the model's [requirement blocks](../how-to/requirements.md) in the run: `"hold"`, each of them holds; `"not violated"`, none is violated (one not tested passes); or each one's by its name, `{"settled": "holds", "reserve": "violated"}` (`holds`, `violated`, `not tested`). One check for each requirement; a model without requirement blocks fails `"hold"` and `"not violated"`. The test file says which run, the model what must hold in it: no values to work out |
 | `timeout` | seconds a case's run may take, its compile not counted (default 60): then it stops and fails |
+| `stop` | the time its run ends at, in place of the experiment's StopTime (a counterexample whose violation comes later) |
 
 A case passes where all its checks do and its run reached its end.
 
