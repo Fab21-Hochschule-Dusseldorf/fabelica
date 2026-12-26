@@ -45,8 +45,13 @@ pub fn ask(spec: &str, prompt: &str) -> Result<String, String> {
     {
         // (the login shell's PATH after the caller's: an app started from the Finder has a short one,
         // without claude's or codex's folder; a terminal's, a venv's, goes first)
+        // (an empty part would be the current folder: none)
         let caller = std::env::var("PATH").unwrap_or_default();
-        cmd.args(["-c", spec]).env("PATH", profile_path().map_or(caller.clone(), |p| format!("{caller}:{p}")));
+        let path: Vec<&str> = [caller.as_str(), profile_path().unwrap_or("")].into_iter().filter(|p| !p.is_empty()).collect();
+        cmd.args(["-c", spec]);
+        if !path.is_empty() {
+            cmd.env("PATH", path.join(":"));
+        }
     }
     let mut child = cmd
         .stdin(std::process::Stdio::piped())
@@ -66,33 +71,54 @@ pub fn ask(spec: &str, prompt: &str) -> Result<String, String> {
 }
 
 /// The user's login shell's PATH (zsh or bash), asked once: as a terminal's (interactive, its ~/.zshrc
-/// read too, where installers put theirs), with no input, the PATH on a line of its own, so what the profile prints or waits for (an `exec zsh`, a banner) touches no command
-/// of the model's; none after 5 s, or for another shell.
+/// read too, where installers put theirs), with no input and no output of its own, the PATH written to a
+/// file, so what the profile prints, waits for or leaves running (an `exec zsh`, a banner, an agent)
+/// touches no command of the model's; none after 5 s (its process group killed), or for another shell.
 #[cfg(not(windows))]
 fn profile_path() -> Option<&'static str> {
-    use std::io::Read;
     static PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     PATH.get_or_init(|| {
         let shell = std::env::var("SHELL").ok().filter(|s| s.ends_with("/zsh") || s.ends_with("/bash"))?;
-        let mut child = std::process::Command::new(shell)
-            .args(["-ilc", "printf '\\n__FABELICA_PATH=%s\\n' \"$PATH\""])
+        let file = std::env::temp_dir().join(format!("fabelica-path-{}", std::process::id()));
+        let mut cmd = std::process::Command::new(shell);
+        cmd.args(["-ilc", "printf %s \"$PATH\" > \"$FABELICA_PATH_FILE\""])
+            .env("FABELICA_PATH_FILE", &file)
             .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .ok()?;
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        let mut child = cmd.spawn().ok()?;
         let t = std::time::Instant::now();
         while child.try_wait().ok()?.is_none() {
             if t.elapsed() > std::time::Duration::from_secs(5) {
-                let _ = child.kill();
+                unsafe {
+                    libc::kill(-(child.id() as i32), libc::SIGKILL);
+                }
                 let _ = child.wait();
+                let _ = std::fs::remove_file(&file);
                 return None;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        let mut out = String::new();
-        child.stdout.take()?.read_to_string(&mut out).ok()?;
-        out.lines().rev().find_map(|l| l.strip_prefix("__FABELICA_PATH=")).map(str::to_string)
+        let path = std::fs::read_to_string(&file).ok();
+        let _ = std::fs::remove_file(&file);
+        path.filter(|p| !p.is_empty())
     })
     .as_deref()
+}
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    /// The login shell's PATH read from its file, where the shell is zsh or bash (the folders a terminal
+    /// has, `/bin` among them); none for another.
+    #[test]
+    fn the_login_shell_s_path_is_read() {
+        let shell = std::env::var("SHELL").unwrap_or_default();
+        let p = super::profile_path();
+        if shell.ends_with("/zsh") || shell.ends_with("/bash") {
+            assert!(p.is_some_and(|p| p.split(':').any(|d| d == "/bin" || d == "/usr/bin")), "{p:?}");
+        } else {
+            assert!(p.is_none(), "{p:?}");
+        }
+    }
 }
