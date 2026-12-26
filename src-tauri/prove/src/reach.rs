@@ -710,7 +710,8 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
     if p.assume.iter().any(|&c| vals[c as usize].tri() == Tri::F) {
         return Ok(Outcome::Next(vec![]));
     }
-    *doubt |= p.assume.iter().any(|&c| vals[c as usize].tri() == Tri::U);
+    // (an assumption undecided on this piece, kept whole if the instant goes on to its successors)
+    let unsure = p.assume.iter().any(|&c| vals[c as usize].tri() == Tri::U);
     // the requirements at this instant
     let mut undecided = None;
     let mut verdicts: Vec<Option<(f64, String)>> = vec![None; p.reqs.len()];
@@ -807,7 +808,7 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
     };
     // (a violation definite only where every assumption surely holds: a piece undecided on one may hold
     // only states outside the claim)
-    if *doubt || !p.assume.iter().all(|&c| vals[c as usize].tri() == Tri::T) {
+    if *doubt || unsure {
         definite.iter_mut().for_each(|d| *d = false);
     }
     for (ri, v) in verdicts.into_iter().enumerate() {
@@ -871,6 +872,7 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
         }
         out.extend(more);
     }
+    *doubt |= unsure;
     Ok(Outcome::Next(out))
 }
 

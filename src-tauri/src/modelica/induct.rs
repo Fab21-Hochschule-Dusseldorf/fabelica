@@ -1266,7 +1266,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     super::prove::progress("induction: runs with the inputs free");
     let runs = falsify::runs(m, tape, start, inp, t0, h, steps, fl);
     // (the runs' values themselves, not a copy)
-    let samples: Vec<&Vec<f64>> = runs.iter().flat_map(|r| r.vals.iter()).collect();
+    let samples: Vec<&Vec<f64>> = runs.iter().flat_map(|r| r.claimed().iter()).collect();
     if samples.is_empty() {
         // (its runs stopped at once: the assumptions false at the start)
         return Err(if inp.assume.is_empty() { "induction: no point run from the start".into() } else { "induction: the assumptions do not hold at the start: no run they are claimed for".into() });

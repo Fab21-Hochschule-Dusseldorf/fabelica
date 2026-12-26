@@ -22,6 +22,16 @@ pub struct Change {
 pub struct Run {
     pub changes: Vec<Change>,
     pub vals: Vec<Vec<f64>>,
+    /// the step an assumption first broke at (none: none broke): from it on no run the requirements are
+    /// claimed for; a violation before it counts, one told at it or after it too where it came before
+    pub cut: Option<usize>,
+}
+
+impl Run {
+    /// Its values within the claim (up to where an assumption broke).
+    pub fn claimed(&self) -> &[Vec<f64>] {
+        &self.vals[..self.cut.unwrap_or(self.vals.len())]
+    }
 }
 
 /// A requirement violated by a run with these input changes (the fewest found): at time `at`.
@@ -161,13 +171,11 @@ pub fn simulate(m: &Model, tape: &Tape, start: &[f64], changes: &[Change], t0: f
 /// Point runs from the start with the inputs free, each its own rate of change of them (a Boolean
 /// toggled, a range's value drawn anew; a constant's drawn once).
 pub fn runs(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, t0: f64, h: f64, steps: usize, flow: Option<&Flow>) -> Vec<Run> {
-    // (a run stopped where it breaks an assumption: past that it is none the requirements are claimed for)
-    let kept = |mut vals: Vec<Vec<f64>>, mut changes: Vec<Change>| {
-        if let Some(k) = vals.iter().position(|x| broken(&inp.assume, x)) {
-            vals.truncate(k);
-            changes.retain(|c| c.k < k);
-        }
-        Run { changes, vals }
+    // (where it breaks an assumption remembered: past that it is none the requirements are claimed for, a
+    // Within missed before it told only at a sample after it)
+    let kept = |vals: Vec<Vec<f64>>, changes: Vec<Change>| {
+        let cut = vals.iter().position(|x| broken(&inp.assume, x));
+        Run { changes, vals, cut }
     };
     let mut out = vec![];
     for (r, rate) in [0.0005, 0.002, 0.005, 0.02, 0.05, 0.2].iter().enumerate().flat_map(|(k, p)| (0..4).map(move |s| (k * 4 + s, *p))) {
@@ -233,7 +241,9 @@ pub fn falsify(m: &Model, tape: &Tape, start: &[f64], runs: &[Run], reqs: &[Req]
                 .iter()
                 .filter_map(|run| {
                     let mut w = Watch::new(r);
-                    let k = run.vals.iter().enumerate().position(|(k, x)| w.see(t0 + k as f64 * h, x).is_some())?;
+                    // (a violation within the claim: before the step an assumption broke at, however late told)
+                    let before = |at: f64| run.cut.is_none_or(|c| at < t0 + c as f64 * h - 1e-9 * h);
+                    let k = run.vals.iter().enumerate().position(|(k, x)| w.see(t0 + k as f64 * h, x).is_some_and(|(at, _)| before(at)))?;
                     Some((run.changes.iter().filter(|c| c.k <= k).count(), k, run))
                 })
                 .collect();
@@ -279,7 +289,8 @@ fn shrink(m: &Model, tape: &Tape, start: &[f64], r: &Req, all: Vec<Change>, t0: 
         let mut w = Watch::new(r);
         // (a flow exact already: no finer steps; one that breaks an assumption first no violation)
         let (vals, found) = simulate(m, tape, start, &with(c), t0, h, steps, if flow.is_some() { 1 } else { fine }, Some(&mut w), flow);
-        found.filter(|_| !vals.iter().any(|x| broken(assume, x)))
+        let cut = vals.iter().position(|x| broken(assume, x));
+        found.filter(|f| cut.is_none_or(|c| f.1 < t0 + c as f64 * h - 1e-9 * h))
     };
     let test = |c: &[Change]| test_in(c, 1);
     let (_, mut at, mut why) = test(&cur).unwrap_or((0, t0, String::new()));
