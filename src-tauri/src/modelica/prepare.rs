@@ -1124,6 +1124,42 @@ pub(super) fn library_invariants(items: &[Item], dir: Option<&std::path::Path>, 
     Ok(out)
 }
 
+/// The diagram's own Invariant blocks' Conditions as candidates of a proof by induction, where they read as
+/// ones: `a and b` each on its own, `g or b` (`g`, a name or `not` and one; two at most) as `not g => b`, as
+/// a proof's kept ones are written into a block; others left to the block alone. A candidate's bound then
+/// tightens the step that proves the block.
+pub(super) fn own_invariants(items: &[Item]) -> Vec<String> {
+    let lit = |g: &str| {
+        let g = g.trim();
+        let (n, neg) = g.strip_prefix("not ").map_or((g, false), |r| (r.trim(), true));
+        // (a name, `pre(x)` too: no spaces, no relation)
+        (!n.is_empty() && !n.contains([' ', '<', '>', '='])).then(|| if neg { n.to_string() } else { format!("not {n}") })
+    };
+    let lines = |c: &str| -> Vec<String> {
+        let ors: Vec<&str> = c.split(" or ").collect();
+        if ors.len() == 1 {
+            return c.split(" and ").map(|t| t.trim().to_string()).collect();
+        }
+        let guards: Option<Vec<String>> = ors[..ors.len() - 1].iter().map(|g| lit(g)).collect();
+        match guards {
+            Some(g) if g.len() <= 2 && !ors[ors.len() - 1].contains(" and ") => vec![format!("{} => {}", g.join(" and "), ors[ors.len() - 1].trim())],
+            _ => vec![],
+        }
+    };
+    items
+        .iter()
+        .filter_map(|it| match it {
+            Item::Sym { sym, attrs, .. } if sym.ends_with(".Requirements.Invariant") => attrs.get("Modifiers"),
+            _ => None,
+        })
+        .flat_map(|m| top_level(m).into_iter().find_map(|(a, b)| match mod_parts(m[a..b].trim()) {
+            ("Condition", _, Some(v)) => Some(lines(v.trim())),
+            _ => None,
+        }))
+        .flatten()
+        .collect()
+}
+
 /// An invariant's names prefixed with a part's path where they are its class's (`names`: its components'),
 /// its words (`and`, `not`, `pre`, `time`), numbers, functions and other names (`Modelica.Constants.pi`) as
 /// they are.
@@ -1554,7 +1590,21 @@ mod tests {
 
 #[cfg(test)]
 mod invariant_tests {
-    use super::prefixed;
+    use super::{own_invariants, prefixed};
+    use crate::schematic::Item;
+
+    /// An Invariant block's Condition as candidates: a conjunction's terms each, a guarded bound or an
+    /// implication as written back from a proof's kept ones; what reads as none, none.
+    #[test]
+    fn an_invariant_block_s_condition_is_a_candidate_too() {
+        let inv = |c: &str| Item::Sym { sym: "Fabelica.Automation.Requirements.Invariant".into(), x: 0, y: 0, rot: "R0".into(), attrs: [("InstName".to_string(), "i".to_string()), ("Modifiers".to_string(), format!("Condition = {c}"))].into(), extra: vec![] };
+        let of = |c: &str| own_invariants(&[inv(c)]);
+        assert_eq!(of("barrier.Angle >= 0 and barrier.Angle <= 90"), ["barrier.Angle >= 0", "barrier.Angle <= 90"]);
+        assert_eq!(of("pre(tunnel.Green) or tunnel.CO <= 100"), ["not pre(tunnel.Green) => tunnel.CO <= 100"]);
+        assert_eq!(of("not a or not b or c"), ["a and b => c"]);
+        assert_eq!(of("0.5*tunnel.CO - pre(count.Count) <= 50"), ["0.5*tunnel.CO - pre(count.Count) <= 50"]);
+        assert!(of("x <= 1 or y <= 2").is_empty());
+    }
 
     /// A library invariant's names prefixed with its part's path: its words, numbers and functions' names
     /// as they are.

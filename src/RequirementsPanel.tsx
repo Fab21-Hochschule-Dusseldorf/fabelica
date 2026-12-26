@@ -3,7 +3,8 @@
 // its inputs free for all time (by induction); the inputs' setup kept in the folder's fabelica.json. A
 // violation's counterexample shown in the plot, replayed in Real time or added to the test file; why
 // one is not proven (z3's state beside what the runs reached); the invariants a step needs for one
-// proven by induction. Its proof a process of its own (mo_prove): Cancel kills it.
+// proven by induction. Its proof a process of its own (mo_prove): Cancel kills it. By induction it may
+// ask the language model the Language Model dialog sets (below) for invariants.
 import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
@@ -12,8 +13,10 @@ import { addTrace, applyView, dirOf, fileName, isModelicaDoc, moRunning, moStop,
 import { goTo } from "./problems";
 import { setTask, Spinner } from "./activity";
 import { useTests } from "./TestsPanel";
-import type { Item } from "./types";
-import { cn } from "@/lib/utils";
+import { copyItems } from "./actions";
+import { closeDialog, Field, Modal } from "./ui/dialog";
+import type { Item, Shape } from "./types";
+import { cn, MAC } from "@/lib/utils";
 
 type Scope = "run" | "free" | "always";
 type Mode = "given" | "free" | "range" | "const";
@@ -22,7 +25,10 @@ type Setup = { scope: Scope; inputs: Record<string, InputSetup> };
 type Cex = { changes: { at: number; input: string; value: boolean | number }[]; at: number; why: string; run: { confirmed: boolean; verdict?: string; at?: number; error?: string }; case: Record<string, unknown>; past_stop_time: boolean; replay_stop?: number };
 type Cti = { from: Record<string, number | boolean>; next: Record<string, number>; exact_step: string; unreached: { name: string; value: number; runs_min: number; runs_max: number }[] };
 type ProofReq = { inst: string; text: string; kind?: string; verdict: "proven" | "violated" | "not proven" | "not supported" | "assumed"; at?: number | null; detail?: string; between_samples?: boolean; needs?: string[]; counterexample?: Cex; step_counterexample?: Cti };
-type Proof = { requirements: ProofReq[]; note?: string | null; library_invariants?: { inst: string; invariant: string; fate: string | null }[]; by?: "induction"; from: number; until?: number; step: number; invariants?: string[]; flow?: { enclosed?: boolean; exact?: boolean; at?: number; why?: string }; stopped?: { at: number; why: string } | null; seconds: number; proven: boolean };
+type Llm = { spec: string; rounds: number; proposed: { invariant: string; fate: string }[]; kept: { invariant: string; modelica: string | null }[]; error: string | null };
+type Proof = { requirements: ProofReq[]; note?: string | null; llm?: Llm | null; library_invariants?: { inst: string; invariant: string; fate: string | null }[]; by?: "induction"; from: number; until?: number; step: number; invariants?: string[]; flow?: { enclosed?: boolean; exact?: boolean; at?: number; why?: string }; stopped?: { at: number; why: string } | null; seconds: number; proven: boolean };
+/** The language model set (llm_state): its spec, none off; whether a key is known for an API's. */
+type Lm = { spec: string | null; key: "typed" | "environment" | "none" | null };
 type RunVerdict = { inst: string; text: string; verdict: "holds" | "violated" | "not tested" | "not met"; at?: number; detail?: string };
 
 const SCOPES: [Scope, string][] = [["run", "over the run as given"], ["free", "inputs free, over the run"], ["always", "inputs free, for all time"]];
@@ -37,7 +43,8 @@ const diagram = (s: State) => (s.view === "icon" && s.icon ? s.icon.stash.items 
 /** The tab's state, kept while other tabs are shown: the setup, the proof under way (its step) or
  *  shown (the diagram it proved: another since, its verdicts greyed), the last run's verdicts (the
  *  diagram it ran, `ranOn`: another since, greyed too). */
-export const useProve = create<{ doc: number; setup: Setup; busy: boolean; step: string; since: number; error: string; note: string; proof: Proof | null; proved: Item[] | null; open: string | null; run: { id: number; verdicts: RunVerdict[] } | null; ranOn: Item[] | null }>(() => ({ doc: -1, setup: NO_SETUP, busy: false, step: "", since: 0, error: "", note: "", proof: null, proved: null, open: null, run: null, ranOn: null }));
+export const useProve = create<{ doc: number; setup: Setup; busy: boolean; step: string; since: number; error: string; note: string; proof: Proof | null; proved: Item[] | null; open: string | null; run: { id: number; verdicts: RunVerdict[] } | null; ranOn: Item[] | null; lm: Lm | null; askLm: boolean }>(() => ({ doc: -1, setup: NO_SETUP, busy: false, step: "", since: 0, error: "", note: "", proof: null, proved: null, open: null, run: null, ranOn: null, lm: null, askLm: false }));
+const loadLm = () => invoke<Lm>("llm_state").then((lm) => useProve.setState({ lm }), () => {});
 /** The proofs asked: one asked since (or another document) takes the tab's, the earlier one's end not
  *  its. Their numbers rise across a reload of the page too (the core keeps the latest a window asked). */
 let proofs = 0;
@@ -122,7 +129,8 @@ export async function prove() {
     if (!mine()) return;
     const { path, libraries } = useS.getState(), items = diagram(useS.getState());
     const ask = askOf(st.setup, inputsOf(items));
-    const proof = await invoke<Proof>("mo_prove", { items, dir: dirOf(path), libraries, ask, turn: me });
+    // (the language model asked where the tab says so, the one set when it is asked: by induction only)
+    const proof = await invoke<Proof>("mo_prove", { items, dir: dirOf(path), libraries, ask, turn: me, useLlm: ask.induct && st.askLm && !!st.lm?.spec });
     if (!mine()) return;
     // (the first not proven opened)
     useProve.setState({ proof, proved: items, open: proof.requirements.find((r) => r.verdict !== "proven")?.inst ?? null });
@@ -188,6 +196,78 @@ async function addToTests(r: ProofReq) {
   }
 }
 
+/** The invariants the language model gave that the proof kept, as Invariant blocks to the clipboard:
+ *  pasted, a run watches each one, the next proof proves it with the rest. */
+async function copyKept(kept: Llm["kept"]) {
+  const its = kept.flatMap((k) => (k.modelica ? [k.modelica] : [])).map((c, i): Shape => ({ t: "sym", sym: "Fabelica.Automation.Requirements.Invariant", x: i * 400, y: 0, rot: "R0", attrs: { InstName: `invariant${i + 1}`, Modifiers: `Condition = ${c}`, MoScale: "2 2" } }));
+  await copyItems(its);
+  useProve.setState({ note: `${its.length === 1 ? "An Invariant block" : `${its.length} Invariant blocks`} copied: paste ${its.length === 1 ? "it" : "them"} into the diagram (${MAC ? "⌘V" : "Ctrl+V"}).` });
+}
+
+/** The Language Model dialog (the app menu on a Mac, File elsewhere): the one a proof by induction may ask for invariants (the
+ *  Requirements tab asks it where it is told to), a command or an API's model; an API key for this
+ *  session only, held by the core, never in a file. A command the core sets only once the user
+ *  confirms it in a dialog of its own. */
+export function LanguageModelDialog() {
+  const [lm, setLm] = useState<Lm | null>(null);
+  const [kind, setKind] = useState("off"), [text, setText] = useState(""), [key, setKey] = useState(""), [err, setErr] = useState("");
+  // (saving: the core's question about a command open, OK (Return in this dialog) not asking a second one)
+  const [saving, setSaving] = useState(false);
+  useEffect(() => void invoke<Lm>("llm_state").then((v) => {
+    const k = !v.spec ? "off" : /^(openrouter|kiconnect):/.test(v.spec) ? v.spec.split(":")[0] : "cmd";
+    setLm(v); setKind(k); setText(k === "cmd" ? v.spec! : (v.spec ?? "").replace(/^\w+:/, ""));
+  }, (e) => setErr(String(e))), []);
+  const api = kind === "openrouter" || kind === "kiconnect", varName = kind === "openrouter" ? "OPENROUTER_API_KEY" : "KICONNECT_API_KEY";
+  // (the key known for the service set, not for one chosen here since)
+  const known = lm?.spec?.startsWith(`${kind}:`) ? lm.key : "none";
+  const save = async () => {
+    if (!lm || saving) return;
+    if (kind !== "off" && !text.trim()) return setErr(kind === "cmd" ? "The command to run." : "The model's name.");
+    setSaving(true);
+    try {
+      await invoke("llm_set", { spec: kind === "off" ? null : kind === "cmd" ? text.trim() : `${kind}:${text.trim()}`, key: api && key.trim() ? key.trim() : null });
+      await loadLm();
+      closeDialog();
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Modal title="Language Model" onSubmit={() => void save()} wide>
+      <p className="text-xs text-text-secondary">
+        Where a proof by induction leaves a requirement not proven, it may ask a language model for invariants: the Requirements tab asks it where you tick it. Each invariant it gives is proven or dropped like fabelica's own guesses: it can make a proof possible, never a wrong one.
+      </p>
+      <Field label="Language model">
+        <select aria-label="Language model" className="h-7 rounded-control border border-border-control bg-surface-panel px-1 text-xs text-text" value={kind} onChange={(e) => (setKind(e.target.value), setText(""), setErr(""))}>
+          <option value="off">None</option>
+          <option value="cmd">A command</option>
+          <option value="openrouter">OpenRouter</option>
+          <option value="kiconnect">KI:connect.nrw</option>
+        </select>
+      </Field>
+      {kind !== "off" && (
+        <Field label={kind === "cmd" ? "Command" : "Model"} hint={kind === "cmd" ? "run in a shell, the question on its standard input, the invariants from its output: claude -p, codex exec -" : "the model's name as the service lists it"}>
+          <input data-autofocus className="h-7 rounded-control border border-border-control bg-surface-panel px-1.5 font-mono text-xs text-text" value={text} placeholder={kind === "cmd" ? "claude -p" : kind === "openrouter" ? "VENDOR/MODEL" : "MODEL"} onChange={(e) => setText(e.target.value)} />
+        </Field>
+      )}
+      {api && (
+        <Field label="API key" hint={known === "typed" ? "a key typed this session: another replaces it" : known === "environment" ? `${varName} of the environment; one typed here goes first` : `this session's only, never written to a file; or set ${varName}`}>
+          <input type="password" autoComplete="off" className="h-7 rounded-control border border-border-control bg-surface-panel px-1.5 font-mono text-xs text-text" value={key} placeholder={known === "typed" ? "••••••••" : ""} onChange={(e) => setKey(e.target.value)} />
+        </Field>
+      )}
+      {kind !== "off" && (
+        <p className="text-2xs text-text-tertiary">
+          {kind === "cmd" ? "The command gets" : `${kind === "openrouter" ? "OpenRouter" : "KI:connect.nrw"} gets`} the diagram's text, its requirements, the invariants proven and the states that broke the proof's step. Only when a proof asks it.
+        </p>
+      )}
+      {saving && kind === "cmd" && <p className="text-2xs text-text-secondary">Confirm the command in fabelica's question…</p>}
+      {err && <p className="whitespace-pre-wrap text-2xs text-status-warning">⚠ {err}</p>}
+    </Modal>
+  );
+}
+
 const num = (v: number | null | undefined, d = 5) => (v == null || !Number.isFinite(v) ? "–" : String(Number(v.toPrecision(d))));
 /** The diagram's part a requirement (or a variable) of it stands in: `tank.notFull` in `tank`. */
 const partOf = (name: string) => name.replace(/^pre\(/, "").split(/[.[]/)[0];
@@ -218,8 +298,9 @@ const RUN: Record<RunVerdict["verdict"], [string, string]> = { holds: ["●", "t
 
 export function RequirementsPanel() {
   const items = useS(diagram), path = useS((s) => s.path), unwritten = useS((s) => s.unwritten);
-  const { setup, busy, step, since, error, note, proof, proved, open, run, ranOn } = useProve();
+  const { setup, busy, step, since, error, note, proof, proved, open, run, ranOn, lm, askLm } = useProve();
   const [, tick] = useState(0);
+  useEffect(() => void loadLm(), []);
   // (the time it has taken, each second)
   useEffect(() => {
     if (!busy) return;
@@ -252,6 +333,9 @@ export function RequirementsPanel() {
             {busy && <button type="button" className={BTN} onClick={cancel}>Cancel</button>}
           </div>
           {busy && <div className="mt-1 flex items-center gap-1.5 text-2xs text-text-secondary"><Spinner className="text-status-info" />{step || "starting"} · {Math.round((Date.now() - since) / 1000)} s</div>}
+          {setup.scope === "always" && (lm?.spec
+            ? <label className="mt-1 flex items-center gap-1.5 text-2xs text-text-secondary" title={lm.spec}><input type="checkbox" checked={askLm} disabled={busy} onChange={(e) => useProve.setState({ askLm: e.target.checked })} />Ask the language model for invariants <button type="button" className="underline" onClick={() => useS.setState({ dialog: { k: "language-model" } })}>Change…</button></label>
+            : <div className="mt-1 text-2xs text-text-tertiary">No language model to ask for invariants: <button type="button" className="underline" onClick={() => useS.setState({ dialog: { k: "language-model" } })}>Language Model…</button></div>)}
         </div>
         {setup.scope !== "run" && (
           <div>
@@ -290,13 +374,21 @@ export function RequirementsPanel() {
                 <ul className="ml-4 list-disc font-mono">{proof.library_invariants.map((l) => <li key={l.invariant} className={l.fate === "kept" ? "" : "text-text-tertiary"}>{l.invariant} <span className="font-sans">{l.fate ?? "not used"}</span></li>)}</ul>
               </div>
             )}
+            {proof.llm && (
+              <div className="mt-1">
+                <div>{!proof.llm.rounds ? "The language model not asked: none left not proven." : `The language model, ${proof.llm.rounds === 1 ? "asked once" : `asked ${proof.llm.rounds} times`}${proof.llm.proposed.length ? ":" : ", proposed none."}`}</div>
+                <ul className="ml-4 list-disc font-mono">{proof.llm.proposed.map((l) => <li key={l.invariant} className={l.fate === "kept" ? "" : "text-text-tertiary"}>{l.invariant} <span className="font-sans">{l.fate}</span></li>)}</ul>
+                {proof.llm.error && <div className="whitespace-pre-wrap text-status-danger">{proof.llm.error}</div>}
+                {proof.llm.kept.some((k) => k.modelica) && <button type="button" className={cn(BTN, "mt-1")} disabled={stale} title="Its invariants kept as Invariant blocks: a run watches each, the next proof proves them with the rest" onClick={() => void copyKept(proof.llm!.kept)}>Copy the kept ones as Invariant blocks</button>}
+              </div>
+            )}
           </div>
         )}
         {note && <div className="text-2xs text-text-secondary">{note}</div>}
         {error && <div className="text-2xs whitespace-pre-wrap text-status-danger">{error}</div>}
       </div>
       <div className="min-w-0 flex-1 overflow-auto">
-        {!rows.length && <p className="text-text-tertiary">No requirement blocks in this diagram: Fabelica.Automation.Requirements (Always, InRange, Within, Settles) say what it is to do; each run judges them, Prove proves them. Those inside its parts show after a run or a proof.</p>}
+        {!rows.length && <p className="text-text-tertiary">No requirement blocks in this diagram: Fabelica.Automation.Requirements (Always, InRange, Within, Settles; Invariant, Assumption) say what it is to do; each run judges them, Prove proves them. Those inside its parts show after a run or a proof.</p>}
         {!!rows.length && (
           <table className={cn("w-full border-collapse", stale && "opacity-60")}>
             <thead><tr className="text-left text-2xs text-text-tertiary"><th className="w-[1%] py-0.5 pr-6 font-normal whitespace-nowrap">requirement</th><th className="w-[1%] py-0.5 pr-6 font-normal whitespace-nowrap">this run</th><th className="py-0.5 font-normal">proof {scope}</th></tr></thead>

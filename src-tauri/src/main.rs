@@ -2658,6 +2658,77 @@ struct ProveRequest {
     ask: modelica::ProveAsk,
 }
 
+/// The language model a proof may ask for invariants (the Language Model dialog): its spec as `--llm` takes
+/// it, kept in the app's data folder; its API key this session's alone (typed in the dialog, never in a
+/// file), else the environment's.
+static LLM_KEY: Mutex<Option<String>> = Mutex::new(None);
+
+fn llm_file() -> std::path::PathBuf {
+    modelica::app_data().join("language-model.txt")
+}
+
+fn llm_spec() -> Option<String> {
+    std::fs::read_to_string(llm_file()).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// The key variable an API spec reads (none: a command's).
+fn llm_key_var(spec: &str) -> Option<&'static str> {
+    if spec.starts_with("openrouter:") {
+        Some("OPENROUTER_API_KEY")
+    } else if spec.starts_with("kiconnect:") {
+        Some("KICONNECT_API_KEY")
+    } else {
+        None
+    }
+}
+
+/// The language model set: its spec (none: off), whether a key is known for it (typed this session, or
+/// the environment's).
+#[tauri::command]
+fn llm_state() -> serde_json::Value {
+    let spec = llm_spec();
+    let var = spec.as_deref().and_then(llm_key_var);
+    let typed = LLM_KEY.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+    serde_json::json!({ "spec": spec, "key": var.map(|v| if typed { "typed" } else if std::env::var(v).is_ok() { "environment" } else { "none" }) })
+}
+
+/// The language model set (none: off), with its API key for this session (none: as it was, while the
+/// service is the same). A command is
+/// set only once the user confirms it in a dialog of the core's own: it runs in a shell, the diagram's text
+/// on its standard input, and a page's script could not set one past it.
+#[tauri::command]
+async fn llm_set(app: tauri::AppHandle, spec: Option<String>, key: Option<String>) -> Result<(), String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    let spec = spec.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let was = llm_spec();
+    // (the command set already: not asked again)
+    if let Some(s) = spec.as_deref().filter(|s| llm_key_var(s).is_none() && was.as_deref() != Some(*s)) {
+        let ok = app
+            .dialog()
+            .message(format!("Run this command for invariants, with the diagram's text on its standard input?\n\n{s}"))
+            .title("Language model")
+            .buttons(MessageDialogButtons::OkCancelCustom("Run it".into(), "Cancel".into()))
+            .blocking_show();
+        if !ok {
+            return Err("not set: the command was not confirmed".into());
+        }
+    }
+    let f = llm_file();
+    match &spec {
+        Some(s) => std::fs::create_dir_all(modelica::app_data()).and_then(|()| std::fs::write(&f, s)),
+        None => std::fs::remove_file(&f).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }),
+    }
+    .map_err(|e| format!("{}: {e}", f.display()))?;
+    // (a key typed for one service not handed to another: none given, it is kept while the service is)
+    let mut k = LLM_KEY.lock().unwrap_or_else(|e| e.into_inner());
+    match key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty()) {
+        Some(key) if spec.is_some() => *k = Some(key),
+        _ if spec.as_deref().and_then(llm_key_var) != was.as_deref().and_then(llm_key_var) => *k = None,
+        _ => {}
+    }
+    Ok(())
+}
+
 /// Each window's latest turn asked (its page's count: a proof's, a Cancel's): a proof goes on while no
 /// later one is asked, whichever of the two calls comes first.
 static PROVES: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
@@ -2678,16 +2749,23 @@ fn prove_latest(label: &str) -> u64 {
 /// cancels it (`mo_prove_stop`); its steps told to the window as `prove:progress` as it takes them.
 /// ponytail: a cvc5 it started goes on to its own time limit (at most 120 s) once it is killed
 #[tauri::command]
-async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, libraries: Option<Vec<String>>, mut ask: modelica::ProveAsk, turn: u64) -> Result<serde_json::Value, String> {
+async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, libraries: Option<Vec<String>>, mut ask: modelica::ProveAsk, turn: u64, use_llm: Option<bool>) -> Result<serde_json::Value, String> {
     use std::io::{BufRead, Read, Write};
-    // (no language model from the page: its command runs in a shell, its API gets the diagram)
-    ask.llm = None;
+    // (no language model from the page: its command runs in a shell, its API gets the diagram; the one the
+    // Language Model dialog set, where the page asks for it, by induction only)
+    ask.llm = if use_llm == Some(true) && ask.induct { llm_spec() } else { None };
+    let key = ask.llm.as_deref().and_then(llm_key_var).and_then(|v| LLM_KEY.lock().unwrap_or_else(|e| e.into_inner()).clone().map(|k| (v, k)));
     let label = window.label().to_string();
     prove_turn(&label, turn);
     let me = turn;
     blocking(move || {
         let req = ProveRequest { items, dir, libs: lib_dirs(libraries), msl: modelica::msl_dir().to_path_buf(), ask };
-        let mut child = std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+        let mut command = std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
+        // (the key typed this session, to this process alone)
+        if let Some((var, k)) = &key {
+            command.env(var, k);
+        }
+        let mut child = command
             .arg("--mo-prove-child")
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
@@ -2995,6 +3073,7 @@ fn build_menu(app: &tauri::AppHandle, kind: &str) -> tauri::Result<tauri::menu::
         sep()?,
         libraries()?,
         it("c-compiler", "C Compiler…", None)?,
+        it("language-model", "Language Model…", None)?,
         sep()?,
         Box::new(P::services(app, None)?),
         sep()?,
@@ -3021,7 +3100,7 @@ fn build_menu(app: &tauri::AppHandle, kind: &str) -> tauri::Result<tauri::menu::
         f.extend([sep()?, it("export-c", "Export Code as C…", None)?, it("export-st", "Export Code as Structured Text…", None)?, it("export-plcopen", "Export Code as PLCopen XML…", None)?, it("export-mpy", "Export Code as MicroPython Module…", None)?, it("export-mtp", "Export MTP…", None)?, it("export-batchml", "Export BatchML…", None)?, it("export-fmu2", "Export FMU (FMI 2.0)…", None)?, it("export-fmu3", "Export FMU (FMI 3.0)…", None)?]);
     }
     if !cfg!(target_os = "macos") {
-        f.extend([sep()?, libraries()?, it("c-compiler", "C Compiler…", None)?, sep()?, it("quit", "Exit", None)?]);
+        f.extend([sep()?, libraries()?, it("c-compiler", "C Compiler…", None)?, it("language-model", "Language Model…", None)?, sep()?, it("quit", "Exit", None)?]);
     }
     let file = sub("File", f)?;
 
@@ -4209,7 +4288,7 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![symbols, examples, example, example_dir, learn_train, learn_stop, path_exists, open_asc, save_asc, block_symbol, export_svg, export_bytes, export_raw, netlist, simulate, root_locus, cancel_locus, folder_symbols, trace, run_id, halt, cli_args, recovery_save, recovery_take, recovery_count, recovery_resolve, recovery_clear,
             new_window, plot_window, linear_window, window_count, doc_path, doc_window, quit_answer, quit_waiting, unsaved_windows, scene, scene_shot, scene_log, scene_done, opcua_browse, opcua_browse_end, profinet_browse, mo_experiment, mo_set_experiment, mo_set_solver, mo_rename, mo_text, mo_parse, mo_check, mo_check_model, mo_quick_check, mo_lint, mo_picture, mo_format, mo_names, mo_members, mo_origin, mo_copy_fabelica_lib, mo_force, mo_graphic, mo_icon, mo_set_icon, mo_subsystem, mo_export_code, mo_export_mtp, mo_export_batchml, mo_export_fmu, mo_classes, mo_examples, mo_snapshot, project_read, project_update, mo_values, mo_pick, mo_displays, mo_adopt_chips, mo_convert_nomosim, mo_step, mo_range, mo_shape_file, mo_scad_look, mo_shape_export, mo_class_file, mo_inherited, layout_boxes, simulate_mo, mo_set, mo_pace, mo_pause, mo_stop,
-            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, mo_state_feedback, mo_make_look, mo_read_looks, open_look, mo_look_preview, mo_doc_preview, view3d_window, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, mo_test, mo_prove, mo_prove_stop, mo_requirements, tests_add, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, example_page, open_source, mcu_config, mcu_set_config, mcu_new, mcu_setup_vscode, cc_state, cc_set, cc_check, cc_download, mo_workpieces, mo_workpiece_looks,
+            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, mo_state_feedback, mo_make_look, mo_read_looks, open_look, mo_look_preview, mo_doc_preview, view3d_window, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, mo_test, mo_prove, mo_prove_stop, llm_state, llm_set, mo_requirements, tests_add, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, example_page, open_source, mcu_config, mcu_set_config, mcu_new, mcu_setup_vscode, cc_state, cc_set, cc_check, cc_download, mo_workpieces, mo_workpiece_looks,
             git_status, git_log, git_show, git_commit, git_init, menu_kind, mo_libraries, mo_library_versions, mo_library_install, mo_library_uninstall, mo_user_libraries, mo_project_libraries, mo_set_uses])
         .setup(|app| {
             // the MSL the app brings (bundled beside it; a dev build's is the source tree's), parsed

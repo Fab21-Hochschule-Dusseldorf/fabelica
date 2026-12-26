@@ -54,6 +54,8 @@ export type Dialog =
   | { k: "mo-libraries" }
   /** the C compiler fabelica builds FMUs with: found, chosen or downloaded (CCompiler.tsx) */
   | { k: "c-compiler" }
+  /** the language model a proof by induction may ask for invariants (RequirementsPanel.tsx) */
+  | { k: "language-model" }
   /** a new MCU block: its name asked, its files written beside the diagram, then placed */
   | { k: "new-mcu" };
 

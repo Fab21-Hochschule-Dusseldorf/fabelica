@@ -19,6 +19,7 @@ import thirdParty from "./third-party.json";
 import { checkForUpdate } from "./updater";
 import { MoLibrariesDialog } from "./MoLibraries";
 import { CCompilerDialog } from "./CCompiler";
+import { LanguageModelDialog } from "./RequirementsPanel";
 import { useMoClasses } from "./moClasses";
 import { MoCatalog } from "./MoCatalog";
 
@@ -1421,6 +1422,7 @@ export const Dialogs = memo(function Dialogs() {
     case "coupling": return <CouplingDialog />;
     case "mo-libraries": return <MoLibrariesDialog />;
     case "c-compiler": return <CCompilerDialog />;
+    case "language-model": return <LanguageModelDialog />;
     case "subsystem": return <SubsystemDialog insts={dialog.insts} superstate={dialog.superstate} />;
     case "new-mcu": return <NewMcuDialog />;
     case "export-code": return <ExportCodeDialog target={dialog.target} />;

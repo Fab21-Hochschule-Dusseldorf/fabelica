@@ -63,8 +63,9 @@ pub struct Report {
     /// the point runs and their length (s)
     pub runs: usize,
     pub run_time: f64,
-    /// the invariants kept of those given beside the guesses (an LLM's)
-    pub extra_kept: Vec<String>,
+    /// the invariants kept of those given beside the guesses (an LLM's): each as given, and as Modelica
+    /// (none where the diagram has no name for what it reads)
+    pub extra_kept: Vec<(String, Option<String>)>,
     /// each one given: what came of it ("unreadable", "a run breaks it", "not kept by a step", "kept")
     pub extra_fate: Vec<(String, &'static str)>,
     /// the names an invariant may read, each with what it is
@@ -607,16 +608,10 @@ impl Cand {
         }
     }
     fn text(&self, m: &Model) -> String {
-        let name = |v: u32| m.vars[v as usize].name.clone();
-        let lit = |(p, v): (u32, bool)| if v { name(p) } else { format!("not {}", name(p)) };
+        let lit = |(p, v): (u32, bool)| if v { m.vars[p as usize].name.clone() } else { format!("not {}", m.vars[p as usize].name) };
         match self {
             Cand::Le { guard, terms, c } => {
-                let mut s = String::new();
-                for (k, (v, a)) in terms.iter().enumerate() {
-                    let (sign, a) = if *a < 0.0 { (" - ", -a) } else { (if k == 0 { "" } else { " + " }, *a) };
-                    s += &format!("{}{}{}", if k == 0 && sign == " - " { "-" } else { sign }, if (a - 1.0).abs() < 1e-12 { String::new() } else { format!("{} ", short(a)) }, name(*v));
-                }
-                let body = format!("{s} <= {}", short(*c));
+                let body = format!("{} <= {}", sum(m, terms, " "), short(*c));
                 guard.map_or(body.clone(), |g| format!("{} => {body}", lit(g)))
             }
             Cand::Imp { p, p2: None, q } => format!("{} => {}", lit(*p), lit(*q)),
@@ -624,6 +619,30 @@ impl Cand {
             Cand::Req(i) => format!("requirement {i}"),
         }
     }
+    /// As an Invariant block's Condition: `g => b` as `not g or b`, a coefficient's `*` written; none
+    /// where it reads a value of the step's own (`pre($cond3)`), which the diagram has no name for.
+    fn modelica(&self, m: &Model) -> Option<String> {
+        let neg = |(p, v): (u32, bool)| if v { format!("not {}", m.vars[p as usize].name) } else { m.vars[p as usize].name.clone() };
+        let s = match self {
+            Cand::Le { guard, terms, c } => {
+                let body = format!("{} <= {}", sum(m, terms, "*"), short(*c));
+                guard.map_or(body.clone(), |g| format!("{} or {body}", neg(g)))
+            }
+            Cand::Imp { p, p2, q } => [Some(*p), *p2].into_iter().flatten().map(neg).chain([neg((q.0, !q.1))]).collect::<Vec<_>>().join(" or "),
+            Cand::Req(_) => return None,
+        };
+        (!s.contains('$')).then_some(s)
+    }
+}
+
+/// A sum's terms as written, a coefficient before its name with `by` between (`2.5 x`, `2.5*x`).
+fn sum(m: &Model, terms: &[(u32, f64)], by: &str) -> String {
+    let mut s = String::new();
+    for (k, (v, a)) in terms.iter().enumerate() {
+        let (sign, a) = if *a < 0.0 { (if k == 0 { "-" } else { " - " }, -a) } else { (if k == 0 { "" } else { " + " }, *a) };
+        s += &format!("{sign}{}{}", if (a - 1.0).abs() < 1e-12 { String::new() } else { format!("{}{by}", short(a)) }, m.vars[*v as usize].name);
+    }
+    s
 }
 
 /// To six significant digits.
@@ -2091,7 +2110,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             }).collect());
         }
     }
-    let extra_kept = given.filter(|k| alive[*k]).map(|k| cands[k].text(m)).collect();
+    let extra_kept = fate.iter().filter_map(|(l, _, k)| k.filter(|k| alive[*k]).map(|k| (l.clone(), cands[k].modelica(m)))).collect();
     let extra_fate = fate.into_iter().map(|(l, f, k)| (l, k.map_or(f, |k| if alive[k] { "kept" } else { "not kept by a step" }))).collect();
     let names = m
         .states
