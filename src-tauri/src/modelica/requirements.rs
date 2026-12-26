@@ -169,9 +169,10 @@ impl Watch {
                 let answered = self.since.is_some_and(|t0| v[4] <= due(t0) && (response || v[4] >= t0));
                 // (violated at its deadline, the sample after it the first to tell)
                 match self.since {
-                    Some(_) if answered => {
+                    Some(t0) if answered => {
                         self.tested = true;
-                        self.since = None;
+                        // (a Trigger risen since, within the same Interval, not answered by then: its own wait)
+                        self.since = (v[3] > t0 && v[4] < v[3]).then_some(v[3]);
                         None
                     }
                     Some(t0) if t > due(t0) => Some((t0 + time, format!("no Response within {} s of the Trigger at {} s", num(time), num(t0)))),
@@ -366,6 +367,14 @@ mod tests {
         assert_eq!(w.see(100.0, &[1.0, 0.0, 2.0, NONE, 3.0]), None);
         assert_eq!(w.see(103.0, &[1.0, 0.0, 2.0, NONE, 3.0]), None);
         assert_eq!(w.verdict().verdict, "not tested");
+        // (a Trigger answered and another rising within one Interval: the second waits on, its deadline told)
+        let mut w = watch(ReqKind::Within);
+        assert_eq!(w.see(0.0, &[0.0, 0.0, 2.0, NONE, NONE]), None);
+        assert_eq!(w.see(1.0, &[1.0, 0.0, 2.0, 0.5, NONE]), None);
+        assert_eq!(w.see(2.0, &[1.0, 0.0, 2.0, 1.8, 1.3]), None);
+        assert_eq!(w.see(3.0, &[1.0, 0.0, 2.0, 1.8, 1.3]), None);
+        assert_eq!(w.see(4.0, &[1.0, 0.0, 2.0, 1.8, 1.3]).as_deref(), Some("no Response within 2 s of the Trigger at 1.8 s"));
+        assert_eq!(w.verdict().at, Some(3.8));
         // (a Within resumed with its Trigger at 10 s still waiting: its deadline at 15 s told)
         let mut w = Watch { resumed: true, ..watch(ReqKind::Within) };
         assert_eq!(w.see(12.0, &[1.0, 0.0, 5.0, 10.0, NONE]), None);
