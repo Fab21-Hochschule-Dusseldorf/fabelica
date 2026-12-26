@@ -23,7 +23,7 @@ type Cex = { changes: { at: number; input: string; value: boolean | number }[]; 
 type Cti = { from: Record<string, number | boolean>; next: Record<string, number>; exact_step: string; unreached: { name: string; value: number; runs_min: number; runs_max: number }[] };
 type ProofReq = { inst: string; text: string; kind?: string; verdict: "proven" | "violated" | "not proven" | "not supported" | "assumed"; at?: number | null; detail?: string; between_samples?: boolean; needs?: string[]; counterexample?: Cex; step_counterexample?: Cti };
 type Proof = { requirements: ProofReq[]; library_invariants?: { inst: string; invariant: string; fate: string | null }[]; by?: "induction"; from: number; until?: number; step: number; invariants?: string[]; flow?: { enclosed?: boolean; exact?: boolean; at?: number; why?: string }; stopped?: { at: number; why: string } | null; seconds: number; proven: boolean };
-type RunVerdict = { inst: string; text: string; verdict: "holds" | "violated" | "not tested"; at?: number; detail?: string };
+type RunVerdict = { inst: string; text: string; verdict: "holds" | "violated" | "not tested" | "not met"; at?: number; detail?: string };
 
 const SCOPES: [Scope, string][] = [["run", "over the run as given"], ["free", "inputs free, over the run"], ["always", "inputs free, for all time"]];
 const KINDS = /(^|\.)Requirements\.(Always|InRange|Within|Settles|Invariant|Assumption)$/;
@@ -213,7 +213,7 @@ export const BADGE: Record<ProofReq["verdict"], [string, string]> = { proven: ["
 const BTN = "h-6 rounded-control border border-border-control bg-surface-panel px-2 text-2xs text-text hover:bg-surface-hover disabled:opacity-40";
 const HEAD = "mb-1 text-2xs font-medium tracking-wide text-text-tertiary uppercase";
 const FIELD = "h-6 w-16 rounded-control border border-border-control bg-surface-panel px-1 text-2xs text-text";
-const RUN: Record<RunVerdict["verdict"], [string, string]> = { holds: ["●", "text-status-success"], violated: ["✗", "text-status-danger"], "not tested": ["○", "text-text-tertiary"] };
+const RUN: Record<RunVerdict["verdict"], [string, string]> = { holds: ["●", "text-status-success"], violated: ["✗", "text-status-danger"], "not tested": ["○", "text-text-tertiary"], "not met": ["!", "text-status-warning"] };
 
 export function RequirementsPanel() {
   const items = useS(diagram), path = useS((s) => s.path), unwritten = useS((s) => s.unwritten);

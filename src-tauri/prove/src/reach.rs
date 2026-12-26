@@ -794,6 +794,11 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
             return Err((e, vec![]));
         }
     };
+    // (a violation definite only where every assumption surely holds: a piece undecided on one may hold
+    // only states outside the claim)
+    if !p.assume.iter().all(|&c| vals[c as usize].tri() == Tri::T) {
+        definite.iter_mut().for_each(|d| *d = false);
+    }
     for (ri, v) in verdicts.into_iter().enumerate() {
         let st = &mut status[ri];
         if st.step != t {

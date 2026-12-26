@@ -11,6 +11,8 @@ model TunnelTraffic "Traffic in a one-way tunnel bore: the PLC counts the vehicl
   Fabelica.Automation.Requirements.Always slowWhenBusy(Condition = tunnel.Vehicles <= 60 or tunnel.SpeedLimit <= 60) "With more than 60 vehicles the limit is 60 km/h or less" annotation(Placement(transformation(origin = {90, 0}, extent = {{-20, -20}, {20, 20}})));
   Fabelica.Automation.Requirements.InRange notOvercrowded(U = tunnel.Vehicles, Max = 120) "Never more vehicles in the bore than it holds in a queue, 120" annotation(Placement(transformation(origin = {140, 0}, extent = {{-20, -20}, {20, 20}})));
   Fabelica.Automation.Requirements.InRange airQuality(U = tunnel.CO, Max = 70) "The CO in the bore's air never above 70 ppm" annotation(Placement(transformation(origin = {190, 0}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.Invariant countInRange(Condition = count.Count >= 0 and count.Count <= 91) "The count between 0 and 91: what the PLC may do with it, stated for the proof" annotation(Placement(transformation(origin = {90, -60}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.Assumption resetEmpty(Condition = not T0 or tunnel.Vehicles == 0) "The operator resets the count only with the bore empty" annotation(Placement(transformation(origin = {140, -60}, extent = {{-20, -20}, {20, 20}})));
 equation
   connect(fans.Airflow, tunnel.Airflow) annotation(Line(points = {{-88, -60}, {-70, -60}, {-70, -90}, {-40, -90}, {-40, -74}}, color = {0, 0, 127}));
   annotation(experiment(StopTime = 3600, Interval = 1));

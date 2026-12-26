@@ -146,7 +146,8 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                     assume.push(c);
                     assumed.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "assumed" }));
                 }
-                None => out_reqs.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "not supported", "detail": "its Condition not a variable of the translated model's (a constant: true, nothing assumed; false, no run at all)" })),
+                // (a constant: nothing to assume where true; listed, not against the proof)
+                None => assumed.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "assumed", "detail": "its Condition not a variable of the translated model's (a constant): nothing assumed" })),
             }
             continue;
         }
@@ -172,6 +173,14 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     }
     let assumptions: Vec<String> = p.reqs.iter().filter(|q| q.kind == ReqKind::Assumption).map(|q| q.inst.clone()).collect();
     for r in &p.unwatched {
+        // (an assumption the run cannot watch: the proof still reads its Condition)
+        if r.kind == ReqKind::Assumption {
+            if let Some(c) = m.find(&format!("{}.Condition", r.inst), Kind::Unknown).or_else(|| m.find(&format!("{}.Condition", r.inst), Kind::Input)) {
+                assume.push(c);
+                assumed.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "assumed", "detail": super::requirements::UNWATCHED }));
+                continue;
+            }
+        }
         out_reqs.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "not supported", "detail": super::requirements::UNWATCHED }));
     }
     if reqs.is_empty() && out_reqs.is_empty() {
@@ -491,7 +500,7 @@ fn counterexample(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         let v = all.iter().find(|v| v.inst == inst).ok_or("its run judged no such requirement")?;
         // (a run that breaks an assumption first is none the requirement is claimed for: not confirmed)
         let at = v.at.unwrap_or(f64::INFINITY);
-        let first = all.iter().find(|a| assumptions.contains(&a.inst) && a.verdict == "violated" && a.at.unwrap_or(f64::INFINITY) <= at);
+        let first = all.iter().find(|a| assumptions.contains(&a.inst) && a.verdict == "not met" && a.at.unwrap_or(f64::INFINITY) <= at);
         let mut o = serde_json::json!({ "confirmed": v.verdict == "violated" && first.is_none(), "verdict": v.verdict, "at": v.at, "detail": v.detail, "stopped": stopped });
         if let Some(a) = first {
             o["assumption"] = serde_json::json!({ "inst": a.inst, "at": a.at });
@@ -604,8 +613,10 @@ mod tests {
     #[test]
     fn the_tunnel_is_proven_by_induction() {
         let s = |x: &str| x.to_string();
-        let names = ["countRight", "redWhenFull", "fansAtFull", "slowWhenBusy", "notOvercrowded", "airQuality"];
-        assert_eq!(proved("TunnelTraffic", &ProveAsk::default()), names.map(|n| (s(n), s("proven"), None)));
+        let names = ["countRight", "redWhenFull", "fansAtFull", "slowWhenBusy", "notOvercrowded", "airQuality", "countInRange"];
+        let mut want: Vec<(String, String, Option<f64>)> = names.map(|n| (s(n), s("proven"), None)).to_vec();
+        want.push((s("resetEmpty"), s("assumed"), None));
+        assert_eq!(proved("TunnelTraffic", &ProveAsk::default()), want);
         let text = EXAMPLES.iter().find(|e| e.0 == "TunnelTraffic").unwrap().1;
         let ask = ProveAsk { free: vec![s("CAR_IN"), s("CAR_OUT")], induct: true, ..ProveAsk::default() };
         let (v, all) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
@@ -619,8 +630,13 @@ mod tests {
         assert_eq!(v["flow"]["exact"], true, "{}", v["flow"]);
         assert_eq!(v["requirements"][4]["between_samples"], true, "{}", v["requirements"][4]);
         assert_eq!(v["requirements"][5]["between_samples"], true, "{}", v["requirements"][5]);
+        // (its reset T0 free too: its Assumption, the reset only with the bore empty, keeps all proven; without
+        // it, one press while vehicles are in the bore breaks the count)
         let ask = ProveAsk { free: vec![s("CAR_IN"), s("CAR_OUT"), s("T0")], induct: true, ..ProveAsk::default() };
-        let (v, _) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        let (v, all) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        assert!(all, "{}", v["requirements"]);
+        let unassumed = text.lines().filter(|l| !l.contains("Assumption resetEmpty")).collect::<Vec<_>>().join("\n");
+        let (v, _) = prove_json(&load(&unassumed), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
         let r = &v["requirements"][0];
         assert_eq!(r["verdict"], "violated", "{r}");
         assert_eq!(r["counterexample"]["run"]["confirmed"], true, "{r}");
@@ -730,11 +746,11 @@ mod tests {
         let with = |name: &str, decls: &str| EXAMPLES.iter().find(|e| e.0 == name).unwrap().1.replacen("equation\n", &format!("{decls}equation\n"), 1);
         let pl = |x: i32| format!(" annotation(Placement(transformation(origin = {{{x}, -60}}, extent = {{{{-20, -20}}, {{20, 20}}}})))");
         let verdicts = |v: &serde_json::Value| -> Vec<(String, String)> { v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap().to_string(), r["verdict"].as_str().unwrap().to_string())).collect() };
-        let tunnel = with("TunnelTraffic", &format!("  Fabelica.Automation.Requirements.Assumption resetEmpty(Condition = not T0 or tunnel.Vehicles == 0){};\n", pl(200)));
+        let tunnel = EXAMPLES.iter().find(|e| e.0 == "TunnelTraffic").unwrap().1.to_string();
         let ask = ProveAsk { free: vec![s("CAR_IN"), s("CAR_OUT"), s("T0")], induct: true, ..ProveAsk::default() };
         let (v, all) = prove_json(&load(&tunnel), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
         let got = verdicts(&v);
-        assert!(all && got.last() == Some(&(s("resetEmpty"), s("assumed"))) && got[..6].iter().all(|r| r.1 == "proven"), "{got:?}");
+        assert!(all && got.last() == Some(&(s("resetEmpty"), s("assumed"))) && got[..7].iter().all(|r| r.1 == "proven"), "{got:?}");
         let car = with("CarPark", &format!("  Fabelica.Automation.Requirements.Invariant armRange(Condition = barrier.Angle >= 0 and barrier.Angle <= 90){};\n  Fabelica.Automation.Requirements.Invariant wrong(Condition = barrier.Angle <= 45){};\n", pl(240), pl(280)));
         let ask = ProveAsk { free: vec![s("CAR_IN"), s("CAR_OUT")], induct: true, ..ProveAsk::default() };
         let (v, _) = prove_json(&load(&car), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
@@ -744,8 +760,10 @@ mod tests {
         let fates: Vec<(&str, &str)> = v["library_invariants"].as_array().unwrap().iter().map(|l| (l["invariant"].as_str().unwrap(), l["fate"].as_str().unwrap_or(""))).collect();
         assert_eq!(fates, [("barrier.Angle >= 0", "kept"), ("barrier.Angle <= 90", "kept")]);
         let early = format!("model Early\n  Fabelica.Automation.Requirements.Assumption soon(Condition = time < 1){};\n  annotation(experiment(StopTime = 2, Interval = 0.5));\nend Early;\n", pl(0));
-        let (_, _, log, _) = run_to_end_given(&load(&early), None, &[], &Given::default()).unwrap_or_else(|e| panic!("{e}"));
+        let (id, _, log, _) = run_to_end_given(&load(&early), None, &[], &Given::default()).unwrap_or_else(|e| panic!("{e}"));
         assert!(log.iter().any(|l| l.starts_with("assumption not met: soon at 1 s")), "{log:?}");
+        // (its verdict its own: not met, no requirement violated)
+        assert_eq!(requirement_verdicts(id).unwrap()[0].verdict, "not met");
     }
 
     /// A drive's ramp, its command free at every step: stopped at its end within the step, it stays

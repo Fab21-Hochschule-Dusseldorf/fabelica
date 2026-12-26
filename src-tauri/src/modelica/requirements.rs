@@ -81,7 +81,7 @@ pub(super) fn req_decls(p: &ReqPart) -> Vec<String> {
 pub struct Verdict {
     pub inst: String,
     pub text: String,
-    /// "holds", "violated", "not tested"
+    /// "holds", "violated", "not tested" (an assumption: "holds", "not met", "not tested")
     pub verdict: &'static str,
     /// violated: when it first was
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -253,6 +253,8 @@ impl Watch {
 
     fn verdict(&self) -> Verdict {
         let (verdict, at, detail) = match &self.violated {
+            // (an assumption not met: the run outside the claim, no requirement violated)
+            Some((t, why)) if self.part.kind == ReqKind::Assumption => ("not met", Some(*t), why.clone()),
             Some((t, why)) => ("violated", Some(*t), why.clone()),
             None if self.tested => ("holds", None, String::new()),
             None => ("not tested", None, match self.part.kind {
@@ -328,8 +330,12 @@ impl Watched {
             let why = if v.detail.is_empty() { String::new() } else { format!(" ({})", v.detail) };
             format!("{} {}: {}{at}{why}", if assumed(&v.inst) { "assumption" } else { "requirement" }, v.inst, v.verdict)
         }).collect();
-        let count = |x: &str| verdicts.iter().filter(|v| v.verdict == x).count();
+        let count = |x: &str| verdicts.iter().filter(|v| v.verdict == x && !assumed(&v.inst)).count();
         said.push(format!("requirements: {} hold, {} violated, {} not tested", count("holds"), count("violated"), count("not tested")));
+        let unmet = verdicts.iter().filter(|v| v.verdict == "not met").count();
+        if unmet > 0 {
+            said.push(format!("assumptions: {unmet} not met: the run outside what a proof claims"));
+        }
         (verdicts, said)
     }
 }
