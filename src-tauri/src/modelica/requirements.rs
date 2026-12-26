@@ -380,7 +380,7 @@ impl Watched {
             v
         };
         let verdicts: Vec<Verdict> = self.watches.iter().map(judged).chain(self.unwatched.iter().map(|p| Verdict { inst: p.inst.clone(), text: p.text.clone(), verdict: "not tested", at: None, detail: UNWATCHED.into(), kind: p.kind.name() })).collect();
-        let assumed = |inst: &str| self.watches.iter().any(|w| w.part.inst == inst && w.part.kind == ReqKind::Assumption);
+        let assumed = |inst: &str| self.watches.iter().map(|w| &w.part).chain(&self.unwatched).any(|p| p.inst == inst && p.kind == ReqKind::Assumption);
         let mut said: Vec<String> = verdicts.iter().map(|v| {
             let at = v.at.map_or(String::new(), |t| format!(" at {} s", num(t)));
             let why = if v.detail.is_empty() { String::new() } else { format!(" ({})", v.detail) };

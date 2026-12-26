@@ -1935,16 +1935,15 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                     if !from_start || inp.assume.is_empty() {
                         return ask_k(from_start, None);
                     }
-                    // (with assumptions: each rise from the start on its own, the first a run breaks it with)
-                    let mut undecided = false;
+                    // (with assumptions: each rise from the start on its own, the first a run breaks it with; one z3
+                    // cannot decide ends it, undecided, not each of the others its full time too)
                     for k in 0..back {
                         match ask_k(true, Some(k)) {
-                            (SatResult::Sat, w) => return (SatResult::Sat, w),
-                            (SatResult::Unknown, _) => undecided = true,
-                            _ => {}
+                            (SatResult::Unsat, _) => {}
+                            other => return other,
                         }
                     }
-                    (if undecided { SatResult::Unknown } else { SatResult::Unsat }, None)
+                    (SatResult::Unsat, None)
                 };
                 let (a, wa) = ask(true);
                 let (b, wb) = if a == SatResult::Unsat { ask(false) } else { (SatResult::Unknown, None) };

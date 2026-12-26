@@ -1076,30 +1076,47 @@ pub(super) fn library_invariants(items: &[Item], dir: Option<&std::path::Path>, 
     let scope = scope_of(&text);
     let lib = MoLib::for_dir(dir, libs);
     let (doc, _) = lib.with_diagram(&text);
-    // (its class's own and those of the classes it extends, a user's `MyBarrier extends Barrier` too)
-    fn of(doc: &MoLib, ty: &str, depth: usize) -> Vec<String> {
-        let Some(c) = doc.find(ty).filter(|_| depth < 8) else { return vec![] };
-        let mut out: Vec<String> = match super::molib::annotation(&c.annotation).get("__fabelica").and_then(|f| f.get("invariants")) {
-            Some(V::Arr(xs)) => xs.iter().filter_map(|x| if let V::Str(t) = x { Some(t.clone()) } else { None }).collect(),
-            _ => vec![],
-        };
+    // (its class's own and those of the classes it extends, a user's `MyBarrier extends Barrier` too, each
+    // once; and the names of its components, its bases' too, the names an invariant's prefix goes on)
+    fn of(doc: &MoLib, ty: &str, depth: usize, out: &mut Vec<String>, names: &mut Vec<String>) {
+        let Some(c) = doc.find(ty).filter(|_| depth < 8) else { return };
+        if let Some(V::Arr(xs)) = super::molib::annotation(&c.annotation).get("__fabelica").and_then(|f| f.get("invariants")) {
+            for x in xs {
+                if let V::Str(t) = x {
+                    if !out.contains(t) {
+                        out.push(t.clone());
+                    }
+                }
+            }
+        }
+        names.extend(c.components.keys().cloned());
         let up = ty.rsplit_once('.').map_or("", |p| p.0);
         for e in &c.extends {
             if let Some(b) = doc.resolve(up, &e.base_name.to_string()) {
-                out.extend(of(doc, &b, depth + 1));
+                of(doc, &b, depth + 1, out, names);
             }
         }
-        out
     }
-    let of = |ty: &str| of(&doc, ty, 0);
+    let of = |ty: &str| {
+        let (mut out, mut names) = (vec![], vec![]);
+        of(&doc, ty, 0, &mut out, &mut names);
+        (out, names)
+    };
     let mut found = vec![];
-    doc.flow_in(&scope, "", 0, &[], &[], &|ty| !of(ty).is_empty(), false, &mut found);
-    Ok(found.iter().flat_map(|f| of(&f.ty).into_iter().map(|l| (f.path.clone(), prefixed(&l, &f.path)))).collect())
+    doc.flow_in(&scope, "", 0, &[], &[], &|ty| !of(ty).0.is_empty(), false, &mut found);
+    Ok(found
+        .iter()
+        .flat_map(|f| {
+            let (lines, names) = of(&f.ty);
+            lines.into_iter().map(move |l| (f.path.clone(), prefixed(&l, &f.path, &names)))
+        })
+        .collect())
 }
 
-/// An invariant's names prefixed with a part's path, its words (`and`, `not`, `pre`, `time`) and numbers
-/// as they are.
-fn prefixed(line: &str, path: &str) -> String {
+/// An invariant's names prefixed with a part's path where they are its class's (`names`: its components'),
+/// its words (`and`, `not`, `pre`, `time`), numbers, functions and other names (`Modelica.Constants.pi`) as
+/// they are.
+fn prefixed(line: &str, path: &str, names: &[String]) -> String {
     let mut out = String::new();
     let mut chars = line.char_indices().peekable();
     while let Some((i, ch)) = chars.next() {
@@ -1116,7 +1133,8 @@ fn prefixed(line: &str, path: &str) -> String {
             let word = &line[i..end];
             // (a function's name, `abs(`, and the expression's words as they are)
             let call = line[end..].trim_start().starts_with('(');
-            if call || matches!(word, "and" | "or" | "not" | "pre" | "time" | "true" | "false" | "if" | "then" | "else" | "elseif" | "der") {
+            let own = names.iter().any(|n| word.split(['.', '[']).next() == Some(n.as_str()));
+            if call || !own || matches!(word, "and" | "or" | "not" | "pre" | "time" | "true" | "false" | "if" | "then" | "else" | "elseif" | "der") {
                 out += word;
             } else {
                 out += &format!("{path}.{word}");
@@ -1529,8 +1547,10 @@ mod invariant_tests {
     /// as they are.
     #[test]
     fn a_library_invariant_s_names_are_prefixed() {
-        assert_eq!(prefixed("Angle >= 0", "barrier"), "barrier.Angle >= 0");
-        assert_eq!(prefixed("pre(Up) and not Down => 1e-3 Angle <= 90", "b[2]"), "pre(b[2].Up) and not b[2].Down => 1e-3 b[2].Angle <= 90");
-        assert_eq!(prefixed("abs(Angle) <= max(Limit, 90)", "b"), "abs(b.Angle) <= max(b.Limit, 90)");
+        let names: Vec<String> = ["Angle", "Up", "Down", "Limit"].map(String::from).to_vec();
+        assert_eq!(prefixed("Angle >= 0", "barrier", &names), "barrier.Angle >= 0");
+        assert_eq!(prefixed("pre(Up) and not Down => 1e-3 Angle <= 90", "b[2]", &names), "pre(b[2].Up) and not b[2].Down => 1e-3 b[2].Angle <= 90");
+        assert_eq!(prefixed("abs(Angle) <= max(Limit, 90)", "b", &names), "abs(b.Angle) <= max(b.Limit, 90)");
+        assert_eq!(prefixed("Angle <= Modelica.Constants.pi", "b", &names), "b.Angle <= Modelica.Constants.pi");
     }
 }

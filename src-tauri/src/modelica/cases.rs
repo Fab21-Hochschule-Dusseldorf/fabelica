@@ -157,15 +157,19 @@ fn requirement_checks(want: &Value, verdicts: &[Verdict]) -> Result<Vec<Value>, 
         }
         o
     };
-    let all = |value: &str, ok: &dyn Fn(&str) -> bool| match verdicts {
+    // ("hold", "not violated": over the requirements, an assumption not met failing "not violated" too; one
+    // of assumptions alone has none)
+    let reqs: Vec<&Verdict> = verdicts.iter().filter(|v| v.kind != "Assumption").collect();
+    let unmet = verdicts.iter().any(|v| v.kind == "Assumption" && v.verdict == "not met");
+    let all = |value: &str, ok: &dyn Fn(&str) -> bool| match &reqs[..] {
         [] => vec![json!({ "at": null, "expr": "requirements", "value": value, "actual": null, "passed": false, "error": "the model has no requirement blocks" })],
-        vs => vs.iter().map(|v| check(&v.inst, value, Some(v), ok(v.verdict))).collect(),
+        vs => vs.iter().map(|v| check(&v.inst, value, Some(*v), ok(v.verdict))).collect(),
     };
     const KINDS: [&str; 4] = ["holds", "violated", "not tested", "not met"];
     match want {
         Value::String(s) if s == "hold" => Ok(all("holds", &|v| v == "holds")),
         // (an assumption not met: the run outside the claim, no check of the requirements, as --verify has it)
-        Value::String(s) if s == "not violated" => Ok(all("not violated", &|v| v != "violated" && v != "not met")),
+        Value::String(s) if s == "not violated" => Ok(all("not violated", &|v| v != "violated" && !unmet)),
         Value::Object(o) => o.iter().map(|(inst, w)| match w.as_str().filter(|w| KINDS.contains(w) || *w == "not violated") {
             Some(w) => {
                 let got = verdicts.iter().find(|v| v.inst == *inst);

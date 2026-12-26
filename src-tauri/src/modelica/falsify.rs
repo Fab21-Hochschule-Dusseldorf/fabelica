@@ -171,15 +171,17 @@ pub fn simulate(m: &Model, tape: &Tape, start: &[f64], changes: &[Change], t0: f
 /// Point runs from the start with the inputs free, each its own rate of change of them (a Boolean
 /// toggled, a range's value drawn anew; a constant's drawn once).
 pub fn runs(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, t0: f64, h: f64, steps: usize, flow: Option<&Flow>) -> Vec<Run> {
-    // (one that breaks an assumption by an input's change: that change left out and the run made anew, at
+    // (one that breaks an assumption by a Boolean's toggle: that toggle left out and the run made anew, at
     // most 20 times; where it still breaks one, the step remembered: past it no run the requirements are
     // claimed for, a Within missed before it told only at a sample after it)
     let kept = |mut vals: Vec<Vec<f64>>, mut changes: Vec<Change>| {
         let mut cut = vals.iter().position(|x| broken(&inp.assume, x));
         for _ in 0..20 {
             let Some(k) = cut else { break };
-            let Some(last) = changes.iter().map(|c| c.k).filter(|&j| j <= k).max() else { break };
-            changes.retain(|c| c.k != last);
+            // (a free Boolean's toggle only: a Real input's draws stay within what was asked)
+            let toggle = |c: &Change| inp.free.contains(&c.u);
+            let Some(last) = changes.iter().filter(|c| toggle(c)).map(|c| c.k).filter(|&j| j <= k).max() else { break };
+            changes.retain(|c| !(c.k == last && toggle(c)));
             vals = simulate(m, tape, start, &changes, t0, h, steps, 1, None, flow).0;
             cut = vals.iter().position(|x| broken(&inp.assume, x));
         }

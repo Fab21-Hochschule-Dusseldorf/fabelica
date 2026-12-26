@@ -147,8 +147,8 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                     assumptions.push(r.inst.clone());
                     assumed.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "assumed" }));
                 }
-                // (a constant: nothing to assume where true; listed, not against the proof)
-                None => assumed.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "assumed", "detail": "its Condition not a variable of the translated model's (a constant): nothing assumed" })),
+                // (not found, a constant or an alias folded away: not assumed, the proof over every run, said)
+                None => assumed.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "assumed", "detail": "its Condition not found in the translated model (a constant or an alias folded away): not assumed, the proof is over every run" })),
             }
             continue;
         }

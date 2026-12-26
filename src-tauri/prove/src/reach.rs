@@ -427,6 +427,8 @@ struct Ctx<'a, 'b> {
     status: &'a mut [Status],
     /// an assumption left undecided on a piece kept whole: states outside the claim may go on in it, no
     /// later violation definite
+    // ponytail: one flag for the whole run, every piece's later violations not definite; a flag per piece
+    // carried to its successors if that costs a verdict
     doubt: bool,
 }
 
