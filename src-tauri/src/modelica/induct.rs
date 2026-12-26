@@ -1384,22 +1384,30 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             let open: Vec<usize> = (0..cands.len()).filter(|&k| alive[k]).collect();
             solver.assert(any(&open.iter().map(|&k| items[k].not()).collect::<Vec<_>>()));
             let c = cvc5_start(&solver, 60_000);
-            match cvc5_settle(solver.check(), c, &tally) {
+            let z = solver.check();
+            match cvc5_settle(z, c, &tally) {
                 SatResult::Unsat => {
                     solver.pop(1);
                     break;
                 }
+                // (cvc5's sat, z3 undecided: no values to tell which guess the start breaks)
+                SatResult::Sat if z != SatResult::Sat => return Err("induction: z3 gave no answer at the start (timeout); cvc5 finds a guess broken there, without values".into()),
                 SatResult::Sat => {
                     let model = solver.get_model().ok_or("induction: z3 gave no model")?;
+                    let mut dropped = 0;
                     for &k in &open {
                         if model.eval(&items[k], true).and_then(|b| b.as_bool()) == Some(false) {
                             alive[k] = false;
+                            dropped += 1;
                             if matches!(cands[k], Cand::Req(_)) {
                                 drop[k] = Some(Drop::Base(values(&model, &fb)));
                             }
                         }
                     }
                     solver.pop(1);
+                    if dropped == 0 {
+                        return Err("induction: z3's state at the start breaks none of the guesses".into());
+                    }
                 }
                 SatResult::Unknown => return Err("induction: z3 gave no answer at the start (timeout)".into()),
             }
@@ -1636,8 +1644,10 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                 solver.push();
                 solver.assert(at1[k].not());
                 let c = if *ms > 5_000 { cvc5_start(&solver, *ms) } else { None };
-                res = cvc5_settle(solver.check(), c, &tally);
-                if let (SatResult::Sat, Cand::Req(_), Some(model)) = (res, &cands[k], solver.get_model()) {
+                let z = solver.check();
+                res = cvc5_settle(z, c, &tally);
+                // (z3's own sat only: after cvc5's its model is no witness)
+                if let (SatResult::Sat, SatResult::Sat, Cand::Req(_), Some(model)) = (res, z, &cands[k], solver.get_model()) {
                     drop[k] = Some(Drop::Step(values(&model, &f0), values(&model, &f1)));
                 }
                 solver.pop(1);
@@ -1886,8 +1896,10 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                         s.assert(late(&fs, back, false));
                     }
                     let c = cvc5_start(&s, 120_000);
-                    let res = cvc5_settle(s.check(), c, &tally);
-                    let model = (res == SatResult::Sat).then(|| s.get_model()).flatten().map(|md| {
+                    let z = s.check();
+                    let res = cvc5_settle(z, c, &tally);
+                    // (z3's own sat only: after cvc5's its model is no witness, no values)
+                    let model = (res == SatResult::Sat && z == SatResult::Sat).then(|| s.get_model()).flatten().map(|md| {
                         // (the frame it rises at: the first late one)
                         let k = if from_start { (0..back).find(|&k| md.eval(&late(&fs, k, k == 0), true).and_then(|b| b.as_bool()) == Some(true)).unwrap_or(0) } else { back };
                         (values(&md, &fs[k]), (k..=k + n).map(|j| values(&md, &fs[j])).collect())

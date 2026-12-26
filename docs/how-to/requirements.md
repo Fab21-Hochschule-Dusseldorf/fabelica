@@ -104,7 +104,7 @@ Every other input keeps its value from the start. The JSON lists each requiremen
 - `violated`: at that step every state the run can reach violates it, the run's own among them; or, with inputs free, a run with them changing as its [counterexample](#when-one-does-not-hold-a-counterexample) says violates it.
 - `not proven`: the reachable values reach outside it. That may be a violation, or an enclosure too wide to tell; with inputs free the detail says whether any of the runs fabelica tried violated it.
 
-It also lists the range of each state at the end, the steps and pieces and the seconds it took. The exit code is 1 where a requirement is violated or not proven.
+It also lists the range of each state at the end, the steps and pieces and the seconds it took. The exit code is 1 where a requirement is violated, not proven or not supported (one that reads a value or a parameter the translated model does not have).
 
 HeaterTrip2oo3 with its operator's switches free for two minutes: all four of its requirements proven in seconds. With two of its temperature switches failed high (`--param tsh715b.UpperLimit=200 --param tsh715c.UpperLimit=200`), its trip never comes, and notScalding is violated at the step its run finds too.
 

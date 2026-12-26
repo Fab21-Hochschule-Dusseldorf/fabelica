@@ -271,7 +271,7 @@ export function RequirementsPanel() {
         )}
         {proof && (
           <div className="text-2xs text-text-secondary">
-            <b className="text-status-success">✓ {count("proven")}</b> · <b className="text-status-danger">✗ {count("violated")}</b> · <b className="text-status-warning">? {count("not proven")}</b> · {num(proof.seconds, 2)} s
+            <b className="text-status-success">✓ {count("proven")}</b> · <b className="text-status-danger">✗ {count("violated")}</b> · <b className="text-status-warning">? {count("not proven")}</b>{count("not supported") ? ` · – ${count("not supported")} not supported` : ""} · {num(proof.seconds, 2)} s
             {proof.by ? ` · by induction, ${proof.invariants?.length ?? 0} invariants` : ""}
             {proof.flow && (proof.flow.enclosed || proof.flow.exact ? " · over the plant's flow" : " · over Euler's step")}
             {stale && <div className="mt-1 text-status-warning">The diagram changed since: Prove again.</div>}

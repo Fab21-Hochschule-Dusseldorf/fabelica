@@ -91,13 +91,25 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         }
     };
     let mut start = vec![0.0; m.vars.len()];
+    // (a state or a discrete value the run did not record: no start to prove from, said; its own
+    // variables, the hand forcing's and the like, none recorded, from 0)
+    let mut missing = vec![];
     for (i, v) in m.vars.iter().enumerate() {
         let base = v.name.strip_prefix("pre(").and_then(|s| s.strip_suffix(')')).unwrap_or(&v.name);
         start[i] = match v.kind {
             Kind::Time => t0,
             _ if base.starts_with("$cond") => 0.0,
-            _ => at_start(base).unwrap_or(0.0),
+            _ => at_start(base).unwrap_or_else(|| {
+                let own = ["force__", "req__", "flow__", "mqtt__"].iter().any(|p| base.starts_with(p)) || base.contains('$');
+                if matches!(v.kind, Kind::State | Kind::Pre) && !own {
+                    missing.push(base.to_string());
+                }
+                0.0
+            }),
         };
+    }
+    if !missing.is_empty() {
+        return Err(format!("its start: {} not in the run's values (a proof from 0 there would start where the plant never is)", missing.join(", ")));
     }
     // a condition's pre value: the condition at the start's values
     let full = start.clone();
@@ -211,6 +223,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             }
             listed.push(o);
         }
+        all &= out_reqs.is_empty();
         listed.extend(out_reqs);
         kinds(&mut listed, &p.reqs);
         return Ok((
@@ -275,6 +288,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             None => serde_json::json!({ "inst": v.name, "text": text, "verdict": if v.violated { "violated" } else { "not proven" }, "at": v.at, "detail": v.detail }),
         });
     }
+    all &= out_reqs.is_empty();
     listed.extend(out_reqs);
     kinds(&mut listed, &p.reqs);
     let states: Vec<serde_json::Value> = r.states.iter().map(|(n, lo, hi)| serde_json::json!({ "name": n, "min": lo, "max": hi })).collect();
