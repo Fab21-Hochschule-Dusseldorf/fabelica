@@ -1079,7 +1079,7 @@ fn jacobi(mut a: Vec<Vec<f64>>) -> (Vec<f64>, Vec<Vec<f64>>) {
 
 /// The invariants guessed from the runs' instants: each a bound the runs keep, a little beyond the
 /// furthest they went (by shares of the range they spanned: the tightest one a step keeps survives).
-fn guesses(m: &Model, tape: &Tape, samples: &[Vec<f64>]) -> Vec<Cand> {
+fn guesses(m: &Model, tape: &Tape, samples: &[&Vec<f64>]) -> Vec<Cand> {
     let xs = boxed(m);
     let bools: Vec<u32> = m.pre.iter().map(|(pv, _)| *pv).filter(|pv| m.vars[*pv as usize].boolean).collect();
     let mut out = vec![];
@@ -1206,7 +1206,7 @@ fn guesses(m: &Model, tape: &Tape, samples: &[Vec<f64>]) -> Vec<Cand> {
     let mut more = vec![];
     for (i, &p) in lits.iter().enumerate() {
         for &p2 in lits[i + 1..].iter().filter(|p2| p2.0 != p.0) {
-            let both: Vec<&Vec<f64>> = samples.iter().filter(|x| on(x, p) && on(x, p2)).collect();
+            let both: Vec<&Vec<f64>> = samples.iter().copied().filter(|x| on(x, p) && on(x, p2)).collect();
             if both.is_empty() {
                 continue;
             }
@@ -1260,7 +1260,8 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     let fl = flowed.as_ref().ok();
     super::prove::progress("induction: runs with the inputs free");
     let runs = falsify::runs(m, tape, start, inp, t0, h, steps, fl);
-    let samples: Vec<Vec<f64>> = runs.iter().flat_map(|r| r.vals.iter().cloned()).collect();
+    // (the runs' values themselves, not a copy)
+    let samples: Vec<&Vec<f64>> = runs.iter().flat_map(|r| r.vals.iter()).collect();
     if samples.is_empty() {
         return Err("induction: no point run from the start".into());
     }
@@ -2076,7 +2077,7 @@ fn show(v: f64) -> String {
 /// z3's counterexample to the step from `v0` (its next instant's `v1`), made readable: the states,
 /// the discrete values and the inputs it starts from, the requirement's values after the step; the
 /// plant's exact step from there (each instant solved as a run solves it); its values no run reached.
-fn explain(m: &Model, tape: &Tape, inp: &Inputs, r: &Req, v0: &[f64], v1: &[f64], h: f64, samples: &[Vec<f64>]) -> Cti {
+fn explain(m: &Model, tape: &Tape, inp: &Inputs, r: &Req, v0: &[f64], v1: &[f64], h: f64, samples: &[&Vec<f64>]) -> Cti {
     let name = |v: u32| m.vars[v as usize].name.clone();
     let mut from: Vec<(u32, String)> = m.states.iter().map(|(x, _)| (*x, name(*x))).collect();
     from.extend(m.pre.iter().filter(|(_, src)| !name(*src).starts_with('$')).map(|(pv, src)| (*pv, name(*src))));
@@ -2131,7 +2132,7 @@ fn explain(m: &Model, tape: &Tape, inp: &Inputs, r: &Req, v0: &[f64], v1: &[f64]
 /// inputs the steps'); the plant's exact steps from there with those inputs, its monitor watching; its
 /// values no run reached.
 #[allow(clippy::too_many_arguments)]
-fn explain_window(m: &Model, tape: &Tape, inp: &Inputs, r: &Req, v0: &[f64], w: &[Vec<f64>], h: f64, samples: &[Vec<f64>], fl: Option<&Flow>) -> Cti {
+fn explain_window(m: &Model, tape: &Tape, inp: &Inputs, r: &Req, v0: &[f64], w: &[Vec<f64>], h: f64, samples: &[&Vec<f64>], fl: Option<&Flow>) -> Cti {
     let mut cti = explain(m, tape, inp, r, v0, v0, h, samples);
     let changes: Vec<falsify::Change> = w
         .iter()

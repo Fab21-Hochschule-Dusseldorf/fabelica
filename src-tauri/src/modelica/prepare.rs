@@ -1316,7 +1316,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
         decls.extend(req_decls(part));
     }
     // (two parts' paths that give one input's name, `a__b.c` and `a.b__c`: refused, named)
-    let mut ins: Vec<(String, &str)> = flows.iter().filter(|_| force).flat_map(|p| flow_outputs(p).into_iter().map(|(_, i)| (i, p.inst.as_str()))).chain(mqtts.iter().filter(|_| force).flat_map(|p| mqtt_outputs(p).into_iter().map(|(_, i)| (i, p.inst.as_str())))).collect();
+    let mut ins: Vec<(String, &str)> = flows.iter().filter(|_| force).flat_map(|p| flow_outputs(p).into_iter().map(|(_, i)| (i, p.inst.as_str()))).chain(mqtts.iter().filter(|_| force).flat_map(|p| mqtt_outputs(p).into_iter().map(|(_, i)| (i, p.inst.as_str())))).chain(reqs.iter().filter(|_| force).map(|r| (req_signal(&r.inst, "state"), r.inst.as_str()))).collect();
     ins.sort();
     if let Some(w) = ins.windows(2).find(|w| w[0].0 == w[1].0 && w[0].1 != w[1].1) {
         return Err(format!("{} and {}: their run inputs have one name, {}: rename one (a name with __ in it)", w[0].1, w[1].1, w[0].0));

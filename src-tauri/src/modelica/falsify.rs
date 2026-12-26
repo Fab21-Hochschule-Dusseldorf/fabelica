@@ -245,6 +245,12 @@ pub fn falsify(m: &Model, tape: &Tape, start: &[f64], runs: &[Run], reqs: &[Req]
         .collect()
 }
 
+/// The steps a point run may take (`steps` at most): its 32 runs' values at every step kept, about a
+/// gigabyte at most (a long experiment at a short Interval: its runs shorter).
+pub fn run_steps(m: &Model, steps: usize) -> usize {
+    steps.min(((1usize << 30) / (8 * 32 * m.vars.len().max(1))).max(100))
+}
+
 /// The fewest of `changes` that still violate `r` (delta debugging: parts left out while it stays
 /// violated, the parts halved where none can be); and those moved as early as they still violate it.
 // ponytail: at most 400 runs; a counterexample of hundreds of changes stays longer than it must

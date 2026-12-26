@@ -159,7 +159,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     }
     if ask.induct {
         let inputs = super::induct::Inputs { free: free.clone(), ranges: ranges.clone(), constant: constant.clone() };
-        let steps = (((stop - t0) / h).round() as usize).max(100) * 4;
+        let steps = super::falsify::run_steps(&m, (((stop - t0) / h).round() as usize).max(100) * 4);
         let mut extra: Vec<String> = vec![];
         let mut r = super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra)?;
         // (a language model asked for invariants that would rule out z3's states, up to three times,
@@ -267,6 +267,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     let free_any = !inputs.free.is_empty() || !inputs.ranges.is_empty() || !inputs.constant.is_empty();
     let (cexs, nruns) = if open && free_any {
         progress("runs with the inputs free, looking for a violation");
+        let steps = super::falsify::run_steps(&m, steps);
         let runs = super::falsify::runs(&m, &tape, &start_kept, &inputs, t0, h, steps, None);
         (super::falsify::falsify(&m, &tape, &start_kept, &runs, &reqs_kept, t0, h, steps, None), runs.len())
     } else {
