@@ -137,13 +137,14 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     // its requirements, each by the variables it reads
     let mut reqs = vec![];
     let mut out_reqs = vec![];
-    // (the assumptions: what the runs proven for keep to, listed as assumed)
-    let (mut assume, mut assumed) = (vec![], vec![]);
+    // (the assumptions: what the runs proven for keep to, listed as assumed; those the proof reads, by name)
+    let (mut assume, mut assumed, mut assumptions) = (vec![], vec![], vec![]);
     for r in &p.reqs {
         if r.kind == ReqKind::Assumption {
             match m.find(&format!("{}.Condition", r.inst), Kind::Unknown).or_else(|| m.find(&format!("{}.Condition", r.inst), Kind::Input)) {
                 Some(c) => {
                     assume.push(c);
+                    assumptions.push(r.inst.clone());
                     assumed.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "assumed" }));
                 }
                 // (a constant: nothing to assume where true; listed, not against the proof)
@@ -171,13 +172,12 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             None => out_reqs.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "not supported", "detail": "a value or a parameter it reads not found in the translated model (a constant given in a variable's place, a parameter folded away)" })),
         }
     }
-    // (each assumption a counterexample's run must keep, those the run cannot watch too: then not confirmed)
-    let assumptions: Vec<String> = p.reqs.iter().chain(&p.unwatched).filter(|q| q.kind == ReqKind::Assumption).map(|q| q.inst.clone()).collect();
     for r in &p.unwatched {
         // (an assumption the run cannot watch: the proof still reads its Condition)
         if r.kind == ReqKind::Assumption {
             if let Some(c) = m.find(&format!("{}.Condition", r.inst), Kind::Unknown).or_else(|| m.find(&format!("{}.Condition", r.inst), Kind::Input)) {
                 assume.push(c);
+                assumptions.push(r.inst.clone());
                 assumed.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "assumed", "detail": super::requirements::UNWATCHED }));
                 continue;
             }

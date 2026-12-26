@@ -1267,9 +1267,10 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     let runs = falsify::runs(m, tape, start, inp, t0, h, steps, fl);
     // (the runs' values themselves, not a copy)
     let samples: Vec<&Vec<f64>> = runs.iter().flat_map(|r| r.claimed().iter()).collect();
-    if samples.is_empty() {
-        // (its runs stopped at once: the assumptions false at the start)
-        return Err(if inp.assume.is_empty() { "induction: no point run from the start".into() } else { "induction: the assumptions do not hold at the start: no run they are claimed for".into() });
+    // (none within the claim, its runs breaking the assumptions at once: z3's start decides whether they can
+    // hold there at all)
+    if samples.is_empty() && inp.assume.is_empty() {
+        return Err("induction: no point run from the start".into());
     }
     let mut cands = guesses(m, tape, &samples);
     let ncands = cands.len();
