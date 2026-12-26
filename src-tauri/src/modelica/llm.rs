@@ -29,7 +29,7 @@ pub fn ask(spec: &str, prompt: &str) -> Result<String, String> {
     }
     // (a command: the prompt on its standard input, its answer on its standard output)
     use std::io::Write;
-    let mut cmd = if cfg!(windows) { std::process::Command::new("cmd") } else { std::process::Command::new("sh") };
+    let mut cmd = crate::git::command(if cfg!(windows) { "cmd" } else { "sh" });
     cmd.args(if cfg!(windows) { ["/C", spec] } else { ["-c", spec] });
     let mut child = cmd
         .stdin(std::process::Stdio::piped())

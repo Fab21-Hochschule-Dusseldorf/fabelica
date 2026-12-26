@@ -78,12 +78,13 @@ pub struct Report {
 /// (`FABELICA_CVC5`, else cvc5 on the PATH; "off": none), with the same time.
 fn cvc5_start(s: &Solver, ms: u32) -> Option<std::process::Child> {
     use std::io::Write;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     let bin = std::env::var("FABELICA_CVC5").unwrap_or_else(|_| "cvc5".into());
     if bin == "off" {
         return None;
     }
-    let mut c = Command::new(bin).args(["--lang", "smt2", &format!("--tlimit={ms}")]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    // (no console window: a proof from the window, a GUI program on Windows, would flash one per question)
+    let mut c = crate::git::command(&bin).args(["--lang", "smt2", &format!("--tlimit={ms}")]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let text = format!("(set-logic ALL)\n{}", s.to_smt2());
     // (cvc5 gone before it read all: no answer from it)
     if c.stdin.take()?.write_all(text.as_bytes()).is_err() {

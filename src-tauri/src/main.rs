@@ -2007,7 +2007,7 @@ fn forget_window(app: &tauri::AppHandle, label: &str) {
     ngspice::halt(label);
     sweep_gen(label, true);
     learn::stop_window(label);
-    prove_turn(label); // (its proof's process killed)
+    prove_turn(label, u64::MAX); // (its proof's process killed; its label is never another window's)
     // (these wait for a recovery write, a symbol lookup on the disk: not on the main thread)
     let (app, l) = (app.clone(), label.to_string());
     let mine = { let mut o = MO_OWNER.lock().unwrap_or_else(|e| e.into_inner()); o.iter().position(|(l, ..)| l == label).map(|k| o.remove(k)) };
@@ -2658,15 +2658,15 @@ struct ProveRequest {
     ask: modelica::ProveAsk,
 }
 
-/// Each window's latest proof asked (Prove, Cancel): a proof goes on while it is its window's latest.
+/// Each window's latest turn asked (its page's count: a proof's, a Cancel's): a proof goes on while no
+/// later one is asked, whichever of the two calls comes first.
 static PROVES: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
 
-/// Window `label`'s proofs one more: the one under way is no longer its latest.
-fn prove_turn(label: &str) -> u64 {
+/// Window `label`'s turn `turn` asked: a proof of an earlier one ends.
+fn prove_turn(label: &str, turn: u64) {
     let mut p = PROVES.lock().unwrap_or_else(|e| e.into_inner());
     let k = p.iter().position(|x| x.0 == label).unwrap_or_else(|| (p.push((label.to_string(), 0)), p.len() - 1).1);
-    p[k].1 += 1;
-    p[k].1
+    p[k].1 = p[k].1.max(turn);
 }
 
 fn prove_latest(label: &str) -> u64 {
@@ -2678,10 +2678,11 @@ fn prove_latest(label: &str) -> u64 {
 /// cancels it (`mo_prove_stop`); its steps told to the window as `prove:progress` as it takes them.
 /// ponytail: a cvc5 it started goes on to its own time limit (at most 120 s) once it is killed
 #[tauri::command]
-async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, libraries: Option<Vec<String>>, ask: modelica::ProveAsk) -> Result<serde_json::Value, String> {
+async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, libraries: Option<Vec<String>>, ask: modelica::ProveAsk, turn: u64) -> Result<serde_json::Value, String> {
     use std::io::{BufRead, Read, Write};
     let label = window.label().to_string();
-    let me = prove_turn(&label);
+    prove_turn(&label, turn);
+    let me = turn;
     blocking(move || {
         let req = ProveRequest { items, dir, libs: lib_dirs(libraries), msl: modelica::msl_dir().to_path_buf(), ask };
         let mut child = std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
@@ -2718,7 +2719,7 @@ async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, 
             if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
                 break s;
             }
-            if prove_latest(&label) != me || written.is_err() {
+            if prove_latest(&label) > me || written.is_err() {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(written.err().unwrap_or("cancelled").to_string());
@@ -2727,7 +2728,7 @@ async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, 
         };
         drop(stdin);
         let (out, last) = (out.join().unwrap_or_default(), said.join().unwrap_or_default());
-        if prove_latest(&label) != me {
+        if prove_latest(&label) > me {
             return Err("cancelled".into());
         }
         if !status.success() {
@@ -2738,10 +2739,10 @@ async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, 
     .await?
 }
 
-/// The window's proof under way cancelled (its process killed).
+/// The window's proofs before turn `turn` cancelled (their processes killed).
 #[tauri::command]
-fn mo_prove_stop(window: tauri::Window) {
-    prove_turn(window.label());
+fn mo_prove_stop(window: tauri::Window, turn: u64) {
+    prove_turn(window.label(), turn);
 }
 
 /// Run `run`'s requirements' verdicts, once it has ended (the Requirements tab); none: a model

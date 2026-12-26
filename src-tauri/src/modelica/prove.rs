@@ -171,7 +171,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             while rounds < 3 && r.verdicts.iter().any(|v| !v.proven && v.cex.is_empty()) {
                 rounds += 1;
                 progress(&format!("asking the language model for invariants (round {rounds})"));
-                let answer = match super::llm::ask(spec, &llm_prompt(&text, &r, &p.reqs, &ask.free)) {
+                let answer = match super::llm::ask(spec, &llm_prompt(&text, &r, &p.reqs, ask)) {
                     Ok(a) => a,
                     Err(e) => {
                         error = Some(e);
@@ -183,7 +183,14 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                     break;
                 }
                 extra.extend(new);
-                r = super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra)?;
+                // (a round that fails, z3 undecided with the model's guesses: the round before kept, said)
+                match super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra) {
+                    Ok(next) => r = next,
+                    Err(e) => {
+                        error = Some(format!("with its invariants: {e}"));
+                        break;
+                    }
+                }
             }
             let fates: Vec<serde_json::Value> = r.extra_fate.iter().map(|(l, f)| serde_json::json!({ "invariant": l, "fate": f })).collect();
             asked = serde_json::json!({ "spec": spec, "rounds": rounds, "proposed": fates, "kept": r.extra_kept, "error": error });
@@ -322,10 +329,11 @@ fn kinds(listed: &mut [serde_json::Value], reqs: &[super::requirements::ReqPart]
 
 /// What a language model is asked for: invariants of the diagram (its text) that would rule out the
 /// states z3 found, in the words fabelica writes them in, of the names it may read.
-fn llm_prompt(text: &str, r: &super::induct::Report, reqs: &[super::requirements::ReqPart], free: &[String]) -> String {
+fn llm_prompt(text: &str, r: &super::induct::Report, reqs: &[super::requirements::ReqPart], ask: &ProveAsk) -> String {
     let mut s = String::from("You help prove the requirements of a Modelica model, a plant with its PLC logic, by induction over its sampled run (one explicit Euler step per Interval, the discrete values as each instant gives them). An invariant is a linear inequality that holds at every step of every run, whatever the free inputs do.\n\nThe model:\n\n");
     s += text;
-    s += &format!("\n\nFree inputs, any value at every step: {}\n\nNames an invariant may read, written exactly so:\n", if free.is_empty() { "none".to_string() } else { free.join(", ") });
+    let free: Vec<String> = ask.free.iter().map(|n| format!("{n} (true or false at every step)")).chain(ask.ranges.iter().map(|(n, lo, hi)| format!("{n} (anywhere in [{lo}, {hi}] at every step)"))).chain(ask.constant.iter().map(|(n, lo, hi)| format!("{n} (constant, anywhere in [{lo}, {hi}])"))).collect();
+    s += &format!("\n\nFree inputs: {}\n\nNames an invariant may read, written exactly so:\n", if free.is_empty() { "none".to_string() } else { free.join(", ") });
     for (n, what) in &r.names {
         s += &format!("- {n}: {what}\n");
     }

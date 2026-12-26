@@ -47,8 +47,8 @@ useProve.subscribe((p) => setTask("prove", p.busy ? { label: "Prove", detail: p.
 useS.subscribe((s, was) => {
   if (s.doc !== useProve.getState().doc) {
     const doc = s.doc;
-    if (useProve.getState().busy) void invoke("mo_prove_stop");
     proofs++;
+    if (useProve.getState().busy) void invoke("mo_prove_stop", { turn: proofs });
     useProve.setState({ doc, setup: NO_SETUP, busy: false, step: "", proof: null, proved: null, run: null, ranOn: null, open: null, error: "", note: "" });
     void projectEntry("prove").then((v) => useS.getState().doc === doc && useProve.setState({ setup: setupOf(v) ?? NO_SETUP }));
   }
@@ -116,7 +116,7 @@ export async function prove() {
     if (!mine()) return;
     const { path, libraries } = useS.getState(), items = diagram(useS.getState());
     const ask = askOf(st.setup, inputsOf(items));
-    const proof = await invoke<Proof>("mo_prove", { items, dir: dirOf(path), libraries, ask });
+    const proof = await invoke<Proof>("mo_prove", { items, dir: dirOf(path), libraries, ask, turn: me });
     if (!mine()) return;
     // (the first not proven opened)
     useProve.setState({ proof, proved: items, open: proof.requirements.find((r) => r.verdict !== "proven")?.inst ?? null });
@@ -132,7 +132,7 @@ export async function prove() {
 function cancel() {
   proofs++;
   useProve.setState({ busy: false, step: "" });
-  void invoke("mo_prove_stop");
+  void invoke("mo_prove_stop", { turn: proofs });
 }
 
 /** A counterexample's run in this window, its inputs as it sets them: in the plot (the inputs it
