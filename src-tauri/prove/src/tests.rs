@@ -207,7 +207,7 @@ fn level_control_reach() {
             continue;
         }
         let clock = std::time::Instant::now();
-        let r = reach::prove(&reach::Problem { m: &m, tape: &tp, start: start.clone(), ranges, constant, free: vec![], reqs: vec![req.clone()] }, &opt);
+        let r = reach::prove(&reach::Problem { m: &m, tape: &tp, start: start.clone(), ranges, constant, free: vec![], reqs: vec![req.clone()], assume: vec![] }, &opt);
         eprintln!("{label}: {:.1} s, {} steps, at most {} pieces, stopped {:?}", clock.elapsed().as_secs_f64(), r.steps, r.most_pieces, r.stopped);
         for v in &r.verdicts {
             eprintln!("  {} proven {} {:?} {}", v.name, v.proven, v.at, v.detail);
@@ -258,7 +258,7 @@ fn heater_reach() {
         let freev = if free { vec![m.find("H715_ON", Kind::Input).unwrap(), m.find("H715_ACK", Kind::Input).unwrap()] } else { vec![] };
         let opt = reach::Options { t0: 0.0, t1: std::env::var("PROVE_T1").ok().and_then(|x| x.parse().ok()).unwrap_or(600.0), h: 0.5, max_split: std::env::var("PROVE_SPLIT").ok().and_then(|x| x.parse().ok()).unwrap_or(6), symbols: 24, max_pieces: 256, trace: std::env::var("PROVE_TRACE").is_ok() };
         let clock = std::time::Instant::now();
-        let r = reach::prove(&reach::Problem { m: &m, tape: &tp, start, ranges: vec![], constant: vec![], free: freev, reqs }, &opt);
+        let r = reach::prove(&reach::Problem { m: &m, tape: &tp, start, ranges: vec![], constant: vec![], free: freev, reqs, assume: vec![] }, &opt);
         eprintln!("{label}: {:.1} s, {} steps, at most {} pieces, stopped {:?}", clock.elapsed().as_secs_f64(), r.steps, r.most_pieces, r.stopped);
         for v in &r.verdicts {
             eprintln!("  {} proven {} {:?} {}", v.name, v.proven, v.at, v.detail);

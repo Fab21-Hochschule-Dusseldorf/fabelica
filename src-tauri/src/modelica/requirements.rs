@@ -17,14 +17,20 @@ pub(super) enum ReqKind {
     InRange,
     Within,
     Settles,
+    /// a lemma: holds in every state, proven, a requirement's proof may use it
+    Invariant,
+    /// what the surroundings promise: a proof follows only the runs where it holds
+    Assumption,
 }
 
 /// The classes a run watches, and what each is.
-pub(super) const REQ_CLASSES: [(&str, ReqKind); 4] = [
+pub(super) const REQ_CLASSES: [(&str, ReqKind); 6] = [
     ("Fabelica.Automation.Requirements.Always", ReqKind::Always),
     ("Fabelica.Automation.Requirements.InRange", ReqKind::InRange),
     ("Fabelica.Automation.Requirements.Within", ReqKind::Within),
     ("Fabelica.Automation.Requirements.Settles", ReqKind::Settles),
+    ("Fabelica.Automation.Requirements.Invariant", ReqKind::Invariant),
+    ("Fabelica.Automation.Requirements.Assumption", ReqKind::Assumption),
 ];
 
 /// What a requirement reads, in this order: its variables and parameters, each whether a Boolean; the
@@ -35,6 +41,7 @@ fn reads(k: ReqKind) -> &'static [(&'static str, bool)] {
         ReqKind::InRange => &[("U", false), ("Active", true), ("Min", false), ("Max", false), ("From", false)],
         ReqKind::Within => &[("Trigger", true), ("Response", true), ("Time", false), ("ReqTriggerAt", false), ("ReqResponseAt", false), ("ReqLateAt", false), ("ReqAnsweredAt", false)],
         ReqKind::Settles => &[("Trigger", true), ("U", false), ("Reference", false), ("Tolerance", false), ("Time", false), ("ReqTriggerAt", false)],
+        ReqKind::Invariant | ReqKind::Assumption => &[("Condition", true), ("ReqFalseAt", false)],
     }
 }
 
@@ -122,6 +129,7 @@ impl Watch {
                 ReqKind::Within => v[5],
                 ReqKind::Settles => v[5],
                 ReqKind::InRange => NONE,
+                ReqKind::Invariant | ReqKind::Assumption => v[1],
             };
             // (a run from a snapshot: one recorded at the snapshot's very time too, the run before's)
             let before = |x: f64| x < t - EPS * t.abs().max(1.0) || self.resumed && x <= t + EPS * t.abs().max(1.0);
@@ -157,6 +165,18 @@ impl Watch {
                 match () {
                     _ if new => Some((fell, "its Condition false".to_string())),
                     _ if ok && !on(v[0]) => Some((t, "its Condition false".to_string())),
+                    _ => None,
+                }
+            }
+            // (in every state: at each sample, and false between two, at its event)
+            ReqKind::Invariant | ReqKind::Assumption => {
+                self.tested |= on(v[0]);
+                let fell = v[1];
+                let new = fell > self.seen;
+                self.seen = self.seen.max(fell);
+                match () {
+                    _ if new => Some((fell, "its Condition false".to_string())),
+                    _ if !on(v[0]) => Some((t, "its Condition false".to_string())),
                     _ => None,
                 }
             }
@@ -239,6 +259,7 @@ impl Watch {
                 ReqKind::Always | ReqKind::InRange => "never Active from its From on".to_string(),
                 ReqKind::Within => "no Trigger answered".to_string(),
                 ReqKind::Settles => "no Trigger its Time before the end".to_string(),
+                ReqKind::Invariant | ReqKind::Assumption => "never checked".to_string(),
             }),
         };
         // (a Trigger that waits at the end: said)
@@ -282,7 +303,8 @@ impl Watched {
             let n = reads(w.part.kind).len();
             if let Some(why) = w.see(t, &values[at..at + n]) {
                 let text = if w.part.text.is_empty() { String::new() } else { format!(": {}", w.part.text) };
-                said.push(format!("requirement violated: {} at {} s{text} ({why})", w.part.inst, num(w.violated.as_ref().map_or(t, |v| v.0))));
+                let what = if w.part.kind == ReqKind::Assumption { "assumption not met" } else { "requirement violated" };
+                said.push(format!("{what}: {} at {} s{text} ({why})", w.part.inst, num(w.violated.as_ref().map_or(t, |v| v.0))));
             }
             at += n;
         }
@@ -300,10 +322,11 @@ impl Watched {
     /// The verdicts, each said, and how many of each.
     pub(super) fn finish(&self) -> (Vec<Verdict>, Vec<String>) {
         let verdicts: Vec<Verdict> = self.watches.iter().map(Watch::verdict).chain(self.unwatched.iter().map(|p| Verdict { inst: p.inst.clone(), text: p.text.clone(), verdict: "not tested", at: None, detail: UNWATCHED.into() })).collect();
+        let assumed = |inst: &str| self.watches.iter().any(|w| w.part.inst == inst && w.part.kind == ReqKind::Assumption);
         let mut said: Vec<String> = verdicts.iter().map(|v| {
             let at = v.at.map_or(String::new(), |t| format!(" at {} s", num(t)));
             let why = if v.detail.is_empty() { String::new() } else { format!(" ({})", v.detail) };
-            format!("requirement {}: {}{at}{why}", v.inst, v.verdict)
+            format!("{} {}: {}{at}{why}", if assumed(&v.inst) { "assumption" } else { "requirement" }, v.inst, v.verdict)
         }).collect();
         let count = |x: &str| verdicts.iter().filter(|v| v.verdict == x).count();
         said.push(format!("requirements: {} hold, {} violated, {} not tested", count("holds"), count("violated"), count("not tested")));

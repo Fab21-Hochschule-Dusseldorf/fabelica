@@ -185,6 +185,9 @@ pub struct Problem<'a> {
     /// Boolean inputs free at every instant
     pub free: Vec<u32>,
     pub reqs: Vec<Req>,
+    /// Boolean variables true at every instant of the runs proven for (Assumptions): a piece where one is
+    /// false no state of those
+    pub assume: Vec<u32>,
 }
 
 struct Status {
@@ -653,6 +656,12 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
                 nodes.extend(defs.get(src).copied());
             }
         }
+        // (an assumption undecided: told apart, the piece where it fails dropped)
+        for &c in &p.assume {
+            if vals[c as usize].tri() == Tri::U {
+                nodes.extend(defs.get(&c).copied());
+            }
+        }
         // a monitor's Trigger (its next rise reads it), a Within's Response while it waits or may
         for (ri, r) in p.reqs.iter().enumerate() {
             let (was, since) = pc.mon[ri];
@@ -686,6 +695,10 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
                 .map(|x| x.1);
             return Ok(Outcome::Split(best, bools));
         }
+    }
+    // (outside an assumption at this instant: no run the requirements are claimed for, the piece gone)
+    if p.assume.iter().any(|&c| vals[c as usize].tri() == Tri::F) {
+        return Ok(Outcome::Next(vec![]));
     }
     // the requirements at this instant
     let mut undecided = None;

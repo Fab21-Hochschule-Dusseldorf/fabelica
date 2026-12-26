@@ -194,6 +194,21 @@ A row opened says more:
   - **Add to tests** writes the case into `tests.json` beside the diagram, which is made where there is none. The Tests tab runs it: it fails until the model keeps the requirement under these inputs.
 - **Not proven**: the reason, and z3's state next to what the runs reached, each value no run reached marked. **Select its parts** selects the parts it names in the diagram.
 
+Invariant and Assumption blocks ([below](#help-the-proof-invariants-and-assumptions)) have rows too, tagged so: an invariant with its verdicts as a requirement's, an assumption marked A, assumed.
+
+## Help the proof: invariants and assumptions
+
+Two more blocks in Automation.Requirements say what a proof may use rather than what the model is to do.
+
+- **Invariant**: its Condition holds in every state the model can reach. It is a lemma: watched in every run like an Always, proven like one, and every requirement's proof by induction may use it. Where it does not hold, a run or the proof says so, and nothing that needed it is proven. The JSON lists it with `"kind": "Invariant"`; a requirement proven with its help names it under `needs`.
+- **Assumption**: its Condition holds in every run the requirements are claimed for: what the plant's surroundings promise (two buttons never pressed at once, the reset only with the bore empty). The proof follows only the runs where it holds: the proof over the run drops the states where it does not, the induction assumes it at every step, the runs that look for a counterexample stop where it breaks, and a counterexample whose run breaks it first is not confirmed. A run is watched for it: where it does not hold, the run is outside the claim, and its verdict says so.
+
+Library parts can bring invariants of their own: `annotation(__fabelica(invariants = {"Angle >= 0", "Angle <= 90"}))` in a class (the Barrier's) gives each of its instances those candidates for a proof by induction, its names prefixed (`barrier.Angle >= 0`), in the words a language model's are written in ([below](#let-a-language-model-propose-invariants)). They are candidates like the guessed ones: z3 keeps those a step keeps. The JSON's `library_invariants` lists each with its part and its fate, and the Requirements tab shows them under its summary.
+
+[TunnelTraffic](../examples/sequences-and-interlocks.md#tunneltraffic) with its reset T0 free too is violated by one press while vehicles are in the bore. With `Assumption resetEmpty(Condition = not T0 or tunnel.Vehicles == 0)` beside its requirements, the operator's promise, all six are proven for all time, in seconds. [CarPark](../examples/sequences-and-interlocks.md#carpark) with `Invariant armRange(Condition = barrier.Angle >= 0 and barrier.Angle <= 90)` proves it; one that says the arm stays below 45 degrees is violated by its first run.
+
+In the JSON an invariant is listed with the requirements, its `kind` "Invariant"; an assumption with `"verdict": "assumed"`. A requirement not supported, an invariant not proven or violated makes the proof not proven (exit code 1); an assumption does not.
+
 ## Let a language model propose invariants
 
 Where `--induct` leaves a requirement not proven, an invariant may be missing that fabelica did not guess. `--llm` asks a language model for some, with the diagram's text, the names an invariant may read, the invariants proven and z3's states that broke the step:

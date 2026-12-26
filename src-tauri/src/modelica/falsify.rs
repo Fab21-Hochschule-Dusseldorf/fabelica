@@ -161,6 +161,14 @@ pub fn simulate(m: &Model, tape: &Tape, start: &[f64], changes: &[Change], t0: f
 /// Point runs from the start with the inputs free, each its own rate of change of them (a Boolean
 /// toggled, a range's value drawn anew; a constant's drawn once).
 pub fn runs(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, t0: f64, h: f64, steps: usize, flow: Option<&Flow>) -> Vec<Run> {
+    // (a run stopped where it breaks an assumption: past that it is none the requirements are claimed for)
+    let kept = |mut vals: Vec<Vec<f64>>, mut changes: Vec<Change>| {
+        if let Some(k) = vals.iter().position(|x| broken(&inp.assume, x)) {
+            vals.truncate(k);
+            changes.retain(|c| c.k < k);
+        }
+        Run { changes, vals }
+    };
     let mut out = vec![];
     for (r, rate) in [0.0005, 0.002, 0.005, 0.02, 0.05, 0.2].iter().enumerate().flat_map(|(k, p)| (0..4).map(move |s| (k * 4 + s, *p))) {
         let mut rng = Rng(0x9e3779b97f4a7c15 ^ (r as u64 + 1).wrapping_mul(0x2545f4914f6cdd1d));
@@ -183,7 +191,7 @@ pub fn runs(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, t0: f64, h: f64
             }
         }
         let (vals, _) = simulate(m, tape, start, &changes, t0, h, steps, 1, None, flow);
-        out.push(Run { changes, vals });
+        out.push(kept(vals, changes));
     }
     // (as an operator presses: a burst of a few changes within some steps, then a long hold, as long as
     // the timers a two-hand control has; Booleans only)
@@ -208,7 +216,7 @@ pub fn runs(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, t0: f64, h: f64
         }
         changes.retain(|c| c.k < steps);
         let (vals, _) = simulate(m, tape, start, &changes, t0, h, steps, 1, None, flow);
-        out.push(Run { changes, vals });
+        out.push(kept(vals, changes));
     }
     out
 }
@@ -218,7 +226,7 @@ pub fn runs(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, t0: f64, h: f64
 /// still do first (the fewest, then the earliest), then as they were (a change moved early can violate
 /// it in the step's Euler only, not in the simulator's run); none where no run violates it.
 #[allow(clippy::too_many_arguments)]
-pub fn falsify(m: &Model, tape: &Tape, start: &[f64], runs: &[Run], reqs: &[Req], t0: f64, h: f64, steps: usize, flow: Option<&Flow>) -> Vec<Vec<Cex>> {
+pub fn falsify(m: &Model, tape: &Tape, start: &[f64], runs: &[Run], reqs: &[Req], t0: f64, h: f64, steps: usize, flow: Option<&Flow>, assume: &[u32]) -> Vec<Vec<Cex>> {
     reqs.iter()
         .map(|r| {
             let mut found: Vec<(usize, usize, &Run)> = runs
@@ -230,7 +238,7 @@ pub fn falsify(m: &Model, tape: &Tape, start: &[f64], runs: &[Run], reqs: &[Req]
                 })
                 .collect();
             found.sort_by_key(|f| (f.0, f.1));
-            let mut pairs: Vec<(Cex, Cex)> = found.iter().take(5).map(|(_, k, run)| shrink(m, tape, start, r, run.changes.iter().filter(|c| c.k <= *k).copied().collect(), t0, h, steps, flow)).collect();
+            let mut pairs: Vec<(Cex, Cex)> = found.iter().take(5).map(|(_, k, run)| shrink(m, tape, start, r, run.changes.iter().filter(|c| c.k <= *k).copied().collect(), t0, h, steps, flow, assume)).collect();
             pairs.sort_by(|a, b| (a.1.changes.len(), a.1.at).partial_cmp(&(b.1.changes.len(), b.1.at)).unwrap_or(std::cmp::Ordering::Equal));
             let mut out: Vec<Cex> = vec![];
             for (cut, early) in pairs {
@@ -245,6 +253,11 @@ pub fn falsify(m: &Model, tape: &Tape, start: &[f64], runs: &[Run], reqs: &[Req]
         .collect()
 }
 
+/// Whether an instant's values break one of the assumptions (their Conditions' variables).
+fn broken(assume: &[u32], x: &[f64]) -> bool {
+    assume.iter().any(|&c| x[c as usize] < 0.5)
+}
+
 /// The steps a point run may take (`steps` at most): its 32 runs' values at every step kept, about a
 /// gigabyte at most (a long experiment at a short Interval: its runs shorter).
 pub fn run_steps(m: &Model, steps: usize) -> usize {
@@ -255,7 +268,7 @@ pub fn run_steps(m: &Model, steps: usize) -> usize {
 /// violated, the parts halved where none can be); and those moved as early as they still violate it.
 // ponytail: at most 400 runs; a counterexample of hundreds of changes stays longer than it must
 #[allow(clippy::too_many_arguments)]
-fn shrink(m: &Model, tape: &Tape, start: &[f64], r: &Req, all: Vec<Change>, t0: f64, h: f64, steps: usize, flow: Option<&Flow>) -> (Cex, Cex) {
+fn shrink(m: &Model, tape: &Tape, start: &[f64], r: &Req, all: Vec<Change>, t0: f64, h: f64, steps: usize, flow: Option<&Flow>, assume: &[u32]) -> (Cex, Cex) {
     // (a Real input's value at the start kept: without it the input keeps its value from before the run,
     // maybe outside the range or the constant asked)
     let (kept, mut cur): (Vec<Change>, Vec<Change>) = all.into_iter().partition(|c| c.k == 0 && !m.vars[c.u as usize].boolean);
@@ -264,8 +277,9 @@ fn shrink(m: &Model, tape: &Tape, start: &[f64], r: &Req, all: Vec<Change>, t0: 
     let test_in = |c: &[Change], fine: usize| -> Option<(usize, f64, String)> {
         tries.set(tries.get() + 1);
         let mut w = Watch::new(r);
-        // (a flow exact already: no finer steps)
-        simulate(m, tape, start, &with(c), t0, h, steps, if flow.is_some() { 1 } else { fine }, Some(&mut w), flow).1
+        // (a flow exact already: no finer steps; one that breaks an assumption first no violation)
+        let (vals, found) = simulate(m, tape, start, &with(c), t0, h, steps, if flow.is_some() { 1 } else { fine }, Some(&mut w), flow);
+        found.filter(|_| !vals.iter().any(|x| broken(assume, x)))
     };
     let test = |c: &[Change]| test_in(c, 1);
     let (_, mut at, mut why) = test(&cur).unwrap_or((0, t0, String::new()));

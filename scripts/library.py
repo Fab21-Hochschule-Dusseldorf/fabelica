@@ -86,6 +86,8 @@ def text(ext, s, color=None, dyn=None):
     return "Text(extent = %s, textString = %s%s)" % (ext, ts, ", textColor = %s" % color if color else "")
 def name(ext="{{-150, 140}, {150, 100}}"): return text(ext, "%name")
 def icon(*gs): return "annotation(Icon(graphics = {" + ", ".join(gs) + "}))"
+# (a class's own invariants, each instance's candidates for a proof by induction: `__fabelica(invariants = {…})`)
+def invariants(ic, *inv): return ic[:-1] + ", __fabelica(invariants = {%s}))" % ", ".join('"%s"' % i for i in inv)
 def poly(p, fill=W, line=C, pat="Solid"):
     return "Polygon(points = %s, lineColor = %s, fillColor = %s, fillPattern = FillPattern.%s)" % (pts(p), line, fill, pat)
 def line(p, color=C, thick=None):
@@ -3805,7 +3807,7 @@ def req_ic(tag, what):
                 text("{{-90, 54}, {90, 26}}", tag, C), *middle,
                 text("{{-94, -22}, {94, -52}}", None, C, 'if ReqState > 1.5 then "violated" elseif ReqState > 0.5 then "holds" else "not tested"'),
                 name("{{-150, 105}, {150, 70}}"))
-parts["Requirements"] = ('"What the model is to do, as blocks: a condition that always holds, a value in its range, a response within a time, a value settled near its reference. Each run watches them and gives each its verdict (holds, violated at a time, not tested): in its log, in Problems, on their icons, and on the command line (--mo-run --verify) for a check in CI or a grader. Sampled at the run\'s steps: evidence of the runs made, no proof"', [
+parts["Requirements"] = ('"What the model is to do, as blocks: a condition that always holds, a value in its range, a response within a time, a value settled near its reference. Each run watches them and gives each its verdict (holds, violated at a time, not tested): in its log, in Problems, on their icons, and on the command line (--mo-run --verify) for a check in CI or a grader; a proof (the Requirements tab, --mo-prove) proves them for every run asked. Two more say what a proof may use: an invariant, a lemma proven with them, and an assumption, what the plant\'s surroundings promise"', [
     block("Always", "A requirement: Condition holds while Active, from From on." + REQ_HOW % "never Active from From on",
           REQ_FROM + rin("Condition", pin_l(30), "", "What must hold", boolean=True) + REQ_ACTIVE + REQ_STATE + REQ_FALSE_AT + REQ_TESTED_AT,
           # (also at From where Condition is false then: a fall before it that lasts into it)
@@ -3823,6 +3825,13 @@ parts["Requirements"] = ('"What the model is to do, as blocks: a condition that 
           par("Real", "Time", "10", "s", "The time U has to settle after a Trigger") + par("Real", "Tolerance", "0.01", "", "How far U may be from Reference, settled, above 0")
           + REQ_TRIGGER + rin("Reference", pin_l(0), "", "Where it is to settle (a set point)") + rin("U", pin_l(-40), "", "The value watched") + REQ_STATE + REQ_TRIGGER_AT,
           REQ_TRIGGER_EQ, req_ic("SETTLES", "%Time s")),
+    # (what a proof may use rather than what the model is to do: a lemma, a promise of its surroundings)
+    block("Invariant", "An invariant: Condition holds in every state the model can reach, stated to help prove its requirements (a bound the plant keeps, a relation of the PLC's states). Watched in each run as an Always is, its verdict with the requirements'; proven with them, and each requirement's proof by induction may use it (the requirements a proof needed name it)." + REQ_HOW % "never checked",
+          rin("Condition", pin_l(0), "", "What holds in every state", boolean=True) + REQ_STATE + REQ_FALSE_AT,
+          "      when not Condition then\n        ReqFalseAt = time;\n      end when;\n", req_ic("INVARIANT", "")),
+    block("Assumption", "An assumption: Condition holds in every run the requirements are claimed for, what the plant's surroundings promise (two buttons never pressed at once, a reset only with the bore empty). A proof follows only the runs where it holds; a run is watched for it, where it does not hold the run is outside the claim (its log says so: assumption not met)." + REQ_HOW % "never checked",
+          rin("Condition", pin_l(0), "", "What the surroundings keep to", boolean=True) + REQ_STATE + REQ_FALSE_AT,
+          "      when not Condition then\n        ReqFalseAt = time;\n      end when;\n", req_ic("ASSUMPTION", "")),
 ])
 
 # Instrumentation ----------------------------------------------------------------------------------
@@ -4196,10 +4205,10 @@ parts["Traffic"] = ('"Road traffic: a one-way tunnel bore with its vehicles, its
       Up = Angle >= 89;
       Down = Angle <= 1;
 """,
-          icon(rect("{{-100, 70}, {100, -70}}", fill=W), rect("{{-90, -50}, {-70, 30}}", fill=C), ell("{{-86, 4}, {-74, -8}}", fill=W),
+          invariants(icon(rect("{{-100, 70}, {100, -70}}", fill=W), rect("{{-90, -50}, {-70, 30}}", fill=C), ell("{{-86, 4}, {-74, -8}}", fill=W),
                with_attr(line([(-80, -2), (90, -2)], color=ABNORMAL, thick="2"), "visible = DynamicSelect(true, Angle < 45)"),
                with_attr(line([(-80, -2), (-80, 65)], color=ABNORMAL, thick="2"), "visible = DynamicSelect(false, Angle >= 45)"),
-               live("{{-60, -20}, {90, -45}}", 'String(Angle, format = ".0f") + " deg"'), name("{{-150, 115}, {150, 75}}"))),
+               live("{{-60, -20}, {90, -45}}", 'String(Angle, format = ".0f") + " deg"'), name("{{-150, 115}, {150, 75}}")), "Angle >= 0", "Angle <= 90")),
     block("CarParkLane", "One lane into a car park and out of it through a barrier, an induction loop on either side: Outer before the barrier, Inner behind it. A car coming in (Arriving rising, the lane free for Gap) stands on the outer loop until the arm is up and not coming down (ArmUp), then drives under it, on both loops for UnderTime, and on over the inner loop for LoopTime; then it is inside (Cars one more). One the arm does not let in drives away after Patience. A car going out (Leaving rising, a car inside that is not going out already) waits until the lane is free for Gap (OutWaiting), stands on the inner loop until the arm is up, drives under it and away over the outer loop; then Cars is one less. A car going out goes first where one could come in at the same time. Its own traffic besides: a car coming every 3600/ArrivalsPerHour s, one going every 3600/DeparturesPerHour s. UnderArm: a car under the arm; Busy: a car in the lane; Phase: where it is",
           par("Real", "UnderTime", "2", "s", "A car under the arm, on both loops") + par("Real", "LoopTime", "1", "s", "A car past the arm, still on its loop")
           + par("Real", "Patience", "15", "s", "How long a car waits at a closed arm before it drives away")

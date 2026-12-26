@@ -137,7 +137,19 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     // its requirements, each by the variables it reads
     let mut reqs = vec![];
     let mut out_reqs = vec![];
+    // (the assumptions: what the runs proven for keep to, listed as assumed)
+    let (mut assume, mut assumed) = (vec![], vec![]);
     for r in &p.reqs {
+        if r.kind == ReqKind::Assumption {
+            match m.find(&format!("{}.Condition", r.inst), Kind::Unknown).or_else(|| m.find(&format!("{}.Condition", r.inst), Kind::Input)) {
+                Some(c) => {
+                    assume.push(c);
+                    assumed.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "assumed" }));
+                }
+                None => out_reqs.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "not supported", "detail": "its Condition not a variable of the translated model's (a constant: true, nothing assumed; false, no run at all)" })),
+            }
+            continue;
+        }
         // (a parameter as the translated model has it; none, the requirement not proven rather than proven
         // against a default)
         let param = |n: &str| m.params.get(&format!("{}.{n}", r.inst)).copied();
@@ -148,12 +160,17 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             ReqKind::Always => Some(reach::Req::Always { name, cond: var("Condition")?, active: var("Active"), from: param("From")? }),
             ReqKind::Within => Some(reach::Req::Within { name, trigger: var("Trigger")?, response: var("Response")?, time: param("Time")? }),
             ReqKind::Settles => Some(reach::Req::Settles { name, trigger: var("Trigger")?, u: var("U")?, reference: var("Reference")?, tol: param("Tolerance")?, time: param("Time")? }),
+            // (a lemma: proven as an Always is, in every state from the start; the induction keeps it among its
+            // invariants, a requirement's step may need it)
+            ReqKind::Invariant => Some(reach::Req::Always { name, cond: var("Condition")?, active: None, from: t0 }),
+            ReqKind::Assumption => None,
         })();
         match req {
             Some(q) => reqs.push(q),
             None => out_reqs.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "not supported", "detail": "a value or a parameter it reads not found in the translated model (a constant given in a variable's place, a parameter folded away)" })),
         }
     }
+    let assumptions: Vec<String> = p.reqs.iter().filter(|q| q.kind == ReqKind::Assumption).map(|q| q.inst.clone()).collect();
     for r in &p.unwatched {
         out_reqs.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "not supported", "detail": super::requirements::UNWATCHED }));
     }
@@ -161,9 +178,11 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         return Err("the diagram has no requirement blocks (Fabelica.Automation.Requirements) to prove".into());
     }
     if ask.induct {
-        let inputs = super::induct::Inputs { free: free.clone(), ranges: ranges.clone(), constant: constant.clone() };
+        let inputs = super::induct::Inputs { free: free.clone(), ranges: ranges.clone(), constant: constant.clone(), assume: assume.clone() };
         let steps = super::falsify::run_steps(&m, (((stop - t0) / h).round() as usize).max(100) * 4);
-        let mut extra: Vec<String> = vec![];
+        // (the library's parts' own invariants, each instance's: candidates beside the guessed ones)
+        let library: Vec<String> = p.invariants.iter().map(|(_, l)| l.clone()).collect();
+        let mut extra: Vec<String> = library.clone();
         let mut r = super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra)?;
         // (a language model asked for invariants that would rule out z3's states, up to three times,
         // the induction again with those it gave; z3 proves or drops them)
@@ -197,7 +216,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                     }
                 }
             }
-            let fates: Vec<serde_json::Value> = r.extra_fate.iter().map(|(l, f)| serde_json::json!({ "invariant": l, "fate": f })).collect();
+            let fates: Vec<serde_json::Value> = r.extra_fate.iter().filter(|(l, _)| !library.contains(l)).map(|(l, f)| serde_json::json!({ "invariant": l, "fate": f })).collect();
             asked = serde_json::json!({ "spec": spec, "rounds": rounds, "proposed": fates, "kept": r.extra_kept, "error": error });
         }
         let mut all = !r.verdicts.is_empty();
@@ -215,14 +234,14 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             if let Some(n) = &v.needs {
                 o["needs"] = n.clone().into();
             }
-            if let Some((c, confirmed)) = confirm(items, dir, libs, ask, &m, &start, &v.cex, &v.name, &model, t0, h, stop) {
+            if let Some((c, confirmed)) = confirm(items, dir, libs, ask, &m, &start, &v.cex, &v.name, &model, t0, h, stop, &assumptions) {
                 o["at"] = c["at"].clone();
                 if confirmed {
                     o["verdict"] = "violated".into();
                     o["detail"] = c["why"].clone();
                 } else {
                     all = false;
-                    o["detail"] = format!("{}; a run of the proof's step violates it ({}), the simulator's run with the same inputs not (an Interval too coarse for the plant's fastest parts?)", v.detail, c["why"].as_str().unwrap_or("")).into();
+                    o["detail"] = format!("{}; a run of the proof's step violates it ({}), {}", v.detail, c["why"].as_str().unwrap_or(""), not_confirmed(&c)).into();
                 }
                 o["counterexample"] = c;
             }
@@ -239,7 +258,9 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         }
         all &= out_reqs.is_empty();
         listed.extend(out_reqs);
+        listed.extend(assumed);
         kinds(&mut listed, &p.reqs);
+        let library_invariants: Vec<serde_json::Value> = p.invariants.iter().map(|(inst, l)| serde_json::json!({ "inst": inst, "invariant": l, "fate": r.extra_fate.iter().find(|f| f.0 == *l).map(|f| f.1) })).collect();
         return Ok((
             serde_json::json!({
                 "requirements": listed,
@@ -253,6 +274,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                 "runs": r.runs,
                 "run_time": r.run_time,
                 "llm": asked,
+                "library_invariants": library_invariants,
                 "flow": match &r.flow { Ok(n) => serde_json::json!({ "exact": true, "modes": n }), Err(why) => serde_json::json!({ "exact": false, "why": why }) },
                 "cvc5": r.cvc5.map(|(asked, decided)| serde_json::json!({ "asked": asked, "decided": decided })),
                 "seconds": clock.elapsed().as_secs_f64(),
@@ -265,11 +287,11 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         return Err(format!("{} Boolean inputs free: the proof over the run tries each of their combinations at every step, 12 inputs at most (by induction, --induct, \"for all time\", any number)", free.len()));
     }
     let opt = reach::Options { t0, t1, h, max_split: 6, symbols: 24, max_pieces: 256, trace: false };
-    let inputs = super::induct::Inputs { free: free.clone(), ranges: ranges.clone(), constant: constant.clone() };
+    let inputs = super::induct::Inputs { free: free.clone(), ranges: ranges.clone(), constant: constant.clone(), assume: assume.clone() };
     let reqs_kept = reqs.clone();
     let start_kept = start.clone();
     progress("enclosing every state the run can reach");
-    let r = reach::prove(&reach::Problem { m: &m, tape: &tape, start, ranges, constant, free, reqs }, &opt);
+    let r = reach::prove(&reach::Problem { m: &m, tape: &tape, start, ranges, constant, free, reqs, assume: assume.clone() }, &opt);
     // (one not proven, the inputs free: point runs over the time proven look for a run that violates it)
     let steps = ((t1 - t0) / h).round() as usize;
     let open = r.verdicts.iter().any(|v| !v.proven && !v.violated);
@@ -279,7 +301,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         // (to the last instant the enclosure checks too: its steps' instants, the start's among them)
         let steps = super::falsify::run_steps(&m, steps + 1);
         let runs = super::falsify::runs(&m, &tape, &start_kept, &inputs, t0, h, steps, None);
-        (super::falsify::falsify(&m, &tape, &start_kept, &runs, &reqs_kept, t0, h, steps, None), runs.len())
+        (super::falsify::falsify(&m, &tape, &start_kept, &runs, &reqs_kept, t0, h, steps, None, &assume), runs.len())
     } else {
         (vec![vec![]; reqs_kept.len()], 0)
     };
@@ -290,7 +312,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         let text = p.reqs.iter().find(|q| q.inst == v.name).map(|q| q.text.clone()).unwrap_or_default();
         all &= v.proven;
         let cands = reqs_kept.iter().position(|q| q.name() == v.name).map_or(&[][..], |i| &cexs[i][..]);
-        let cex = if v.proven || v.violated { None } else { confirm(items, dir, libs, ask, &m, &start_kept, cands, &v.name, &model, t0, h, stop) };
+        let cex = if v.proven || v.violated { None } else { confirm(items, dir, libs, ask, &m, &start_kept, cands, &v.name, &model, t0, h, stop, &assumptions) };
         listed.push(match cex {
             _ if v.proven => {
                 let mut o = serde_json::json!({ "inst": v.name, "text": text, "verdict": "proven" });
@@ -300,7 +322,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                 o
             }
             Some((c, confirmed)) => serde_json::json!({ "inst": v.name, "text": text, "verdict": if confirmed { "violated" } else { "not proven" }, "at": c["at"],
-                "detail": if confirmed { c["why"].as_str().unwrap_or("").to_string() } else { format!("{}; a run of the proof's step violates it ({}), the simulator's run with the same inputs not (an Interval too coarse for the plant's fastest parts?)", v.detail, c["why"].as_str().unwrap_or("")) },
+                "detail": if confirmed { c["why"].as_str().unwrap_or("").to_string() } else { format!("{}; a run of the proof's step violates it ({}), {}", v.detail, c["why"].as_str().unwrap_or(""), not_confirmed(&c)) },
                 "counterexample": c }),
             // (none of the runs violated it: said beside the proof's reason)
             None if nruns > 0 && !v.violated => serde_json::json!({ "inst": v.name, "text": text, "verdict": "not proven", "at": v.at,
@@ -310,6 +332,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     }
     all &= out_reqs.is_empty();
     listed.extend(out_reqs);
+    listed.extend(assumed);
     kinds(&mut listed, &p.reqs);
     let states: Vec<serde_json::Value> = r.states.iter().map(|(n, lo, hi)| serde_json::json!({ "name": n, "min": lo, "max": hi })).collect();
     Ok((
@@ -327,6 +350,15 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         }),
         all,
     ))
+}
+
+/// Why a counterexample's run did not confirm it: an assumption its run broke first, else its run not
+/// violating it.
+fn not_confirmed(c: &serde_json::Value) -> String {
+    match c["run"]["assumption"]["inst"].as_str() {
+        Some(a) => format!("the simulator's run with the same inputs breaks the assumption {a} first"),
+        None => "the simulator's run with the same inputs not (an Interval too coarse for the plant's fastest parts?)".into(),
+    }
 }
 
 /// Each requirement listed with its kind (`Always`, `InRange`, `Within`, `Settles`): what it reads.
@@ -405,11 +437,11 @@ fn timeline(v0: f64, changes: &[(f64, f64)], boolean: bool) -> String {
 /// The first of a requirement's counterexamples (the best first) a run of the simulator confirms, at
 /// most three tried; none confirmed, the first, said so; none, none.
 #[allow(clippy::too_many_arguments)]
-fn confirm(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], ask: &ProveAsk, m: &fabelica_prove::model::Model, start: &[f64], cands: &[super::falsify::Cex], inst: &str, model: &str, t0: f64, h: f64, stop: f64) -> Option<(serde_json::Value, bool)> {
+fn confirm(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], ask: &ProveAsk, m: &fabelica_prove::model::Model, start: &[f64], cands: &[super::falsify::Cex], inst: &str, model: &str, t0: f64, h: f64, stop: f64, assumptions: &[String]) -> Option<(serde_json::Value, bool)> {
     let mut first = None;
     for c in cands.iter().take(3) {
         progress(&format!("a run of the simulator with {inst}'s counterexample"));
-        let v = counterexample(items, dir, libs, ask, m, start, c, inst, model, t0, h, stop);
+        let v = counterexample(items, dir, libs, ask, m, start, c, inst, model, t0, h, stop, assumptions);
         if v["run"]["confirmed"] == true {
             return Some((v, true));
         }
@@ -422,7 +454,7 @@ fn confirm(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::Pat
 /// (the model's file its class's name), and a run of the simulator with them (the experiment's
 /// StopTime past it where it comes later): confirmed where that run violates the requirement too.
 #[allow(clippy::too_many_arguments)]
-fn counterexample(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], ask: &ProveAsk, m: &fabelica_prove::model::Model, start: &[f64], c: &super::falsify::Cex, inst: &str, model: &str, t0: f64, h: f64, stop: f64) -> serde_json::Value {
+fn counterexample(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], ask: &ProveAsk, m: &fabelica_prove::model::Model, start: &[f64], c: &super::falsify::Cex, inst: &str, model: &str, t0: f64, h: f64, stop: f64, assumptions: &[String]) -> serde_json::Value {
     let mut by: std::collections::BTreeMap<u32, Vec<(f64, f64)>> = Default::default();
     for ch in &c.changes {
         by.entry(ch.u).or_default().push((t0 + ch.k as f64 * h, ch.v));
@@ -455,8 +487,16 @@ fn counterexample(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         };
         let given = Given { inputs: sets.clone(), params: ask.params.clone(), ..Given::default() };
         let (id, _, _, stopped) = run_to_end_given(items, dir, libs, &given)?;
-        let v = requirement_verdicts(id).unwrap_or_default().into_iter().find(|v| v.inst == inst).ok_or("its run judged no such requirement")?;
-        Ok(serde_json::json!({ "confirmed": v.verdict == "violated", "verdict": v.verdict, "at": v.at, "detail": v.detail, "stopped": stopped }))
+        let all = requirement_verdicts(id).unwrap_or_default();
+        let v = all.iter().find(|v| v.inst == inst).ok_or("its run judged no such requirement")?;
+        // (a run that breaks an assumption first is none the requirement is claimed for: not confirmed)
+        let at = v.at.unwrap_or(f64::INFINITY);
+        let first = all.iter().find(|a| assumptions.contains(&a.inst) && a.verdict == "violated" && a.at.unwrap_or(f64::INFINITY) <= at);
+        let mut o = serde_json::json!({ "confirmed": v.verdict == "violated" && first.is_none(), "verdict": v.verdict, "at": v.at, "detail": v.detail, "stopped": stopped });
+        if let Some(a) = first {
+            o["assumption"] = serde_json::json!({ "inst": a.inst, "at": a.at });
+        }
+        Ok(o)
     })()
     .unwrap_or_else(|e| serde_json::json!({ "confirmed": false, "error": e }));
     serde_json::json!({ "changes": changes, "at": c.at, "why": c.why, "run": run, "case": case, "past_stop_time": end > stop })
@@ -678,6 +718,34 @@ mod tests {
         let (v, all) = prove_json(&load(text), None, &[], &ProveAsk::default()).unwrap_or_else(|e| panic!("{e}"));
         let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
         assert!(!all && got == [("a", "proven"), ("b", "not supported")], "{got:?}");
+    }
+
+    /// What a proof may use: an Assumption (the tunnel's reset only with the bore empty: its count right for
+    /// all time with T0 free too, the assumption listed as assumed), an Invariant (the barrier's arm between
+    /// its ends: proven; one at most 45 degrees: violated by a run), the Barrier's own invariants (kept). A
+    /// run tells an assumption not met as such.
+    #[test]
+    fn invariants_and_assumptions_help_the_proof() {
+        let s = |x: &str| x.to_string();
+        let with = |name: &str, decls: &str| EXAMPLES.iter().find(|e| e.0 == name).unwrap().1.replacen("equation\n", &format!("{decls}equation\n"), 1);
+        let pl = |x: i32| format!(" annotation(Placement(transformation(origin = {{{x}, -60}}, extent = {{{{-20, -20}}, {{20, 20}}}})))");
+        let verdicts = |v: &serde_json::Value| -> Vec<(String, String)> { v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap().to_string(), r["verdict"].as_str().unwrap().to_string())).collect() };
+        let tunnel = with("TunnelTraffic", &format!("  Fabelica.Automation.Requirements.Assumption resetEmpty(Condition = not T0 or tunnel.Vehicles == 0){};\n", pl(200)));
+        let ask = ProveAsk { free: vec![s("CAR_IN"), s("CAR_OUT"), s("T0")], induct: true, ..ProveAsk::default() };
+        let (v, all) = prove_json(&load(&tunnel), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        let got = verdicts(&v);
+        assert!(all && got.last() == Some(&(s("resetEmpty"), s("assumed"))) && got[..6].iter().all(|r| r.1 == "proven"), "{got:?}");
+        let car = with("CarPark", &format!("  Fabelica.Automation.Requirements.Invariant armRange(Condition = barrier.Angle >= 0 and barrier.Angle <= 90){};\n  Fabelica.Automation.Requirements.Invariant wrong(Condition = barrier.Angle <= 45){};\n", pl(240), pl(280)));
+        let ask = ProveAsk { free: vec![s("CAR_IN"), s("CAR_OUT")], induct: true, ..ProveAsk::default() };
+        let (v, _) = prove_json(&load(&car), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        let got = verdicts(&v);
+        assert_eq!(got[6..], [(s("armRange"), s("proven")), (s("wrong"), s("violated"))], "{got:?}");
+        assert!(got[..6].iter().all(|r| r.1 == "proven"), "{got:?}");
+        let fates: Vec<(&str, &str)> = v["library_invariants"].as_array().unwrap().iter().map(|l| (l["invariant"].as_str().unwrap(), l["fate"].as_str().unwrap_or(""))).collect();
+        assert_eq!(fates, [("barrier.Angle >= 0", "kept"), ("barrier.Angle <= 90", "kept")]);
+        let early = format!("model Early\n  Fabelica.Automation.Requirements.Assumption soon(Condition = time < 1){};\n  annotation(experiment(StopTime = 2, Interval = 0.5));\nend Early;\n", pl(0));
+        let (_, _, log, _) = run_to_end_given(&load(&early), None, &[], &Given::default()).unwrap_or_else(|e| panic!("{e}"));
+        assert!(log.iter().any(|l| l.starts_with("assumption not met: soon at 1 s")), "{log:?}");
     }
 
     /// A drive's ramp, its command free at every step: stopped at its end within the step, it stays

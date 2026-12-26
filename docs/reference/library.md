@@ -43,7 +43,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Learned](#automationlearned) | MLPController |
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
 | [Automation.MQTT](#automationmqtt) | Subscribe, SubscribeBoolean, Publish, PublishBoolean, Connection |
-| [Automation.Requirements](#automationrequirements) | Always, InRange, Within, Settles |
+| [Automation.Requirements](#automationrequirements) | Always, InRange, Within, Settles, Invariant, Assumption |
 | [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, Fab21Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Stopper, Workers, Buffer, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, MobileRobot, RotaryTable, StarWheel, Fixture, Guide, LeadIn, Channel, GuideRing, Plate, Profile, WiringDuct, Tank, Fittings, Fab21 |
 | [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, Stepper, UltrasonicSensor, BMP280, MAX31865, MPU6050, SSD1306, LCD1602, SevenSegment, DS18B20, DHT22, WS2812, PWMDriver |
 
@@ -6011,7 +6011,7 @@ See example [Level control over MQTT](../examples/tanks-and-levels.md#levelcontr
 
 ## Automation.Requirements
 
-What the model is to do, as blocks: a condition that always holds, a value in its range, a response within a time, a value settled near its reference. Each run watches them and gives each its verdict (holds, violated at a time, not tested): in its log, in Problems, on their icons, and on the command line (--mo-run --verify) for a check in CI or a grader. Sampled at the run's steps: evidence of the runs made, no proof.
+What the model is to do, as blocks: a condition that always holds, a value in its range, a response within a time, a value settled near its reference. Each run watches them and gives each its verdict (holds, violated at a time, not tested): in its log, in Problems, on their icons, and on the command line (--mo-run --verify) for a check in CI or a grader; a proof (the Requirements tab, --mo-prove) proves them for every run asked. Two more say what a proof may use: an invariant, a lemma proven with them, and an assumption, what the plant's surroundings promise.
 
 In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence), messages over an MQTT broker (MQTT), what the model is to do, watched in each run (Requirements).
 
@@ -6133,6 +6133,44 @@ See example [Level control and its requirements](../examples/tanks-and-levels.md
 |---|---|---|---|
 | `ReqState` | Real |  | 0 not tested (yet), 1 holds (so far), 2 violated (the run sets it) |
 | `ReqTriggerAt` | Real |  | When Trigger last rose (the run reads it) |
+
+<a id="fabelica-automation-requirements-invariant"></a>
+
+### Invariant
+
+`Fabelica.Automation.Requirements.Invariant`: An invariant: Condition holds in every state the model can reach, stated to help prove its requirements (a bound the plant keeps, a relation of the PLC's states). Watched in each run as an Always is, its verdict with the requirements'; proven with them, and each requirement's proof by induction may use it (the requirements a proof needed name it). Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (never checked); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Condition` | Boolean input |  | What holds in every state |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `ReqState` | Real |  | 0 not tested (yet), 1 holds (so far), 2 violated (the run sets it) |
+| `ReqFalseAt` | Real |  | When Condition last turned false while Active (the run reads it) |
+
+<a id="fabelica-automation-requirements-assumption"></a>
+
+### Assumption
+
+`Fabelica.Automation.Requirements.Assumption`: An assumption: Condition holds in every run the requirements are claimed for, what the plant's surroundings promise (two buttons never pressed at once, a reset only with the bore empty). A proof follows only the runs where it holds; a run is watched for it, where it does not hold the run is outside the claim (its log says so: assumption not met). Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (never checked); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Condition` | Boolean input |  | What the surroundings keep to |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `ReqState` | Real |  | 0 not tested (yet), 1 holds (so far), 2 violated (the run sets it) |
+| `ReqFalseAt` | Real |  | When Condition last turned false while Active (the run reads it) |
 
 ## Handling
 

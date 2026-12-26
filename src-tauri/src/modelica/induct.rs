@@ -21,6 +21,8 @@ pub struct Inputs {
     pub free: Vec<u32>,
     pub ranges: Vec<(u32, f64, f64)>,
     pub constant: Vec<(u32, f64, f64)>,
+    /// the Assumption blocks' Conditions: true at every instant of the runs proven for
+    pub assume: Vec<u32>,
 }
 
 /// A requirement's verdict: proven for all time, violated by a run, or why not proven.
@@ -1377,6 +1379,8 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         for i in 0..m.vars.len() {
             let _ = input(i, "b", &mut extra);
         }
+        // (the assumptions at the start too)
+        extra.extend(inp.assume.iter().map(|&c| fb.vars[c as usize].b()));
         let tb = num(t0);
         let items: Vec<Bool> = cands.iter().map(|c| item(c, &fb, &tb)).collect();
         solver.push();
@@ -1422,6 +1426,8 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     // the step: from any instant where the invariants hold to the next
     let (mut relax0, mut relax1) = (vec![], vec![]);
     let f0 = frame(m, "0", &|i| input(i, "0", &mut vec![]), &mut facts, Some(&mut relax0), &lf);
+    // (the runs proven for keep the assumptions at every instant, this one and the next)
+    facts.extend(inp.assume.iter().map(|&c| f0.vars[c as usize].b()));
     for i in 0..m.vars.len() {
         let _ = input(i, "0", &mut facts);
     }
@@ -1465,6 +1471,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         None
     };
     let f1 = frame(m, "1", &|i| fixed1(i).or_else(|| input(i, "1", &mut vec![])), &mut facts, Some(&mut relax1), &lf);
+    facts.extend(inp.assume.iter().map(|&c| f1.vars[c as usize].b()));
     for i in 0..m.vars.len() {
         let _ = input(i, "1", &mut facts);
     }
@@ -1794,7 +1801,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         }
     }
     // (the runs' counterexamples first: a Within one of them violates needs no window)
-    let cexs = falsify::falsify(m, tape, start, &runs, reqs, t0, h, steps, fl);
+    let cexs = falsify::falsify(m, tape, start, &runs, reqs, t0, h, steps, fl, &inp.assume);
     // Within, by its window: from any state the invariants allow where its Trigger rises, z3 looks for
     // steps within its Time without its Response, every state on the way one the invariants allow
     // (proven: each state a run reaches is), linked by the step; and from the start for the first steps.
@@ -1859,6 +1866,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             for c in if j <= full { &kept } else { &light } {
                 facts.push(item(c, &f, &tm));
             }
+            facts.extend(inp.assume.iter().map(|&c| f.vars[c as usize].b()));
             fs.push(f);
         }
         fs

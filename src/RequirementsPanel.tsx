@@ -21,14 +21,14 @@ type InputSetup = { mode: Mode; lo?: number; hi?: number };
 type Setup = { scope: Scope; inputs: Record<string, InputSetup> };
 type Cex = { changes: { at: number; input: string; value: boolean | number }[]; at: number; why: string; run: { confirmed: boolean; verdict?: string; at?: number; error?: string }; case: Record<string, unknown>; past_stop_time: boolean };
 type Cti = { from: Record<string, number | boolean>; next: Record<string, number>; exact_step: string; unreached: { name: string; value: number; runs_min: number; runs_max: number }[] };
-type ProofReq = { inst: string; text: string; kind?: string; verdict: "proven" | "violated" | "not proven" | "not supported"; at?: number | null; detail?: string; between_samples?: boolean; needs?: string[]; counterexample?: Cex; step_counterexample?: Cti };
-type Proof = { requirements: ProofReq[]; by?: "induction"; from: number; until?: number; step: number; invariants?: string[]; flow?: { enclosed?: boolean; exact?: boolean; at?: number; why?: string }; stopped?: { at: number; why: string } | null; seconds: number; proven: boolean };
+type ProofReq = { inst: string; text: string; kind?: string; verdict: "proven" | "violated" | "not proven" | "not supported" | "assumed"; at?: number | null; detail?: string; between_samples?: boolean; needs?: string[]; counterexample?: Cex; step_counterexample?: Cti };
+type Proof = { requirements: ProofReq[]; library_invariants?: { inst: string; invariant: string; fate: string | null }[]; by?: "induction"; from: number; until?: number; step: number; invariants?: string[]; flow?: { enclosed?: boolean; exact?: boolean; at?: number; why?: string }; stopped?: { at: number; why: string } | null; seconds: number; proven: boolean };
 type RunVerdict = { inst: string; text: string; verdict: "holds" | "violated" | "not tested"; at?: number; detail?: string };
 
 const SCOPES: [Scope, string][] = [["run", "over the run as given"], ["free", "inputs free, over the run"], ["always", "inputs free, for all time"]];
-const KINDS = /(^|\.)Requirements\.(Always|InRange|Within|Settles)$/;
+const KINDS = /(^|\.)Requirements\.(Always|InRange|Within|Settles|Invariant|Assumption)$/;
 /** What each kind of requirement reads, plotted with its counterexample. */
-const READS: Record<string, string[]> = { Always: ["Condition"], InRange: ["U"], Within: ["Trigger", "Response"], Settles: ["U", "Reference"] };
+const READS: Record<string, string[]> = { Always: ["Condition"], InRange: ["U"], Within: ["Trigger", "Response"], Settles: ["U", "Reference"], Invariant: ["Condition"], Assumption: ["Condition"] };
 const NO_SETUP: Setup = { scope: "run", inputs: {} };
 /** The diagram's items, in the Icon view too (its graphics there the view's items).
  *  ponytail: the Text view's edits count once applied (leaving it, Prove): a proof stays current while one is typed */
@@ -197,7 +197,7 @@ export function useProofMarks() {
   const proof = useProve((p) => p.proof), proved = useProve((p) => p.proved), items = useS(diagram);
   return useMemo(() => {
     const out = new Map<string, { verdict: ProofReq["verdict"]; lines: string[]; stale: boolean; reqs: ProofReq[] }>();
-    const rank = { violated: 3, "not proven": 2, "not supported": 1, proven: 0 };
+    const rank = { violated: 3, "not proven": 2, "not supported": 1, proven: 0, assumed: -1 };
     for (const r of proof?.requirements ?? []) {
       const k = partOf(r.inst), m = out.get(k) ?? { verdict: r.verdict, lines: [], stale: proved !== items, reqs: [] };
       if (rank[r.verdict] > rank[m.verdict]) m.verdict = r.verdict;
@@ -209,7 +209,7 @@ export function useProofMarks() {
   }, [proof, proved, items]);
 }
 
-export const BADGE: Record<ProofReq["verdict"], [string, string]> = { proven: ["◆", "var(--status-success)"], violated: ["✗", "var(--danger, #dc2626)"], "not proven": ["?", "var(--status-warning)"], "not supported": ["–", "var(--text-tertiary)"] };
+export const BADGE: Record<ProofReq["verdict"], [string, string]> = { proven: ["◆", "var(--status-success)"], violated: ["✗", "var(--danger, #dc2626)"], "not proven": ["?", "var(--status-warning)"], "not supported": ["–", "var(--text-tertiary)"], assumed: ["A", "var(--selection)"] };
 const BTN = "h-6 rounded-control border border-border-control bg-surface-panel px-2 text-2xs text-text hover:bg-surface-hover disabled:opacity-40";
 const HEAD = "mb-1 text-2xs font-medium tracking-wide text-text-tertiary uppercase";
 const FIELD = "h-6 w-16 rounded-control border border-border-control bg-surface-panel px-1 text-2xs text-text";
@@ -228,6 +228,7 @@ export function RequirementsPanel() {
   const change = (s: Setup) => (useProve.setState({ setup: s }), saveProject("prove", s));
   const inputs = useMemo(() => inputsOf(items), [items]);
   const blocks = useMemo(() => items.flatMap((it) => (it.t === "sym" && it.attrs.InstName && KINDS.test(it.sym) ? [it.attrs.InstName] : [])), [items]);
+  const kinds = useMemo(() => new Map(items.flatMap((it) => (it.t === "sym" && it.attrs.InstName && KINDS.test(it.sym) ? [[it.attrs.InstName, KINDS.exec(it.sym)![2]] as [string, string]] : []))), [items]);
   const stale = !!proof && proved !== items;
   // (the rows: the proof's, the run's, the diagram's blocks, each once; each with its run's verdict)
   const rows = useMemo(() => {
@@ -281,6 +282,12 @@ export function RequirementsPanel() {
             {proof.by ? ` · by induction, ${proof.invariants?.length ?? 0} invariants` : ""}
             {proof.flow && (proof.flow.enclosed || proof.flow.exact ? " · over the plant's flow" : " · over Euler's step")}
             {stale && <div className="mt-1 text-status-warning">The diagram changed since: Prove again.</div>}
+            {!!proof.library_invariants?.length && (
+              <div className="mt-1">
+                <div>Its parts' own invariants:</div>
+                <ul className="ml-4 list-disc font-mono">{proof.library_invariants.map((l) => <li key={l.invariant} className={l.fate === "kept" ? "" : "text-text-tertiary"}>{l.invariant} <span className="font-sans">{l.fate ?? "not used"}</span></li>)}</ul>
+              </div>
+            )}
           </div>
         )}
         {note && <div className="text-2xs text-text-secondary">{note}</div>}
@@ -293,7 +300,7 @@ export function RequirementsPanel() {
             <thead><tr className="text-left text-2xs text-text-tertiary"><th className="w-[1%] py-0.5 pr-6 font-normal whitespace-nowrap">requirement</th><th className="w-[1%] py-0.5 pr-6 font-normal whitespace-nowrap">this run</th><th className="py-0.5 font-normal">proof {scope}</th></tr></thead>
             <tbody>
               {rows.map(({ inst, p, r }) => (
-                <Row key={inst} inst={inst} p={p} r={r} ranStale={!!r && ranOn !== items} open={open === inst} proof={proof} canAdd={!!dirOf(path) && path !== unwritten} />
+                <Row key={inst} inst={inst} p={p} r={r} kind={p?.kind ?? kinds.get(inst)} ranStale={!!r && ranOn !== items} open={open === inst} proof={proof} canAdd={!!dirOf(path) && path !== unwritten} />
               ))}
             </tbody>
           </table>
@@ -303,7 +310,7 @@ export function RequirementsPanel() {
   );
 }
 
-function Row({ inst, p, r, ranStale, open, proof, canAdd }: { inst: string; p?: ProofReq; r?: RunVerdict; ranStale: boolean; open: boolean; proof: Proof | null; canAdd: boolean }) {
+function Row({ inst, p, r, kind, ranStale, open, proof, canAdd }: { inst: string; p?: ProofReq; r?: RunVerdict; kind?: string; ranStale: boolean; open: boolean; proof: Proof | null; canAdd: boolean }) {
   const text = p?.text || r?.text;
   const select = () => void goTo({ from: null, to: null, message: "", severity: "warning", code: null, notes: [], inst: partOf(inst), source: "proof" });
   const [glyph, color] = p ? BADGE[p.verdict] : ["", ""];
@@ -311,7 +318,7 @@ function Row({ inst, p, r, ranStale, open, proof, canAdd }: { inst: string; p?: 
   return (
     <>
       <tr className={cn("cursor-pointer align-top hover:bg-surface-hover", open && "bg-surface-hover")} onClick={() => (useProve.setState({ open: open ? null : inst }), select())}>
-        <td className="py-0.5 pr-6 font-mono text-2xs whitespace-nowrap" title={text}>{open ? "▾" : "▸"} {inst}</td>
+        <td className="py-0.5 pr-6 font-mono text-2xs whitespace-nowrap" title={text}>{open ? "▾" : "▸"} {inst}{(kind === "Invariant" || kind === "Assumption") && <span className="ml-1.5 font-sans text-text-tertiary">{kind.toLowerCase()}</span>}</td>
         <td className={cn("py-0.5 pr-6 text-2xs whitespace-nowrap", ranStale && "opacity-50")} title={ranStale ? "the diagram changed since this run" : undefined}>{r ? <><span className={RUN[r.verdict][1]}>{RUN[r.verdict][0]}</span> {r.verdict}{r.at != null && ` at ${num(r.at)} s`}</> : <span className="text-text-tertiary">–</span>}</td>
         <td className="py-0.5 text-2xs">{p ? <><span style={{ color }}>{glyph}</span> {p.verdict}{p.verdict === "violated" && p.at != null ? ` at ${num(p.at)} s` : ""}{c ? ` · ${c.changes.length} input change${c.changes.length === 1 ? "" : "s"}${c.run.confirmed ? " · a run confirms" : ""}` : ""}</> : <span className="text-text-tertiary">–</span>}</td>
       </tr>
@@ -328,6 +335,7 @@ function Row({ inst, p, r, ranStale, open, proof, canAdd }: { inst: string; p?: 
                 {p.needs && (p.needs.length ? <><div className="mt-1">A step keeps it, given:</div><ul className="ml-4 list-disc font-mono">{p.needs.map((n) => <li key={n}>{n}</li>)}</ul></> : <div>A step keeps it on its own.</div>)}
               </div>
             )}
+            {p?.verdict === "assumed" && <div>Assumed: the proof follows only the runs where it holds. A run where it does not is outside what the proof claims.</div>}
             {p && p.verdict !== "proven" && p.detail && <div className="whitespace-pre-wrap">{p.detail}</div>}
             {c && (
               <div className="mt-1">

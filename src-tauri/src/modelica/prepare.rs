@@ -98,6 +98,9 @@ pub(super) struct Prepared {
     pub(super) reqs: Vec<ReqPart>,
     /// those of a component the run cannot bind (`Always a, b;`): not watched, said so in their verdicts
     pub(super) unwatched: Vec<ReqPart>,
+    /// the library's parts' own invariants (`__fabelica(invariants = {…})` of their classes), each instance's
+    /// with its names prefixed: (its path, the invariant), a run's only
+    pub(super) invariants: Vec<(String, String)>,
 }
 
 impl Prepared {
@@ -1068,6 +1071,62 @@ fn requirement_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str) ->
     (parts, raw)
 }
 
+/// The invariants the classes of the model's parts bring (`annotation(__fabelica(invariants = {"Angle >= 0"}))`),
+/// at any depth: each instance's, its names prefixed with its path (`barrier.Angle >= 0`).
+fn library_invariants(lib: &MoLib, text: &str, scope: &str) -> Vec<(String, String)> {
+    let (doc, _) = lib.with_diagram(text);
+    let of = |ty: &str| -> Vec<String> {
+        let Some(c) = doc.find(ty) else { return vec![] };
+        match super::molib::annotation(&c.annotation).get("__fabelica").and_then(|f| f.get("invariants")) {
+            Some(V::Arr(xs)) => xs.iter().filter_map(|x| if let V::Str(t) = x { Some(t.clone()) } else { None }).collect(),
+            _ => vec![],
+        }
+    };
+    let mut found = vec![];
+    doc.flow_in(scope, "", 0, &[], &[], &|ty| !of(ty).is_empty(), false, &mut found);
+    found.iter().flat_map(|f| of(&f.ty).into_iter().map(|l| (f.path.clone(), prefixed(&l, &f.path)))).collect()
+}
+
+/// An invariant's names prefixed with a part's path, its words (`and`, `not`, `pre`, `time`) and numbers
+/// as they are.
+fn prefixed(line: &str, path: &str) -> String {
+    let mut out = String::new();
+    let mut chars = line.char_indices().peekable();
+    while let Some((i, ch)) = chars.next() {
+        if ch.is_ascii_alphabetic() || ch == '_' {
+            let mut end = i + ch.len_utf8();
+            while let Some(&(j, c)) = chars.peek() {
+                if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '[' | ']') {
+                    end = j + c.len_utf8();
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            let word = &line[i..end];
+            if matches!(word, "and" | "or" | "not" | "pre" | "time" | "true" | "false") {
+                out += word;
+            } else {
+                out += &format!("{path}.{word}");
+            }
+        } else if ch.is_ascii_digit() {
+            // (a number, its exponent's letter with it: 1e-3)
+            out.push(ch);
+            while let Some(&(_, c)) = chars.peek() {
+                if c.is_ascii_digit() || c == '.' || c == 'e' || c == 'E' || (matches!(c, '-' | '+') && out.ends_with(['e', 'E'])) {
+                    out.push(c);
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 /// A scalar parameter's modifier value (a Topic, a Workpiece; not a vector's): of an array's modifier
 /// with one value for each element, `rx[2](Topic = {"t/1", "t/2"})`, its element's, by `subs`, the
 /// subscripts from where it is written down to the part ([`super::molib::FlowFound::subs`]); any
@@ -1140,6 +1199,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     flow_binds.extend(mqtt_binds);
     // (its requirements: a run's only)
     let (reqs, req_binds) = if force { requirement_parts(&mut kept, &all, &text0, &scope0) } else { (vec![], vec![]) };
+    let invariants = if force { library_invariants(&all, &text0, &scope0) } else { vec![] };
     flow_binds.extend(req_binds);
     let (forced_classes, value_decls, value_forces) = match lib {
         Some(lib) => forceable_values(&mut kept, items, lib, &scope0),
@@ -1377,7 +1437,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     // (said after a compile that fails: a loaded library made for another Standard Library is the
     // likely reason for a list of names not found)
     broken.extend(library_misfits(libs));
-    Ok(Prepared { name, src, stubs, used, placed, root, broken, added, library, file, prefix, forces, shaped, msl, flows, mqtts, reqs, unwatched })
+    Ok(Prepared { name, src, stubs, used, placed, root, broken, added, library, file, prefix, forces, shaped, msl, flows, mqtts, reqs, unwatched, invariants })
 }
 
 /// The Modelica text a run of the diagram compiles and the model's name in it (the command line's
