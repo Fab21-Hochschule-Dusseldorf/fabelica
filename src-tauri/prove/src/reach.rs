@@ -104,13 +104,20 @@ fn within(m: Mon, trigger: Tri, response: Tri, k: u32, t: f64, t0: f64, h: f64, 
     for &on in options(trigger) {
         let since = m.1.or((on && !m.0).then_some(k));
         for &answered in options(response) {
+            // (its deadline first: a Response first seen after it is late)
             let o = match since {
-                Some(k0) if !answered => {
+                Some(k0) => {
                     let rose = t0 + k0 as f64 * h;
                     let due = rose + time;
-                    if t > due + EPS * due.abs().max(1.0) { ((on, None), Some((rose, due))) } else { ((on, since), None) }
+                    if t > due + EPS * due.abs().max(1.0) {
+                        ((on, None), Some((rose, due)))
+                    } else if answered {
+                        ((on, None), None)
+                    } else {
+                        ((on, since), None)
+                    }
                 }
-                _ => ((on, None), None),
+                None => ((on, None), None),
             };
             if !out.contains(&o) {
                 out.push(o);
@@ -1377,8 +1384,9 @@ fn condense(pc: &mut Piece, keep: usize, syms: &mut Syms) {
     }
 }
 
-/// The monitors judge as a run does: Within's deadline told by the sample after it, a rise while one
-/// waits not counted anew, an undecided Response both ways; Settles from its Time on until a rise.
+/// The monitors judge as a run does: Within's deadline told by the sample after it (a Response first
+/// seen there late), a rise while one waits not counted anew, an undecided Response by the deadline
+/// both ways; Settles from its Time on until a rise.
 #[test]
 fn monitors() {
     let w = |m, tr, rs, k| within(m, tr, rs, k, k as f64 * 0.5, 0.0, 0.5, 1.0);
@@ -1386,7 +1394,8 @@ fn monitors() {
     assert_eq!(w((false, None), Tri::T, Tri::F, 2), vec![((true, Some(2)), None)]);
     assert_eq!(w((true, Some(2)), Tri::F, Tri::F, 4), vec![((false, Some(2)), None)]);
     assert_eq!(w((false, Some(2)), Tri::T, Tri::F, 5), vec![((true, None), Some((1.0, 2.0)))]);
-    assert_eq!(w((true, Some(2)), Tri::T, Tri::U, 5), vec![((true, None), None), ((true, None), Some((1.0, 2.0)))]);
+    assert_eq!(w((true, Some(2)), Tri::T, Tri::U, 5), vec![((true, None), Some((1.0, 2.0)))]);
+    assert_eq!(w((true, Some(2)), Tri::T, Tri::U, 4), vec![((true, None), None), ((true, Some(2)), None)]);
     // (answered at the rise's own instant)
     assert_eq!(w((false, None), Tri::T, Tri::T, 2), vec![((true, None), None)]);
     let s = |m, tr, k| settles(m, tr, k, k as f64 * 0.5, 0.0, 0.5, 1.0);

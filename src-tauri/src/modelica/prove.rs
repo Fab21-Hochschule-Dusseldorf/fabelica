@@ -211,6 +211,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             listed.push(o);
         }
         listed.extend(out_reqs);
+        kinds(&mut listed, &p.reqs);
         return Ok((
             serde_json::json!({
                 "requirements": listed,
@@ -274,6 +275,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         });
     }
     listed.extend(out_reqs);
+    kinds(&mut listed, &p.reqs);
     let states: Vec<serde_json::Value> = r.states.iter().map(|(n, lo, hi)| serde_json::json!({ "name": n, "min": lo, "max": hi })).collect();
     Ok((
         serde_json::json!({
@@ -290,6 +292,15 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         }),
         all,
     ))
+}
+
+/// Each requirement listed with its kind (`Always`, `InRange`, `Within`, `Settles`): what it reads.
+fn kinds(listed: &mut [serde_json::Value], reqs: &[super::requirements::ReqPart]) {
+    for o in listed {
+        if let Some(q) = reqs.iter().find(|q| o["inst"] == q.inst.as_str()) {
+            o["kind"] = format!("{:?}", q.kind).into();
+        }
+    }
 }
 
 /// What a language model is asked for: invariants of the diagram (its text) that would rule out the
@@ -479,7 +490,7 @@ mod tests {
     /// BinLoading by induction, all five buttons free at every step: its requirements on the control and
     /// on the plant proven for all time (the invariants: the feeder at most 1.014 times the belt's
     /// speed, the chute 2.1 kg, a stretch 10.5 kg, the material on its way and in the bin conserved);
-    /// its Within's window, 141 steps with five buttons free at each, more than z3 decides in its time.
+    /// its Within's window, 140 steps with five buttons free at each, more than z3 decides in its time.
     #[test]
     fn the_bin_loading_is_proven_by_induction() {
         let text = EXAMPLES.iter().find(|e| e.0 == "BinLoading").unwrap().1;

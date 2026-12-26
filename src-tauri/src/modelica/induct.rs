@@ -1849,7 +1849,8 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             if !cex.is_empty() {
                 return Some(Win::Undecided);
             }
-            let n = (time / h + 1e-9).floor() as usize + 1;
+            // (the samples up to its deadline: a Response first at the one after it is late)
+            let n = (time / h + 1e-9).floor() as usize;
             super::prove::progress(&format!("induction: {}'s window, {n} steps", r.name()));
             let mut out = Win::Undecided;
             // (ponytail: at most 10 steps before; 40 made the query from the start take minutes)

@@ -31,7 +31,7 @@ import { ApcPanel } from "./ApcPanel";
 import { IdentPanel } from "./IdentPanel";
 import { LearnPanel } from "./LearnPanel";
 import { TestsPanel } from "./TestsPanel";
-import { RequirementsPanel, useHasRequirements } from "./RequirementsPanel";
+import { RequirementsPanel } from "./RequirementsPanel";
 import { View3D } from "./View3D";
 import { Playback, runTime } from "./Playback";
 import { usePick } from "./lib/usePick";
@@ -1347,10 +1347,10 @@ function BottomPanel() {
   // .tf: its statement (output, input source) names the results (only that line: no re-render per edit)
   // (the line that ran, from the deck: an edit since does not relabel these numbers)
   const tf = useMemo(() => (sim?.run?.plot.startsWith("tf") ? /^[ \t]*(\.tf[ \t].*)$/im.exec(sim.simulated)?.[1].trim() ?? ".tf" : null), [sim]);
-  const problems = useProblems().length, requirements = useHasRequirements();
+  const problems = useProblems().length;
   // (the tabs whose work runs: a ring on their label)
   const working = useActivity((a) => a.tasks), busyTabs = Object.values(working).map((t) => t.panel);
-  const tabs: [typeof panel, string][] = [["log", "Log"], ...(isModelicaDoc(useS.getState().path) ? [["problems", problems ? `Problems ${problems}` : "Problems"] as [typeof panel, string]] : []), ...(sim?.signals?.length ? [["signals", "Signals"] as [typeof panel, string]] : []), ...(sim?.run && isModelicaDoc(useS.getState().path) ? [["variables", "Variables"] as [typeof panel, string]] : []), ...(isModelicaDoc(useS.getState().path) ? [["linear", "Linear analysis"] as [typeof panel, string], ["ident", "Identification"] as [typeof panel, string], ["learn", "Learn"] as [typeof panel, string], ["apc", "APC"] as [typeof panel, string], ["tests", "Tests"] as [typeof panel, string], ...(requirements ? [["requirements", "Requirements"] as [typeof panel, string]] : [])] : []), ["netlist", "Netlist"], ...(sim?.run?.op.length ? [["op", isOpPlot ? "Operating point" : phasors ? "Phasors" : "Results"] as [typeof panel, string]] : []), ["history", "History"]];
+  const tabs: [typeof panel, string][] = [["log", "Log"], ...(isModelicaDoc(useS.getState().path) ? [["problems", problems ? `Problems ${problems}` : "Problems"] as [typeof panel, string]] : []), ...(sim?.signals?.length ? [["signals", "Signals"] as [typeof panel, string]] : []), ...(sim?.run && isModelicaDoc(useS.getState().path) ? [["variables", "Variables"] as [typeof panel, string]] : []), ...(isModelicaDoc(useS.getState().path) ? [["linear", "Linear analysis"] as [typeof panel, string], ["ident", "Identification"] as [typeof panel, string], ["learn", "Learn"] as [typeof panel, string], ["apc", "APC"] as [typeof panel, string], ["tests", "Tests"] as [typeof panel, string], ["requirements", "Requirements"] as [typeof panel, string]] : []), ["netlist", "Netlist"], ...(sim?.run?.op.length ? [["op", isOpPlot ? "Operating point" : phasors ? "Phasors" : "Results"] as [typeof panel, string]] : []), ["history", "History"]];
   // its share of the area (it scales with the window, like the plot's split): dragged at the top
   // edge, kept across sessions
   const [share, setShare] = useState(() => {

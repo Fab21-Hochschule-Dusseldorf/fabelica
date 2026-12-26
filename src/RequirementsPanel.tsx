@@ -21,24 +21,22 @@ type InputSetup = { mode: Mode; lo?: number; hi?: number };
 type Setup = { scope: Scope; inputs: Record<string, InputSetup> };
 type Cex = { changes: { at: number; input: string; value: boolean | number }[]; at: number; why: string; run: { confirmed: boolean; verdict?: string; at?: number; error?: string }; case: Record<string, unknown>; past_stop_time: boolean };
 type Cti = { from: Record<string, number | boolean>; next: Record<string, number>; exact_step: string; unreached: { name: string; value: number; runs_min: number; runs_max: number }[] };
-type ProofReq = { inst: string; text: string; verdict: "proven" | "violated" | "not proven" | "not supported"; at?: number | null; detail?: string; between_samples?: boolean; needs?: string[]; counterexample?: Cex; step_counterexample?: Cti };
+type ProofReq = { inst: string; text: string; kind?: string; verdict: "proven" | "violated" | "not proven" | "not supported"; at?: number | null; detail?: string; between_samples?: boolean; needs?: string[]; counterexample?: Cex; step_counterexample?: Cti };
 type Proof = { requirements: ProofReq[]; by?: "induction"; from: number; until?: number; step: number; invariants?: string[]; flow?: { enclosed?: boolean; exact?: boolean; at?: number; why?: string }; stopped?: { at: number; why: string } | null; seconds: number; proven: boolean };
 type RunVerdict = { inst: string; text: string; verdict: "holds" | "violated" | "not tested"; at?: number; detail?: string };
 
 const SCOPES: [Scope, string][] = [["run", "over the run as given"], ["free", "inputs free, over the run"], ["always", "inputs free, for all time"]];
 const KINDS = /(^|\.)Requirements\.(Always|InRange|Within|Settles)$/;
-/** Whether the tab is shown: requirement blocks in the diagram, or verdicts of a run or a proof. */
-export function useHasRequirements() {
-  const blocks = useS((s) => s.items.some((it) => it.t === "sym" && KINDS.test(it.sym))), verdicts = useProve((p) => !!p.run || !!p.proof);
-  return blocks || verdicts;
-}
 /** What each kind of requirement reads, plotted with its counterexample. */
 const READS: Record<string, string[]> = { Always: ["Condition"], InRange: ["U"], Within: ["Trigger", "Response"], Settles: ["U", "Reference"] };
 const NO_SETUP: Setup = { scope: "run", inputs: {} };
 
 /** The tab's state, kept while other tabs are shown: the setup, the proof under way (its step) or
- *  shown (the diagram it proved: another since, its verdicts greyed), the last run's verdicts. */
-export const useProve = create<{ doc: number; setup: Setup; busy: boolean; step: string; since: number; error: string; note: string; proof: Proof | null; proved: Item[] | null; open: string | null; run: { id: number; verdicts: RunVerdict[] } | null }>(() => ({ doc: -1, setup: NO_SETUP, busy: false, step: "", since: 0, error: "", note: "", proof: null, proved: null, open: null, run: null }));
+ *  shown (the diagram it proved: another since, its verdicts greyed), the last run's verdicts (the
+ *  diagram it ran, `ranOn`: another since, greyed too). */
+export const useProve = create<{ doc: number; setup: Setup; busy: boolean; step: string; since: number; error: string; note: string; proof: Proof | null; proved: Item[] | null; open: string | null; run: { id: number; verdicts: RunVerdict[] } | null; ranOn: Item[] | null }>(() => ({ doc: -1, setup: NO_SETUP, busy: false, step: "", since: 0, error: "", note: "", proof: null, proved: null, open: null, run: null, ranOn: null }));
+/** The proofs asked: one asked since (or another document) takes the tab's, the earlier one's end not its. */
+let proofs = 0;
 useProve.subscribe((p) => setTask("prove", p.busy ? { label: "Prove", detail: p.step || "starting", panel: "requirements" } : null));
 
 // (another document: its own setup, none of the other's verdicts, one under way cancelled; each run's
@@ -47,9 +45,12 @@ useS.subscribe((s, was) => {
   if (s.doc !== useProve.getState().doc) {
     const doc = s.doc;
     if (useProve.getState().busy) void invoke("mo_prove_stop");
-    useProve.setState({ doc, setup: NO_SETUP, proof: null, proved: null, run: null, open: null, error: "", note: "" });
+    proofs++;
+    useProve.setState({ doc, setup: NO_SETUP, busy: false, step: "", proof: null, proved: null, run: null, ranOn: null, open: null, error: "", note: "" });
     void projectEntry("prove").then((v) => useS.getState().doc === doc && useProve.setState({ setup: setupOf(v) ?? NO_SETUP }));
   }
+  // (a run that starts: the last one's verdicts no longer this diagram's)
+  if (s.mo && s.mo.id !== was.mo?.id) useProve.setState({ run: null, ranOn: s.items });
   if (!isModelicaDoc(s.path) || !s.mo?.done || (was.mo?.done && was.mo.id === s.mo.id)) return;
   const id = s.mo.id, doc = s.doc;
   void invoke<RunVerdict[] | null>("mo_requirements", { run: id }).then((v) => {
@@ -103,27 +104,30 @@ export async function prove() {
   } catch (e) {
     return useProve.setState({ error: (e as Error).message });
   }
+  const me = ++proofs, mine = () => proofs === me && useS.getState().doc === doc;
   useProve.setState({ busy: true, step: "", since: Date.now(), error: "", note: "" });
   let off = () => {};
   try {
-    off = await getCurrentWebviewWindow().listen<string>("prove:progress", ({ payload }) => useS.getState().doc === doc && useProve.setState({ step: payload }));
+    off = await getCurrentWebviewWindow().listen<string>("prove:progress", ({ payload }) => mine() && useProve.setState({ step: payload }));
+    if (!mine()) return;
     const proof = await invoke<Proof>("mo_prove", { items, dir: dirOf(path), libraries, ask });
-    if (useS.getState().doc !== doc) return;
+    if (!mine()) return;
     // (the first not proven opened)
     useProve.setState({ proof, proved: items, open: proof.requirements.find((r) => r.verdict !== "proven")?.inst ?? null });
   } catch (e) {
-    if (useS.getState().doc === doc && String(e) !== "cancelled") useProve.setState({ error: String(e) });
+    if (mine() && String(e) !== "cancelled") useProve.setState({ error: String(e) });
   } finally {
     off();
-    useProve.setState({ busy: false, step: "" });
+    if (proofs === me) useProve.setState({ busy: false, step: "" });
   }
 }
 
 /** A counterexample's run in this window, its inputs as it sets them: in the plot (the inputs it
  *  changes and what the requirement reads, the cursor at the violation), or in Real time. */
-async function counterRun(r: ProofReq, kind: string | undefined, realtime: boolean) {
+async function counterRun(r: ProofReq, realtime: boolean) {
   const c = r.counterexample!;
   if (moRunning(useS.getState())) await moStop();
+  const before = useS.getState().mo?.id;
   setMoMode(realtime ? "realtime" : "simulate");
   const given: Given = {
     inputs: Object.entries((c.case.set ?? {}) as Record<string, string>),
@@ -132,8 +136,8 @@ async function counterRun(r: ProofReq, kind: string | undefined, realtime: boole
   };
   await simulateWith(given);
   const mo = useS.getState().mo;
-  if (!mo) return;
-  for (const n of [...new Set(c.changes.map((ch) => ch.input)), ...(READS[kind ?? ""] ?? []).map((x) => `${r.inst}.${x}`)]) void addTrace(n, n, "");
+  if (!mo || mo.id === before) return useProve.setState({ note: "", error: `${r.inst}'s counterexample: its run did not start (the Log says why)` });
+  for (const n of [...new Set(c.changes.map((ch) => ch.input)), ...(READS[r.kind ?? ""] ?? []).map((x) => `${r.inst}.${x}`)]) void addTrace(n, n, "");
   // (the violation where the simulator's run has it, the step's where it has none)
   const at = c.run.confirmed && c.run.at != null ? c.run.at : c.at;
   useProve.setState({ note: `${realtime ? "Real time replays" : "The plot shows"} ${r.inst}'s counterexample: its inputs as it sets them, the violation at ${num(at)} s${realtime ? "" : " under the cursor"}.` });
@@ -148,16 +152,17 @@ async function counterRun(r: ProofReq, kind: string | undefined, realtime: boole
   });
 }
 
-/** A counterexample put into the test file beside the diagram (made where there is none). */
+/** A counterexample put into the test file of the diagram's folder (made where there is none): the
+ *  Tests tab's, where that is one there, else its tests.json. */
 async function addToTests(r: ProofReq) {
-  const path = useS.getState().path, dir = dirOf(path);
-  if (!dir) return;
+  const { path, unwritten } = useS.getState(), dir = dirOf(path);
+  if (!dir || path === unwritten) return;
   const sep = dir.includes("\\") && !dir.includes("/") ? "\\" : "/";
-  const file = `${dir}${dir.endsWith(sep) ? "" : sep}tests.json`;
+  const chosen = useTests.getState().file, file = chosen && dirOf(chosen) === dir ? chosen : `${dir}${dir.endsWith(sep) ? "" : sep}tests.json`;
   try {
     await invoke("tests_add", { file, case: { ...r.counterexample!.case, model: fileName(path) } });
     useTests.setState({ result: null });
-    useProve.setState({ note: `Added to ${fileName(file)} as "${r.counterexample!.case.name}": the Tests tab runs it.`, error: "" });
+    useProve.setState({ note: `Added to ${fileName(file)} as "${r.counterexample!.case.name}"${!chosen || chosen === file ? ": the Tests tab runs it" : ` (the Tests tab has ${fileName(chosen)} open)`}.`, error: "" });
   } catch (e) {
     useProve.setState({ error: String(e) });
   }
@@ -192,8 +197,8 @@ const FIELD = "h-6 w-16 rounded-control border border-border-control bg-surface-
 const RUN: Record<RunVerdict["verdict"], [string, string]> = { holds: ["●", "text-status-success"], violated: ["✗", "text-status-danger"], "not tested": ["○", "text-text-tertiary"] };
 
 export function RequirementsPanel() {
-  const items = useS((s) => s.items), path = useS((s) => s.path);
-  const { setup, busy, step, since, error, note, proof, proved, open, run } = useProve();
+  const items = useS((s) => s.items), path = useS((s) => s.path), unwritten = useS((s) => s.unwritten);
+  const { setup, busy, step, since, error, note, proof, proved, open, run, ranOn } = useProve();
   const [, tick] = useState(0);
   // (the time it has taken, each second)
   useEffect(() => {
@@ -203,13 +208,13 @@ export function RequirementsPanel() {
   }, [busy]);
   const change = (s: Setup) => (useProve.setState({ setup: s }), saveProject("prove", s));
   const inputs = useMemo(() => inputsOf(items), [items]);
-  const kinds = useMemo(() => new Map(items.flatMap((it) => (it.t === "sym" && it.attrs.InstName && KINDS.test(it.sym) ? [[it.attrs.InstName, KINDS.exec(it.sym)![2]] as [string, string]] : []))), [items]);
+  const blocks = useMemo(() => items.flatMap((it) => (it.t === "sym" && it.attrs.InstName && KINDS.test(it.sym) ? [it.attrs.InstName] : [])), [items]);
   const stale = !!proof && proved !== items;
   // (the rows: the proof's, else the run's, else the diagram's blocks; each with its run's verdict)
   const rows = useMemo(() => {
-    const names = proof?.requirements.map((r) => r.inst) ?? run?.verdicts.map((v) => v.inst) ?? [...kinds.keys()];
+    const names = proof?.requirements.map((r) => r.inst) ?? run?.verdicts.map((v) => v.inst) ?? blocks;
     return names.map((inst) => ({ inst, p: proof?.requirements.find((r) => r.inst === inst), r: run?.verdicts.find((v) => v.inst === inst) }));
-  }, [proof, run, kinds]);
+  }, [proof, run, blocks]);
   const count = (v: ProofReq["verdict"]) => proof?.requirements.filter((r) => r.verdict === v).length ?? 0;
   const scope = proof?.by ? "for all time" : proof ? `over ${num(proof.from)}–${num(proof.until)} s` : "";
 
@@ -222,7 +227,7 @@ export function RequirementsPanel() {
             {SCOPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
           <div className="mt-1 flex flex-wrap items-center gap-1">
-            <button type="button" disabled={busy || !rows.length} onClick={() => void prove()} className="h-6 rounded-control bg-selection px-3 text-2xs font-medium text-white disabled:opacity-40">{busy ? "Proving …" : "Prove"}</button>
+            <button type="button" disabled={busy} onClick={() => void prove()} className="h-6 rounded-control bg-selection px-3 text-2xs font-medium text-white disabled:opacity-40">{busy ? "Proving …" : "Prove"}</button>
             {busy && <button type="button" className={BTN} onClick={() => void invoke("mo_prove_stop")}>Cancel</button>}
           </div>
           {busy && <div className="mt-1 flex items-center gap-1.5 text-2xs text-text-secondary"><Spinner className="text-status-info" />{step || "starting"} · {Math.round((Date.now() - since) / 1000)} s</div>}
@@ -263,13 +268,13 @@ export function RequirementsPanel() {
         {error && <div className="text-2xs whitespace-pre-wrap text-status-danger">{error}</div>}
       </div>
       <div className="min-w-0 flex-1 overflow-auto">
-        {!rows.length && <p className="text-text-tertiary">No requirement blocks in this diagram: Fabelica.Automation.Requirements (Always, InRange, Within, Settles) say what it is to do; each run judges them, Prove proves them.</p>}
+        {!rows.length && <p className="text-text-tertiary">No requirement blocks in this diagram: Fabelica.Automation.Requirements (Always, InRange, Within, Settles) say what it is to do; each run judges them, Prove proves them. Those inside its parts show after a run or a proof.</p>}
         {!!rows.length && (
           <table className={cn("w-full border-collapse", stale && "opacity-60")}>
             <thead><tr className="text-left text-2xs text-text-tertiary"><th className="w-[1%] py-0.5 pr-6 font-normal whitespace-nowrap">requirement</th><th className="w-[1%] py-0.5 pr-6 font-normal whitespace-nowrap">this run</th><th className="py-0.5 font-normal">proof {scope}</th></tr></thead>
             <tbody>
               {rows.map(({ inst, p, r }) => (
-                <Row key={inst} inst={inst} p={p} r={r} kind={kinds.get(inst)} open={open === inst} proof={proof} canAdd={!!dirOf(path)} />
+                <Row key={inst} inst={inst} p={p} r={r} ranStale={!!r && ranOn !== items} open={open === inst} proof={proof} canAdd={!!dirOf(path) && path !== unwritten} />
               ))}
             </tbody>
           </table>
@@ -279,7 +284,7 @@ export function RequirementsPanel() {
   );
 }
 
-function Row({ inst, p, r, kind, open, proof, canAdd }: { inst: string; p?: ProofReq; r?: RunVerdict; kind?: string; open: boolean; proof: Proof | null; canAdd: boolean }) {
+function Row({ inst, p, r, ranStale, open, proof, canAdd }: { inst: string; p?: ProofReq; r?: RunVerdict; ranStale: boolean; open: boolean; proof: Proof | null; canAdd: boolean }) {
   const text = p?.text || r?.text;
   const select = () => void goTo({ from: null, to: null, message: "", severity: "warning", code: null, notes: [], inst: partOf(inst), source: "proof" });
   const [glyph, color] = p ? BADGE[p.verdict] : ["", ""];
@@ -288,7 +293,7 @@ function Row({ inst, p, r, kind, open, proof, canAdd }: { inst: string; p?: Proo
     <>
       <tr className={cn("cursor-pointer align-top hover:bg-surface-hover", open && "bg-surface-hover")} onClick={() => (useProve.setState({ open: open ? null : inst }), select())}>
         <td className="py-0.5 pr-6 font-mono text-2xs whitespace-nowrap" title={text}>{open ? "▾" : "▸"} {inst}</td>
-        <td className="py-0.5 pr-6 text-2xs whitespace-nowrap">{r ? <><span className={RUN[r.verdict][1]}>{RUN[r.verdict][0]}</span> {r.verdict}{r.at != null && ` at ${num(r.at)} s`}</> : <span className="text-text-tertiary">–</span>}</td>
+        <td className={cn("py-0.5 pr-6 text-2xs whitespace-nowrap", ranStale && "opacity-50")} title={ranStale ? "the diagram changed since this run" : undefined}>{r ? <><span className={RUN[r.verdict][1]}>{RUN[r.verdict][0]}</span> {r.verdict}{r.at != null && ` at ${num(r.at)} s`}</> : <span className="text-text-tertiary">–</span>}</td>
         <td className="py-0.5 text-2xs">{p ? <><span style={{ color }}>{glyph}</span> {p.verdict}{p.verdict === "violated" && p.at != null ? ` at ${num(p.at)} s` : ""}{c ? ` · ${c.changes.length} input change${c.changes.length === 1 ? "" : "s"}${c.run.confirmed ? " · a run confirms" : ""}` : ""}</> : <span className="text-text-tertiary">–</span>}</td>
       </tr>
       {open && (
@@ -313,8 +318,8 @@ function Row({ inst, p, r, kind, open, proof, canAdd }: { inst: string; p?: Proo
                 </table>
                 <div>{c.run.confirmed ? `A run of the simulator with these inputs violates it too, at ${num(c.run.at)} s.` : `A run of the simulator with these inputs does not violate it${c.run.error ? ` (${c.run.error})` : ""}.`}</div>
                 <div className="mt-1 flex flex-wrap gap-1">
-                  <button type="button" className={BTN} onClick={() => void counterRun(p!, kind, false)}>Show in plot</button>
-                  <button type="button" className={BTN} onClick={() => void counterRun(p!, kind, true)}>Replay in Real time</button>
+                  <button type="button" className={BTN} onClick={() => void counterRun(p!, false)}>Show in plot</button>
+                  <button type="button" className={BTN} onClick={() => void counterRun(p!, true)}>Replay in Real time</button>
                   <button type="button" className={BTN} disabled={!canAdd} title={canAdd ? "Into tests.json beside the diagram" : "Save the diagram first: its folder's tests.json"} onClick={() => void addToTests(p!)}>Add to tests</button>
                 </div>
               </div>

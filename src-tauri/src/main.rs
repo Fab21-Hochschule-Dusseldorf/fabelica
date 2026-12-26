@@ -2007,6 +2007,7 @@ fn forget_window(app: &tauri::AppHandle, label: &str) {
     ngspice::halt(label);
     sweep_gen(label, true);
     learn::stop_window(label);
+    prove_turn(label); // (its proof's process killed)
     // (these wait for a recovery write, a symbol lookup on the disk: not on the main thread)
     let (app, l) = (app.clone(), label.to_string());
     let mine = { let mut o = MO_OWNER.lock().unwrap_or_else(|e| e.into_inner()); o.iter().position(|(l, ..)| l == label).map(|k| o.remove(k)) };
@@ -2710,7 +2711,9 @@ async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, 
             }
             last
         });
-        let written = child.stdin.take().ok_or("no stdin").and_then(|mut i| i.write_all(&serde_json::to_vec(&req).unwrap_or_default()).map_err(|_| "the proof's process took no request"));
+        // (its request one line; its standard input kept open while it runs: closed, the app gone, it ends)
+        let mut stdin = child.stdin.take();
+        let written = stdin.as_mut().ok_or("no stdin").and_then(|i| i.write_all(&[serde_json::to_vec(&req).unwrap_or_default(), b"\n".to_vec()].concat()).map_err(|_| "the proof's process took no request"));
         let status = loop {
             if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
                 break s;
@@ -2722,6 +2725,7 @@ async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, 
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         };
+        drop(stdin);
         let (out, last) = (out.join().unwrap_or_default(), said.join().unwrap_or_default());
         if prove_latest(&label) != me {
             return Err("cancelled".into());
@@ -4107,11 +4111,19 @@ fn main() {
         return;
     }
     if std::env::args().any(|a| a == "--mo-prove-child") {
-        // the Requirements tab's proof (mo_prove): its request on stdin, its result as JSON out, its
-        // steps on standard error, in a process of its own the window can kill
-        use std::io::Read;
+        // the Requirements tab's proof (mo_prove): its request a line on stdin, its result as JSON out,
+        // its steps on standard error, in a process of its own the window can kill; its stdin closed
+        // (the app quit, or gone), it ends
+        use std::io::{BufRead, Read};
         let mut input = String::new();
-        let _ = std::io::stdin().read_to_string(&mut input);
+        let mut stdin = std::io::stdin().lock();
+        let _ = stdin.read_line(&mut input);
+        drop(stdin);
+        std::thread::spawn(|| {
+            let mut b = [0u8; 64];
+            while std::io::stdin().read(&mut b).is_ok_and(|n| n > 0) {}
+            std::process::exit(2);
+        });
         modelica::PROVE_TELL.store(true, std::sync::atomic::Ordering::Relaxed);
         let got = serde_json::from_str::<ProveRequest>(&input).map_err(|e| e.to_string()).and_then(|r| {
             modelica::set_msl_dir(r.msl);

@@ -77,12 +77,13 @@ impl<'a> Watch<'a> {
                     self.since = Some(t);
                 }
                 self.was = tr;
+                // (its deadline first: a Response first seen after it is late)
                 match self.since {
+                    Some(s) if t > s + time + eps => Some((s + time, format!("no Response within {} s of the Trigger at {} s", num(*time), num(s)))),
                     Some(_) if on(*response) => {
                         self.since = None;
                         None
                     }
-                    Some(s) if t > s + time + eps => Some((s + time, format!("no Response within {} s of the Trigger at {} s", num(*time), num(s)))),
                     _ => None,
                 }
             }
