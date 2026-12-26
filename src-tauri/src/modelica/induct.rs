@@ -152,7 +152,7 @@ fn parse_cand(m: &Model, line: &str) -> Option<Cand> {
     // (terms: a sign, a number, `*`, a name; the names read as they are written, brackets and all)
     let spaced = lhs.replace('*', " ").replace('+', " + ");
     let mut terms: Vec<(u32, f64)> = vec![];
-    let (mut sign, mut coef) = (1.0, 1.0);
+    let (mut sign, mut coef, mut dangling) = (1.0, 1.0, false);
     for tok in spaced.split_whitespace() {
         let tok = if let Some(rest) = tok.strip_prefix('-').filter(|r| !r.is_empty()) {
             sign = -sign;
@@ -162,10 +162,11 @@ fn parse_cand(m: &Model, line: &str) -> Option<Cand> {
         };
         match tok {
             "+" => {}
-            "-" => sign = -sign,
+            "-" => (sign, dangling) = (-sign, true),
             _ => match tok.parse::<f64>() {
-                Ok(k) => coef *= k,
+                Ok(k) => (coef, dangling) = (coef * k, true),
                 Err(_) => {
+                    dangling = false;
                     let v = *names.get(tok)?;
                     if m.vars[v as usize].boolean {
                         return None;
@@ -176,7 +177,8 @@ fn parse_cand(m: &Model, line: &str) -> Option<Cand> {
             },
         }
     }
-    if terms.is_empty() || !c.is_finite() {
+    // (a number left with no name after it, `level + 0.5 <= 2`: not read, rather than read as `level <= 2`)
+    if terms.is_empty() || !c.is_finite() || dangling {
         return None;
     }
     let k = if flip { -1.0 } else { 1.0 };

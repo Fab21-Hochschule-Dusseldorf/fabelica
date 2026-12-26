@@ -1932,6 +1932,8 @@ See example [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#t
 
 `Fabelica.Process.Traffic.Barrier`: A barrier arm and its drive, which runs the arm to its end as a barrier's own control does: Open sets it going up towards 90 degrees, Close down towards 0, both at once stop it, neither leaves it as it goes (Raising, Lowering). The arm moves as a damped drive, fast at first and slower towards its end, with the time constant T: from one end within 1 degree of the other after T\*ln(90) s. Up and Down: its end switches, within 1 degree of the top and of the bottom.
 
+See example [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark).
+
 **Connectors**
 
 | Connector | Kind | Unit | Description |
@@ -1955,6 +1957,8 @@ See example [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#t
 ### CarParkLane
 
 `Fabelica.Process.Traffic.CarParkLane`: One lane into a car park and out of it through a barrier, an induction loop on either side: Outer before the barrier, Inner behind it. A car coming in (Arriving rising, the lane free for Gap) stands on the outer loop until the arm is up and not coming down (ArmUp), then drives under it, on both loops for UnderTime, and on over the inner loop for LoopTime; then it is inside (Cars one more). One the arm does not let in drives away after Patience. A car going out (Leaving rising, a car inside that is not going out already) waits until the lane is free for Gap (OutWaiting), stands on the inner loop until the arm is up, drives under it and away over the outer loop; then Cars is one less. A car going out goes first where one could come in at the same time. Its own traffic besides: a car coming every 3600/ArrivalsPerHour s, one going every 3600/DeparturesPerHour s. UnderArm: a car under the arm; Busy: a car in the lane; Phase: where it is.
+
+See example [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark).
 
 **Connectors**
 
@@ -2919,7 +2923,7 @@ Preview (`Fabelica.Previews.LimitSwitch`): U up to 100 and back down: Above on a
 
 `Fabelica.Automation.Logic.Latch`: Latch: Set sets Q, Reset resets it, neither leaves it as it is. Both at once: with ResetPriority Reset wins (a run latch: stop before start), else Set (a trip latch whose Set is the trip). Q starts at InitialState.
 
-See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [A press with a two-hand control](../examples/sequences-and-interlocks.md#twohandpress), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
+See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [A press with a two-hand control](../examples/sequences-and-interlocks.md#twohandpress), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
 
 Preview (`Fabelica.Previews.Latch`): Set and Reset, twice both at once: with ResetPriority Reset wins, without it Set.
 
@@ -3065,7 +3069,7 @@ Preview (`Fabelica.Previews.EdgeDetector`): Pulses of 1 s at U's rise and at its
 
 `Fabelica.Automation.Logic.UpDownCounter`: Up-down counter, as a PLC's CTUD: Count goes up by 1 at each rise of Up and down by 1 at each rise of Down; both rising at the same time leave it as it is (one in, one out at once). Reset sets it to 0 and holds it there while it is 1. Count starts at Start; an Up or a Down of 1 at the start is a rise there (as in a PLC's first cycle); Down rising more often than Up takes it below 0.
 
-See example [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic).
+See the examples [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark).
 
 **Connectors**
 
@@ -6017,7 +6021,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Requirements.Always`: A requirement: Condition holds while Active, from From on. Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (never Active from From on); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
 
-See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Three pumps, two on duty](../examples/sequences-and-interlocks.md#dutystandbypumps), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic), [A press with a two-hand control](../examples/sequences-and-interlocks.md#twohandpress).
+See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Three pumps, two on duty](../examples/sequences-and-interlocks.md#dutystandbypumps), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic), [A press with a two-hand control](../examples/sequences-and-interlocks.md#twohandpress), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark).
 
 **Connectors**
 
@@ -6045,7 +6049,7 @@ See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.
 
 `Fabelica.Automation.Requirements.InRange`: A requirement: U between Min and Max while Active, from From on (a level never above its overflow, a temperature in its band). Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (never Active from From on); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
 
-See the examples [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic).
+See the examples [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark).
 
 **Connectors**
 
@@ -6074,7 +6078,7 @@ See the examples [Level control and its requirements](../examples/tanks-and-leve
 
 `Fabelica.Automation.Requirements.Within`: A requirement: after each Trigger (as it turns true), Response true within Time (a valve open within 5 s of its command, an alarm within 2 s of a high level). Violated at the deadline of the first Trigger not answered in time; a Trigger while one waits counts from the earlier one. Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (no Trigger answered); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
 
-See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [A press with a two-hand control](../examples/sequences-and-interlocks.md#twohandpress).
+See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [A press with a two-hand control](../examples/sequences-and-interlocks.md#twohandpress), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark).
 
 **Connectors**
 
@@ -6095,7 +6099,7 @@ See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.
 |---|---|---|---|
 | `ReqState` | Real |  | 0 not tested (yet), 1 holds (so far), 2 violated (the run sets it) |
 | `ReqTriggerAt` | Real |  | When Trigger last rose (the run reads it) |
-| `ReqResponseAt` | Real |  | When Response last rose (the run reads it) |
+| `ReqResponseAt` | Real |  | When Response first rose since Trigger last rose, or Trigger rose with Response on (the run reads it) |
 
 <a id="fabelica-automation-requirements-settles"></a>
 

@@ -122,21 +122,20 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     let mut reqs = vec![];
     let mut out_reqs = vec![];
     for r in &p.reqs {
-        let param = |n: &str, d: f64| m.params.get(&format!("{}.{n}", r.inst)).copied().unwrap_or(d);
+        // (a parameter as the translated model has it, else the run's value of it at the start (its
+        // requirement's signal, `req__…`): none, the requirement not proven rather than proven weaker)
+        let param = |n: &str| m.params.get(&format!("{}.{n}", r.inst)).copied().or_else(|| m.find(&super::requirements::req_signal(&r.inst, n), Kind::Unknown).map(|v| start[v as usize]));
         let var = |n: &str| m.find(&format!("{}.{n}", r.inst), Kind::Unknown).or_else(|| m.find(&format!("{}.{n}", r.inst), Kind::Input));
         let name = r.inst.clone();
-        let req = match r.kind {
-            ReqKind::InRange => var("U").map(|u| reach::Req::InRange { name, u, active: var("Active"), min: param("Min", f64::NEG_INFINITY), max: param("Max", f64::INFINITY), from: param("From", t0) }),
-            ReqKind::Always => var("Condition").map(|cond| reach::Req::Always { name, cond, active: var("Active"), from: param("From", t0) }),
-            ReqKind::Within => var("Trigger").zip(var("Response")).map(|(trigger, response)| reach::Req::Within { name, trigger, response, time: param("Time", 1.0) }),
-            ReqKind::Settles => match (var("Trigger"), var("U"), var("Reference")) {
-                (Some(trigger), Some(u), Some(reference)) => Some(reach::Req::Settles { name, trigger, u, reference, tol: param("Tolerance", 0.01), time: param("Time", 10.0) }),
-                _ => None,
-            },
-        };
+        let req = (|| match r.kind {
+            ReqKind::InRange => Some(reach::Req::InRange { name, u: var("U")?, active: var("Active"), min: param("Min")?, max: param("Max")?, from: param("From")? }),
+            ReqKind::Always => Some(reach::Req::Always { name, cond: var("Condition")?, active: var("Active"), from: param("From")? }),
+            ReqKind::Within => Some(reach::Req::Within { name, trigger: var("Trigger")?, response: var("Response")?, time: param("Time")? }),
+            ReqKind::Settles => Some(reach::Req::Settles { name, trigger: var("Trigger")?, u: var("U")?, reference: var("Reference")?, tol: param("Tolerance")?, time: param("Time")? }),
+        })();
         match req {
             Some(q) => reqs.push(q),
-            None => out_reqs.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "not supported", "detail": "a value it reads not a variable of the translated model's (a constant: given in its parameters' place)" })),
+            None => out_reqs.push(serde_json::json!({ "inst": r.inst, "text": r.text, "verdict": "not supported", "detail": "a value or a parameter it reads not found in the translated model (a constant given in a variable's place, a parameter folded away)" })),
         }
     }
     if reqs.is_empty() && out_reqs.is_empty() {
@@ -588,12 +587,12 @@ mod tests {
     #[test]
     fn a_language_model_s_invariants_are_proven_or_dropped() {
         let text = EXAMPLES.iter().find(|e| e.0 == "TunnelTraffic").unwrap().1.replace("Fan1 = count.Count > 30 and", "Fan1 = count.Count > 40 and");
-        let llm = "printf '%s\\n' 'tunnel.CO <= 100' 'tunnel.CO <= 0.5' 'foo.bar <= 3' 'tunnel.CO <= 30'";
+        let llm = "printf '%s\\n' 'tunnel.CO <= 100' 'tunnel.CO <= 0.5' 'foo.bar <= 3' 'tunnel.CO <= 30' 'tunnel.CO + 5 <= 100'";
         let ask = ProveAsk { free: vec!["CAR_IN".into(), "CAR_OUT".into()], induct: true, llm: Some(llm.into()), ..ProveAsk::default() };
         let (v, _) = prove_json(&load(&text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(v["requirements"][5]["verdict"], "not proven", "{}", v["requirements"][5]);
         let fates: Vec<(&str, &str)> = v["llm"]["proposed"].as_array().unwrap().iter().map(|p| (p["invariant"].as_str().unwrap(), p["fate"].as_str().unwrap())).collect();
-        assert_eq!(fates, [("tunnel.CO <= 100", "kept"), ("tunnel.CO <= 0.5", "a run breaks it"), ("foo.bar <= 3", "unreadable"), ("tunnel.CO <= 30", "not kept by a step")], "{}", v["llm"]);
+        assert_eq!(fates, [("tunnel.CO <= 100", "kept"), ("tunnel.CO <= 0.5", "a run breaks it"), ("foo.bar <= 3", "unreadable"), ("tunnel.CO <= 30", "not kept by a step"), ("tunnel.CO + 5 <= 100", "unreadable")], "{}", v["llm"]);
         assert_eq!(v["llm"]["rounds"], 2, "{}", v["llm"]);
     }
 

@@ -3775,7 +3775,7 @@ REQ_ACTIVE = rin("Active", pin_l(-30), "", "Watched while true (open: always)", 
 # pulse shorter than its Interval is judged at its very time)
 REQ_FALSE_AT = '      discrete Real ReqFalseAt(start = -1e10, fixed = true) "When Condition last turned false while Active (the run reads it)";\n'
 REQ_TRIGGER_AT = '      discrete Real ReqTriggerAt(start = -1e10, fixed = true) "When Trigger last rose (the run reads it)";\n'
-REQ_RESPONSE_AT = '      discrete Real ReqResponseAt(start = -1e10, fixed = true) "When Response last rose (the run reads it)";\n'
+REQ_RESPONSE_AT = '      discrete Real ReqResponseAt(start = -1e10, fixed = true) "When Response first rose since Trigger last rose, or Trigger rose with Response on (the run reads it)";\n'
 REQ_TRIGGER_EQ = "      when Trigger then\n        ReqTriggerAt = time;\n      end when;\n"
 REQ_TRIGGER = rin("Trigger", pin_l(40), "", "Each time it turns true the requirement starts again (open: true from the start)", start="true", boolean=True)
 REQ_HOW = (" Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (%s);"
@@ -3798,7 +3798,7 @@ parts["Requirements"] = ('"What the model is to do, as blocks: a condition that 
           "", req_ic("IN RANGE", "")),
     block("Within", "A requirement: after each Trigger (as it turns true), Response true within Time (a valve open within 5 s of its command, an alarm within 2 s of a high level). Violated at the deadline of the first Trigger not answered in time; a Trigger while one waits counts from the earlier one." + REQ_HOW % "no Trigger answered",
           par("Real", "Time", "1", "s", "The time a Trigger is to be answered in") + REQ_TRIGGER + rin("Response", pin_l(-30), "", "Its answer", boolean=True) + REQ_STATE + REQ_TRIGGER_AT + REQ_RESPONSE_AT,
-          REQ_TRIGGER_EQ + "      when Response then\n        ReqResponseAt = time;\n      end when;\n", req_ic("WITHIN", "%Time s")),
+          REQ_TRIGGER_EQ + "      when Response and pre(ReqResponseAt) < ReqTriggerAt then\n        ReqResponseAt = time;\n      end when;\n", req_ic("WITHIN", "%Time s")),
     block("Settles", "A requirement: from Time after each Trigger (as it turns true) until the next, U within Tolerance of Reference: a set point reached and held (a level within 0.05 m of its set point 120 s after the start)." + REQ_HOW % "no Trigger its Time before the run's end",
           par("Real", "Time", "10", "s", "The time U has to settle after a Trigger") + par("Real", "Tolerance", "0.01", "", "How far U may be from Reference, settled, above 0")
           + REQ_TRIGGER + rin("Reference", pin_l(0), "", "Where it is to settle (a set point)") + rin("U", pin_l(-40), "", "The value watched") + REQ_STATE + REQ_TRIGGER_AT,

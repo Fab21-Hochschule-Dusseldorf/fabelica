@@ -483,12 +483,15 @@ pub fn build_with(ctx: &Value, overrides: &HashMap<String, f64>) -> Result<Model
     }
     for r in arr(&sy["discrete_real"]["residuals"]) {
         let a = &r["activation"];
+        // (a monitor's left out, its condition with it: that may read a monitor's value, a Within's
+        // Trigger's time)
+        let pairs: Vec<(N, N)> = t.pairs(int(&r["residual"]) as usize, &env, None)?.into_iter().filter(|(l, _)| !matches!(t.m.node(*l), Node::Var(v) if monitor(&t.m.vars[v as usize].name))).collect();
+        if pairs.is_empty() {
+            continue;
+        }
         let fire = if a["kind"] == "when" { t.rises(int(&a["trigger"]))? } else { t.m.boolean(true) };
-        for (l, rv) in t.pairs(int(&r["residual"]) as usize, &env, None)? {
+        for (l, rv) in pairs {
             let Node::Var(var) = t.m.node(l) else { return Err("a discrete real equation whose left side is no variable".into()) };
-            if monitor(&t.m.vars[var as usize].name) {
-                continue;
-            }
             let name = t.m.vars[var as usize].name.clone();
             let pre = t.m.var(&format!("pre({name})"), Kind::Pre, false);
             if !t.m.pre.iter().any(|p| p.0 == pre) {

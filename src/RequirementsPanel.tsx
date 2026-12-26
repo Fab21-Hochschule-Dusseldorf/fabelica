@@ -49,6 +49,13 @@ useS.subscribe((s, was) => {
     useProve.setState({ doc, setup: NO_SETUP, busy: false, step: "", proof: null, proved: null, run: null, ranOn: null, open: null, error: "", note: "" });
     void projectEntry("prove").then((v) => useS.getState().doc === doc && useProve.setState({ setup: setupOf(v) ?? NO_SETUP }));
   }
+  // (saved for the first time or under another name: its setup into that folder's fabelica.json, or the
+  // folder's for it where the window has none)
+  if (s.doc === was.doc && s.path !== was.path && isModelicaDoc(s.path) && s.path !== s.unwritten) {
+    const setup = useProve.getState().setup, path = s.path;
+    if (setup !== NO_SETUP) saveProject("prove", setup);
+    else void projectEntry("prove").then((v) => useS.getState().path === path && useProve.setState({ setup: setupOf(v) ?? NO_SETUP }));
+  }
   // (a run that starts: the last one's verdicts no longer this diagram's)
   if (s.mo && s.mo.id !== was.mo?.id) useProve.setState({ run: null, ranOn: s.items });
   if (!isModelicaDoc(s.path) || !s.mo?.done || (was.mo?.done && was.mo.id === s.mo.id)) return;
@@ -95,26 +102,22 @@ function askOf(setup: Setup, inputs: [string, boolean][]) {
 export async function prove() {
   const st = useProve.getState();
   if (st.busy) return;
-  // (the diagram as it is in the window, its Text view's edits taken first)
-  if (useS.getState().view !== "diagram") await applyView();
-  const { items, path, libraries, doc } = useS.getState();
-  let ask;
-  try {
-    ask = askOf(st.setup, inputsOf(items));
-  } catch (e) {
-    return useProve.setState({ error: (e as Error).message });
-  }
-  const me = ++proofs, mine = () => proofs === me && useS.getState().doc === doc;
+  const doc = useS.getState().doc, me = ++proofs, mine = () => proofs === me && useS.getState().doc === doc;
   useProve.setState({ busy: true, step: "", since: Date.now(), error: "", note: "" });
   // (its steps as it tells them, listened for beside it: asked at once, a Cancel finds it under way)
   const listening = getCurrentWebviewWindow().listen<string>("prove:progress", ({ payload }) => mine() && useProve.setState({ step: payload }));
   try {
+    // (the diagram as it is in the window, its Text view's edits taken first; a range not given said)
+    if (useS.getState().view !== "diagram") await applyView();
+    if (!mine()) return;
+    const { items, path, libraries } = useS.getState();
+    const ask = askOf(st.setup, inputsOf(items));
     const proof = await invoke<Proof>("mo_prove", { items, dir: dirOf(path), libraries, ask });
     if (!mine()) return;
     // (the first not proven opened)
     useProve.setState({ proof, proved: items, open: proof.requirements.find((r) => r.verdict !== "proven")?.inst ?? null });
   } catch (e) {
-    if (mine() && String(e) !== "cancelled") useProve.setState({ error: String(e) });
+    if (mine() && String(e) !== "cancelled") useProve.setState({ error: e instanceof Error ? e.message : String(e) });
   } finally {
     void listening.then((off) => off(), () => {});
     if (proofs === me) useProve.setState({ busy: false, step: "" });
