@@ -168,7 +168,9 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         if let Some(spec) = &ask.llm {
             let mut rounds = 0;
             let mut error = None;
-            while rounds < 3 && r.verdicts.iter().any(|v| !v.proven && v.cex.is_empty()) {
+            // (asked for what an invariant may prove: not a Settles, which induction does not prove yet)
+            let settles = |name: &str| p.reqs.iter().any(|q| q.inst == name && q.kind == ReqKind::Settles);
+            while rounds < 3 && r.verdicts.iter().any(|v| !v.proven && v.cex.is_empty() && !settles(&v.name)) {
                 rounds += 1;
                 progress(&format!("asking the language model for invariants (round {rounds})"));
                 let answer = match super::llm::ask(spec, &llm_prompt(&text, &r, &p.reqs, ask)) {
@@ -271,7 +273,8 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     let free_any = !inputs.free.is_empty() || !inputs.ranges.is_empty() || !inputs.constant.is_empty();
     let (cexs, nruns) = if open && free_any {
         progress("runs with the inputs free, looking for a violation");
-        let steps = super::falsify::run_steps(&m, steps);
+        // (to the last instant the enclosure checks too: its steps' instants, the start's among them)
+        let steps = super::falsify::run_steps(&m, steps + 1);
         let runs = super::falsify::runs(&m, &tape, &start_kept, &inputs, t0, h, steps, None);
         (super::falsify::falsify(&m, &tape, &start_kept, &runs, &reqs_kept, t0, h, steps, None), runs.len())
     } else {
@@ -347,7 +350,7 @@ fn llm_prompt(text: &str, r: &super::induct::Report, reqs: &[super::requirements
         s += &format!("{i}\n");
     }
     s += "\nRequirements not proven yet, and why (z3's state: a step from it breaks the requirement; where no run comes to such a state, an invariant that rules it out is missing):\n";
-    for v in r.verdicts.iter().filter(|v| !v.proven && v.cex.is_empty()) {
+    for v in r.verdicts.iter().filter(|v| !v.proven && v.cex.is_empty() && !reqs.iter().any(|q| q.inst == v.name && q.kind == ReqKind::Settles)) {
         let text = reqs.iter().find(|q| q.inst == v.name).map(|q| q.text.as_str()).unwrap_or("");
         s += &format!("- {} \"{text}\": {}\n", v.name, v.detail);
     }
