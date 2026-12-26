@@ -3781,6 +3781,7 @@ REQ_TRIGGER_EQ = "      when Trigger then\n        ReqTriggerAt = time;\n      e
 # two rises within one Interval too)
 REQ_WITHIN_TRIGGER_AT = '      discrete Real ReqTriggerAt(start = -1e10, fixed = true) "When Trigger first rose since its Response last answered it, or the start with it on (the run reads it)";\n'
 REQ_LATE_AT = '      discrete Real ReqLateAt(start = -1e10, fixed = true) "When the Time of a Trigger not answered ran out (the run reads it)";\n'
+REQ_ANSWERED_AT = '      discrete Real ReqAnsweredAt(start = -1e10, fixed = true) "When a Response last answered a Trigger (the run reads it)";\n'
 # (its block judges each deadline itself, at its very time: the run reads when one ran out, however many
 # Triggers and Responses come within one Interval; a Response at the deadline's very instant in time, as
 # the proof has it: not Response, its value at that instant, which rumoca has where it takes the two as one
@@ -3789,7 +3790,8 @@ REQ_WITHIN_EQ = (
     "      when {initial() and Trigger, edge(Trigger)} then\n"
     "        ReqTriggerAt = if initial() or pre(ReqResponseAt) >= pre(ReqTriggerAt) then time else pre(ReqTriggerAt);\n      end when;\n"
     "      when {initial() and Response, edge(Trigger), edge(Response)} then\n"
-    "        ReqResponseAt = if Response and (initial() or pre(ReqResponseAt) < max(ReqTriggerAt, -1e9)) then time else pre(ReqResponseAt);\n      end when;\n"
+    "        ReqResponseAt = if Response and (initial() or pre(ReqResponseAt) < max(ReqTriggerAt, -1e9)) then time else pre(ReqResponseAt);\n"
+    "        ReqAnsweredAt = if Response and (initial() or pre(ReqResponseAt) < max(ReqTriggerAt, -1e9)) and ReqTriggerAt > -1e9 then time else pre(ReqAnsweredAt);\n      end when;\n"
     "      when time >= ReqTriggerAt + Time and ReqResponseAt < ReqTriggerAt and not Response then\n        ReqLateAt = time;\n      end when;\n")
 REQ_TRIGGER = rin("Trigger", pin_l(40), "", "Each time it turns true the requirement starts again (open: true from the start)", start="true", boolean=True)
 REQ_HOW = (" Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (%s);"
@@ -3805,13 +3807,14 @@ def req_ic(tag, what):
 parts["Requirements"] = ('"What the model is to do, as blocks: a condition that always holds, a value in its range, a response within a time, a value settled near its reference. Each run watches them and gives each its verdict (holds, violated at a time, not tested): in its log, in Problems, on their icons, and on the command line (--mo-run --verify) for a check in CI or a grader. Sampled at the run\'s steps: evidence of the runs made, no proof"', [
     block("Always", "A requirement: Condition holds while Active, from From on." + REQ_HOW % "never Active from From on",
           REQ_FROM + rin("Condition", pin_l(30), "", "What must hold", boolean=True) + REQ_ACTIVE + REQ_STATE + REQ_FALSE_AT,
-          "      when Active and not Condition then\n        ReqFalseAt = time;\n      end when;\n", req_ic("ALWAYS", "")),
+          # (also at From where Condition is false then: a fall before it that lasts into it)
+          "      when {Active and not Condition, time >= From and Active and not Condition} then\n        ReqFalseAt = time;\n      end when;\n", req_ic("ALWAYS", "")),
     block("InRange", "A requirement: U between Min and Max while Active, from From on (a level never above its overflow, a temperature in its band)." + REQ_HOW % "never Active from From on",
           REQ_FROM + par("Real", "Min", "-Modelica.Constants.inf", "", "U not below it") + par("Real", "Max", "Modelica.Constants.inf", "", "U not above it")
           + rin("U", pin_l(30), "", "The value watched") + REQ_ACTIVE + REQ_STATE,
           "", req_ic("IN RANGE", "")),
     block("Within", "A requirement: after each Trigger (as it turns true), Response true within Time (a valve open within 5 s of its command, an alarm within 2 s of a high level). Violated at the deadline of the first Trigger not answered in time; a Trigger while one waits counts from the earlier one." + REQ_HOW % "no Trigger answered",
-          par("Real", "Time", "1", "s", "The time a Trigger is to be answered in") + REQ_TRIGGER + rin("Response", pin_l(-30), "", "Its answer", boolean=True) + REQ_STATE + REQ_WITHIN_TRIGGER_AT + REQ_RESPONSE_AT + REQ_LATE_AT,
+          par("Real", "Time", "1", "s", "The time a Trigger is to be answered in") + REQ_TRIGGER + rin("Response", pin_l(-30), "", "Its answer", boolean=True) + REQ_STATE + REQ_WITHIN_TRIGGER_AT + REQ_RESPONSE_AT + REQ_LATE_AT + REQ_ANSWERED_AT,
           REQ_WITHIN_EQ, req_ic("WITHIN", "%Time s")),
     block("Settles", "A requirement: from Time after each Trigger (as it turns true) until the next, U within Tolerance of Reference: a set point reached and held (a level within 0.05 m of its set point 120 s after the start)." + REQ_HOW % "no Trigger its Time before the run's end",
           par("Real", "Time", "10", "s", "The time U has to settle after a Trigger") + par("Real", "Tolerance", "0.01", "", "How far U may be from Reference, settled, above 0")

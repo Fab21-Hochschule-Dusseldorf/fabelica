@@ -6101,6 +6101,7 @@ See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.
 | `ReqTriggerAt` | Real |  | When Trigger first rose since its Response last answered it, or the start with it on (the run reads it) |
 | `ReqResponseAt` | Real |  | When Response was first on since Trigger last rose, or since the start (the run reads it) |
 | `ReqLateAt` | Real |  | When the Time of a Trigger not answered ran out (the run reads it) |
+| `ReqAnsweredAt` | Real |  | When a Response last answered a Trigger (the run reads it) |
 
 <a id="fabelica-automation-requirements-settles"></a>
 

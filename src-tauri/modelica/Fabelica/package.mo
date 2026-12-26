@@ -7516,7 +7516,7 @@ of the modeller. Increase nPorts to add an additional port.
         Real ReqState = 0 "0 not tested (yet), 1 holds (so far), 2 violated (the run sets it)";
         discrete Real ReqFalseAt(start = -1e10, fixed = true) "When Condition last turned false while Active (the run reads it)";
       equation
-        when Active and not Condition then
+        when {Active and not Condition, time >= From and Active and not Condition} then
           ReqFalseAt = time;
         end when;
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if ReqState > 1.5 then {236, 134, 41} elseif ReqState > 0.5 then {46, 158, 79} else {200, 200, 200}), fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "ALWAYS", textColor = {63, 63, 70}), Text(extent = {{-94, -22}, {94, -52}}, textString = DynamicSelect("", if ReqState > 1.5 then "violated" elseif ReqState > 0.5 then "holds" else "not tested"), textColor = {63, 63, 70}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
@@ -7541,12 +7541,14 @@ of the modeller. Increase nPorts to add an additional port.
         discrete Real ReqTriggerAt(start = -1e10, fixed = true) "When Trigger first rose since its Response last answered it, or the start with it on (the run reads it)";
         discrete Real ReqResponseAt(start = -1e10, fixed = true) "When Response was first on since Trigger last rose, or since the start (the run reads it)";
         discrete Real ReqLateAt(start = -1e10, fixed = true) "When the Time of a Trigger not answered ran out (the run reads it)";
+        discrete Real ReqAnsweredAt(start = -1e10, fixed = true) "When a Response last answered a Trigger (the run reads it)";
       equation
         when {initial() and Trigger, edge(Trigger)} then
           ReqTriggerAt = if initial() or pre(ReqResponseAt) >= pre(ReqTriggerAt) then time else pre(ReqTriggerAt);
         end when;
         when {initial() and Response, edge(Trigger), edge(Response)} then
           ReqResponseAt = if Response and (initial() or pre(ReqResponseAt) < max(ReqTriggerAt, -1e9)) then time else pre(ReqResponseAt);
+          ReqAnsweredAt = if Response and (initial() or pre(ReqResponseAt) < max(ReqTriggerAt, -1e9)) and ReqTriggerAt > -1e9 then time else pre(ReqAnsweredAt);
         end when;
         when time >= ReqTriggerAt + Time and ReqResponseAt < ReqTriggerAt and not Response then
           ReqLateAt = time;
