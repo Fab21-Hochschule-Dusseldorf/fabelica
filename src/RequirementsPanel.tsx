@@ -52,14 +52,14 @@ useS.subscribe((s, was) => {
     nextTurn();
     if (useProve.getState().busy) void invoke("mo_prove_stop", { turn: proofs });
     useProve.setState({ doc, setup: NO_SETUP, busy: false, step: "", proof: null, proved: null, run: null, ranOn: null, open: null, error: "", note: "" });
-    void projectEntry("prove").then((v) => useS.getState().doc === doc && useProve.setState({ setup: setupOf(v) ?? NO_SETUP }));
+    void projectEntry("prove").then((v) => useS.getState().doc === doc && useProve.getState().setup === NO_SETUP && useProve.setState({ setup: setupOf(v) ?? NO_SETUP }));
   }
   // (saved for the first time or under another name: its setup into that folder's fabelica.json, or the
   // folder's for it where the window has none)
   if (s.doc === was.doc && s.path !== was.path && isModelicaDoc(s.path) && s.path !== s.unwritten) {
     const setup = useProve.getState().setup, path = s.path;
     if (setup !== NO_SETUP) saveProject("prove", setup);
-    else void projectEntry("prove").then((v) => useS.getState().path === path && useProve.setState({ setup: setupOf(v) ?? NO_SETUP }));
+    else void projectEntry("prove").then((v) => useS.getState().path === path && useProve.getState().setup === NO_SETUP && useProve.setState({ setup: setupOf(v) ?? NO_SETUP }));
   }
   // (a run that starts: the last one's verdicts no longer this diagram's)
   if (s.mo && s.mo.id !== was.mo?.id) useProve.setState({ run: null, ranOn: diagram(s) });
@@ -155,7 +155,7 @@ async function counterRun(r: ProofReq, realtime: boolean) {
   for (const n of [...new Set(c.changes.map((ch) => ch.input)), ...(READS[r.kind ?? ""] ?? []).map((x) => `${r.inst}.${x}`)]) void addTrace(n, n, "");
   // (the violation where the simulator's run has it, the step's where it has none)
   const at = c.run.confirmed && c.run.at != null ? c.run.at : c.at;
-  useProve.setState({ note: `${realtime ? "Real time replays" : "The plot shows"} ${r.inst}'s counterexample: its inputs as it sets them, the violation at ${num(at)} s${realtime ? "" : " under the cursor"}.` });
+  useProve.setState({ note: `${realtime ? "Real time replays" : "The plot shows"} ${r.inst}'s counterexample: its inputs as it sets them, the violation at ${num(at)} s${realtime ? "" : " under the cursor"}. The window is in ${realtime ? "Real time, its couplings off for this run" : "Simulate now"}.` });
   if (realtime) return;
   // (zoomed to its input changes and the violation; its end clears the cursor: set after it)
   const first = Math.min(at, ...c.changes.map((ch) => ch.at)), span = Math.max(at - first, 10 * (useProve.getState().proof?.step ?? 1));
