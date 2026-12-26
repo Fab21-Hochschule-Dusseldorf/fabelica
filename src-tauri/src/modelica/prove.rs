@@ -482,10 +482,10 @@ fn counterexample(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     if !ask.params.is_empty() {
         case["param"] = serde_json::Value::Object(ask.params.iter().map(|(n, v)| (n.clone(), serde_json::json!(v))).collect());
     }
-    // (the run: to a step past the violation, the case's too, always: past it its inputs stay as last set,
-    // and an assumption they break later would fail the case after the model is fixed)
+    // (the run: to a step past the violation; the case to the sample it is told at, always: past it its
+    // inputs stay as last set, and an assumption they break later would fail the case once the model is fixed)
     let end = c.at + 2.0 * h;
-    case["stop"] = ((end / h).ceil() * h).into();
+    case["stop"] = (t0 + ((c.at - t0) / h - 1e-9).ceil().max(1.0) * h).into();
     let run = (|| -> Result<serde_json::Value, String> {
         let longer;
         let items = if end > stop {

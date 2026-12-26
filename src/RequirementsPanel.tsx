@@ -349,7 +349,7 @@ function Row({ inst, p, r, kind, ranStale, open, proof, canAdd }: { inst: string
                 <div className="mt-1 flex flex-wrap gap-1">
                   <button type="button" className={BTN} onClick={() => void counterRun(p!, false)}>Show in plot</button>
                   <button type="button" className={BTN} onClick={() => void counterRun(p!, true)}>Replay in Real time</button>
-                  <button type="button" className={BTN} disabled={!canAdd} title={canAdd ? "Into tests.json beside the diagram" : "Save the diagram first: its folder's tests.json"} onClick={() => void addToTests(p!)}>Add to tests</button>
+                  <button type="button" className={BTN} disabled={!canAdd || !c.run.confirmed} title={!c.run.confirmed ? "Its run did not confirm it: no test of the model" : canAdd ? "Into tests.json beside the diagram" : "Save the diagram first: its folder's tests.json"} onClick={() => void addToTests(p!)}>Add to tests</button>
                 </div>
               </div>
             )}
