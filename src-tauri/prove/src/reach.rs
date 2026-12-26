@@ -724,7 +724,8 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
                 continue;
             }
         };
-        if t < from {
+        // (as a run judges it: From reached within rounding, 3 steps of 0.3 s at 0.9 s)
+        if t < from - 1e-9 * from.abs().max(1.0) {
             continue;
         }
         let act = active.map(|a| vals[a as usize].tri()).unwrap_or(Tri::T);

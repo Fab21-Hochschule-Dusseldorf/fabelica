@@ -588,6 +588,8 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     }
     // (from where it starts: StartTime, or the snapshot's time)
     let begin = from.as_ref().map_or(t_start, |f| f.t);
+    // (its requirements' monitors: a Trigger on at the snapshot was on before it)
+    let resumed = from.is_some();
     // (the snapshot's chips, each block's state's file: one by its place in the diagram's folder there)
     let states: Vec<(String, std::path::PathBuf)> = from.as_ref().map_or(vec![], |f| f.chips.iter().map(|(i, p)| {
         let p = std::path::PathBuf::from(p);
@@ -1011,7 +1013,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // (what the run says for its log between its reports: its sides', its own)
         let mut said: Vec<String> = vec![];
         // (its requirements watched from its start on: by the values it records; a preview's not)
-        let mut watched = (!preview && !reqs.is_empty()).then(|| super::requirements::Watched::new(&reqs));
+        let mut watched = (!preview && !reqs.is_empty()).then(|| super::requirements::Watched::new(&reqs, resumed));
         if let Some(w) = watched.as_mut() {
             said.extend(w.sample(&mut s));
         }

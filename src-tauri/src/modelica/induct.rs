@@ -632,6 +632,11 @@ fn short(x: f64) -> String {
 }
 
 /// A requirement at an instant (its frame, its time).
+/// A requirement's From as a run judges it: reached within rounding (3 steps of 0.3 s at 0.9 s).
+fn from_eps(from: f64) -> f64 {
+    from - 1e-9 * from.abs().max(1.0)
+}
+
 fn req_at(r: &Req, f: &Frame, time: &Real) -> Option<Bool> {
     let act = |a: &Option<u32>| a.map_or(Bool::from_bool(true), |a| f.vars[a as usize].b());
     match r {
@@ -644,9 +649,9 @@ fn req_at(r: &Req, f: &Frame, time: &Real) -> Option<Bool> {
             if max.abs() < 1e60 {
                 inside.push(u.le(num(*max)));
             }
-            Some(Bool::and(&[time.ge(num(*from)), act(active)]).implies(all(&inside)))
+            Some(Bool::and(&[time.ge(num(from_eps(*from))), act(active)]).implies(all(&inside)))
         }
-        Req::Always { cond, active, from, .. } => Some(Bool::and(&[time.ge(num(*from)), act(active)]).implies(f.vars[*cond as usize].b())),
+        Req::Always { cond, active, from, .. } => Some(Bool::and(&[time.ge(num(from_eps(*from))), act(active)]).implies(f.vars[*cond as usize].b())),
         _ => None,
     }
 }

@@ -94,6 +94,8 @@ struct Watch {
     /// a sample seen: at the first, its block's times from before it (a run from a snapshot's, from the
     /// run the snapshot was taken in) taken as seen
     started: bool,
+    /// a run from a snapshot: a Trigger on at its first sample was on before it, no rise of this run's
+    resumed: bool,
 }
 
 const EPS: f64 = 1e-9;
@@ -114,6 +116,9 @@ impl Watch {
             };
             if rec < t - EPS * t.abs().max(1.0) {
                 self.seen = rec;
+            }
+            if self.resumed && matches!(self.part.kind, ReqKind::Within | ReqKind::Settles) {
+                self.was = v[0] > 0.5;
             }
         }
         let on = |x: f64| x > 0.5;
@@ -232,9 +237,10 @@ pub(super) struct Watched {
 }
 
 impl Watched {
-    pub(super) fn new(parts: &[ReqPart]) -> Self {
+    /// `resumed`: the run starts from a snapshot.
+    pub(super) fn new(parts: &[ReqPart], resumed: bool) -> Self {
         let names = parts.iter().flat_map(|p| reads(p.kind).iter().map(|(v, _)| req_signal(&p.inst, v))).collect();
-        let watches = parts.iter().map(|p| Watch { part: p.clone(), tested: false, violated: None, was: false, since: None, seen: NONE, started: false }).collect();
+        let watches = parts.iter().map(|p| Watch { part: p.clone(), tested: false, violated: None, was: false, since: None, seen: NONE, started: false, resumed }).collect();
         Watched { watches, names }
     }
 
@@ -298,7 +304,7 @@ mod tests {
     use super::*;
 
     fn watch(kind: ReqKind) -> Watch {
-        Watch { part: ReqPart { inst: "r".into(), kind, text: String::new() }, tested: false, violated: None, was: false, since: None, seen: NONE, started: false }
+        Watch { part: ReqPart { inst: "r".into(), kind, text: String::new() }, tested: false, violated: None, was: false, since: None, seen: NONE, started: false, resumed: false }
     }
 
     /// Each kind's verdicts over a few samples: the first violation kept, its time; not tested where
@@ -342,6 +348,11 @@ mod tests {
         let mut w = watch(ReqKind::Always);
         assert_eq!(w.see(100.0, &[1.0, 1.0, 0.0, 50.0]), None);
         assert_eq!(w.verdict().verdict, "holds");
+        // (a run from a snapshot: a Trigger on at its first sample was on before, no rise of this run's)
+        let mut w = Watch { resumed: true, ..watch(ReqKind::Within) };
+        assert_eq!(w.see(100.0, &[1.0, 0.0, 2.0, NONE, 3.0]), None);
+        assert_eq!(w.see(103.0, &[1.0, 0.0, 2.0, NONE, 3.0]), None);
+        assert_eq!(w.verdict().verdict, "not tested");
         // (a Trigger still waiting at the end: said with its verdict)
         let mut w = watch(ReqKind::Within);
         w.see(0.0, &[1.0, 0.0, 5.0, NONE, NONE]);
