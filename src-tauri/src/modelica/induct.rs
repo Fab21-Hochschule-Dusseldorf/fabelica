@@ -611,7 +611,7 @@ impl Cand {
         let lit = |(p, v): (u32, bool)| if v { m.vars[p as usize].name.clone() } else { format!("not {}", m.vars[p as usize].name) };
         match self {
             Cand::Le { guard, terms, c } => {
-                let body = format!("{} <= {}", sum(m, terms, " "), short(*c));
+                let body = format!("{} <= {}", sum(m, terms, short, " "), short(*c));
                 guard.map_or(body.clone(), |g| format!("{} => {body}", lit(g)))
             }
             Cand::Imp { p, p2: None, q } => format!("{} => {}", lit(*p), lit(*q)),
@@ -619,13 +619,14 @@ impl Cand {
             Cand::Req(i) => format!("requirement {i}"),
         }
     }
-    /// As an Invariant block's Condition: `g => b` as `not g or b`, a coefficient's `*` written; none
-    /// where it reads a value of the step's own (`pre($cond3)`), which the diagram has no name for.
+    /// As an Invariant block's Condition: `g => b` as `not g or b`, a coefficient's `*` written, its numbers
+    /// as proven (not rounded as `text` shows them); none where it reads a value of the step's own
+    /// (`pre($cond3)`), which the diagram has no name for.
     fn modelica(&self, m: &Model) -> Option<String> {
         let neg = |(p, v): (u32, bool)| if v { format!("not {}", m.vars[p as usize].name) } else { m.vars[p as usize].name.clone() };
         let s = match self {
             Cand::Le { guard, terms, c } => {
-                let body = format!("{} <= {}", sum(m, terms, "*"), short(*c));
+                let body = format!("{} <= {}", sum(m, terms, |a| a.to_string(), "*"), c);
                 guard.map_or(body.clone(), |g| format!("{} or {body}", neg(g)))
             }
             Cand::Imp { p, p2, q } => [Some(*p), *p2].into_iter().flatten().map(neg).chain([neg((q.0, !q.1))]).collect::<Vec<_>>().join(" or "),
@@ -635,12 +636,13 @@ impl Cand {
     }
 }
 
-/// A sum's terms as written, a coefficient before its name with `by` between (`2.5 x`, `2.5*x`).
-fn sum(m: &Model, terms: &[(u32, f64)], by: &str) -> String {
+/// A sum's terms as written, a coefficient (as `num` writes it) before its name with `by` between (`2.5 x`,
+/// `2.5*x`).
+fn sum(m: &Model, terms: &[(u32, f64)], num: fn(f64) -> String, by: &str) -> String {
     let mut s = String::new();
     for (k, (v, a)) in terms.iter().enumerate() {
         let (sign, a) = if *a < 0.0 { (if k == 0 { "-" } else { " - " }, -a) } else { (if k == 0 { "" } else { " + " }, *a) };
-        s += &format!("{sign}{}{}", if (a - 1.0).abs() < 1e-12 { String::new() } else { format!("{}{by}", short(a)) }, m.vars[*v as usize].name);
+        s += &format!("{sign}{}{}", if (a - 1.0).abs() < 1e-12 { String::new() } else { format!("{}{by}", num(a)) }, m.vars[*v as usize].name);
     }
     s
 }

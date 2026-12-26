@@ -2700,6 +2700,10 @@ fn llm_state() -> serde_json::Value {
 async fn llm_set(app: tauri::AppHandle, spec: Option<String>, key: Option<String>) -> Result<(), String> {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
     let spec = spec.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    // (a command of one line: lines below the first could run unseen past the question's first one)
+    if spec.as_deref().is_some_and(|s| s.contains(char::is_control)) {
+        return Err("a command of one line, without control characters".into());
+    }
     let was = llm_spec();
     // (the command set already: not asked again)
     if let Some(s) = spec.as_deref().filter(|s| llm_key_var(s).is_none() && was.as_deref() != Some(*s)) {

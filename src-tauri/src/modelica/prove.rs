@@ -188,9 +188,19 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         let invariants = super::prepare::library_invariants(items, dir, libs)?;
         // (the diagram's own Invariant blocks' Conditions too, where they read as candidates: their bounds
         // then tighten the step that proves them, as one kept from a language model did)
-        let library: Vec<String> = invariants.iter().map(|(_, l)| l.clone()).chain(super::prepare::own_invariants(items)).collect();
+        let own = super::prepare::own_invariants(items);
+        let library: Vec<String> = invariants.iter().map(|(_, l)| l.clone()).chain(own.iter().cloned()).collect();
         let mut extra: Vec<String> = library.clone();
-        let mut r = super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra)?;
+        let mut r = match super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra) {
+            Ok(r) => r,
+            // (z3 undecided with the blocks' own Conditions beside the guesses: proven without them, as
+            // before they were candidates)
+            Err(_) if !own.is_empty() => {
+                extra.retain(|l| !own.contains(l));
+                super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra)?
+            }
+            Err(e) => return Err(e),
+        };
         // (a language model asked for invariants that would rule out z3's states, up to three times,
         // the induction again with those it gave; z3 proves or drops them)
         let mut asked = serde_json::Value::Null;
@@ -709,24 +719,24 @@ mod tests {
     #[test]
     fn a_language_model_s_invariants_are_proven_or_dropped() {
         let text = EXAMPLES.iter().find(|e| e.0 == "TunnelTraffic").unwrap().1.replace("Fan1 = count.Count > 30 and", "Fan1 = count.Count > 40 and");
-        let llm = "printf '%s\\n' 'tunnel.CO <= 100' 'tunnel.CO <= 0.5' 'foo.bar <= 3' 'tunnel.CO <= 30' 'tunnel.CO + 5 <= 100' '5 + tunnel.CO <= 100' 'not pre(tunnel.Green) => tunnel.CO <= 100' '0.5 tunnel.CO - count.Count <= 50'";
+        let llm = "printf '%s\\n' 'tunnel.CO <= 100' 'tunnel.CO <= 0.5' 'foo.bar <= 3' 'tunnel.CO <= 30' 'tunnel.CO + 5 <= 100' '5 + tunnel.CO <= 100' 'not pre(tunnel.Green) => tunnel.CO <= 100' '0.5 tunnel.CO - count.Count <= 50' 'tunnel.CO - 0.0000001 count.Count <= 100'";
         let ask = ProveAsk { free: vec!["CAR_IN".into(), "CAR_OUT".into()], induct: true, llm: Some(llm.into()), ..ProveAsk::default() };
         let (v, _) = prove_json(&load(&text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(v["requirements"][5]["verdict"], "not proven", "{}", v["requirements"][5]);
         let fates: Vec<(&str, &str)> = v["llm"]["proposed"].as_array().unwrap().iter().map(|p| (p["invariant"].as_str().unwrap(), p["fate"].as_str().unwrap())).collect();
-        assert_eq!(fates, [("tunnel.CO <= 100", "kept"), ("tunnel.CO <= 0.5", "a run breaks it"), ("foo.bar <= 3", "unreadable"), ("tunnel.CO <= 30", "not kept by a step"), ("tunnel.CO + 5 <= 100", "unreadable"), ("5 + tunnel.CO <= 100", "unreadable"), ("not pre(tunnel.Green) => tunnel.CO <= 100", "kept"), ("0.5 tunnel.CO - count.Count <= 50", "kept")], "{}", v["llm"]);
+        assert_eq!(fates, [("tunnel.CO <= 100", "kept"), ("tunnel.CO <= 0.5", "a run breaks it"), ("foo.bar <= 3", "unreadable"), ("tunnel.CO <= 30", "not kept by a step"), ("tunnel.CO + 5 <= 100", "unreadable"), ("5 + tunnel.CO <= 100", "unreadable"), ("not pre(tunnel.Green) => tunnel.CO <= 100", "kept"), ("0.5 tunnel.CO - count.Count <= 50", "kept"), ("tunnel.CO - 0.0000001 count.Count <= 100", "kept")], "{}", v["llm"]);
         assert_eq!(v["llm"]["rounds"], 2, "{}", v["llm"]);
         // (each kept one as an Invariant block's Condition)
         let mo: Vec<&str> = v["llm"]["kept"].as_array().unwrap().iter().map(|k| k["modelica"].as_str().unwrap()).collect();
-        assert_eq!(mo, ["tunnel.CO <= 100", "pre(tunnel.Green) or tunnel.CO <= 100", "0.5*tunnel.CO - pre(count.Count) <= 50"], "{}", v["llm"]);
+        assert_eq!(mo, ["tunnel.CO <= 100", "pre(tunnel.Green) or tunnel.CO <= 100", "0.5*tunnel.CO - pre(count.Count) <= 50", "tunnel.CO - 0.0000001*pre(count.Count) <= 100"], "{}", v["llm"]);
         // (those kept as Invariant blocks of the diagram, as the tab copies them: proven with no model asked,
         // each block's Condition a candidate of its own)
         let blocks: String = mo.iter().enumerate().map(|(i, c)| format!("  Fabelica.Automation.Requirements.Invariant kept{i}(Condition = {c}) annotation(Placement(transformation(origin = {{{}, 0}}, extent = {{{{-20, -20}}, {{20, 20}}}})));\n", i * 50)).collect();
         let kept = text.replacen("equation\n", &format!("{blocks}equation\n"), 1);
-        assert_eq!(super::super::prepare::own_invariants(&load(&kept)).len(), 5, "{kept}");
+        assert_eq!(super::super::prepare::own_invariants(&load(&kept)).len(), 6, "{kept}");
         let ask = ProveAsk { free: vec!["CAR_IN".into(), "CAR_OUT".into()], induct: true, ..ProveAsk::default() };
         let (v, _) = prove_json(&load(&kept), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
-        for i in 0..3 {
+        for i in 0..4 {
             let r = v["requirements"].as_array().unwrap().iter().find(|r| r["inst"] == format!("kept{i}")).unwrap_or_else(|| panic!("{v}"));
             assert_eq!(r["verdict"], "proven", "{r}");
         }
