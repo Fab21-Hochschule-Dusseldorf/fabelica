@@ -512,6 +512,11 @@ fn counterexample(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         Ok(o)
     })()
     .unwrap_or_else(|e| serde_json::json!({ "confirmed": false, "error": e }));
+    // (the case to the sample the confirming run told it at, where that is later than the step's)
+    if let Some(at) = run["at"].as_f64().filter(|_| run["confirmed"] == true) {
+        let told = t0 + ((at.max(c.at) - t0) / h - 1e-9).ceil().max(1.0) * h;
+        case["stop"] = told.into();
+    }
     serde_json::json!({ "changes": changes, "at": c.at, "why": c.why, "run": run, "case": case, "past_stop_time": end > stop })
 }
 

@@ -660,8 +660,12 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
         }
     };
     let bools = booleans(&issues, &vals);
+    // (outside an assumption at this instant: no run the requirements are claimed for from here, the piece
+    // gone once a Within's deadline missed before it is told, its own requirements not judged, nothing of
+    // it split nor stepped)
+    let outside = p.assume.iter().any(|&c| vals[c as usize].tri() == Tri::F);
     // what this instant leaves undecided: a loop's mode, a discrete value the next instant reads
-    if !last_try {
+    if !last_try && !outside {
         let mut nodes: Vec<N> = issues.clone();
         for (_, src) in &m.pre {
             if vals[*src as usize] == Val::B(Tri::U) {
@@ -708,9 +712,6 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
             return Ok(Outcome::Split(best, bools));
         }
     }
-    // (outside an assumption at this instant: no run the requirements are claimed for from here, the piece
-    // gone once a Within's deadline missed before it is told, its own requirements not judged)
-    let outside = p.assume.iter().any(|&c| vals[c as usize].tri() == Tri::F);
     // (an assumption undecided on this piece, kept whole if the instant goes on to its successors)
     let unsure = p.assume.iter().any(|&c| vals[c as usize].tri() == Tri::U);
     // the requirements at this instant
