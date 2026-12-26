@@ -161,7 +161,7 @@ fn requirement_checks(want: &Value, verdicts: &[Verdict]) -> Result<Vec<Value>, 
         [] => vec![json!({ "at": null, "expr": "requirements", "value": value, "actual": null, "passed": false, "error": "the model has no requirement blocks" })],
         vs => vs.iter().map(|v| check(&v.inst, value, Some(v), ok(v.verdict))).collect(),
     };
-    const KINDS: [&str; 3] = ["holds", "violated", "not tested"];
+    const KINDS: [&str; 4] = ["holds", "violated", "not tested", "not met"];
     match want {
         Value::String(s) if s == "hold" => Ok(all("holds", &|v| v == "holds")),
         Value::String(s) if s == "not violated" => Ok(all("not violated", &|v| v != "violated")),
@@ -170,7 +170,7 @@ fn requirement_checks(want: &Value, verdicts: &[Verdict]) -> Result<Vec<Value>, 
                 let got = verdicts.iter().find(|v| v.inst == *inst);
                 Ok(check(inst, w, got, got.is_some_and(|v| if w == "not violated" { v.verdict != "violated" } else { v.verdict == w })))
             }
-            None => Err(format!("requirements {inst}: \"holds\", \"violated\", \"not tested\" or \"not violated\"")),
+            None => Err(format!("requirements {inst}: \"holds\", \"violated\", \"not tested\", \"not violated\" or (an assumption) \"not met\"")),
         }).collect(),
         _ => Err("requirements: \"hold\", \"not violated\", or each requirement's verdict by its name ({\"settled\": \"holds\"})".into()),
     }

@@ -1268,7 +1268,8 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     // (the runs' values themselves, not a copy)
     let samples: Vec<&Vec<f64>> = runs.iter().flat_map(|r| r.vals.iter()).collect();
     if samples.is_empty() {
-        return Err("induction: no point run from the start".into());
+        // (its runs stopped at once: the assumptions false at the start)
+        return Err(if inp.assume.is_empty() { "induction: no point run from the start".into() } else { "induction: the assumptions do not hold at the start: no run they are claimed for".into() });
     }
     let mut cands = guesses(m, tape, &samples);
     let ncands = cands.len();
@@ -1386,6 +1387,10 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         solver.push();
         for f in bf.iter().chain(&extra) {
             solver.assert(f);
+        }
+        // (the assumptions false at the start: no run to prove for, said rather than proven vacuously)
+        if !inp.assume.is_empty() && solver.check() == SatResult::Unsat {
+            return Err("induction: the assumptions do not hold at the start: no run they are claimed for".into());
         }
         loop {
             rounds += 1;

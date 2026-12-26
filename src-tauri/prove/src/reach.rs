@@ -319,6 +319,11 @@ fn prove_by(p: &Problem, opt: &Options, by_flow: bool) -> Report {
             stopped = Some((t, format!("{} combinations of discrete values", pieces.len())));
             break;
         }
+        // (no state left that keeps the assumptions: nothing after this proven, said rather than vacuously)
+        if pieces.is_empty() && !p.assume.is_empty() {
+            stopped = Some((t, "the assumptions hold in no state the run reaches: nothing proven from here".into()));
+            break;
+        }
         if pieces.iter().any(|pc| pc.x.iter().any(|a| !a.finite())) {
             stopped = Some((t, "the enclosure diverges".into()));
             break;

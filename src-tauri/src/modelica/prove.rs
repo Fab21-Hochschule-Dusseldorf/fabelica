@@ -759,11 +759,17 @@ mod tests {
         assert!(got[..6].iter().all(|r| r.1 == "proven"), "{got:?}");
         let fates: Vec<(&str, &str)> = v["library_invariants"].as_array().unwrap().iter().map(|l| (l["invariant"].as_str().unwrap(), l["fate"].as_str().unwrap_or(""))).collect();
         assert_eq!(fates, [("barrier.Angle >= 0", "kept"), ("barrier.Angle <= 90", "kept")]);
-        let early = format!("model Early\n  Fabelica.Automation.Requirements.Assumption soon(Condition = time < 1){};\n  annotation(experiment(StopTime = 2, Interval = 0.5));\nend Early;\n", pl(0));
+        let early = format!("model Early\n  Fabelica.Automation.Requirements.Assumption soon(Condition = time < 1){};\n  Fabelica.Automation.Requirements.Always later(Condition = time < 1.5){};\n  annotation(experiment(StopTime = 2, Interval = 0.5));\nend Early;\n", pl(0), pl(40));
         let (id, _, log, _) = run_to_end_given(&load(&early), None, &[], &Given::default()).unwrap_or_else(|e| panic!("{e}"));
         assert!(log.iter().any(|l| l.starts_with("assumption not met: soon at 1 s")), "{log:?}");
-        // (its verdict its own: not met, no requirement violated)
-        assert_eq!(requirement_verdicts(id).unwrap()[0].verdict, "not met");
+        // (its verdict its own, not met; a requirement false only after it not judged: the run outside the claim)
+        let got: Vec<(String, &str)> = requirement_verdicts(id).unwrap().into_iter().map(|v| (v.inst, v.verdict)).collect();
+        assert_eq!(got, [(s("soon"), "not met"), (s("later"), "holds")]);
+        // (an assumption false at the start: no run to prove for, said)
+        let never = format!("model Never\n  Real x(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.Assumption up(Condition = x > 1){};\n  Fabelica.Automation.Requirements.Always ok(Condition = x < 5){};\nequation\n  der(x) = 0;\n  annotation(experiment(StopTime = 2, Interval = 0.5));\nend Never;\n", pl(0), pl(40));
+        let (v, all) = prove_json(&load(&never), None, &[], &ProveAsk::default()).unwrap_or_else(|e| panic!("{e}"));
+        assert!(!all && v["requirements"][0]["detail"].as_str().unwrap_or("").contains("the assumptions hold in no state"), "{}", v["requirements"]);
+        assert!(prove_json(&load(&never), None, &[], &ProveAsk { induct: true, ..ProveAsk::default() }).is_err_and(|e| e.contains("do not hold at the start")));
     }
 
     /// A drive's ramp, its command free at every step: stopped at its end within the step, it stays

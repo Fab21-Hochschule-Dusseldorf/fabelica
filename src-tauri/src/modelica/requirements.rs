@@ -300,15 +300,29 @@ impl Watched {
         let all = s.selected_values(&self.names).unwrap_or_default();
         let values: Vec<f64> = self.names.iter().enumerate().map(|(k, n)| all.get(k).copied().flatten().or_else(|| s.get(n).ok().flatten()).unwrap_or(f64::NAN)).collect();
         let mut said = vec![];
+        // (the assumptions first: once one is not met, the run is outside the claim and the requirements'
+        // verdicts stay as they were then, no later violation told)
+        let mut offsets = vec![];
         let mut at = 0;
-        for w in &mut self.watches {
-            let n = reads(w.part.kind).len();
+        for w in &self.watches {
+            offsets.push(at);
+            at += reads(w.part.kind).len();
+        }
+        let mut order: Vec<usize> = (0..self.watches.len()).collect();
+        order.sort_by_key(|&k| self.watches[k].part.kind != ReqKind::Assumption);
+        let mut outside = self.watches.iter().any(|w| w.part.kind == ReqKind::Assumption && w.violated.is_some());
+        for k in order {
+            let w = &mut self.watches[k];
+            if outside && w.part.kind != ReqKind::Assumption {
+                continue;
+            }
+            let (at, n) = (offsets[k], reads(w.part.kind).len());
             if let Some(why) = w.see(t, &values[at..at + n]) {
                 let text = if w.part.text.is_empty() { String::new() } else { format!(": {}", w.part.text) };
                 let what = if w.part.kind == ReqKind::Assumption { "assumption not met" } else { "requirement violated" };
                 said.push(format!("{what}: {} at {} s{text} ({why})", w.part.inst, num(w.violated.as_ref().map_or(t, |v| v.0))));
+                outside |= w.part.kind == ReqKind::Assumption;
             }
-            at += n;
         }
         let set: Vec<(String, f64)> = self.watches.iter().map(|w| (req_signal(&w.part.inst, "state"), w.state())).collect();
         let batch: Vec<(&str, f64)> = set.iter().map(|(n, v)| (n.as_str(), *v)).collect();
@@ -610,6 +624,6 @@ mod tests {
         assert_eq!(named[2]["error"], "no such requirement block");
         assert_eq!(cases[5]["checks"][0]["error"], "the model has no requirement blocks");
         assert_eq!(cases[7]["checks"].as_array().unwrap().iter().map(|c| c["passed"] == true).collect::<Vec<_>>(), [true, false]);
-        assert!(cases[6]["error"].as_str().unwrap().contains("\"holds\", \"violated\", \"not tested\" or \"not violated\""), "{:#}", cases[6]);
+        assert!(cases[6]["error"].as_str().unwrap().contains("\"holds\", \"violated\", \"not tested\", \"not violated\" or (an assumption) \"not met\""), "{:#}", cases[6]);
     }
 }
