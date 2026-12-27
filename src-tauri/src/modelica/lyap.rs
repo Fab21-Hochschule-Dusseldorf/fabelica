@@ -387,6 +387,12 @@ fn steady(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64]) -> Result<(std::c
     Ok((held, src, pn, pt))
 }
 
+/// Whether a Lyapunov function can stand for the loop at all (no time read, no mode, no loop of equations),
+/// or why not.
+pub fn stands(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64]) -> Result<(), String> {
+    steady(m, tape, inp, start).map(|_| ())
+}
+
 /// A Lyapunov function given (a LyapunovFunction block): V, a variable of the model's, at most `level`
 /// kept by every step. A search box the runs' states span, widened by half their span each side, and
 /// the inputs' ranges, in boxes: each above the level throughout; or V after the step within it, or

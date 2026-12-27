@@ -25,7 +25,7 @@ type Setup = { scope: Scope; inputs: Record<string, InputSetup> };
 type Cex = { changes: { at: number; input: string; value: boolean | number }[]; at: number; why: string; run: { confirmed: boolean; verdict?: string; at?: number; error?: string }; case: Record<string, unknown>; past_stop_time: boolean; replay_stop?: number };
 type Cti = { from: Record<string, number | boolean>; next: Record<string, number>; exact_step: string; unreached: { name: string; value: number; runs_min: number; runs_max: number }[] };
 type ProofReq = { inst: string; text: string; kind?: string; verdict: "proven" | "violated" | "not proven" | "not supported" | "assumed"; at?: number | null; detail?: string; between_samples?: boolean; needs?: string[]; counterexample?: Cex; step_counterexample?: Cti };
-type Llm = { spec: string; rounds: number; proposed: { invariant: string; fate: string }[]; kept: { invariant: string; modelica: string | null }[]; error: string | null };
+type Llm = { spec: string; rounds: number; proposed: { invariant: string; fate: string }[]; kept: { invariant: string; modelica: string | null }[]; error: string | null; lyapunov?: { V: string; Level: number | null; fate: string }[]; lyapunov_error?: string };
 type Proof = { requirements: ProofReq[]; note?: string | null; llm?: Llm | null; library_invariants?: { inst: string; invariant: string; fate: string | null }[]; by?: "induction"; from: number; until?: number; step: number; invariants?: string[]; flow?: { enclosed?: boolean; exact?: boolean; at?: number; why?: string }; linear?: { horizon?: number; contraction?: number; bounds?: Record<string, [number, number]>; why?: string }; lyapunov?: { level?: number; boxes?: number; bounds?: Record<string, [number, number]>; why?: string } | null; stopped?: { at: number; why: string } | null; seconds: number; proven: boolean };
 /** The language model set (llm_state): its spec, none off; whether a key is known for an API's. */
 type Lm = { spec: string | null; key: "typed" | "environment" | "none" | null };
@@ -207,12 +207,15 @@ async function addToTests(r: ProofReq) {
   }
 }
 
-/** The invariants the language model gave that the proof kept, as Invariant blocks to the clipboard:
- *  pasted, a run watches each one, the next proof proves it with the rest. */
-async function copyKept(kept: Llm["kept"]) {
-  const its = kept.flatMap((k) => (k.modelica ? [k.modelica] : [])).map((c, i): Shape => ({ t: "sym", sym: "Fabelica.Automation.Requirements.Invariant", x: i * 400, y: 0, rot: "R0", attrs: { InstName: `invariant${i + 1}`, Modifiers: `Condition = ${c}`, MoScale: "2 2" } }));
+/** What the language model gave that the proof kept, to the clipboard: its invariants as Invariant blocks,
+ *  its Lyapunov function as a LyapunovFunction block; pasted, a run watches each one, the next proof
+ *  proves it with the rest. */
+async function copyKept(llm: Llm) {
+  const its = llm.kept.flatMap((k) => (k.modelica ? [k.modelica] : [])).map((c, i): Shape => ({ t: "sym", sym: "Fabelica.Automation.Requirements.Invariant", x: i * 400, y: 0, rot: "R0", attrs: { InstName: `invariant${i + 1}`, Modifiers: `Condition = ${c}`, MoScale: "2 2" } }));
+  const v = llm.lyapunov?.find((l) => l.fate === "kept" && l.Level != null);
+  if (v) its.push({ t: "sym", sym: "Fabelica.Automation.Requirements.LyapunovFunction", x: its.length * 400, y: 0, rot: "R0", attrs: { InstName: "lyapunov1", Modifiers: `V = ${v.V}, Level = ${v.Level}`, MoScale: "2 2" } });
   await copyItems(its);
-  useProve.setState({ note: `${its.length === 1 ? "An Invariant block" : `${its.length} Invariant blocks`} copied: paste ${its.length === 1 ? "it" : "them"} into the diagram (${MAC ? "⌘V" : "Ctrl+V"}).` });
+  useProve.setState({ note: `${its.length === 1 ? "A block" : `${its.length} blocks`} copied: paste ${its.length === 1 ? "it" : "them"} into the diagram (${MAC ? "⌘V" : "Ctrl+V"}).` });
 }
 
 /** The Language Model dialog (the app menu on a Mac, File elsewhere): the one a proof by induction may ask for invariants (the
@@ -346,7 +349,7 @@ export function RequirementsPanel() {
           </div>
           {busy && <div className="mt-1 flex items-center gap-1.5 text-2xs text-text-secondary"><Spinner className="text-status-info" />{step || "starting"} · {Math.round((Date.now() - since) / 1000)} s</div>}
           {setup.scope === "always" && (lm?.spec
-            ? <label className="mt-1 flex items-center gap-1.5 text-2xs text-text-secondary" title={lm.spec}><input type="checkbox" checked={askLm} disabled={busy} onChange={(e) => useProve.setState({ askLm: e.target.checked })} />Ask the language model for invariants <button type="button" className="underline" onClick={() => useS.setState({ dialog: { k: "language-model" } })}>Change…</button></label>
+            ? <label className="mt-1 flex items-center gap-1.5 text-2xs text-text-secondary" title={lm.spec}><input type="checkbox" checked={askLm} disabled={busy} onChange={(e) => useProve.setState({ askLm: e.target.checked })} />Ask the language model for invariants and a Lyapunov function <button type="button" className="underline" onClick={() => useS.setState({ dialog: { k: "language-model" } })}>Change…</button></label>
             : <div className="mt-1 text-2xs text-text-tertiary">No language model to ask for invariants: <button type="button" className="underline" onClick={() => useS.setState({ dialog: { k: "language-model" } })}>Language Model…</button></div>)}
         </div>
         {setup.scope !== "run" && (
@@ -412,10 +415,13 @@ export function RequirementsPanel() {
             )}
             {proof.llm && (
               <div className="mt-1">
-                <div>{!proof.llm.rounds ? "The language model not asked: none left not proven." : `The language model, ${proof.llm.rounds === 1 ? "asked once" : `asked ${proof.llm.rounds} times`}${proof.llm.proposed.length ? ":" : ", proposed none."}`}</div>
+                <div>{!proof.llm.rounds ? (proof.llm.lyapunov ? "The language model not asked for invariants." : "The language model not asked: none left not proven.") : `The language model, ${proof.llm.rounds === 1 ? "asked once" : `asked ${proof.llm.rounds} times`} for invariants${proof.llm.proposed.length ? ":" : ", proposed none."}`}</div>
                 <ul className="ml-4 list-disc font-mono">{proof.llm.proposed.map((l) => <li key={l.invariant} className={l.fate === "kept" ? "" : "text-text-tertiary"}>{l.invariant} <span className="font-sans">{l.fate}</span></li>)}</ul>
                 {proof.llm.error && <div className="whitespace-pre-wrap text-status-danger">{proof.llm.error}</div>}
-                {proof.llm.kept.some((k) => k.modelica) && <button type="button" className={cn(BTN, "mt-1")} disabled={stale} title="Its invariants kept as Invariant blocks: a run watches each, the next proof proves them with the rest" onClick={() => void copyKept(proof.llm!.kept)}>Copy the kept ones as Invariant blocks</button>}
+                {proof.llm.lyapunov && <div>{`Asked for a Lyapunov function${proof.llm.lyapunov.length ? ":" : ", it proposed none."}`}</div>}
+                {proof.llm.lyapunov && <ul className="ml-4 list-disc font-mono">{proof.llm.lyapunov.map((l, i) => <li key={i} className={l.fate === "kept" ? "" : "text-text-tertiary"}>{l.Level == null ? l.V : `V = ${l.V}, Level = ${l.Level}`} <span className="font-sans">{l.fate}</span></li>)}</ul>}
+                {proof.llm.lyapunov_error && <div className="whitespace-pre-wrap text-status-danger">{proof.llm.lyapunov_error}</div>}
+                {(proof.llm.kept.some((k) => k.modelica) || proof.llm.lyapunov?.some((l) => l.fate === "kept")) && <button type="button" className={cn(BTN, "mt-1")} disabled={stale} title="What it gave and the proof kept as blocks: its invariants as Invariant blocks, its Lyapunov function as a LyapunovFunction block; a run watches each, the next proof proves them with the rest" onClick={() => void copyKept(proof.llm!)}>Copy the kept ones as blocks</button>}
               </div>
             )}
           </div>

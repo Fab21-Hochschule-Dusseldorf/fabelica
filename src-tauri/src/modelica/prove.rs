@@ -281,6 +281,67 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             let kept: Vec<serde_json::Value> = r.extra_kept.iter().filter(|(l, _)| !library.contains(l)).map(|(l, mo)| serde_json::json!({ "invariant": l, "modelica": mo })).collect();
             asked = serde_json::json!({ "spec": spec, "rounds": rounds, "proposed": fates, "kept": kept, "error": error });
         }
+        // (a language model asked for a Lyapunov function where the loop is not linear and fabelica's own is
+        // not kept, a requirement still not proven: each one it gives tried as a LyapunovFunction block in the
+        // diagram, the invariants it gave and kept as Invariant blocks beside, the proof again with them; the
+        // first one kept, its proof the answer, the blocks added not among its requirements)
+        if let (Some(spec), Some(Err(why))) = (&ask.llm, &r.lyapunov) {
+            if r.verdicts.iter().any(|v| !v.proven && v.cex.is_empty()) && super::lyap::stands(&m, &tape, &inputs, &start).is_ok() {
+                progress("asking the language model for a Lyapunov function");
+                let mut tried: Vec<serde_json::Value> = vec![];
+                let mut found = None;
+                match super::llm::ask(spec, &lyap_prompt(&text, &r, &p.reqs, ask, why)) {
+                    Err(e) => asked["lyapunov_error"] = e.into(),
+                    Ok(answer) => {
+                        let taken: Vec<&str> = items.iter().filter_map(|i| if let Item::Sym { attrs, .. } = i { attrs.get("InstName").map(|s| s.as_str()) } else { None }).collect();
+                        let fresh = |stem: &str, k: usize| (k..).map(|j| format!("{stem}{j}")).find(|n| !taken.contains(&n.as_str())).unwrap_or_default();
+                        let block = |sym: &str, inst: String, modifiers: String, x: i32| Item::Sym { sym: sym.into(), x, y: -2000, rot: "R0".into(), attrs: [("InstName".to_string(), inst), ("Modifiers".to_string(), modifiers), ("MoScale".to_string(), "2 2".to_string())].into_iter().collect(), extra: vec![] };
+                        let invs: Vec<Item> = r.extra_kept.iter().filter(|(l, _)| !library.contains(l)).filter_map(|(_, mo)| mo.clone()).enumerate().map(|(k, mo)| block("Fabelica.Automation.Requirements.Invariant", fresh("lmInvariant", k + 1), format!("Condition = {mo}"), 400 * k as i32)).collect();
+                        for (k, cand) in lyap_candidates(&answer).into_iter().enumerate() {
+                            let Ok((v, level)) = cand else {
+                                tried.push(serde_json::json!({ "V": cand.err(), "Level": null, "fate": "unreadable" }));
+                                continue;
+                            };
+                            let inst = fresh("lmLyapunov", k + 1);
+                            let mut with = items.to_vec();
+                            with.extend(invs.iter().cloned());
+                            with.push(block("Fabelica.Automation.Requirements.LyapunovFunction", inst.clone(), format!("V = {v}, Level = {}", num(level)), -400));
+                            let added: Vec<String> = with[items.len()..].iter().filter_map(|i| if let Item::Sym { attrs, .. } = i { attrs.get("InstName").cloned() } else { None }).collect();
+                            let fate = match prove_json(&with, dir, libs, &ProveAsk { llm: None, ..ask.clone() }) {
+                                Err(e) => format!("not taken: {}", e.lines().next().unwrap_or_default()),
+                                Ok((proof, _)) => {
+                                    let row = proof["requirements"].as_array().and_then(|rows| rows.iter().find(|q| q["inst"] == inst.as_str())).cloned().unwrap_or_default();
+                                    if row["verdict"] == "proven" {
+                                        found = Some((proof, added, v.clone(), level));
+                                        "kept".to_string()
+                                    } else {
+                                        row["detail"].as_str().unwrap_or("not proven").to_string()
+                                    }
+                                }
+                            };
+                            tried.push(serde_json::json!({ "V": v, "Level": level, "fate": fate }));
+                            if found.is_some() {
+                                break;
+                            }
+                        }
+                    }
+                }
+                asked["lyapunov"] = tried.into();
+                if let Some((mut proof, added, v, level)) = found {
+                    let rows: Vec<serde_json::Value> = proof["requirements"].as_array().cloned().unwrap_or_default().into_iter().filter(|q| !added.iter().any(|a| q["inst"] == a.as_str())).collect();
+                    let all = !rows.is_empty() && rows.iter().all(|q| q["verdict"] == "proven" || q["verdict"] == "assumed") && rows.iter().any(|q| q["verdict"] == "proven");
+                    let said = format!("proven with the language model's Lyapunov function V = {v}, Level = {} as a block beside the diagram{}: copy it in to keep it", num(level), if added.len() > 1 { ", its invariants kept as Invariant blocks beside it" } else { "" });
+                    proof["note"] = match proof["note"].as_str() {
+                        Some(n) => format!("{n}; {said}"),
+                        None => said,
+                    }
+                    .into();
+                    proof["requirements"] = rows.into();
+                    proof["llm"] = asked;
+                    return Ok((proof, all));
+                }
+            }
+        }
         let mut all = !r.verdicts.is_empty();
         let mut listed = vec![];
         for v in &r.verdicts {
@@ -469,11 +530,64 @@ fn kinds(listed: &mut [serde_json::Value], reqs: &[super::requirements::ReqPart]
 
 /// What a language model is asked for: invariants of the diagram (its text) that would rule out the
 /// states z3 found, in the words fabelica writes them in, of the names it may read.
+/// The free inputs as a language model is told of them.
+fn free_said(ask: &ProveAsk) -> String {
+    let free: Vec<String> = ask.free.iter().map(|n| format!("{n} (true or false at every step)")).chain(ask.ranges.iter().map(|(n, lo, hi)| match ask.rates.iter().find(|r| r.0 == *n) { Some((_, r)) => format!("{n} (anywhere in [{lo}, {hi}], by at most {r} a second)"), None => format!("{n} (anywhere in [{lo}, {hi}] at every step)") })).chain(ask.constant.iter().map(|(n, lo, hi)| format!("{n} (constant, anywhere in [{lo}, {hi}])"))).collect();
+    if free.is_empty() {
+        "none".to_string()
+    } else {
+        free.join(", ")
+    }
+}
+
+/// The question for a Lyapunov function: the model, its inputs, the names V may read, what is not proven
+/// and why fabelica's own function is not kept.
+fn lyap_prompt(text: &str, r: &super::induct::Report, reqs: &[super::requirements::ReqPart], ask: &ProveAsk, why: &str) -> String {
+    let mut s = format!("You help prove the requirements of a Modelica model, a plant with its controller, by induction over its sampled run (one explicit Euler step per Interval). Its loop is not linear, and the quadratic Lyapunov function about the rest at the inputs' middles that the prover builds is not kept by every step: {why}\n\nThe model:\n\n{text}\n\nFree inputs: {}\n\nNames V may read, written exactly so:\n", free_said(ask));
+    for (n, what) in &r.names {
+        s += &format!("- {n}: {what}\n");
+    }
+    s += "\nRequirements not proven yet, and why:\n";
+    for v in r.verdicts.iter().filter(|v| !v.proven && v.cex.is_empty()) {
+        let text = reqs.iter().find(|q| q.inst == v.name).map(|q| q.text.as_str()).unwrap_or("");
+        s += &format!("- {} \"{text}\": {}\n", v.name, v.detail);
+    }
+    s += "\nPropose up to 3 Lyapunov functions for the loop. Each is checked: V at most its Level at the start, for every value of the constant inputs, and from every state where V is at most its Level one Euler step of the Interval keeps it so, whatever the other inputs do; then every run stays where V is at most its Level, which bounds the states for the requirements. Take V about the rest the constant inputs set (a set point moves it: write each state's rest as the function of the inputs the model's equations give at rest), a quadratic form in the states' deviations from it, and the smallest Level that holds the start for every input. Answer with the functions only, one per line, nothing else, each exactly so:\n  V = EXPRESSION; Level = NUMBER\nEXPRESSION: the names above, numbers, + - * / ^, parentheses, sqrt, exp, log, abs.\n";
+    s
+}
+
+/// A language model's Lyapunov functions, one a line `V = EXPRESSION; Level = NUMBER`, three at most: each
+/// its V and its Level, or the line unreadable (a V only of names, numbers, operators and balanced
+/// brackets: it goes into a modifier as it is).
+fn lyap_candidates(answer: &str) -> Vec<Result<(String, f64), String>> {
+    answer
+        .lines()
+        .map(|l| l.trim().trim_start_matches(['-', '*', '`', ' ']).trim_end_matches('`').trim())
+        .filter(|l| l.starts_with("V ") || l.starts_with("V="))
+        .take(3)
+        .map(|l| {
+            let bad = || Err(l.to_string());
+            let Some((v, level)) = l[1..].trim_start().strip_prefix('=').and_then(|rest| rest.rsplit_once(';')) else { return bad() };
+            let Some(level) = level.trim().strip_prefix("Level").and_then(|x| x.trim_start().strip_prefix('=')).and_then(|x| x.trim().parse::<f64>().ok()).filter(|x| x.is_finite() && *x > 0.0) else { return bad() };
+            let v = v.trim();
+            let mut depth = 0i32;
+            let ok = !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || "_.+-*/^() ".contains(c)) && v.chars().all(|c| {
+                depth += match c { '(' => 1, ')' => -1, _ => 0 };
+                depth >= 0
+            }) && depth == 0;
+            if ok {
+                Ok((v.to_string(), level))
+            } else {
+                bad()
+            }
+        })
+        .collect()
+}
+
 fn llm_prompt(text: &str, r: &super::induct::Report, reqs: &[super::requirements::ReqPart], ask: &ProveAsk) -> String {
     let mut s = String::from("You help prove the requirements of a Modelica model, a plant with its PLC logic, by induction over its sampled run (one explicit Euler step per Interval, the discrete values as each instant gives them). An invariant is a linear inequality that holds at every step of every run, whatever the free inputs do.\n\nThe model:\n\n");
     s += text;
-    let free: Vec<String> = ask.free.iter().map(|n| format!("{n} (true or false at every step)")).chain(ask.ranges.iter().map(|(n, lo, hi)| match ask.rates.iter().find(|r| r.0 == *n) { Some((_, r)) => format!("{n} (anywhere in [{lo}, {hi}], by at most {r} a second)"), None => format!("{n} (anywhere in [{lo}, {hi}] at every step)") })).chain(ask.constant.iter().map(|(n, lo, hi)| format!("{n} (constant, anywhere in [{lo}, {hi}])"))).collect();
-    s += &format!("\n\nFree inputs: {}\n\nNames an invariant may read, written exactly so:\n", if free.is_empty() { "none".to_string() } else { free.join(", ") });
+    s += &format!("\n\nFree inputs: {}\n\nNames an invariant may read, written exactly so:\n", free_said(ask));
     for (n, what) in &r.names {
         s += &format!("- {n}: {what}\n");
     }
@@ -828,7 +942,6 @@ mod tests {
         let within = door.replace("model Door", "model DoorW").replace("end Door;", "end DoorW;").replace("equation\n", &format!("  Fabelica.Automation.Requirements.Within opened(Trigger = OPEN, Response = pos > -1, Time = 5){PL};\nequation\n"));
         assert_eq!(verdicts(&within, &["OPEN"]), [(s("r"), s("proven"), None), (s("tight"), s("violated"), Some(4.0)), (s("opened"), s("proven"), None)]);
         // (the cabin moves only with its door shut, stops at 3.15 m, the door opens: three switches in a step)
-        // (the cabin moves only with its door shut, stops at 3.15 m, the door opens: three switches in a step)
         let car = format!("model Car\n  Fabelica.Interfaces.BooleanInput UP(start = false){PL};\n  Real pos(start = 0, fixed = true);\n  Real door(start = 0, fixed = true);\n  Boolean moving = UP and pos < 3.15;\n  Fabelica.Automation.Requirements.InRange inShaft(U = pos, Min = 0, Max = 3.15){PL};\nequation\n  der(pos) = if moving and door <= 0 then 0.35 else 0;\n  der(door) = if not moving and door < 1 then 0.5 elseif moving and door > 0 then -0.5 else 0;\n  annotation(experiment(StopTime = 30, Interval = 1));\nend Car;\n");
         assert_eq!(verdicts(&car, &["UP"]), [(s("inShaft"), s("proven"), None)]);
         let lim = format!("model Lim\n  Fabelica.Interfaces.BooleanInput UP(start = false){PL};\n  Modelica.Blocks.Continuous.LimIntegrator car(k = 1, outMax = 6.05, outMin = 0, initType = Modelica.Blocks.Types.Init.InitialOutput, y_start = 0, u = if UP then 0.35 else -0.35){PL};\n  Fabelica.Automation.Requirements.InRange inShaft(U = car.y, Min = 0, Max = 6.05){PL};\n  annotation(experiment(StopTime = 60, Interval = 1));\nend Lim;\n");
@@ -1067,6 +1180,27 @@ mod tests {
             let (v, all) = prove_json(&load(&cycle), None, &[], &ProveAsk { induct, ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
             assert!(all, "induct {induct}: {}", v["requirements"]);
         }
+    }
+
+    /// A language model's Lyapunov function (--llm): asked where the loop is not linear, fabelica's own not
+    /// kept and a requirement not proven; each one tried as a block, the first one kept proving the band
+    #[test]
+    fn a_language_model_s_lyapunov_function_is_tried_as_a_block() {
+        let any = EXAMPLES.iter().find(|e| e.0 == "DrainingTankAnySetPoint").unwrap().1;
+        let bare: String = any.lines().filter(|l| !l.contains("LyapunovFunction lyap")).map(|l| format!("{l}\n")).collect();
+        let v = "641.76*(level.y - SP)^2 - 6.25*(level.y - SP)*(lic.integral - 50*sqrt(SP)) + 0.16527*(lic.integral - 50*sqrt(SP))^2";
+        let llm = format!("printf '%s\\n' 'V = (level.y - SP)^2; Level = 0.05' 'V = 1), Level = (2; Level = 3' '- V = {v}; Level = 30'");
+        let ask = ProveAsk { constant: vec![("SP".into(), 0.3, 0.7)], induct: true, llm: Some(llm), ..ProveAsk::default() };
+        let (j, all) = prove_json(&load(&bare), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        let fates: Vec<(&str, &str)> = j["llm"]["lyapunov"].as_array().unwrap().iter().map(|t| (t["V"].as_str().unwrap(), t["fate"].as_str().unwrap())).collect();
+        assert!(fates.len() == 3 && fates[0].0 == "(level.y - SP)^2" && fates[0].1.contains("by its boxes not: a step from"), "{}", j["llm"]);
+        assert_eq!(fates[1..], [("V = 1), Level = (2; Level = 3", "unreadable"), (v, "kept")], "{}", j["llm"]);
+        let got: Vec<(&str, &str)> = j["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
+        assert!(all && got == [("inBand", "proven")], "{got:?}");
+        assert!(j["note"].as_str().unwrap_or_default().contains("proven with the language model's Lyapunov function V = 641.76"), "{}", j["note"]);
+        // (its own kept, a linear loop's certificate, or nothing not proven: not asked)
+        let (j, _) = prove_json(&load(any), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        assert!(j["llm"]["lyapunov"].is_null(), "{}", j["llm"]);
     }
 
     /// A language model's invariants (--llm): a command's answer read line by line, each one's fate said
