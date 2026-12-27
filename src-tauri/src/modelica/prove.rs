@@ -660,6 +660,21 @@ mod tests {
         assert!(why.ends_with("a function of the loop's values, not linear"), "{why}");
     }
 
+    /// A counterexample cut down beside a rate's input, one change at every step kept: the other inputs'
+    /// changes among them in the order of their steps, the run confirming it.
+    #[test]
+    fn a_counterexample_beside_a_rate_keeps_its_order() {
+        const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+        let s = |x: &str| x.to_string();
+        let text = format!("model Rated\n  Fabelica.Interfaces.BooleanInput B(start = false){PL};\n  Fabelica.Interfaces.RealInput R(start = 0){PL};\n  Real x(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.Always never(Condition = not B){PL};\nequation\n  der(x) = R - x;\n  annotation(experiment(StopTime = 20, Interval = 0.5));\nend Rated;\n");
+        let ask = ProveAsk { free: vec![s("B")], ranges: vec![(s("R"), -1.0, 1.0)], rates: vec![(s("R"), 0.1)], induct: true, ..ProveAsk::default() };
+        let (v, _) = prove_json(&load(&text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        let r = &v["requirements"][0];
+        assert_eq!(r["verdict"], "violated", "{r}");
+        let at: Vec<f64> = r["counterexample"]["changes"].as_array().unwrap().iter().map(|c| c["at"].as_f64().unwrap()).collect();
+        assert!(at.windows(2).all(|w| w[0] <= w[1]), "{at:?}");
+    }
+
     /// A counterexample's input as a balanced if: three changes as two levels, ten thousand (a rate's input
     /// walking for hours) nested some 14 deep, not ten thousand.
     #[test]

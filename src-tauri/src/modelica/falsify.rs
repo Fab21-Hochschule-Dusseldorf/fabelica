@@ -321,7 +321,13 @@ fn shrink(m: &Model, tape: &Tape, start: &[f64], r: &Req, all: Vec<Change>, t0: 
     // maybe outside the range or the constant asked)
     // (a rate's input walking: each of its steps kept, one left out would jump past its rate)
     let (kept, mut cur): (Vec<Change>, Vec<Change>) = all.into_iter().partition(|c| (c.k == 0 && !m.vars[c.u as usize].boolean) || rated.contains(&c.u));
-    let with = |c: &[Change]| kept.iter().chain(c).copied().collect::<Vec<Change>>();
+    // (the kept and the cut ones in the order of their steps, as a run takes them: a rate's input keeps one
+    // at every step, the others among them)
+    let with = |c: &[Change]| {
+        let mut v = kept.iter().chain(c).copied().collect::<Vec<Change>>();
+        v.sort_by_key(|x| x.k);
+        v
+    };
     let tries = std::cell::Cell::new(0);
     let test_in = |c: &[Change], fine: usize| -> Option<(usize, f64, String)> {
         tries.set(tries.get() + 1);
