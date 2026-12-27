@@ -200,6 +200,7 @@ pub fn runs(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, t0: f64, h: f64
             changes.push(Change { k: 0, u, v: lo + (hi - lo) * rng.next() });
         }
         let mut now: Vec<f64> = inp.free.iter().map(|u| start[*u as usize]).collect();
+        let mut walk: Vec<(f64, f64)> = vec![(0.0, 1.0); inp.ranges.len()];
         for k in 0..steps {
             for (j, &u) in inp.free.iter().enumerate() {
                 if rng.next() < rate {
@@ -207,9 +208,30 @@ pub fn runs(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, t0: f64, h: f64
                     changes.push(Change { k, u, v: now[j] });
                 }
             }
-            for &(u, lo, hi) in &inp.ranges {
-                if k == 0 || rng.next() < rate.max(0.05) {
-                    changes.push(Change { k, u, v: lo + (hi - lo) * rng.next() });
+            for (j, &(u, lo, hi)) in inp.ranges.iter().enumerate() {
+                match inp.rates.iter().find(|r| r.0 == u) {
+                    // (one with a rate: drawn at the start, then walking at its rate, turning now and then
+                    // and at its range's ends)
+                    Some(&(_, r)) => {
+                        if k == 0 {
+                            walk[j] = (lo + (hi - lo) * rng.next(), if rng.next() < 0.5 { 1.0 } else { -1.0 });
+                        } else {
+                            if rng.next() < rate.max(0.01) {
+                                walk[j].1 = -walk[j].1;
+                            }
+                            let next = walk[j].0 + walk[j].1 * r * h;
+                            if next > hi || next < lo {
+                                walk[j].1 = -walk[j].1;
+                            }
+                            walk[j].0 = (walk[j].0 + walk[j].1 * r * h).clamp(lo, hi);
+                        }
+                        changes.push(Change { k, u, v: walk[j].0 });
+                    }
+                    None => {
+                        if k == 0 || rng.next() < rate.max(0.05) {
+                            changes.push(Change { k, u, v: lo + (hi - lo) * rng.next() });
+                        }
+                    }
                 }
             }
         }
@@ -249,7 +271,7 @@ pub fn runs(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, t0: f64, h: f64
 /// still do first (the fewest, then the earliest), then as they were (a change moved early can violate
 /// it in the step's Euler only, not in the simulator's run); none where no run violates it.
 #[allow(clippy::too_many_arguments)]
-pub fn falsify(m: &Model, tape: &Tape, start: &[f64], runs: &[Run], reqs: &[Req], t0: f64, h: f64, steps: usize, flow: Option<&Flow>, assume: &[u32]) -> Vec<Vec<Cex>> {
+pub fn falsify(m: &Model, tape: &Tape, start: &[f64], runs: &[Run], reqs: &[Req], t0: f64, h: f64, steps: usize, flow: Option<&Flow>, assume: &[u32], rated: &[u32]) -> Vec<Vec<Cex>> {
     reqs.iter()
         .map(|r| {
             let mut found: Vec<(usize, usize, &Run)> = runs
@@ -263,7 +285,7 @@ pub fn falsify(m: &Model, tape: &Tape, start: &[f64], runs: &[Run], reqs: &[Req]
                 })
                 .collect();
             found.sort_by_key(|f| (f.0, f.1));
-            let mut pairs: Vec<(Cex, Cex)> = found.iter().take(5).map(|(_, k, run)| shrink(m, tape, start, r, run.changes.iter().filter(|c| c.k <= *k).copied().collect(), t0, h, steps, flow, assume)).collect();
+            let mut pairs: Vec<(Cex, Cex)> = found.iter().take(5).map(|(_, k, run)| shrink(m, tape, start, r, run.changes.iter().filter(|c| c.k <= *k).copied().collect(), t0, h, steps, flow, assume, rated)).collect();
             pairs.sort_by(|a, b| (a.1.changes.len(), a.1.at).partial_cmp(&(b.1.changes.len(), b.1.at)).unwrap_or(std::cmp::Ordering::Equal));
             let mut out: Vec<Cex> = vec![];
             for (cut, early) in pairs {
@@ -293,10 +315,11 @@ pub fn run_steps(m: &Model, steps: usize) -> usize {
 /// violated, the parts halved where none can be); and those moved as early as they still violate it.
 // ponytail: at most 400 runs; a counterexample of hundreds of changes stays longer than it must
 #[allow(clippy::too_many_arguments)]
-fn shrink(m: &Model, tape: &Tape, start: &[f64], r: &Req, all: Vec<Change>, t0: f64, h: f64, steps: usize, flow: Option<&Flow>, assume: &[u32]) -> (Cex, Cex) {
+fn shrink(m: &Model, tape: &Tape, start: &[f64], r: &Req, all: Vec<Change>, t0: f64, h: f64, steps: usize, flow: Option<&Flow>, assume: &[u32], rated: &[u32]) -> (Cex, Cex) {
     // (a Real input's value at the start kept: without it the input keeps its value from before the run,
     // maybe outside the range or the constant asked)
-    let (kept, mut cur): (Vec<Change>, Vec<Change>) = all.into_iter().partition(|c| c.k == 0 && !m.vars[c.u as usize].boolean);
+    // (a rate's input walking: each of its steps kept, one left out would jump past its rate)
+    let (kept, mut cur): (Vec<Change>, Vec<Change>) = all.into_iter().partition(|c| (c.k == 0 && !m.vars[c.u as usize].boolean) || rated.contains(&c.u));
     let with = |c: &[Change]| kept.iter().chain(c).copied().collect::<Vec<Change>>();
     let tries = std::cell::Cell::new(0);
     let test_in = |c: &[Change], fine: usize| -> Option<(usize, f64, String)> {

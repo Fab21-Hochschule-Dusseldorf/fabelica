@@ -23,6 +23,8 @@ pub struct Inputs {
     pub constant: Vec<(u32, f64, f64)>,
     /// the Assumption blocks' Conditions: true at every instant of the runs proven for
     pub assume: Vec<u32>,
+    /// a range's input that changes by at most this a second (`--rate`): a step's change at most it times the step
+    pub rates: Vec<(u32, f64)>,
 }
 
 /// A requirement's verdict: proven for all time, violated by a run, or why not proven.
@@ -1337,6 +1339,16 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     let outs: Vec<u32> = reqs.iter().filter_map(|r| if let Req::InRange { u, .. } = r { Some(*u) } else { None }).collect();
     let cert = super::lti::certify(m, tape, inp, start, t0, h, &outs);
     let bounds: Vec<(u32, f64, f64)> = cert.as_ref().map_or(vec![], |c| c.bounds.clone());
+    // (a rate's input between two frames one step apart: its change at most the rate times the step)
+    let rated = |a: &str, b: &str| -> Vec<Bool> {
+        inp.rates
+            .iter()
+            .map(|&(u, r)| {
+                let d = Real::sub(&[Real::new_const(format!("u{u}@{b}")), Real::new_const(format!("u{u}@{a}"))]);
+                Bool::and(&[d.le(num(r * h)), d.ge(num(-r * h))])
+            })
+            .collect()
+    };
     let bounded = |f: &Frame| -> Vec<Bool> { bounds.iter().filter_map(|&(v, lo, hi)| if let Z::R(r) = &f.vars[v as usize] { Some(Bool::and(&[r.ge(num(lo)), r.le(num(hi))])) } else { None }).collect() };
     // (the flow between the samples, exact where linear in each mode; else Euler's step, said)
     let flowed = flow(m, tape, inp, start, t0, h).or_else(|why| cert.as_ref().map(|c| c.flow.clone()).map_err(|_| why));
@@ -1559,6 +1571,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     let f1 = frame(m, "1", &|i| fixed1(i).or_else(|| input(i, "1", &mut vec![])), &mut facts, Some(&mut relax1), &lf);
     facts.extend(inp.assume.iter().map(|&c| f1.vars[c as usize].b()));
     facts.extend(bounded(&f1));
+    facts.extend(rated("0", "1"));
     for i in 0..m.vars.len() {
         let _ = input(i, "1", &mut facts);
     }
@@ -1888,7 +1901,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         }
     }
     // (the runs' counterexamples first: a Within one of them violates needs no window)
-    let cexs = falsify::falsify(m, tape, start, &runs, reqs, t0, h, steps, fl, &inp.assume);
+    let cexs = falsify::falsify(m, tape, start, &runs, reqs, t0, h, steps, fl, &inp.assume, &inp.rates.iter().map(|r| r.0).collect::<Vec<_>>());
     // Within, by its window: from any state the invariants allow where its Trigger rises, z3 looks for
     // steps within its Time without its Response, every state on the way one the invariants allow
     // (proven: each state a run reaches is), linked by the step; and from the start for the first steps.
@@ -1955,6 +1968,9 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             }
             facts.extend(inp.assume.iter().map(|&c| f.vars[c as usize].b()));
             facts.extend(bounded(&f));
+            if j > 0 {
+                facts.extend(rated(&format!("{tag}{}", j - 1), &t));
+            }
             fs.push(f);
         }
         fs
@@ -2202,7 +2218,7 @@ pub(super) fn show(v: f64) -> String {
 fn explain(m: &Model, tape: &Tape, inp: &Inputs, r: &Req, v0: &[f64], v1: &[f64], h: f64, samples: &[&Vec<f64>]) -> Cti {
     let name = |v: u32| m.vars[v as usize].name.clone();
     let mut from: Vec<(u32, String)> = m.states.iter().map(|(x, _)| (*x, name(*x))).collect();
-    from.extend(m.pre.iter().filter(|(_, src)| !name(*src).starts_with('$')).map(|(pv, src)| (*pv, name(*src))));
+    from.extend(m.pre.iter().filter(|(_, src)| !name(*src).contains('$')).map(|(pv, src)| (*pv, name(*src))));
     from.extend(inp.free.iter().chain(inp.ranges.iter().map(|r| &r.0)).chain(inp.constant.iter().map(|r| &r.0)).map(|u| (*u, name(*u))));
     let reads: Vec<u32> = match r {
         Req::Always { cond, active, .. } => [Some(*cond), *active].into_iter().flatten().collect(),

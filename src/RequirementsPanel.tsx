@@ -20,7 +20,7 @@ import { cn, MAC } from "@/lib/utils";
 
 type Scope = "run" | "free" | "always";
 type Mode = "given" | "free" | "range" | "const";
-type InputSetup = { mode: Mode; lo?: number; hi?: number };
+type InputSetup = { mode: Mode; lo?: number; hi?: number; rate?: number };
 type Setup = { scope: Scope; inputs: Record<string, InputSetup> };
 type Cex = { changes: { at: number; input: string; value: boolean | number }[]; at: number; why: string; run: { confirmed: boolean; verdict?: string; at?: number; error?: string }; case: Record<string, unknown>; past_stop_time: boolean; replay_stop?: number };
 type Cti = { from: Record<string, number | boolean>; next: Record<string, number>; exact_step: string; unreached: { name: string; value: number; runs_min: number; runs_max: number }[] };
@@ -86,7 +86,7 @@ function setupOf(v: unknown): Setup | null {
   if (!SCOPES.some(([k]) => k === o.scope) || !o.inputs || typeof o.inputs !== "object") return null;
   const inputs: Record<string, InputSetup> = {};
   for (const [n, i] of Object.entries(o.inputs as Record<string, Partial<InputSetup>>)) {
-    if (i && ["given", "free", "range", "const"].includes(i.mode as string)) inputs[n] = { mode: i.mode as Mode, lo: typeof i.lo === "number" ? i.lo : undefined, hi: typeof i.hi === "number" ? i.hi : undefined };
+    if (i && ["given", "free", "range", "const"].includes(i.mode as string)) inputs[n] = { mode: i.mode as Mode, lo: typeof i.lo === "number" ? i.lo : undefined, hi: typeof i.hi === "number" ? i.hi : undefined, rate: typeof i.rate === "number" ? i.rate : undefined };
   }
   return { scope: o.scope as Scope, inputs };
 }
@@ -102,7 +102,7 @@ function inputsOf(items: Item[]): [string, boolean][] {
 
 /** What the backend is asked (ProveAsk); Err: a range not given. */
 function askOf(setup: Setup, inputs: [string, boolean][]) {
-  const ask = { ranges: [] as [string, number, number][], constant: [] as [string, number, number][], free: [] as string[], induct: setup.scope === "always" };
+  const ask = { ranges: [] as [string, number, number][], constant: [] as [string, number, number][], free: [] as string[], rates: [] as [string, number][], induct: setup.scope === "always" };
   if (setup.scope === "run") return ask;
   for (const [n, boolean] of inputs) {
     const i = setup.inputs[n], mode = modeOf(i, boolean);
@@ -113,6 +113,11 @@ function askOf(setup: Setup, inputs: [string, boolean][]) {
     }
     if (!(Number.isFinite(i.lo) && Number.isFinite(i.hi) && i.lo! <= i.hi!)) throw new Error(`${n}: its range, from and to, the first not above the second`);
     (mode === "const" ? ask.constant : ask.ranges).push([n, i.lo!, i.hi!]);
+    // (free in a range: at most a rate's change a second, where one is given)
+    if (mode === "range" && i.rate !== undefined) {
+      if (!(Number.isFinite(i.rate) && i.rate >= 0)) throw new Error(`${n}: its rate, a change a second of at least 0`);
+      ask.rates.push([n, i.rate]);
+    }
   }
   return ask;
 }
@@ -353,13 +358,23 @@ export function RequirementsPanel() {
                   onChange={(e) => set({ ...i, [k]: e.target.value === "" ? undefined : Number(e.target.value) })} />
               );
               return (
-                <div key={n} className="flex items-center gap-1 py-0.5">
-                  <span className="min-w-0 flex-1 truncate font-mono text-2xs" title={n}>{n}</span>
-                  <select aria-label={`${n}: how`} className="h-6 rounded-control border border-border-control bg-surface-panel px-1 text-2xs text-text" value={modeOf(i, boolean)} disabled={busy} onChange={(e) => set({ ...i, mode: e.target.value as Mode })}>
-                    <option value="given">as given</option>
-                    {boolean ? <option value="free">free</option> : <><option value="range">free in</option><option value="const">constant in</option></>}
-                  </select>
-                  {modeOf(i, boolean) !== "given" && !boolean && <>{bound("lo")}{bound("hi")}</>}
+                <div key={n} className="py-0.5">
+                  <div className="flex items-center gap-1">
+                    <span className="min-w-0 flex-1 truncate font-mono text-2xs" title={n}>{n}</span>
+                    <select aria-label={`${n}: how`} className="h-6 rounded-control border border-border-control bg-surface-panel px-1 text-2xs text-text" value={modeOf(i, boolean)} disabled={busy} onChange={(e) => set({ ...i, mode: e.target.value as Mode })}>
+                      <option value="given">as given</option>
+                      {boolean ? <option value="free">free</option> : <><option value="range">free in</option><option value="const">constant in</option></>}
+                    </select>
+                    {modeOf(i, boolean) !== "given" && !boolean && <>{bound("lo")}{bound("hi")}</>}
+                  </div>
+                  {modeOf(i, boolean) === "range" && (
+                    <label className="mt-0.5 flex items-center justify-end gap-1 text-2xs text-text-secondary" title="At most this change a second (an outside temperature's few K an hour: 0.0005); empty: any change at every step">
+                      at most
+                      <input aria-label={`${n}: rate`} type="number" min={0} className={FIELD} placeholder="any" value={i.rate ?? ""} disabled={busy}
+                        onChange={(e) => set({ ...i, rate: e.target.value === "" ? undefined : Number(e.target.value) })} />
+                      per s
+                    </label>
+                  )}
                 </div>
               );
             })}

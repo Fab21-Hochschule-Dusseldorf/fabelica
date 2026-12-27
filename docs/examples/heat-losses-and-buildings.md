@@ -77,7 +77,7 @@ All three are proven in some 45 s: the room between 18.08 and 24.55 °C, the hea
 Two versions are not proven, and the proof says why: the heater would reach a limit, so the loop is no longer linear.
 
 - With a heater of 6 kW the controller would need up to 126 % in a corner of the ranges.
-- With the outside temperature changing at every step (`--range TOUT=-10..-3`), jumping in time with the loop's own swing, the heater would be driven down to −11 %.
+- With the outside temperature changing at every step (`--range TOUT=-10..-3`), jumping in time with the loop's own swing, the heater would be driven down to −11 %. Changing by at most 0.72 K an hour in −10 to −5 °C (`--range TOUT=-10..-5 --rate TOUT=0.0002`), the heater and the radiator are proven, and the room stays above 17.89 °C, just short of comfort's 18.
 
 **Try it.** Run it: the room passes 21 °C after 53 minutes, overshoots to 22.23 °C and swings in. Set SP to 22 °C, or TOUT to −10 °C, and run again: each run stays within the bounds the proof gave. Raise the controller's gain Kp to 20: the loop swings more, and its proof ends at the heater's lower limit: the controller would ask for down to −48 %.
 

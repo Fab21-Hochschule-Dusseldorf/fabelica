@@ -3612,6 +3612,14 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                 }
             },
             "--free" => ask.free.push(val()),
+            // (--mo-prove: a range's input changing by at most RATE a second)
+            "--rate" => match val().split_once('=').map(|(n, r)| (n.trim().to_string(), r.trim().parse::<f64>())) {
+                Some((n, Ok(r))) => ask.rates.push((n, r)),
+                _ => {
+                    eprintln!("--rate: NAME=RATE, a number a second");
+                    return 2;
+                }
+            },
             // (--mo-prove: by induction, for all time; a language model asked for invariants)
             "--induct" => ask.induct = true,
             "--llm" => ask.llm = Some(val()),

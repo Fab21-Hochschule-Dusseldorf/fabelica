@@ -266,70 +266,126 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
     for (i, r) in phi.iter_mut().enumerate() {
         r[i] += 1.0;
     }
-    // (stable: Φᴷ contracts; K at most a million steps)
-    let (mut pk, mut k, q_goal) = ((0..n).map(|i| (0..n).map(|j| if i == j { 1.0 } else { 0.0 }).collect::<Vec<f64>>()).collect::<Vec<_>>(), 0usize, 1e-3);
-    let mut powers: Vec<Vec<Vec<f64>>> = vec![];
+    // (the inputs by kind: constant through a run, over its range's corners; new at each step, its
+    // response summed; at most a rate's change a second, anywhere in its range: the rest it sets moves
+    // and the loop lags behind it, e' = Φe + M B Δ, |Δ| at most the rate times the step)
+    let rate_of = |u: u32| inp.rates.iter().find(|r| r.0 == u).map(|r| r.1);
+    let nl = varied.len();
+    let konst: Vec<bool> = varied.iter().map(|w| w.3).collect();
+    let slow: Vec<bool> = varied.iter().map(|w| !w.3 && rate_of(w.0).is_some()).collect();
+    let fast: Vec<bool> = (0..nl).map(|l| !konst[l] && !slow[l]).collect();
+    let mid: Vec<f64> = varied.iter().map(|w| 0.5 * (w.1 + w.2) - start[w.0 as usize]).collect();
+    let half: Vec<f64> = varied.iter().map(|w| 0.5 * (w.2 - w.1)).collect();
+    let dstep: Vec<f64> = varied.iter().map(|w| rate_of(w.0).unwrap_or(0.0).abs() * h).collect();
+    // (the rest an input's value sets, ξ* = -M(f₀ + Bω) with M = A⁻¹; the start's gap to it e₀ = M(f₀ + Bω))
+    let col = |l: usize| (0..n).map(|i| bm[i][l]).collect::<Vec<f64>>();
+    let mf0 = solve(&a, &f0).ok_or("the loop has no rest (its matrix singular)")?;
+    let mb: Vec<Vec<f64>> = (0..nl).map(|l| solve(&a, &col(l))).collect::<Option<_>>().ok_or("the loop has no rest (its matrix singular)")?;
+    let gb: Vec<Vec<f64>> = (0..nl).map(|l| mv(&gam, &col(l))).collect();
+    let cidx: Vec<usize> = (0..nl).filter(|l| konst[*l]).collect();
+    let corners: Vec<Vec<f64>> = (0..1usize << cidx.len())
+        .map(|c| cidx.iter().enumerate().map(|(b, &l)| if c >> b & 1 == 1 { varied[l].2 } else { varied[l].1 } - start[varied[l].0 as usize]).collect())
+        .collect();
+    // (every value bounded: the states, the switches' differences, the values asked for)
+    let unit = |j: usize| Form { y0: start[m.states[j].0 as usize], g: (0..nv).map(|i| if i == j { 1.0 } else { 0.0 }).collect() };
+    let asked: Vec<(u32, Form)> = outs.iter().filter(|u| !m.states.iter().any(|s| s.0 == **u)).filter_map(|&u| form(&vals[u as usize]).map(|f| (u, f))).collect();
+    let units: Vec<Form> = (0..n).map(unit).collect();
+    let fs: Vec<&Form> = units.iter().chain(forms.iter().map(|f| &f.1)).chain(asked.iter().map(|a| &a.1)).collect();
+    // (per value: the rest's slope in each input, y₀ + gx ξ* + gw ω)
+    let rhos: Vec<Vec<f64>> = fs.iter().map(|f| (0..nl).map(|l| f.g[n + l] - f.g[..n].iter().zip(&mb[l]).map(|(g, x)| g * x).sum::<f64>()).collect()).collect();
+    // (per value: its transient's least and greatest per corner, the fast inputs' and the slow ones'
+    // summed responses; the powers' largest norm and the tails' sums, for q)
+    let nf = fs.len();
+    let mut tr_hi = vec![vec![f64::NEG_INFINITY; corners.len()]; nf];
+    let mut tr_lo = vec![vec![f64::INFINITY; corners.len()]; nf];
+    let (mut sum_f, mut sum_s) = (vec![0.0; nf], vec![0.0; nf]);
+    // (per corner the transient's largest state, for its tail beyond K steps)
+    let (mut mx, mut tail_f, mut tail_s) = (vec![0.0f64; corners.len()], 0.0, 0.0);
+    let mut pk: Vec<Vec<f64>> = (0..n).map(|i| (0..n).map(|j| if i == j { 1.0 } else { 0.0 }).collect()).collect();
+    let (mut k, q_goal) = (0usize, 1e-3);
     while inf_norm(&pk) > q_goal {
+        // (stable: Φᴷ contracts; K at most a million steps)
         if k >= 1_000_000 || !pk.iter().flatten().all(|x| x.is_finite()) {
             return Err(format!("the loop is not stable: its step's powers do not contract within {} s", (k as f64 * h).round()));
         }
-        powers.push(pk.clone());
+        let pgb: Vec<Vec<f64>> = gb.iter().map(|g| mv(&pk, g)).collect();
+        let pmb: Vec<Vec<f64>> = mb.iter().map(|g| mv(&pk, g)).collect();
+        tail_f += (0..n).map(|i| (0..nl).filter(|l| fast[*l]).map(|l| pgb[l][i].abs() * half[l]).sum::<f64>()).fold(0.0, f64::max);
+        tail_s += (0..n).map(|i| (0..nl).filter(|l| slow[*l]).map(|l| pmb[l][i].abs() * dstep[l]).sum::<f64>()).fold(0.0, f64::max);
+        let pf0 = mv(&pk, &mf0);
+        for (ci, om) in corners.iter().enumerate() {
+            let w = (0..n)
+                .map(|i| {
+                    let x = pf0[i] + (0..nl).filter(|l| !konst[*l]).map(|l| pmb[l][i] * mid[l]).sum::<f64>() + cidx.iter().zip(om).map(|(&l, w)| pmb[l][i] * w).sum::<f64>();
+                    x.abs() + (0..nl).filter(|l| slow[*l]).map(|l| pmb[l][i].abs() * half[l]).sum::<f64>()
+                })
+                .fold(0.0, f64::max);
+            mx[ci] = mx[ci].max(w);
+        }
+        for (fi, f) in fs.iter().enumerate() {
+            let gx = &f.g[..n];
+            let dot = |v: &[f64]| gx.iter().zip(v).map(|(g, x)| g * x).sum::<f64>();
+            // (the transient gx Φᵏ e₀: the fast inputs at their middle, the slow ones from anywhere)
+            let mut base = dot(&pf0);
+            let (mut up, mut down) = (0.0, 0.0);
+            for l in 0..nl {
+                let c = dot(&pmb[l]);
+                if fast[l] {
+                    base += c * mid[l];
+                    sum_f[fi] += dot(&pgb[l]).abs() * half[l];
+                } else if slow[l] {
+                    // (its rest now ρω_k and its start's transient cω₀ together: apart, each anywhere in the
+                    // range; or ω_k within k steps' rate of ω₀; the closer of the two)
+                    let (rho, w) = (rhos[fi][l], (k as f64 * dstep[l]).min(2.0 * half[l]));
+                    let apart = (rho * mid[l] + c * mid[l], rho.abs() * half[l] + c.abs() * half[l]);
+                    let near = ((rho + c) * mid[l], (rho + c).abs() * half[l] + rho.abs() * w);
+                    up += (apart.0 + apart.1).min(near.0 + near.1);
+                    down += (apart.0 - apart.1).max(near.0 - near.1);
+                    sum_s[fi] += c.abs() * dstep[l];
+                }
+            }
+            for (ci, om) in corners.iter().enumerate() {
+                let t = base + cidx.iter().zip(om).map(|(&l, w)| dot(&pmb[l]) * w).sum::<f64>();
+                tr_hi[fi][ci] = tr_hi[fi][ci].max(t + up);
+                tr_lo[fi][ci] = tr_lo[fi][ci].min(t + down);
+            }
+        }
         pk = mul(&phi, &pk);
         k += 1;
     }
     let q = inf_norm(&pk);
-    // (the rest the inputs set: ξ* = -A⁻¹(f₀ + Bω); the start's transient z = -ξ*; Γ B for the inputs
-    // new at each step)
-    let rest = |om: &[f64]| -> Option<Vec<f64>> { solve(&a, &(0..n).map(|i| -(f0[i] + bm[i].iter().zip(om).map(|(x, y)| x * y).sum::<f64>())).collect::<Vec<_>>()) };
-    let cidx: Vec<usize> = (0..varied.len()).filter(|l| varied[*l].3).collect();
-    let ridx: Vec<usize> = (0..varied.len()).filter(|l| !varied[*l].3).collect();
-    let mid = |l: usize| 0.5 * (varied[l].1 + varied[l].2) - start[varied[l].0 as usize];
-    let half = |l: usize| 0.5 * (varied[l].2 - varied[l].1);
-    let gb: Vec<Vec<f64>> = (0..n).map(|i| ridx.iter().map(|&l| (0..n).map(|j| gam[i][j] * bm[j][l]).sum()).collect()).collect();
-    // (each corner of the constant inputs' box, the step's inputs at their middle: the rest and its powers)
-    let corners: Vec<Vec<f64>> = (0..1usize << cidx.len())
-        .map(|c| {
-            let mut om = vec![0.0; varied.len()];
-            for (b, &l) in cidx.iter().enumerate() {
-                om[l] = if c >> b & 1 == 1 { varied[l].2 } else { varied[l].1 } - start[varied[l].0 as usize];
-            }
-            for &l in &ridx {
-                om[l] = mid(l);
-            }
-            om
-        })
-        .collect();
-    let mut trans: Vec<(Vec<f64>, Vec<Vec<f64>>, f64)> = vec![];
-    for om in &corners {
-        let xs = rest(om).ok_or("the loop has no rest (its matrix singular)")?;
-        let z: Vec<f64> = xs.iter().map(|x| -x).collect();
-        let path: Vec<Vec<f64>> = powers.iter().map(|p| mv(p, &z)).collect();
-        let mx = path.iter().map(|v| v.iter().map(|x| x.abs()).fold(0.0, f64::max)).fold(0.0, f64::max);
-        trans.push((xs, path, mx));
-    }
-    // (the step response of the inputs new at each step: |Φʲ Γ B| per input, summed; the tail by q)
-    let resp: Vec<Vec<Vec<f64>>> = powers.iter().map(|p| mul(p, &gb)).collect();
-    let resp_inf: f64 = resp.iter().map(|r| r.iter().map(|row| row.iter().enumerate().map(|(c, x)| x.abs() * half(ridx[c])).sum::<f64>()).fold(0.0, f64::max)).sum();
-    let bound = |f: &Form| -> (f64, f64) {
+    let bound = |fi: usize| -> (f64, f64) {
+        let f = fs[fi];
         let gx = &f.g[..n];
         let g1: f64 = gx.iter().map(|x| x.abs()).sum();
+        let dot = |v: &[f64]| gx.iter().zip(v).map(|(g, x)| g * x).sum::<f64>();
+        // (the rest's value: y₀ + gx ξ* + gw ω, affine in the inputs)
+        let rho: Vec<f64> = (0..nl).map(|l| f.g[n + l] - dot(&mb[l])).collect();
+        let r0 = f.y0 - dot(&mf0);
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-        for (om, (xs, path, mx)) in corners.iter().zip(&trans) {
-            let at_rest = f.y0 + gx.iter().zip(xs).map(|(g, x)| g * x).sum::<f64>() + f.g[n..].iter().zip(om).map(|(g, w)| g * w).sum::<f64>();
-            let tr: Vec<f64> = path.iter().map(|v| gx.iter().zip(v).map(|(g, x)| g * x).sum()).collect();
-            let tail = g1 * q / (1.0 - q) * mx;
-            hi = hi.max(at_rest + tr.iter().cloned().fold(f64::NEG_INFINITY, f64::max) + tail);
-            lo = lo.min(at_rest + tr.iter().cloned().fold(f64::INFINITY, f64::min) - tail);
+        // (beyond K steps the transient within its tail; a slow input's rest anywhere in its range)
+        let late_hi: f64 = (0..nl).filter(|l| slow[*l]).map(|l| rho[l] * mid[l] + rho[l].abs() * half[l]).sum();
+        let late_lo: f64 = (0..nl).filter(|l| slow[*l]).map(|l| rho[l] * mid[l] - rho[l].abs() * half[l]).sum();
+        for (ci, om) in corners.iter().enumerate() {
+            let at = r0 + cidx.iter().zip(om).map(|(&l, w)| rho[l] * w).sum::<f64>();
+            let tail = g1 * q / (1.0 - q) * mx[ci];
+            hi = hi.max(at + tr_hi[fi][ci].max(late_hi) + tail);
+            lo = lo.min(at + tr_lo[fi][ci].min(late_lo) - tail);
         }
-        let sum: f64 = resp.iter().map(|r| (0..ridx.len()).map(|c| gx.iter().zip(r).map(|(g, row)| g * row[c]).sum::<f64>().abs() * half(ridx[c])).sum::<f64>()).sum();
-        let feed: f64 = ridx.iter().map(|&l| f.g[n + l].abs() * half(l)).sum();
-        let spread = sum + g1 * q / (1.0 - q) * resp_inf + feed;
+        let mut spread = sum_f[fi] + sum_s[fi] + g1 * q / (1.0 - q) * (tail_f + tail_s);
+        for l in 0..nl {
+            if fast[l] {
+                // (the rest at its middle; its value now through the value's own reading of it)
+                hi += rho[l] * mid[l];
+                lo += rho[l] * mid[l];
+                spread += f.g[n + l].abs() * half[l];
+            }
+        }
         // (rounding: a millionth of the values' size)
         let r = 1e-6 * (lo.abs().max(hi.abs()) + spread).max(1e-9);
         (lo - spread - r, hi + spread + r)
     };
-    let unit = |j: usize| Form { y0: start[m.states[j].0 as usize], g: (0..nv).map(|i| if i == j { 1.0 } else { 0.0 }).collect() };
-    let mut bounds: Vec<(u32, f64, f64)> = (0..n).map(|j| (m.states[j].0, bound(&unit(j)))).map(|(v, (lo, hi))| (v, lo, hi)).collect();
+    let mut bounds: Vec<(u32, f64, f64)> = (0..n).map(|j| (m.states[j].0, bound(j))).map(|(v, (lo, hi))| (v, lo, hi)).collect();
     // (between two samples: each derivative's largest over the states' bounds, the flow's stray from the line)
     let fmax: Vec<f64> = (0..n)
         .map(|i| {
@@ -355,22 +411,17 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
     }
     let between: Vec<f64> = mv(&stray, &fmax);
     let mut region = vec![];
-    for (label, f, sign) in &forms {
-        let (lo, hi) = bound(f);
+    for (si, (label, f, sign)) in forms.iter().enumerate() {
+        let (lo, hi) = bound(n + si);
         let margin: f64 = f.g[..n].iter().zip(&between).map(|(g, b)| g.abs() * b).sum();
         if (*sign > 0.0 && lo - margin <= 0.0) || (*sign < 0.0 && hi + margin >= 0.0) {
             return Err(format!("{label}: a switch it passes changes its branch within the loop's bounds (between {} and {} where it starts at {}): a limit reached", super::induct::show(lo - margin), super::induct::show(hi + margin), super::induct::show(f.y0)));
         }
         region.push((label.clone(), lo - margin, hi + margin));
     }
-    for &u in outs {
-        if bounds.iter().any(|b| b.0 == u) {
-            continue;
-        }
-        if let Some(f) = form(&vals[u as usize]) {
-            let (lo, hi) = bound(&f);
-            bounds.push((u, lo, hi));
-        }
+    for (ai, (u, _)) in asked.iter().enumerate() {
+        let (lo, hi) = bound(n + forms.len() + ai);
+        bounds.push((*u, lo, hi));
     }
     Ok(Cert { horizon: k, q, bounds, region, flow: Flow { modes: vec![], gamma: vec![(vec![], gam)], stray: vec![stray] } })
 }

@@ -20,6 +20,8 @@ pub struct ProveAsk {
     pub constant: Vec<(String, f64, f64)>,
     /// Boolean inputs free at every step
     pub free: Vec<String>,
+    /// a range's input that changes by at most this a second (an outside temperature's few K an hour)
+    pub rates: Vec<(String, f64)>,
     /// parameters given other values (a fault: a switch's limit out of reach)
     pub params: Vec<(String, f64)>,
     /// the end of the time proven (the experiment's StopTime by default)
@@ -135,6 +137,12 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     }
     let input = |name: &str| m.find(name, Kind::Input).ok_or_else(|| format!("{name}: no input of the diagram's (an open input, a connector at its boundary)"));
     let ranges = ask.ranges.iter().map(|(n, lo, hi)| Ok((input(n)?, *lo, *hi))).collect::<Result<Vec<_>, String>>()?;
+    // (a rate: a range's input only, at least 0)
+    let rates = ask
+        .rates
+        .iter()
+        .map(|(n, r)| if !ask.ranges.iter().any(|x| x.0 == *n) { Err(format!("--rate {n}: a rate for an input free in a range (--range {n}=LO..HI) only")) } else if !(*r >= 0.0) { Err(format!("--rate {n}: at least 0")) } else { Ok((input(n)?, *r)) })
+        .collect::<Result<Vec<_>, String>>()?;
     let constant = ask.constant.iter().map(|(n, lo, hi)| Ok((input(n)?, *lo, *hi))).collect::<Result<Vec<_>, String>>()?;
     let free = ask.free.iter().map(|n| input(n)).collect::<Result<Vec<_>, String>>()?;
     for &f in &free {
@@ -190,7 +198,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         return Err("the diagram has no requirement blocks (Fabelica.Automation.Requirements) to prove".into());
     }
     if ask.induct {
-        let inputs = super::induct::Inputs { free: free.clone(), ranges: ranges.clone(), constant: constant.clone(), assume: assume.clone() };
+        let inputs = super::induct::Inputs { free: free.clone(), ranges: ranges.clone(), constant: constant.clone(), assume: assume.clone(), rates: rates.clone() };
         let steps = super::falsify::run_steps(&m, (((stop - t0) / h).round() as usize).max(100) * 4);
         // (the library's parts' own invariants, each instance's: candidates beside the guessed ones)
         let invariants = super::prepare::library_invariants(items, dir, libs)?;
@@ -336,7 +344,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         return Err(format!("{} Boolean inputs free: the proof over the run tries each of their combinations at every step, 12 inputs at most (by induction, --induct, \"for all time\", any number)", free.len()));
     }
     let opt = reach::Options { t0, t1, h, max_split: 6, symbols: 24, max_pieces: 256, trace: false };
-    let inputs = super::induct::Inputs { free: free.clone(), ranges: ranges.clone(), constant: constant.clone(), assume: assume.clone() };
+    let inputs = super::induct::Inputs { free: free.clone(), ranges: ranges.clone(), constant: constant.clone(), assume: assume.clone(), rates: rates.clone() };
     let reqs_kept = reqs.clone();
     let start_kept = start.clone();
     progress("enclosing every state the run can reach");
@@ -350,7 +358,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         // (to the last instant the enclosure checks too: its steps' instants, the start's among them)
         let steps = super::falsify::run_steps(&m, steps + 1);
         let runs = super::falsify::runs(&m, &tape, &start_kept, &inputs, t0, h, steps, None);
-        (super::falsify::falsify(&m, &tape, &start_kept, &runs, &reqs_kept, t0, h, steps, None, &assume), runs.len())
+        (super::falsify::falsify(&m, &tape, &start_kept, &runs, &reqs_kept, t0, h, steps, None, &assume, &rates.iter().map(|r| r.0).collect::<Vec<_>>()), runs.len())
     } else {
         (vec![vec![]; reqs_kept.len()], 0)
     };
@@ -426,7 +434,7 @@ fn kinds(listed: &mut [serde_json::Value], reqs: &[super::requirements::ReqPart]
 fn llm_prompt(text: &str, r: &super::induct::Report, reqs: &[super::requirements::ReqPart], ask: &ProveAsk) -> String {
     let mut s = String::from("You help prove the requirements of a Modelica model, a plant with its PLC logic, by induction over its sampled run (one explicit Euler step per Interval, the discrete values as each instant gives them). An invariant is a linear inequality that holds at every step of every run, whatever the free inputs do.\n\nThe model:\n\n");
     s += text;
-    let free: Vec<String> = ask.free.iter().map(|n| format!("{n} (true or false at every step)")).chain(ask.ranges.iter().map(|(n, lo, hi)| format!("{n} (anywhere in [{lo}, {hi}] at every step)"))).chain(ask.constant.iter().map(|(n, lo, hi)| format!("{n} (constant, anywhere in [{lo}, {hi}])"))).collect();
+    let free: Vec<String> = ask.free.iter().map(|n| format!("{n} (true or false at every step)")).chain(ask.ranges.iter().map(|(n, lo, hi)| match ask.rates.iter().find(|r| r.0 == *n) { Some((_, r)) => format!("{n} (anywhere in [{lo}, {hi}], by at most {r} a second)"), None => format!("{n} (anywhere in [{lo}, {hi}] at every step)") })).chain(ask.constant.iter().map(|(n, lo, hi)| format!("{n} (constant, anywhere in [{lo}, {hi}])"))).collect();
     s += &format!("\n\nFree inputs: {}\n\nNames an invariant may read, written exactly so:\n", if free.is_empty() { "none".to_string() } else { free.join(", ") });
     for (n, what) in &r.names {
         s += &format!("- {n}: {what}\n");
@@ -600,6 +608,18 @@ mod tests {
         let (v, all) = prove_json(&load(&small), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
         let why = v["linear"]["why"].as_str().unwrap_or_default();
         assert!(!all && why.starts_with("tic.limited: a switch it passes changes its branch") && why.ends_with("a limit reached"), "{why}");
+        // (the outside temperature in −10…−5 °C: free at every step, the heater reaches its limit; by at most
+        // 0.72 K an hour, the heater and the radiator proven, the room a little below comfort's 18 °C)
+        let cold = |rate: Option<f64>| ProveAsk { constant: vec![(s("SP"), 20.0, 22.0)], ranges: vec![(s("GAINS"), 0.0, 0.5), (s("TOUT"), -10.0, -5.0)], rates: rate.map(|r| vec![(s("TOUT"), r)]).unwrap_or_default(), induct: true, ..ProveAsk::default() };
+        let (v, _) = prove_json(&load(text), None, &[], &cold(None)).unwrap_or_else(|e| panic!("{e}"));
+        assert!(v["linear"]["why"].as_str().unwrap_or_default().ends_with("a limit reached"), "{}", v["linear"]);
+        let (v, _) = prove_json(&load(text), None, &[], &cold(Some(0.0002))).unwrap_or_else(|e| panic!("{e}"));
+        let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
+        assert_eq!(got, [("comfort", "not proven"), ("heater", "proven"), ("radiatorSafe", "proven")], "{}", v["linear"]);
+        let room: Vec<f64> = v["linear"]["bounds"]["room.T"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+        assert!(room[0] > 17.5 && room[0] < 18.0, "{room:?}");
+        let off = prove_json(&load(text), None, &[], &ProveAsk { rates: vec![(s("SP"), 0.001)], ..cold(None) }).err().unwrap_or_default();
+        assert!(off.starts_with("--rate SP: a rate for an input free in a range"), "{off}");
         // (a tank's outflow √h: smooth, with a slope at the start, not linear: no certificate)
         const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
         let tank = format!("model Tank\n  Fabelica.Interfaces.RealInput Q(start = 1){PL};\n  Real h(start = 1, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = h, Min = 0, Max = 10){PL};\nequation\n  der(h) = Q - sqrt(h);\n  annotation(experiment(StopTime = 100, Interval = 1));\nend Tank;\n");
