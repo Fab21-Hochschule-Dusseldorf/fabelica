@@ -43,11 +43,14 @@ pub fn ask(spec: &str, prompt: &str) -> Result<String, String> {
     std::os::windows::process::CommandExt::raw_arg(cmd.arg("/C"), spec);
     #[cfg(not(windows))]
     {
-        // (the login shell's PATH after the caller's: an app started from the Finder has a short one,
-        // without claude's or codex's folder; a terminal's, a venv's, goes first)
-        // (an empty part would be the current folder: none)
+        // (the login shell's PATH, what a terminal has: in the app (its proof's process told it,
+        // FABELICA_PROFILE_PATH) first, the app's own short one, the Finder's, after it, so Homebrew's
+        // python3 goes before /usr/bin's; on the command line after the caller's, a terminal's already,
+        // a venv's first; an empty part would be the current folder: none)
         let caller = std::env::var("PATH").unwrap_or_default();
-        let path: Vec<&str> = [caller.as_str(), profile_path().unwrap_or("")].into_iter().filter(|p| !p.is_empty()).collect();
+        let profile = profile_path().unwrap_or("");
+        let parts = if std::env::var_os("FABELICA_PROFILE_PATH").is_some() { [profile, caller.as_str()] } else { [caller.as_str(), profile] };
+        let path: Vec<&str> = parts.into_iter().filter(|p| !p.is_empty()).collect();
         cmd.args(["-c", spec]);
         if !path.is_empty() {
             cmd.env("PATH", path.join(":"));
