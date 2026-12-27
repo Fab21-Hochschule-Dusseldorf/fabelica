@@ -2786,10 +2786,9 @@ async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, 
         }
         // (a command's PATH from the login shell, asked once by the app: not by each proof's process,
         // whose Cancel would leave that shell running)
+        // (none found, empty: the process asks no shell of its own)
         if req.ask.llm.as_deref().is_some_and(|s| llm_key_var(s).is_none()) {
-            if let Some(p) = modelica::llm_profile_path() {
-                command.env("FABELICA_PROFILE_PATH", p);
-            }
+            command.env("FABELICA_PROFILE_PATH", modelica::llm_profile_path().unwrap_or(""));
         }
         // (a process group of its own: a cancel kills a language model's command it started too)
         #[cfg(unix)]
