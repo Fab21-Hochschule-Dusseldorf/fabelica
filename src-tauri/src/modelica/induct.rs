@@ -1346,7 +1346,8 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             }
             match m.node(n) {
                 Node::Var(v) => {
-                    let free = inp.free.contains(&v) || inp.ranges.iter().any(|r| r.0 == v) || inp.constant.iter().any(|r| r.0 == v);
+                    // (pre() of a continuous variable, any value: no constant either)
+                    let free = inp.free.contains(&v) || inp.ranges.iter().any(|r| r.0 == v) || inp.constant.iter().any(|r| r.0 == v) || m.free_values.iter().any(|f| f.0 == v);
                     if m.vars[v as usize].kind != Kind::Input || free {
                         return false;
                     }
@@ -1475,7 +1476,8 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             }
             match m.node(x) {
                 Node::Var(v) => {
-                    let free = inp.free.contains(&v) || inp.ranges.iter().any(|r| r.0 == v) || inp.constant.iter().any(|r| r.0 == v);
+                    // (pre() of a continuous variable, any value: no constant either)
+                    let free = inp.free.contains(&v) || inp.ranges.iter().any(|r| r.0 == v) || inp.constant.iter().any(|r| r.0 == v) || m.free_values.iter().any(|f| f.0 == v);
                     if m.vars[v as usize].kind != Kind::Input || free {
                         return None;
                     }
@@ -1688,7 +1690,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         }
         let truth = |n: N| matches!(m.node(n), Node::Bool(true));
         let var = |n: N| matches!(m.node(n), Node::Var(x) if x == a);
-        (m.vars[a as usize].kind == Kind::Input && !inp.free.contains(&a) && start[a as usize] != 0.0)
+        (m.vars[a as usize].kind == Kind::Input && !inp.free.contains(&a) && !m.free_values.iter().any(|f| f.0 == a) && start[a as usize] != 0.0)
             || m.eqs.iter().any(|e| match *e {
                 Eqn::Def { var: x, value } => x == a && truth(value),
                 Eqn::Res { lhs, rhs } => (var(lhs) && truth(rhs)) || (var(rhs) && truth(lhs)),

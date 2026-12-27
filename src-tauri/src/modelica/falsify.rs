@@ -327,7 +327,8 @@ fn shrink(m: &Model, tape: &Tape, start: &[f64], r: &Req, all: Vec<Change>, t0: 
         tries.set(tries.get() + 1);
         let mut w = Watch::new(r);
         // (a flow exact already: no finer steps; one that breaks an assumption first no violation)
-        let (vals, found) = simulate(m, tape, start, &with(c), t0, h, steps, if flow.is_some() { 1 } else { fine }, Some(&mut w), flow);
+        // (a clock at every step ticks at every instant its time has passed: no substeps where one is)
+        let (vals, found) = simulate(m, tape, start, &with(c), t0, h, steps, if flow.is_some() || !m.clocks.is_empty() { 1 } else { fine }, Some(&mut w), flow);
         let cut = vals.iter().position(|x| broken(assume, x));
         found.filter(|f| cut.is_none_or(|c| f.1 < t0 + c as f64 * h - 1e-9 * h))
     };

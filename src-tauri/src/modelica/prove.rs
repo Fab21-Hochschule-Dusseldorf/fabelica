@@ -763,12 +763,13 @@ mod tests {
         let (v, _) = prove_json(&load(&both), None, &[], &ProveAsk::default()).unwrap_or_else(|e| panic!("{e}"));
         let got: Vec<(&str, &str, Option<f64>)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap(), r["at"].as_f64())).collect();
         assert_eq!(got, [("eight", "proven", None), ("seven", "violated", Some(5.0))]);
-        // (pre() of a continuous variable, its value just before an instant: any value; a claim on it alone not
-        // proven, one clamped as a transmitter's last good value proven within its clamp)
-        let left = format!("model Left\n  Real x(start = 0, fixed = true);\n  Real y = 2*x;\n  discrete Real seen(start = 0, fixed = true);\n  discrete Real kept(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = seen, Max = 10){PL};\n  Fabelica.Automation.Requirements.InRange k(U = kept, Min = 0, Max = 2){PL};\nequation\n  der(x) = 1 - x;\n  when sample(0, 1) then\n    seen = pre(y);\n    kept = min(max(pre(y), 0), 2);\n  end when;\n  annotation(experiment(StopTime = 5, Interval = 0.5));\nend Left;\n");
+        // (pre() of a continuous variable, its value just before an instant: any value, folded to no constant; a
+        // claim on it alone not proven (y at most 2, its own claim on pre(y) + 1 under 2.5 not either), one
+        // clamped as a transmitter's last good value proven within its clamp)
+        let left = format!("model Left\n  Real x(start = 0, fixed = true);\n  Real y = 2*x;\n  discrete Real seen(start = 0, fixed = true);\n  discrete Real kept(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = seen, Max = 10){PL};\n  Fabelica.Automation.Requirements.InRange k(U = kept, Min = 0, Max = 2){PL};\n  Fabelica.Automation.Requirements.InRange p(U = seen + 1, Max = 100){PL};\nequation\n  der(x) = 1 - x;\n  when sample(0, 1) then\n    seen = pre(y) + 1;\n    kept = min(max(pre(y), 0), 2);\n  end when;\n  annotation(experiment(StopTime = 5, Interval = 0.5));\nend Left;\n");
         let (v, _) = prove_json(&load(&left), None, &[], &ProveAsk { induct: true, ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
         let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
-        assert_eq!(got, [("r", "not proven"), ("k", "proven")]);
+        assert_eq!(got, [("r", "not proven"), ("k", "proven"), ("p", "not proven")]);
         let off = prove_json(&load(&ticks("0.5", "0.123457")), None, &[], &ProveAsk::default()).err().unwrap_or_default();
         assert!(off.contains("its instants are not all at the run's samples"), "{off}");
         let chain = format!("model Chain\n  Fabelica.Interfaces.BooleanInput GO(start = false){PL};\n  Fabelica.Automation.Sampled.StepChain chain(N = 3, Start = GO, Reset = false, Transition = {{GO, not GO, GO}}){PL};\n  Fabelica.Automation.Requirements.Always steps(Condition = chain.Step >= 0 and chain.Step <= 3){PL};\n  annotation(experiment(StopTime = 5, Interval = 0.1));\nend Chain;\n");
