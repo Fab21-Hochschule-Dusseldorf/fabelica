@@ -48,3 +48,18 @@ ThirdOrderLoop: no certificate, rightly: with SP free in 0..80 % at every step i
 ## 2026-12-27, with the Lyapunov certificate for loops that are not linear
 
 As before: 7 proven, 1 violated, 5 not proven (BatchMixer's maxTemp again not proven, z3's verdict on it varying). ThirdOrderLoop: no level of a Lyapunov function kept with SP free in 0..80 % at every step (its controller reaches its limits); BatchMixer: its latch stopped.Q switches the dynamics, a mode. Neither proof gains from it; the Lyapunov search costs ThirdOrderLoop some 10 s (a box budget of 1.5 million).
+
+## 2026-12-27, a clock at every step fixed (review round 2)
+
+The measurements since the translation fixes counted a `when sample()` of an equation section wrongly where its period was the proof's step: rumoca writes its condition `sample(…) or not always`, and the proof took that as a value rising once, not as a tick at every step. BatchMixer's sampled step chain (its PLC cycle 0.1 s, the proof's step too) then advanced once; its proven verdicts there were not worth anything. Measured again:
+
+```
+BatchMixer.mo  (50 s, flow {"exact": false, "why": "T's derivative not linear in V (a product of states, a function of one)"})
+  heaterCovered            not proven     z3 found a state all the invariants found allow from which one step breaks it (the plant's exact step too): V = 99.975, T = 59.975, stopped.Q = false, …
+  noShortCut               proven
+  maxTemp                  not proven     z3's step breaks it from a state the invariants allow, the plant's exact step from there keeps it: …
+  estop                    proven
+  batchTime                violated       no Response within 1800 s of the Trigger at 0 s
+PedestrianCrossing.mo: as before (3 proven, served violated)
+Lift.mo: as before (a switch within a step)
+```

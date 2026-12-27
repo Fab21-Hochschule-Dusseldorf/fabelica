@@ -249,7 +249,8 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
                 switches.push((name(), a, b));
                 stack.extend([(a, at), (b, at)]);
             }
-            Node::Bin(Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge, a, b) => {
+            // (a comparison, an equality too: the sign of its difference must stay)
+            Node::Bin(Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge | Bin::Eq | Bin::Ne, a, b) => {
                 switches.push((name(), a, b));
                 stack.extend([(a, at), (b, at)]);
             }
@@ -513,7 +514,9 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
     let mut region = vec![];
     for (si, (label, f, sign)) in forms.iter().enumerate() {
         let (lo, hi) = bound(n + si);
-        let margin: f64 = f.g[..n].iter().zip(&between).map(|(g, b)| g.abs() * b).sum();
+        // (between two samples the states stray from the line, and a rate's input is still the sample's
+        // before, up to its change in a step from the one a bound at the next sample reads)
+        let margin: f64 = f.g[..n].iter().zip(&between).map(|(g, b)| g.abs() * b).sum::<f64>() + (0..nl).filter(|l| slow[*l]).map(|l| f.g[n + l].abs() * dstep[l]).sum::<f64>();
         if (*sign > 0.0 && lo - margin <= 0.0) || (*sign < 0.0 && hi + margin >= 0.0) {
             return Err(format!("{label}: a switch it passes changes its branch within the loop's bounds (between {} and {} where it starts at {}): a limit reached", super::induct::show(lo - margin), super::induct::show(hi + margin), super::induct::show(f.y0)));
         }

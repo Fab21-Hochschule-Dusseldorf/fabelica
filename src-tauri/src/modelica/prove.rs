@@ -83,7 +83,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     // none such: refused by clocks_at)
     let fits = |g: f64| m.clocks.iter().all(|&(_, pe, ph)| [pe, ph - t0].iter().all(|x| (x / g - (x / g).round()).abs() < 1e-6));
     // (rounded to the nanosecond: 0.3/3 as 0.1, the samples' times as a run of 0.1 s has them)
-    let h = (1..=1000).map(|k| (h / k as f64 * 1e9).round() / 1e9).find(|&g| g > 0.0 && fits(g)).unwrap_or(h);
+    let h = if fits(h) { h } else { (2..=1000).map(|k| (h / k as f64 * 1e9).round() / 1e9).find(|&g| g > 0.0 && fits(g)).unwrap_or(h) };
     m.clocks_at(t0, h)?;
     let prog = fabelica_prove::causal::program(&mut m)?;
     let tape = fabelica_prove::tape::tape(&m, &prog);
@@ -209,14 +209,16 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         let library: Vec<String> = invariants.iter().map(|(_, l)| l.clone()).chain(own.iter().cloned()).collect();
         let mut extra: Vec<String> = library.clone();
         let mut left_out = None;
-        let mut r = match super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra) {
+        // (the certificates once, for every round)
+        let certs = super::induct::certificates(&m, &tape, &inputs, &start, &reqs, t0, h);
+        let mut r = match super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra, &certs) {
             Ok(r) => r,
             // (z3 undecided with the blocks' own Conditions beside the guesses: proven without them, as
             // before they were candidates, the library's kept; said)
             Err(e) if !own.is_empty() && e.contains("z3") => {
                 extra = invariants.iter().map(|(_, l)| l.clone()).collect();
                 left_out = Some(format!("proven again without the Invariant blocks' Conditions among the guesses, after: {e}"));
-                super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra)?
+                super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra, &certs)?
             }
             Err(e) => return Err(e),
         };
@@ -251,7 +253,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                 }
                 extra.extend(new);
                 // (a round that fails, z3 undecided with the model's guesses: the round before kept, said)
-                match super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra) {
+                match super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra, &certs) {
                     Ok(next) => r = next,
                     Err(e) => {
                         error = Some(format!("with its invariants: {e}"));
@@ -287,7 +289,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                     let (_, lo, hi) = bounds.iter().find(|b| b.0 == format!("{}.U", v.name))?;
                     Some(match inrange {
                         Some((min, max)) if *lo >= min && *hi <= max => serde_json::json!([format!("{who} bounds: {}.U within {} … {}", v.name, super::induct::show(*lo), super::induct::show(*hi))]),
-                        _ => serde_json::json!([format!("{who} bounds on the states")]),
+                        _ => serde_json::json!([format!("none beside {who} bounds, facts of every step")]),
                     })
                 };
                 if n.is_empty() {
@@ -678,6 +680,15 @@ mod tests {
         assert!(why(&quantized).ends_with("not linear"), "{}", why(&quantized));
         let inf = prove_json(&load(&plain), None, &[], &ProveAsk { rates: vec![(s("D"), f64::INFINITY)], ..ask.clone() }).err().unwrap_or_default();
         assert!(inf.starts_with("--rate D: a number of at least 0"), "{inf}");
+        // (a count beside the tank: no bound of the Lyapunov function's for it, and not proven for all time)
+        let tank = EXAMPLES.iter().find(|e| e.0 == "DrainingTank").unwrap().1.replace("  annotation(experiment", &format!("  discrete Integer n(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange cnt(U = n, Max = 5000){PL};\nequation\n  when sample(0, 1) then\n    n = pre(n) + 1;\n  end when;\n  annotation(experiment"));
+        let (v, _) = prove_json(&load(&tank), None, &[], &ProveAsk { ranges: vec![(s("QD"), -0.002, 0.002)], induct: true, ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
+        let cnt = v["requirements"].as_array().unwrap().iter().find(|r| r["inst"] == "cnt").unwrap();
+        assert!(v["lyapunov"]["bounds"].is_object() && v["lyapunov"]["bounds"].get("cnt.U").is_none() && cnt["verdict"] != "proven", "{} {cnt}", v["lyapunov"]);
+        // (a mode an input constant in a range sets: two of them, the flow exact in each)
+        let modes = format!("model Modes\n  Fabelica.Interfaces.RealInput SP(start = 20){PL};\n  Real x(start = 0, fixed = true);\n  Boolean hot = SP > 21;\n  Real k = if hot then 2 else 1;\n  Fabelica.Automation.Requirements.InRange r(U = x, Min = -1, Max = 2){PL};\nequation\n  der(x) = 1 - k*x;\n  annotation(experiment(StopTime = 20, Interval = 0.5));\nend Modes;\n");
+        let (v, _) = prove_json(&load(&modes), None, &[], &ProveAsk { constant: vec![(s("SP"), 20.0, 22.0)], induct: true, ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
+        assert!(v["flow"]["exact"] == true && v["flow"]["modes"] == 2, "{}", v["flow"]);
     }
 
     /// DrainingTank: its outlet's square root rules out a linear certificate; a Lyapunov function about its
@@ -713,12 +724,18 @@ mod tests {
         assert_eq!(proved_text(&alg, &ProveAsk { free: vec![s("B")], induct: true, ..ProveAsk::default() }), [(s("r"), s("proven"), None)]);
         // (the run: n 1 at 0 s, 6 at 5 s)
         let ticks = |iv: &str, start: &str| format!("model Ticks\n  discrete Integer n(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange six(U = n, Max = 6){PL};\n  Fabelica.Automation.Requirements.InRange five(U = n, Max = 5){PL};\nequation\n  when sample({start}, 1) then\n    n = pre(n) + 1;\n  end when;\n  annotation(experiment(StopTime = 5, Interval = {iv}));\nend Ticks;\n");
-        for iv in ["0.5", "0.3"] {
+        // (a clock at every step: its when in an equation section rumoca writes `sample(…) or not always`, each
+        // tick an event, not one rise)
+        for iv in ["0.5", "0.3", "1"] {
             let (v, _) = prove_json(&load(&ticks(iv, "0")), None, &[], &ProveAsk::default()).unwrap_or_else(|e| panic!("{e}"));
             let got: Vec<(&str, &str, Option<f64>)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap(), r["at"].as_f64())).collect();
             assert_eq!(got, [("six", "proven", None), ("five", "violated", Some(5.0))], "{iv}");
-            assert_eq!(v["step"].as_f64(), Some(if iv == "0.5" { 0.5 } else { 0.1 }));
+            assert_eq!(v["step"].as_f64(), Some(match iv { "0.5" => 0.5, "1" => 1.0, _ => 0.1 }));
         }
+        // (no clock: the Interval as it is, a third of a second not rounded)
+        let third = format!("model Third\n  Real x(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = x, Max = 10){PL};\nequation\n  der(x) = 1;\n  annotation(experiment(StopTime = 2, Interval = 0.3333333333333333));\nend Third;\n");
+        let (v, _) = prove_json(&load(&third), None, &[], &ProveAsk::default()).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(v["step"].as_f64(), Some(0.3333333333333333));
         let off = prove_json(&load(&ticks("0.5", "0.123457")), None, &[], &ProveAsk::default()).err().unwrap_or_default();
         assert!(off.contains("its instants are not all at the run's samples"), "{off}");
         let chain = format!("model Chain\n  Fabelica.Interfaces.BooleanInput GO(start = false){PL};\n  Fabelica.Automation.Sampled.StepChain chain(N = 3, Start = GO, Reset = false, Transition = {{GO, not GO, GO}}){PL};\n  Fabelica.Automation.Requirements.Always steps(Condition = chain.Step >= 0 and chain.Step <= 3){PL};\n  annotation(experiment(StopTime = 5, Interval = 0.1));\nend Chain;\n");

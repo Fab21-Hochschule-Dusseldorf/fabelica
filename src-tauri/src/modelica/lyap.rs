@@ -370,7 +370,54 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
         }
     }
     let half: Vec<f64> = (0..n).map(|i| (level * pinv[i][i]).max(0.0).sqrt()).collect();
-    let mut bounds: Vec<(u32, f64, f64)> = (0..n).map(|i| (m.states[i].0, xs[i] - half[i], xs[i] + half[i])).collect();
+    // (rounding: a millionth of the values' size outward, P⁻¹ a float's)
+    let pad = |lo: f64, hi: f64| {
+        let r = 1e-6 * (lo.abs().max(hi.abs()) + (hi - lo)).max(1e-12);
+        (lo - r, hi + r)
+    };
+    let mut bounds: Vec<(u32, f64, f64)> = (0..n).map(|i| (m.states[i].0, pad(xs[i] - half[i], xs[i] + half[i]))).map(|(v, (lo, hi))| (v, lo, hi)).collect();
+    // (a value asked for reads only the loop's states, its varied inputs, constants and discrete values that
+    // stay: no time, no free Boolean, no count; else none of the certificate's bounds for it)
+    let mut reads_ok = |u: u32| -> bool {
+        let (mut stack, mut seen) = (vec![u], std::collections::HashSet::new());
+        while let Some(w) = stack.pop() {
+            if !seen.insert(w) {
+                continue;
+            }
+            let var = &m.vars[w as usize];
+            let ok = match var.kind {
+                Kind::State => true,
+                Kind::Time => false,
+                Kind::Input => !(var.boolean && inp.free.contains(&w)),
+                Kind::Pre => m.pre.iter().find(|p| p.0 == w).is_some_and(|p| stays(m, &src, p.1, &varied_input, &decided, &mut memo)),
+                _ if held.contains(&w) => stays(m, &src, w, &varied_input, &decided, &mut memo),
+                _ => match src.get(&w) {
+                    None => false,
+                    Some(&n0) => {
+                        let mut ns = vec![n0];
+                        let mut nseen = std::collections::HashSet::new();
+                        while let Some(x) = ns.pop() {
+                            if !nseen.insert(x) {
+                                continue;
+                            }
+                            match m.node(x) {
+                                Node::Var(v) => stack.push(v),
+                                Node::Un(_, a) => ns.push(a),
+                                Node::Bin(_, a, b) => ns.extend([a, b]),
+                                Node::Ite(c, a, b) => ns.extend([c, a, b]),
+                                Node::Num(_) | Node::Bool(_) => {}
+                            }
+                        }
+                        true
+                    }
+                },
+            };
+            if !ok {
+                return false;
+            }
+        }
+        true
+    };
     // (a value asked for: over the level set's box and the inputs' ranges, in affine arithmetic)
     if !outs.is_empty() {
         let mut vals: Vec<Val> = (0..m.vars.len()).map(|i| if m.vars[i].boolean { Val::B(if start[i] != 0.0 { Tri::T } else { Tri::F }) } else { Val::A(Aff::konst(start[i])) }).collect();
@@ -391,8 +438,9 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
         }
         for &u in outs {
             if let (false, Val::A(a)) = (bounds.iter().any(|b| b.0 == u), &vals[u as usize]) {
-                if a.finite() {
-                    bounds.push((u, a.lo(), a.hi()));
+                if a.finite() && reads_ok(u) {
+                    let (lo, hi) = pad(a.lo(), a.hi());
+                    bounds.push((u, lo, hi));
                 }
             }
         }

@@ -1336,9 +1336,18 @@ impl<'a> Tr<'a> {
     /// before is kept as a pre value.
     fn rises(&mut self, cid: i64) -> Result<N, String> {
         let o = self.conds.get(cid as usize).ok_or("a condition not there")?["operation"].clone();
-        // (a clock fires at each of its ticks, however close: no rise of a value)
+        // (a clock fires at each of its ticks, however close: no rise of a value; so does a condition that is a
+        // clock's tick once its constants are folded, `sample(…) or not always` as rumoca writes a when's)
         if o["kind"] == "clock" {
             return self.clock(int(&o["clock"]));
+        }
+        if o["kind"] != "any_rise" {
+            let n = self.cond(cid)?;
+            if let Node::Var(v) = self.m.node(n) {
+                if self.m.clocks.iter().any(|c| c.0 == v) {
+                    return Ok(n);
+                }
+            }
         }
         if o["kind"] == "any_rise" {
             let (a, b) = (self.rises(int(&o["lhs"]))?, self.rises(int(&o["rhs"]))?);

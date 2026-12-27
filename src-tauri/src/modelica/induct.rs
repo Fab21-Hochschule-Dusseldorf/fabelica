@@ -790,7 +790,7 @@ pub fn flow(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: f64
         memo.insert(v, true);
         let var = &m.vars[v as usize];
         let b = match var.kind {
-            Kind::Input => inp.free.contains(&v) || inp.ranges.iter().any(|r| r.0 == v),
+            Kind::Input => inp.free.contains(&v) || inp.ranges.iter().chain(&inp.constant).any(|r| r.0 == v),
             Kind::Unknown => src.get(&v).is_none_or(|&n| {
                 let mut stack = vec![n];
                 let mut seen = std::collections::HashSet::new();
@@ -1306,7 +1306,34 @@ fn guesses(m: &Model, tape: &Tape, samples: &[&Vec<f64>]) -> Vec<Cand> {
 /// `extra`: invariants beside the guesses, in their words (an LLM's, [`parse_cand`]); those the runs
 /// break or that are none left out.
 #[allow(clippy::too_many_arguments)]
-pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], t0: f64, h: f64, steps: usize, extra: &[String]) -> Result<Report, String> {
+/// The certificates a proof by induction stands on, computed once for its rounds (a retry, a language
+/// model's): the linear loop's, the flow the step takes, a Lyapunov function's where neither linear.
+pub struct Certs {
+    pub cert: Result<super::lti::Cert, String>,
+    pub flowed: Result<Flow, String>,
+    pub lyapunov: Option<Result<super::lyap::NlCert, String>>,
+}
+
+pub fn certificates(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], reqs: &[Req], t0: f64, h: f64) -> Certs {
+    let outs: Vec<u32> = reqs.iter().filter_map(|r| if let Req::InRange { u, .. } = r { Some(*u) } else { None }).collect();
+    let settles: Vec<(u32, u32, u32, f64)> = reqs.iter().filter_map(|r| if let Req::Settles { trigger, u, reference, time, .. } = r { Some((*u, *reference, *trigger, *time)) } else { None }).collect();
+    let cert = super::lti::certify(m, tape, inp, start, t0, h, &outs, &settles);
+    // (the flow between the samples, exact where linear in each mode; else Euler's step, said)
+    let flowed = flow(m, tape, inp, start, t0, h).or_else(|why| cert.as_ref().map(|c| c.flow.clone()).map_err(|_| why));
+    // (none, the loop not linear and the step Euler's: a Lyapunov function about its rest, Euler's step kept
+    // within its level; its bounds are Euler's step's, no fact of an exact flow's frames)
+    let lyapunov = match (&cert, &flowed) {
+        (Err(why), Err(_)) if why != "no states" => {
+            super::prove::progress("induction: a Lyapunov function about the rest");
+            Some(super::lyap::certify(m, tape, inp, start, t0, h, &outs))
+        }
+        _ => None,
+    };
+    Certs { cert, flowed, lyapunov }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], t0: f64, h: f64, steps: usize, extra: &[String], certs: &Certs) -> Result<Report, String> {
     // (a step that stops at a switch of the derivatives: not encoded)
     let constant = |n: N| -> bool {
         let mut st = vec![n];
@@ -1339,21 +1366,8 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     // (a linear loop's certificate where the dynamics are linear in the region their switches keep from
     // the start: its bounds facts at every sample, of every frame; its region's flow where the flow is not
     // linear everywhere, a controller's output limited)
-    let outs: Vec<u32> = reqs.iter().filter_map(|r| if let Req::InRange { u, .. } = r { Some(*u) } else { None }).collect();
-    let settles: Vec<(u32, u32, u32, f64)> = reqs.iter().filter_map(|r| if let Req::Settles { trigger, u, reference, time, .. } = r { Some((*u, *reference, *trigger, *time)) } else { None }).collect();
-    let cert = super::lti::certify(m, tape, inp, start, t0, h, &outs, &settles);
-    // (the flow between the samples, exact where linear in each mode; else Euler's step, said)
-    let flowed = flow(m, tape, inp, start, t0, h).or_else(|why| cert.as_ref().map(|c| c.flow.clone()).map_err(|_| why));
-    // (none, the loop not linear and the step Euler's: a Lyapunov function about its rest, Euler's step kept
-    // within its level; its bounds are Euler's step's, no fact of an exact flow's frames)
-    let lyapunov = match (&cert, &flowed) {
-        (Err(why), Err(_)) if why != "no states" => {
-            super::prove::progress("induction: a Lyapunov function about the rest");
-            Some(super::lyap::certify(m, tape, inp, start, t0, h, &outs))
-        }
-        _ => None,
-    };
-    let bounds: Vec<(u32, f64, f64)> = match (&cert, &lyapunov) {
+    let Certs { cert, flowed, lyapunov } = certs;
+    let bounds: Vec<(u32, f64, f64)> = match (cert, lyapunov) {
         (Ok(c), _) => c.bounds.clone(),
         (_, Some(Ok(l))) => l.bounds.clone(),
         _ => vec![],
@@ -2231,7 +2245,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         .collect();
     let breaking: Vec<f64> = runs.iter().filter_map(|r| r.cut).map(|k| t0 + k as f64 * h).collect();
     let assume_broken = (!inp.assume.is_empty()).then(|| (breaking.len(), breaking.iter().cloned().fold(f64::NEG_INFINITY, f64::max)));
-    Ok(Report { verdicts, invariants, candidates: ncands, samples: samples.len(), rounds, runs: runs.len(), run_time, extra_kept, extra_fate, names, flow: flowed.map(|f| f.gamma.len()), linear: cert.map(|c| (c.horizon, c.q, c.bounds.iter().map(|b| (m.vars[b.0 as usize].name.clone(), b.1, b.2)).collect(), c.region)), lyapunov: lyapunov.map(|l| l.map(|c| (c.level, c.boxes, c.bounds.iter().map(|b| (m.vars[b.0 as usize].name.clone(), b.1, b.2)).collect()))), cvc5: tally.get(), assume_broken })
+    Ok(Report { verdicts, invariants, candidates: ncands, samples: samples.len(), rounds, runs: runs.len(), run_time, extra_kept, extra_fate, names, flow: flowed.as_ref().map(|f| f.gamma.len()).map_err(|e| e.clone()), linear: cert.as_ref().map(|c| (c.horizon, c.q, c.bounds.iter().map(|b| (m.vars[b.0 as usize].name.clone(), b.1, b.2)).collect(), c.region.clone())).map_err(|e| e.clone()), lyapunov: lyapunov.as_ref().map(|l| l.as_ref().map(|c| (c.level, c.boxes, c.bounds.iter().map(|b| (m.vars[b.0 as usize].name.clone(), b.1, b.2)).collect())).map_err(|e| e.clone())), cvc5: tally.get(), assume_broken })
 }
 
 /// A value as it is read: six significant digits, a Boolean's 0 or 1 as it is.
