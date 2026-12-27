@@ -97,6 +97,7 @@ pub fn solve(m: &Model, t: &Tape, vals: &mut [f64]) -> Result<(), String> {
 /// comparisons in `force` taken as given (a switch the step stopped at, on its new side), every other
 /// unknown solved; each node's value.
 pub fn solve_within(m: &Model, t: &Tape, vals: &mut [f64], held: &std::collections::HashSet<u32>, force: &[(N, bool)]) -> Result<Vec<f64>, String> {
+    let keep: Vec<u32> = held.iter().copied().collect();
     let mut nv = vec![0.0; m.nodes.len()];
     for s in &t.steps {
         match s {
@@ -108,7 +109,7 @@ pub fn solve_within(m: &Model, t: &Tape, vals: &mut [f64], held: &std::collectio
             }
             TStep::Loop(lp) => {
                 run_forced(m, &lp.before, &mut nv, vals, force);
-                solve_loop(m, lp, &mut nv, vals, force)?;
+                solve_loop_keeping(m, lp, &mut nv, vals, force, &keep)?;
             }
         }
     }
@@ -118,22 +119,36 @@ pub fn solve_within(m: &Model, t: &Tape, vals: &mut [f64], held: &std::collectio
 
 /// (the comparisons in `force` taken as given: a cut's or a crossing's side)
 pub(crate) fn residuals(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64], force: &[(N, bool)]) -> Vec<f64> {
+    residuals_keeping(m, lp, nv, vals, force, &[])
+}
+
+/// (`keep`: values held as they are, a step's discrete values)
+fn residuals_keeping(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64], force: &[(N, bool)], keep: &[u32]) -> Vec<f64> {
     for (seg, v, x) in &lp.assigns {
         run_forced(m, seg, nv, vals, force);
-        vals[*v as usize] = nv[x.0 as usize];
+        if !keep.contains(v) {
+            vals[*v as usize] = nv[x.0 as usize];
+        }
     }
     run_forced(m, &lp.residuals.0, nv, vals, force);
     lp.residuals.1.iter().map(|r| nv[r.0 as usize]).collect()
 }
 
 pub(crate) fn solve_loop(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64], force: &[(N, bool)]) -> Result<(), String> {
+    solve_loop_keeping(m, lp, nv, vals, force, &[])
+}
+
+fn solve_loop_keeping(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64], force: &[(N, bool)], keep: &[u32]) -> Result<(), String> {
     let name = |v: &u32| m.vars[*v as usize].name.clone();
     for _round in 0..20 {
-        newton(m, lp, nv, vals, force).map_err(|e| format!("{e}: loop of {}", lp.tears.iter().map(name).collect::<Vec<_>>().join(", ")))?;
+        newton(m, lp, nv, vals, force, keep).map_err(|e| format!("{e}: loop of {}", lp.tears.iter().map(name).collect::<Vec<_>>().join(", ")))?;
         // the discrete unknowns: as their definitions give them now
         run_forced(m, &lp.checks.0, nv, vals, force);
         let mut changed = false;
         for (v, d) in &lp.checks.1 {
+            if keep.contains(v) {
+                continue;
+            }
             let x = nv[d.0 as usize];
             if vals[*v as usize] != x {
                 vals[*v as usize] = x;
@@ -147,9 +162,9 @@ pub(crate) fn solve_loop(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64]
     Err(format!("the discrete unknowns {} do not settle", lp.modes.iter().map(name).collect::<Vec<_>>().join(", ")))
 }
 
-fn newton(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64], force: &[(N, bool)]) -> Result<(), String> {
+fn newton(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64], force: &[(N, bool)], keep: &[u32]) -> Result<(), String> {
     let n = lp.tears.len();
-    let mut r = residuals(m, lp, nv, vals, force);
+    let mut r = residuals_keeping(m, lp, nv, vals, force, keep);
     if n == 0 {
         return Ok(());
     }
@@ -164,7 +179,7 @@ fn newton(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64], force: &[(N, 
         for j in 0..n {
             let h = 1e-7 * x0[j].abs().max(1e-6);
             vals[lp.tears[j] as usize] = x0[j] + h;
-            let rj = residuals(m, lp, nv, vals, force);
+            let rj = residuals_keeping(m, lp, nv, vals, force, keep);
             vals[lp.tears[j] as usize] = x0[j];
             for i in 0..n {
                 jac[i][j] = (rj[i] - r[i]) / h;
@@ -178,7 +193,7 @@ fn newton(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64], force: &[(N, 
             for j in 0..n {
                 vals[lp.tears[j] as usize] = x0[j] - lambda * dx[j];
             }
-            let rn = residuals(m, lp, nv, vals, force);
+            let rn = residuals_keeping(m, lp, nv, vals, force, keep);
             let nn: f64 = rn.iter().map(|x| x.abs()).fold(0.0, f64::max);
             if nn.is_finite() && (nn < norm || nn == 0.0) {
                 r = rn;
@@ -192,7 +207,7 @@ fn newton(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64], force: &[(N, 
             for j in 0..n {
                 vals[lp.tears[j] as usize] = x0[j];
             }
-            r = residuals(m, lp, nv, vals, force);
+            r = residuals_keeping(m, lp, nv, vals, force, keep);
             let norm: f64 = r.iter().map(|x| x.abs()).fold(0.0, f64::max);
             // a point near the solution is enough where it only centers an enclosure (verified after)
             let scale: f64 = x0.iter().map(|x| x.abs()).fold(1.0, f64::max);

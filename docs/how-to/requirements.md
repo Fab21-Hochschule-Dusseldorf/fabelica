@@ -232,7 +232,7 @@ A row opened says more:
   - **Add to tests** writes the case into `tests.json` beside the diagram, which is made where there is none. The Tests tab runs it: it fails until the model keeps the requirement under these inputs.
 - **Not proven**: the reason, and z3's state next to what the runs reached, each value no run reached marked. **Select its parts** selects the parts it names in the diagram.
 
-Invariant and Assumption blocks ([below](#help-the-proof-invariants-and-assumptions)) have rows too, tagged so: an invariant with its verdicts as a requirement's, an assumption marked A, assumed.
+Invariant and Assumption blocks ([below](#help-the-proof-invariants-and-assumptions)) have rows too, tagged so: an invariant with its verdicts as a requirement's, an assumption marked A, assumed. A [LyapunovFunction](#a-loop-that-is-not-linear-a-lyapunov-function) block is listed as an invariant.
 
 ## Help the proof: invariants and assumptions
 

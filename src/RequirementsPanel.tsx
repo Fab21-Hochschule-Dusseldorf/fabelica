@@ -32,9 +32,9 @@ type Lm = { spec: string | null; key: "typed" | "environment" | "none" | null };
 type RunVerdict = { inst: string; text: string; verdict: "holds" | "violated" | "not tested" | "not met"; at?: number; detail?: string };
 
 const SCOPES: [Scope, string][] = [["run", "over the run as given"], ["free", "inputs free, over the run"], ["always", "inputs free, for all time"]];
-const KINDS = /(^|\.)Requirements\.(Always|InRange|Within|Settles|Invariant|Assumption)$/;
+const KINDS = /(^|\.)Requirements\.(Always|InRange|Within|Settles|Invariant|Assumption|LyapunovFunction)$/;
 /** What each kind of requirement reads, plotted with its counterexample. */
-const READS: Record<string, string[]> = { Always: ["Condition"], InRange: ["U"], Within: ["Trigger", "Response"], Settles: ["U", "Reference"], Invariant: ["Condition"], Assumption: ["Condition"] };
+const READS: Record<string, string[]> = { Always: ["Condition"], InRange: ["U"], Within: ["Trigger", "Response"], Settles: ["U", "Reference"], Invariant: ["Condition"], Assumption: ["Condition"], LyapunovFunction: ["V"] };
 const NO_SETUP: Setup = { scope: "run", inputs: {} };
 /** The diagram's items, in the Icon view too (its graphics there the view's items).
  *  ponytail: the Text view's edits count once applied (leaving it, Prove): a proof stays current while one is typed */
@@ -319,7 +319,7 @@ export function RequirementsPanel() {
   const change = (s: Setup) => (useProve.setState({ setup: s }), saveProject("prove", s));
   const inputs = useMemo(() => inputsOf(items), [items]);
   const blocks = useMemo(() => items.flatMap((it) => (it.t === "sym" && it.attrs.InstName && KINDS.test(it.sym) ? [it.attrs.InstName] : [])), [items]);
-  const kinds = useMemo(() => new Map(items.flatMap((it) => (it.t === "sym" && it.attrs.InstName && KINDS.test(it.sym) ? [[it.attrs.InstName, KINDS.exec(it.sym)![2]] as [string, string]] : []))), [items]);
+  const kinds = useMemo(() => new Map(items.flatMap((it) => (it.t === "sym" && it.attrs.InstName && KINDS.test(it.sym) ? [[it.attrs.InstName, KINDS.exec(it.sym)![2].replace("LyapunovFunction", "Invariant")] as [string, string]] : []))), [items]);
   const stale = !!proof && proved !== items;
   // (the rows: the proof's, the run's, the diagram's blocks, each once; each with its run's verdict)
   const rows = useMemo(() => {
@@ -421,7 +421,7 @@ export function RequirementsPanel() {
         {error && <div className="text-2xs whitespace-pre-wrap text-status-danger">{error}</div>}
       </div>
       <div className="min-w-0 flex-1 overflow-auto">
-        {!rows.length && <p className="text-text-tertiary">No requirement blocks in this diagram: Fabelica.Automation.Requirements (Always, InRange, Within, Settles; Invariant, Assumption) say what it is to do; each run judges them, Prove proves them. Those inside its parts show after a run or a proof.</p>}
+        {!rows.length && <p className="text-text-tertiary">No requirement blocks in this diagram: Fabelica.Automation.Requirements (Always, InRange, Within, Settles; Invariant, Assumption, LyapunovFunction) say what it is to do; each run judges them, Prove proves them. Those inside its parts show after a run or a proof.</p>}
         {!!rows.length && (
           <table className={cn("w-full border-collapse", stale && "opacity-60")}>
             <thead><tr className="text-left text-2xs text-text-tertiary"><th className="w-[1%] py-0.5 pr-6 font-normal whitespace-nowrap">requirement</th><th className="w-[1%] py-0.5 pr-6 font-normal whitespace-nowrap">this run</th><th className="py-0.5 font-normal">proof {scope}</th></tr></thead>
