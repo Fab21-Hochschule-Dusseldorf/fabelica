@@ -1,0 +1,15 @@
+model RoomTemperatureControl "Room temperature control: a room of 2 MJ/K losing 150 W/K to the outside, heated by a radiator (its body and its water 134 kJ/K, 120 W/K to the room) from a heater of 10 kW. A thermostat on the wall measures the room with a lag of 2 min, and a PI controller (8 % per K, integral time 40 min) holds the set point. In the morning the room is at 19 degC: the controller heats it to its set point of 21 degC, overshoots and swings in. Its requirements: the room between 18 and 25 degC, the heater never at its limits, the radiator never above 85 degC; proven for all time for any set point between 20 and 22 degC and any outside temperature between -10 and -3 degC, the internal gains changing at every step between 0 and 0.5 kW"
+  Fabelica.Thermal.Room room(C = 2000, UA = 150, TemperatureStart = 19, Q = radiator.Q, QGains = GAINS, TOutside = TOUT) "The room: 2 MJ/K, 150 W/K to the outside; 19 degC in the morning" annotation(Placement(transformation(origin = {60, 0}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Thermal.WallCapacity radiator(Mass = 134, cp = 1, UA_inner = 120, TemperatureStart = 45, Q_In = 10*tic.Y/100) "The radiator: its body and its water 134 kJ/K, 120 W/K to the room; the heater's 10 kW at 100 %" annotation(Placement(transformation(origin = {115, 0}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Instrumentation.SensorLag thermostat(T1 = 120, U = room.T) "The thermostat on the wall: a lag of 2 min" annotation(Placement(transformation(origin = {60, 50}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Control.PIDController tic(Kp = 8, Tn = 2400, YStart = 36.5, SP = SP, PV = thermostat.Y) "PI controller: 8 % per K, integral time 40 min" annotation(Placement(transformation(origin = {-60, 0}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Interfaces.RealInput SP(start = 21, min = 15, max = 25) "Set point, degC" annotation(Placement(transformation(origin = {-120, 10}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealInput TOUT(start = -5, min = -20, max = 15) "Outside temperature, degC" annotation(Placement(transformation(origin = {20, 40}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealInput GAINS(start = 0.25, min = 0, max = 2) "Internal gains, kW: people, devices, the sun" annotation(Placement(transformation(origin = {20, -40}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Automation.Requirements.InRange comfort(U = room.T, Min = 18, Max = 25) "The room between 18 and 25 degC" annotation(Placement(transformation(origin = {-60, -80}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.InRange heater(U = tic.Y, Min = 1, Max = 99) "The heater never at its limits, between 1 and 99 %: the loop stays linear" annotation(Placement(transformation(origin = {0, -80}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.InRange radiatorSafe(U = radiator.T, Max = 85) "The radiator never above 85 degC" annotation(Placement(transformation(origin = {60, -80}, extent = {{-20, -20}, {20, 20}})));
+equation
+  connect(room.M, radiator.M);
+  annotation(experiment(StopTime = 43200, Interval = 60));
+end RoomTemperatureControl;

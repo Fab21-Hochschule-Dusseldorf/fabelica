@@ -34,7 +34,8 @@
     {"name": "HotWaterStorage", "title": "Hot water storage overnight"},
     {"name": "RoomHeating", "title": "Room heating by a heating curve"},
     {"name": "DistrictHeatingLine", "title": "District heating line"},
-    {"name": "HybridHeating", "title": "Hybrid heating of a house"}
+    {"name": "HybridHeating", "title": "Hybrid heating of a house"},
+    {"name": "RoomTemperatureControl", "title": "Room temperature control, proven for all time"}
   ]},
   {"theme": "Steam, gas and refrigeration", "page": "steam-gas-and-refrigeration.md", "examples": [
     {"name": "SteamBoiler", "title": "Steam boiler"},

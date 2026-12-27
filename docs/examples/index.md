@@ -56,6 +56,7 @@ Heat that leaves, and heat that takes its time.
 - [**Room heating by a heating curve**](heat-losses-and-buildings.md#roomheating) (`RoomHeating`): a radiator in a mixing loop, its flow temperature from the outside temperature.
 - [**District heating line**](heat-losses-and-buildings.md#districtheatingline) (`DistrictHeatingLine`): a loop across 300 m of line, measured at the consumer or at the plant.
 - [**Hybrid heating of a house**](heat-losses-and-buildings.md#hybridheating) (`HybridHeating`): a CHP unit, an air-to-water heat pump and a log stove on four buffer tanks, the house on its heating curve.
+- [**Room temperature control, proven for all time**](heat-losses-and-buildings.md#roomtemperaturecontrol) (`RoomTemperatureControl`): a radiator's PI loop proven stable, its room and heater bounded for every set point and outside temperature in their ranges.
 
 ## Steam, gas and refrigeration
 

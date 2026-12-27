@@ -57,3 +57,30 @@ Heat that leaves and heat that takes its time: a storage tank losing its heat th
 **What you should see.** At 0 °C outside the supply is held at 50.0 °C, and the house settles at 21 °C. The CHP unit runs all day, 226 kWh of heat and 120 kWh of electricity. The heat pump starts three times and runs ten hours, 96 kWh of heat for 39 kWh of electricity (a COP of 2.5 at the store's 50 °C). The house takes 320 kWh: what the two gave, less what the buffers lose.
 
 [Download HybridHeating.mo](HybridHeating.mo){ download="HybridHeating.mo" }
+
+## Room temperature control, proven for all time {#roomtemperaturecontrol}
+
+![The RoomTemperatureControl diagram: the PI controller tic at the left with the set point SP; the room in the middle with the outside temperature TOUT and the internal gains GAINS, the thermostat above it, the radiator beside it at its measuring point; below them the three requirement blocks](../img/examples/RoomTemperatureControl.png)
+
+**The plant.** A room (2 MJ/K, 150 W/K to the outside at TOUT, internal gains GAINS) is heated by a radiator, its body and its water 134 kJ/K, 120 W/K to the room, from a heater of 10 kW. A thermostat on the wall measures the room with a lag of 2 min, and a PI controller (8 % per K, an integral time of 40 min) holds the set point SP of 21 °C. In the morning the room is at 19 °C, the radiator at 45 °C; it is −5 °C outside, with 0.25 kW of gains. The experiment is 12 hours.
+
+Three [requirements](../how-to/requirements.md), all InRange: comfort, *the room between 18 and 25 °C*; heater, *the heater never at its limits, between 1 and 99 %*; radiatorSafe, *the radiator never above 85 °C*.
+
+**What it shows.** A control loop proven for all time. Between its limits the heater makes the loop linear, and its step between two samples is stable: a power of it contracts, a [Lyapunov function](../how-to/requirements.md#a-linear-loop-stable-and-bounded-for-all-time) of the loop. That bounds the room, the heater and the radiator for every set point and outside temperature in their ranges:
+
+```sh
+fabelica --mo-prove RoomTemperatureControl.mo --induct --const SP=20..22 --const TOUT=-10..-3 --range GAINS=0..0.5
+```
+
+All three are proven in some 45 s: the room between 18.08 and 24.55 °C, the heater between 15 and 81 %, the radiator between 37.8 and 82.6 °C. The gains may change at every step; the set point and the outside temperature hold, anywhere in their ranges. The bounds are the worst of all those runs, the loop's overshoot included, not one run's.
+
+Two versions are not proven, and the proof says why: the heater would reach a limit, so the loop is no longer linear.
+
+- With a heater of 6 kW the controller would need up to 126 % in a corner of the ranges.
+- With the outside temperature changing at every step (`--range TOUT=-10..-3`), jumping in time with the loop's own swing, the heater would be driven down to −11 %.
+
+**Try it.** Run it: the room passes 21 °C after 53 minutes, overshoots to 22.23 °C and swings in. Set SP to 22 °C, or TOUT to −10 °C, and run again: each run stays within the bounds the proof gave. Raise the controller's gain Kp to 20: the loop swings more, and its proof ends at the heater's lower limit: the controller would ask for down to −48 %.
+
+**What you should see.** The room is at 21.32 °C after an hour and at its highest, 22.23 °C, after 1 h 43 min; the heater is down to 28.1 % at 2 h 19 min. At four hours the room is at 20.59 °C, and from 6 h 21 min on within 0.1 K of 21 °C. The heater settles at 36.5 %: 3.65 kW, what the room loses at 26 K to the outside, less the gains. All three requirements hold.
+
+[Download RoomTemperatureControl.mo](RoomTemperatureControl.mo){ download="RoomTemperatureControl.mo" }

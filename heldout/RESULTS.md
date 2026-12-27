@@ -40,3 +40,7 @@ PedestrianCrossing.mo  (8 s, flow {"exact": false, "why": "no states"})
   aspect                   proven
 all: 4 not proven, 8 proven, 1 violated
 ```
+
+## 2026-12-27, with the linear loop's certificate
+
+ThirdOrderLoop: no certificate, rightly: with SP free in 0..80 % at every step its controller reaches both limits ("tic.limited: a switch it passes changes its branch within the loop's bounds (between -233.366 and 130.144 where it starts at -75): a limit reached"); verdicts as before. BatchMixer's maxTemp not proven in this run, proven in the one before: z3's verdict on it varies between runs (no certificate for BatchMixer, so not its doing).

@@ -269,6 +269,12 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             }
             if let Some(n) = &v.needs {
                 o["needs"] = n.clone().into();
+                // (a step that needs no invariant beside the linear loop's bounds: those named, its value's)
+                if let (true, Ok((_, _, bounds, _))) = (n.is_empty(), &r.linear) {
+                    if let Some((_, lo, hi)) = bounds.iter().find(|b| b.0 == format!("{}.U", v.name)) {
+                        o["needs"] = serde_json::json!([format!("the linear loop's bounds: {}.U within {} … {}", v.name, super::induct::show(*lo), super::induct::show(*hi))]);
+                    }
+                }
             }
             if let Some((c, confirmed)) = confirm(items, dir, libs, ask, &m, &start, &v.cex, &v.name, &model, t0, h, stop, &assumptions) {
                 o["at"] = c["at"].clone();
@@ -315,6 +321,10 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                 "assumptions": r.assume_broken.map(|(k, at)| serde_json::json!({ "runs_breaking": k, "runs": r.runs, "latest": if k > 0 { serde_json::json!(at) } else { serde_json::Value::Null } })),
                 "note": note,
                 "flow": match &r.flow { Ok(n) => serde_json::json!({ "exact": true, "modes": n }), Err(why) => serde_json::json!({ "exact": false, "why": why }) },
+                "linear": match &r.linear {
+                    Ok((k, q, bounds, region)) => serde_json::json!({ "horizon": *k as f64 * h, "contraction": q, "bounds": bounds.iter().map(|(n, lo, hi)| (n.clone(), serde_json::json!([lo, hi]))).collect::<serde_json::Map<_, _>>(), "region": region.iter().map(|(n, lo, hi)| serde_json::json!({ "switch": n, "between": [lo, hi] })).collect::<Vec<_>>() }),
+                    Err(why) => serde_json::json!({ "why": why }),
+                },
                 "cvc5": r.cvc5.map(|(asked, decided)| serde_json::json!({ "asked": asked, "decided": decided })),
                 "seconds": clock.elapsed().as_secs_f64(),
             }),
@@ -567,6 +577,35 @@ mod tests {
         let (v, _) = prove_json(&load(text), None, &[], ask).unwrap_or_else(|e| panic!("{e}"));
         assert!(v["stopped"].is_null(), "{}", v["stopped"]);
         v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap().to_string(), r["verdict"].as_str().unwrap().to_string(), r["at"].as_f64())).collect()
+    }
+
+    /// RoomTemperatureControl: its PI loop linear while the heater is between its limits, stable (a power of
+    /// its step contracts); its three InRange proven for all time for any set point and outside temperature
+    /// in their ranges, the gains changing at every step, by the bounds the certificate gives, the region's
+    /// flow exact. With a heater of 6 kW the controller reaches its limit: no certificate, said why.
+    #[test]
+    fn a_linear_loop_is_proven_for_all_time() {
+        let s = |x: &str| x.to_string();
+        let text = EXAMPLES.iter().find(|e| e.0 == "RoomTemperatureControl").unwrap().1;
+        let ask = ProveAsk { constant: vec![(s("SP"), 20.0, 22.0), (s("TOUT"), -10.0, -3.0)], ranges: vec![(s("GAINS"), 0.0, 0.5)], induct: true, ..ProveAsk::default() };
+        let (v, all) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
+        assert!(all && got == [("comfort", "proven"), ("heater", "proven"), ("radiatorSafe", "proven")], "{got:?} {}", v["linear"]);
+        assert_eq!(v["flow"]["exact"], true, "{}", v["flow"]);
+        let room: Vec<f64> = v["linear"]["bounds"]["room.T"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+        // (the morning's 19 °C within them, the overshoot of 22 °C's set point too)
+        assert!(room[0] > 18.0 && room[0] < 19.0 && room[1] > 23.0 && room[1] < 25.0, "{room:?}");
+        assert!(v["linear"]["contraction"].as_f64().unwrap() < 1e-2 && v["linear"]["region"].as_array().unwrap().len() == 2, "{}", v["linear"]);
+        let small = text.replace("Q_In = 10*tic.Y/100", "Q_In = 6*tic.Y/100");
+        let (v, all) = prove_json(&load(&small), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        let why = v["linear"]["why"].as_str().unwrap_or_default();
+        assert!(!all && why.starts_with("tic.limited: a switch it passes changes its branch") && why.ends_with("a limit reached"), "{why}");
+        // (a tank's outflow √h: smooth, with a slope at the start, not linear: no certificate)
+        const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+        let tank = format!("model Tank\n  Fabelica.Interfaces.RealInput Q(start = 1){PL};\n  Real h(start = 1, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = h, Min = 0, Max = 10){PL};\nequation\n  der(h) = Q - sqrt(h);\n  annotation(experiment(StopTime = 100, Interval = 1));\nend Tank;\n");
+        let (v, _) = prove_json(&load(&tank), None, &[], &ProveAsk { constant: vec![(s("Q"), 0.5, 1.5)], induct: true, ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
+        let why = v["linear"]["why"].as_str().unwrap_or_default();
+        assert!(why.ends_with("a function of the loop's values, not linear"), "{why}");
     }
 
     /// A PLC's code as a PLC programmer writes it: an algorithm in `when sample()`, a clock every second

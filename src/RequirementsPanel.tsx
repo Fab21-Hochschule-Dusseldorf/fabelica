@@ -26,7 +26,7 @@ type Cex = { changes: { at: number; input: string; value: boolean | number }[]; 
 type Cti = { from: Record<string, number | boolean>; next: Record<string, number>; exact_step: string; unreached: { name: string; value: number; runs_min: number; runs_max: number }[] };
 type ProofReq = { inst: string; text: string; kind?: string; verdict: "proven" | "violated" | "not proven" | "not supported" | "assumed"; at?: number | null; detail?: string; between_samples?: boolean; needs?: string[]; counterexample?: Cex; step_counterexample?: Cti };
 type Llm = { spec: string; rounds: number; proposed: { invariant: string; fate: string }[]; kept: { invariant: string; modelica: string | null }[]; error: string | null };
-type Proof = { requirements: ProofReq[]; note?: string | null; llm?: Llm | null; library_invariants?: { inst: string; invariant: string; fate: string | null }[]; by?: "induction"; from: number; until?: number; step: number; invariants?: string[]; flow?: { enclosed?: boolean; exact?: boolean; at?: number; why?: string }; stopped?: { at: number; why: string } | null; seconds: number; proven: boolean };
+type Proof = { requirements: ProofReq[]; note?: string | null; llm?: Llm | null; library_invariants?: { inst: string; invariant: string; fate: string | null }[]; by?: "induction"; from: number; until?: number; step: number; invariants?: string[]; flow?: { enclosed?: boolean; exact?: boolean; at?: number; why?: string }; linear?: { horizon?: number; contraction?: number; bounds?: Record<string, [number, number]>; why?: string }; stopped?: { at: number; why: string } | null; seconds: number; proven: boolean };
 /** The language model set (llm_state): its spec, none off; whether a key is known for an API's. */
 type Lm = { spec: string | null; key: "typed" | "environment" | "none" | null };
 type RunVerdict = { inst: string; text: string; verdict: "holds" | "violated" | "not tested" | "not met"; at?: number; detail?: string };
@@ -371,6 +371,13 @@ export function RequirementsPanel() {
             {proof.by ? ` · by induction, ${proof.invariants?.length ?? 0} invariants` : ""}
             {proof.flow && (proof.flow.enclosed || proof.flow.exact ? " · over the plant's flow" : " · over Euler's step")}
             {stale && <div className="mt-1 text-status-warning">The diagram changed since: Prove again.</div>}
+            {proof.linear?.bounds && (
+              <div className="mt-1">
+                <div>A linear loop, stable: its step contracts by {num(proof.linear.contraction ?? 0, 3)} within {(proof.linear.horizon ?? 0) >= 3600 ? `${num((proof.linear.horizon ?? 0) / 3600, 3)} h` : `${num(proof.linear.horizon ?? 0, 4)} s`}. Its requirements' values for all time:</div>
+                <ul className="ml-4 list-disc font-mono">{proof.requirements.filter((r) => proof.linear!.bounds![`${r.inst}.U`]).map((r) => <li key={r.inst}>{r.inst}: {num(proof.linear!.bounds![`${r.inst}.U`][0], 4)} … {num(proof.linear!.bounds![`${r.inst}.U`][1], 4)}</li>)}</ul>
+              </div>
+            )}
+            {proof.linear?.why && proof.linear.why !== "no states" && <div className="mt-1 text-text-tertiary">No linear loop's certificate: {proof.linear.why}</div>}
             {proof.note && <div className="mt-1 text-status-warning">{proof.note}</div>}
             {!!proof.library_invariants?.length && (
               <div className="mt-1">

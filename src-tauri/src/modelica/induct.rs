@@ -72,6 +72,9 @@ pub struct Report {
     pub names: Vec<(String, &'static str)>,
     /// the step: the flow's, exact (its modes), or Euler's and why
     pub flow: Result<usize, String>,
+    /// a linear loop's certificate ([`super::lti`]): its horizon (steps), its contraction, each value's
+    /// bounds at every sample, each switch it keeps with its bounds; or why there is none
+    pub linear: Result<(usize, f64, Vec<(String, f64, f64)>, Vec<(String, f64, f64)>), String>,
     /// cvc5 beside z3 on its long questions: how many it was asked, how many it decided where z3 did
     /// not (none: no cvc5)
     pub cvc5: Option<(usize, usize)>,
@@ -697,6 +700,7 @@ fn req_at(r: &Req, f: &Frame, time: &Real) -> Option<Bool> {
 /// discrete values held through the step (a valve open, fans on): x(t + h) = x + Γ f(x), Γ the integral
 /// of e^{As} over the step for A that mode's (Euler's h I its first term). Exact for the flow, the
 /// control acting at the samples, up to its coefficients' rounding.
+#[derive(Clone)]
 pub struct Flow {
     /// the Boolean values A depends on
     pub modes: Vec<u32>,
@@ -740,7 +744,7 @@ fn expm(a: &[Vec<f64>]) -> Vec<Vec<f64>> {
 }
 
 /// ∫₀ᵗ e^{As} ds: the top right block of e^{[[A t, t I], [0, 0]]}.
-fn gamma_of(a: &[Vec<f64>], t: f64) -> Vec<Vec<f64>> {
+pub(super) fn gamma_of(a: &[Vec<f64>], t: f64) -> Vec<Vec<f64>> {
     let n = a.len();
     let mut big = vec![vec![0.0; 2 * n]; 2 * n];
     for i in 0..n {
@@ -1327,8 +1331,15 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         let names = reads.iter().take(4).map(|v| m.vars[*v as usize].name.clone()).collect::<Vec<_>>().join(", ");
         return Err(format!("induction: the states' derivatives switch within a step, at a comparison of {names}; a step stopped at a switch is not encoded for induction yet (the forward proof, without --induct, steps to it)"));
     }
+    // (a linear loop's certificate where the dynamics are linear in the region their switches keep from
+    // the start: its bounds facts at every sample, of every frame; its region's flow where the flow is not
+    // linear everywhere, a controller's output limited)
+    let outs: Vec<u32> = reqs.iter().filter_map(|r| if let Req::InRange { u, .. } = r { Some(*u) } else { None }).collect();
+    let cert = super::lti::certify(m, tape, inp, start, t0, h, &outs);
+    let bounds: Vec<(u32, f64, f64)> = cert.as_ref().map_or(vec![], |c| c.bounds.clone());
+    let bounded = |f: &Frame| -> Vec<Bool> { bounds.iter().filter_map(|&(v, lo, hi)| if let Z::R(r) = &f.vars[v as usize] { Some(Bool::and(&[r.ge(num(lo)), r.le(num(hi))])) } else { None }).collect() };
     // (the flow between the samples, exact where linear in each mode; else Euler's step, said)
-    let flowed = flow(m, tape, inp, start, t0, h);
+    let flowed = flow(m, tape, inp, start, t0, h).or_else(|why| cert.as_ref().map(|c| c.flow.clone()).map_err(|_| why));
     let fl = flowed.as_ref().ok();
     super::prove::progress("induction: runs with the inputs free");
     let runs = falsify::runs(m, tape, start, inp, t0, h, steps, fl);
@@ -1448,8 +1459,9 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         for i in 0..m.vars.len() {
             let _ = input(i, "b", &mut extra);
         }
-        // (the assumptions at the start too)
+        // (the assumptions at the start too, and the linear loop's bounds)
         extra.extend(inp.assume.iter().map(|&c| fb.vars[c as usize].b()));
+        extra.extend(bounded(&fb));
         let tb = num(t0);
         let items: Vec<Bool> = cands.iter().map(|c| item(c, &fb, &tb)).collect();
         solver.push();
@@ -1501,6 +1513,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     let f0 = frame(m, "0", &|i| input(i, "0", &mut vec![]), &mut facts, Some(&mut relax0), &lf);
     // (the runs proven for keep the assumptions at every instant, this one and the next)
     facts.extend(inp.assume.iter().map(|&c| f0.vars[c as usize].b()));
+    facts.extend(bounded(&f0));
     for i in 0..m.vars.len() {
         let _ = input(i, "0", &mut facts);
     }
@@ -1545,6 +1558,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     };
     let f1 = frame(m, "1", &|i| fixed1(i).or_else(|| input(i, "1", &mut vec![])), &mut facts, Some(&mut relax1), &lf);
     facts.extend(inp.assume.iter().map(|&c| f1.vars[c as usize].b()));
+    facts.extend(bounded(&f1));
     for i in 0..m.vars.len() {
         let _ = input(i, "1", &mut facts);
     }
@@ -1940,6 +1954,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                 facts.push(item(c, &f, &tm));
             }
             facts.extend(inp.assume.iter().map(|&c| f.vars[c as usize].b()));
+            facts.extend(bounded(&f));
             fs.push(f);
         }
         fs
@@ -2169,11 +2184,11 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         .collect();
     let breaking: Vec<f64> = runs.iter().filter_map(|r| r.cut).map(|k| t0 + k as f64 * h).collect();
     let assume_broken = (!inp.assume.is_empty()).then(|| (breaking.len(), breaking.iter().cloned().fold(f64::NEG_INFINITY, f64::max)));
-    Ok(Report { verdicts, invariants, candidates: ncands, samples: samples.len(), rounds, runs: runs.len(), run_time, extra_kept, extra_fate, names, flow: flowed.map(|f| f.gamma.len()), cvc5: tally.get(), assume_broken })
+    Ok(Report { verdicts, invariants, candidates: ncands, samples: samples.len(), rounds, runs: runs.len(), run_time, extra_kept, extra_fate, names, flow: flowed.map(|f| f.gamma.len()), linear: cert.map(|c| (c.horizon, c.q, c.bounds.iter().map(|b| (m.vars[b.0 as usize].name.clone(), b.1, b.2)).collect(), c.region)), cvc5: tally.get(), assume_broken })
 }
 
 /// A value as it is read: six significant digits, a Boolean's 0 or 1 as it is.
-fn show(v: f64) -> String {
+pub(super) fn show(v: f64) -> String {
     if v == v.trunc() && v.abs() < 1e15 {
         return format!("{}", v as i64);
     }
