@@ -277,10 +277,22 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             }
             if let Some(n) = &v.needs {
                 o["needs"] = n.clone().into();
-                // (a step that needs no invariant beside the linear loop's bounds: those named, its value's)
-                if let (true, Ok((_, _, bounds, _))) = (n.is_empty(), &r.linear) {
-                    if let Some((_, lo, hi)) = bounds.iter().find(|b| b.0 == format!("{}.U", v.name)) {
-                        o["needs"] = serde_json::json!([format!("the linear loop's bounds: {}.U within {} … {}", v.name, super::induct::show(*lo), super::induct::show(*hi))]);
+                // (a step that needs no invariant beside a certificate's bounds: its value's named where they
+                // imply it, an InRange's within its Min and Max; else the bounds on the states it stood on)
+                let inrange = reqs.iter().find_map(|q| match q {
+                    fabelica_prove::reach::Req::InRange { name, min, max, .. } if *name == v.name => Some((*min, *max)),
+                    _ => None,
+                });
+                let named = |who: &str, bounds: &[(String, f64, f64)]| -> Option<serde_json::Value> {
+                    let (_, lo, hi) = bounds.iter().find(|b| b.0 == format!("{}.U", v.name))?;
+                    Some(match inrange {
+                        Some((min, max)) if *lo >= min && *hi <= max => serde_json::json!([format!("{who} bounds: {}.U within {} … {}", v.name, super::induct::show(*lo), super::induct::show(*hi))]),
+                        _ => serde_json::json!([format!("{who} bounds on the states")]),
+                    })
+                };
+                if n.is_empty() {
+                    if let Some(x) = r.linear.as_ref().ok().and_then(|(_, _, b, _)| named("the linear loop's", b)).or_else(|| r.lyapunov.as_ref().and_then(|l| l.as_ref().ok()).and_then(|(_, _, b)| named("the Lyapunov function's", b))) {
+                        o["needs"] = x;
                     }
                 }
             }
@@ -332,6 +344,11 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                 "linear": match &r.linear {
                     Ok((k, q, bounds, region)) => serde_json::json!({ "horizon": *k as f64 * h, "contraction": q, "bounds": bounds.iter().map(|(n, lo, hi)| (n.clone(), serde_json::json!([lo, hi]))).collect::<serde_json::Map<_, _>>(), "region": region.iter().map(|(n, lo, hi)| serde_json::json!({ "switch": n, "between": [lo, hi] })).collect::<Vec<_>>() }),
                     Err(why) => serde_json::json!({ "why": why }),
+                },
+                "lyapunov": match &r.lyapunov {
+                    Some(Ok((level, boxes, bounds))) => serde_json::json!({ "level": level, "boxes": boxes, "bounds": bounds.iter().map(|(n, lo, hi)| (n.clone(), serde_json::json!([lo, hi]))).collect::<serde_json::Map<_, _>>() }),
+                    Some(Err(why)) => serde_json::json!({ "why": why }),
+                    None => serde_json::Value::Null,
                 },
                 "cvc5": r.cvc5.map(|(asked, decided)| serde_json::json!({ "asked": asked, "decided": decided })),
                 "seconds": clock.elapsed().as_secs_f64(),
@@ -637,6 +654,27 @@ mod tests {
         let (v, _) = prove_json(&load(&tank), None, &[], &ProveAsk { constant: vec![(s("Q"), 0.5, 1.5)], induct: true, ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
         let why = v["linear"]["why"].as_str().unwrap_or_default();
         assert!(why.ends_with("a function of the loop's values, not linear"), "{why}");
+    }
+
+    /// DrainingTank: its outlet's square root rules out a linear certificate; a Lyapunov function about its
+    /// rest, kept by every Euler step over its boxes, bounds its states, and with those the induction proves
+    /// both requirements for a second inflow free at every step. With the set point constant in a range too,
+    /// no level is kept: said why.
+    #[test]
+    fn a_nonlinear_loop_is_proven_by_a_lyapunov_function() {
+        let s = |x: &str| x.to_string();
+        let text = EXAMPLES.iter().find(|e| e.0 == "DrainingTank").unwrap().1;
+        let ask = ProveAsk { ranges: vec![(s("QD"), -0.002, 0.002)], induct: true, ..ProveAsk::default() };
+        let (v, all) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
+        assert!(all && got == [("inBand", "proven"), ("pumpFree", "proven")], "{got:?} {}", v["lyapunov"]);
+        assert!(v["linear"]["why"].as_str().unwrap_or_default().ends_with("not linear"), "{}", v["linear"]);
+        let level: Vec<f64> = v["lyapunov"]["bounds"]["level.y"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+        // (its level set about 0.5 m, the start's 0.4 m inside)
+        assert!(level[0] < 0.4 && level[0] > 0.0 && level[1] > 0.5 && level[1] < 1.0, "{level:?}");
+        let ask = ProveAsk { constant: vec![(s("SP"), 0.45, 0.55)], ..ask };
+        let (v, all) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        assert!(!all && v["lyapunov"]["why"].as_str().unwrap_or_default().starts_with("no level of the Lyapunov function about the rest kept by every step"), "{}", v["lyapunov"]);
     }
 
     /// A PLC's code as a PLC programmer writes it: an algorithm in `when sample()`, a clock every second

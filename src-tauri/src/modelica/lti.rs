@@ -75,6 +75,46 @@ fn solve(a: &[Vec<f64>], b: &[f64]) -> Option<Vec<f64>> {
     Some((0..n).map(|i| m[i][n] / m[i][i]).collect())
 }
 
+// (a discrete value the dynamics read stays as it starts: its update reads no state, no input that
+// changes, no time, through the branches decided at the start, only values that stay too; a latch a
+// level sets is a mode, not this region's)
+pub(super) fn stays(m: &Model, src: &std::collections::HashMap<u32, N>, v: u32, varied_input: &dyn Fn(u32) -> bool, decided: &dyn Fn(N) -> Option<bool>, memo: &mut std::collections::HashMap<u32, bool>) -> bool {
+    if let Some(&b) = memo.get(&v) {
+        return b;
+    }
+    memo.insert(v, true);
+    let var = &m.vars[v as usize];
+    let b = match var.kind {
+        Kind::State | Kind::Time => false,
+        Kind::Input => !varied_input(v),
+        Kind::Pre => m.pre.iter().find(|p| p.0 == v).is_some_and(|p| stays(m, src, p.1, varied_input, decided, memo)),
+        _ => match src.get(&v) {
+            None => false,
+            Some(&n) => {
+                let (mut stack, mut seen, mut ok) = (vec![n], std::collections::HashSet::new(), true);
+                while let Some(x) = stack.pop() {
+                    if !ok || !seen.insert(x) {
+                        continue;
+                    }
+                    match m.node(x) {
+                        Node::Var(w) => ok = stays(m, src, w, varied_input, decided, memo),
+                        Node::Ite(c, a, b) => match decided(c) {
+                            Some(t) => stack.extend([c, if t { a } else { b }]),
+                            None => stack.extend([c, a, b]),
+                        },
+                        Node::Un(_, a) => stack.push(a),
+                        Node::Bin(_, a, b) => stack.extend([a, b]),
+                        Node::Num(_) | Node::Bool(_) => {}
+                    }
+                }
+                ok
+            }
+        },
+    };
+    memo.insert(v, b);
+    b
+}
+
 /// The certificate, or why there is none: a value the loop reads that is not linear in the region, a
 /// discrete value its dynamics read that changes, a switch at its branch's edge at the start, a loop not
 /// stable, a switch that changes its branch within the bounds (a controller's output at its limit).
@@ -132,45 +172,6 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
         Tri::U => None,
     };
     let varied_input = |v: u32| inp.free.contains(&v) || varied.iter().any(|w| w.0 == v);
-    // (a discrete value the dynamics read stays as it starts: its update reads no state, no input that
-    // changes, no time, through the branches decided at the start, only values that stay too; a latch a
-    // level sets is a mode, not this region's)
-    fn stays(m: &Model, src: &std::collections::HashMap<u32, N>, v: u32, varied_input: &dyn Fn(u32) -> bool, decided: &dyn Fn(N) -> Option<bool>, memo: &mut std::collections::HashMap<u32, bool>) -> bool {
-        if let Some(&b) = memo.get(&v) {
-            return b;
-        }
-        memo.insert(v, true);
-        let var = &m.vars[v as usize];
-        let b = match var.kind {
-            Kind::State | Kind::Time => false,
-            Kind::Input => !varied_input(v),
-            Kind::Pre => m.pre.iter().find(|p| p.0 == v).is_some_and(|p| stays(m, src, p.1, varied_input, decided, memo)),
-            _ => match src.get(&v) {
-                None => false,
-                Some(&n) => {
-                    let (mut stack, mut seen, mut ok) = (vec![n], std::collections::HashSet::new(), true);
-                    while let Some(x) = stack.pop() {
-                        if !ok || !seen.insert(x) {
-                            continue;
-                        }
-                        match m.node(x) {
-                            Node::Var(w) => ok = stays(m, src, w, varied_input, decided, memo),
-                            Node::Ite(c, a, b) => match decided(c) {
-                                Some(t) => stack.extend([c, if t { a } else { b }]),
-                                None => stack.extend([c, a, b]),
-                            },
-                            Node::Un(_, a) => stack.push(a),
-                            Node::Bin(_, a, b) => stack.extend([a, b]),
-                            Node::Num(_) | Node::Bool(_) => {}
-                        }
-                    }
-                    ok
-                }
-            },
-        };
-        memo.insert(v, b);
-        b
-    }
     let mut memo: std::collections::HashMap<u32, bool> = Default::default();
     // (a value of the loop: one that varies with a state or an input that varies; a product of two, a
     // quotient by one, a function of one is not linear, however smooth: a tank's outflow √h)

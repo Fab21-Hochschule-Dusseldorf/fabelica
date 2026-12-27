@@ -26,6 +26,7 @@ Tanks filled, pumped and drained, their levels switched and controlled.
 - [**A tank whose parameters are estimated**](tanks-and-levels.md#identtank) (`IdentTank`): its valves' Kvs and its measurement's dead time marked to estimate, fitted to the twin's run.
 - [**A laboratory rig for flow and level**](tanks-and-levels.md#levelflowrig) (`LevelFlowRig`): a gear pump with a dead zone, hysteresis and a measured curve fills a measuring tank; its drive fitted to a step test measured on such a rig.
 - [**Flow control, level override**](tanks-and-levels.md#flowcontrolwithoverride) (`FlowControlWithOverride`): a level controller takes the valve over from a flow controller at the lowest level.
+- [**Level of a draining tank, proven by a Lyapunov function**](tanks-and-levels.md#drainingtank) (`DrainingTank`): a tank draining through its outlet by the square root of its level, a PI controller on its pump; its level band proven for all time though the loop is not linear.
 
 ## Flow and pressure
 

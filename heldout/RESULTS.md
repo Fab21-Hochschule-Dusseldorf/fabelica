@@ -44,3 +44,7 @@ all: 4 not proven, 8 proven, 1 violated
 ## 2026-12-27, with the linear loop's certificate
 
 ThirdOrderLoop: no certificate, rightly: with SP free in 0..80 % at every step its controller reaches both limits ("tic.limited: a switch it passes changes its branch within the loop's bounds (between -233.366 and 130.144 where it starts at -75): a limit reached"); verdicts as before. BatchMixer's maxTemp not proven in this run, proven in the one before: z3's verdict on it varies between runs (no certificate for BatchMixer, so not its doing).
+
+## 2026-12-27, with the Lyapunov certificate for loops that are not linear
+
+As before: 7 proven, 1 violated, 5 not proven (BatchMixer's maxTemp again not proven, z3's verdict on it varying). ThirdOrderLoop: no level of a Lyapunov function kept with SP free in 0..80 % at every step (its controller reaches its limits); BatchMixer: its latch stopped.Q switches the dynamics, a mode. Neither proof gains from it; the Lyapunov search costs ThirdOrderLoop some 10 s (a box budget of 1.5 million).

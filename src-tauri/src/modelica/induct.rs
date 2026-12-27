@@ -77,6 +77,9 @@ pub struct Report {
     /// a linear loop's certificate ([`super::lti`]): its horizon (steps), its contraction, each value's
     /// bounds at every sample, each switch it keeps with its bounds; or why there is none
     pub linear: Result<(usize, f64, Vec<(String, f64, f64)>, Vec<(String, f64, f64)>), String>,
+    /// where there is no linear one, a Lyapunov certificate ([`super::lyap`]): its level, the boxes it took,
+    /// each value's bounds at every sample; or why there is none
+    pub lyapunov: Option<Result<(f64, usize, Vec<(String, f64, f64)>), String>>,
     /// cvc5 beside z3 on its long questions: how many it was asked, how many it decided where z3 did
     /// not (none: no cvc5)
     pub cvc5: Option<(usize, usize)>,
@@ -1339,7 +1342,16 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     let outs: Vec<u32> = reqs.iter().filter_map(|r| if let Req::InRange { u, .. } = r { Some(*u) } else { None }).collect();
     let settles: Vec<(u32, u32, u32, f64)> = reqs.iter().filter_map(|r| if let Req::Settles { trigger, u, reference, time, .. } = r { Some((*u, *reference, *trigger, *time)) } else { None }).collect();
     let cert = super::lti::certify(m, tape, inp, start, t0, h, &outs, &settles);
-    let bounds: Vec<(u32, f64, f64)> = cert.as_ref().map_or(vec![], |c| c.bounds.clone());
+    // (none, the loop not linear: a Lyapunov function about its rest, Euler's step kept within its level)
+    let lyapunov = match &cert {
+        Err(why) if why != "no states" => Some(super::lyap::certify(m, tape, inp, start, t0, h, &outs)),
+        _ => None,
+    };
+    let bounds: Vec<(u32, f64, f64)> = match (&cert, &lyapunov) {
+        (Ok(c), _) => c.bounds.clone(),
+        (_, Some(Ok(l))) => l.bounds.clone(),
+        _ => vec![],
+    };
     // (a rate's input between two frames one step apart: its change at most the rate times the step)
     let rated = |a: &str, b: &str| -> Vec<Bool> {
         inp.rates
@@ -2215,7 +2227,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         .collect();
     let breaking: Vec<f64> = runs.iter().filter_map(|r| r.cut).map(|k| t0 + k as f64 * h).collect();
     let assume_broken = (!inp.assume.is_empty()).then(|| (breaking.len(), breaking.iter().cloned().fold(f64::NEG_INFINITY, f64::max)));
-    Ok(Report { verdicts, invariants, candidates: ncands, samples: samples.len(), rounds, runs: runs.len(), run_time, extra_kept, extra_fate, names, flow: flowed.map(|f| f.gamma.len()), linear: cert.map(|c| (c.horizon, c.q, c.bounds.iter().map(|b| (m.vars[b.0 as usize].name.clone(), b.1, b.2)).collect(), c.region)), cvc5: tally.get(), assume_broken })
+    Ok(Report { verdicts, invariants, candidates: ncands, samples: samples.len(), rounds, runs: runs.len(), run_time, extra_kept, extra_fate, names, flow: flowed.map(|f| f.gamma.len()), linear: cert.map(|c| (c.horizon, c.q, c.bounds.iter().map(|b| (m.vars[b.0 as usize].name.clone(), b.1, b.2)).collect(), c.region)), lyapunov: lyapunov.map(|l| l.map(|c| (c.level, c.boxes, c.bounds.iter().map(|b| (m.vars[b.0 as usize].name.clone(), b.1, b.2)).collect()))), cvc5: tally.get(), assume_broken })
 }
 
 /// A value as it is read: six significant digits, a Boolean's 0 or 1 as it is.

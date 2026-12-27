@@ -203,3 +203,25 @@ It also shows a plant's parameters estimated from a test on the plant itself. Be
 **What you should see.** After a minute the outflow is 0.6 kg/s, FIC703_THROUGH is 1 and the override's output is at 100 %. At the end the level is 0.5 m, the outflow the feed's 0.392 kg/s, the valve between 32 and 33 %, FIC703_THROUGH is 0 and the flow controller waits at 100 %.
 
 [Download FlowControlWithOverride.mo](FlowControlWithOverride.mo){ download="FlowControlWithOverride.mo" }
+
+## Level of a draining tank, proven by a Lyapunov function {#drainingtank}
+
+![The DrainingTank diagram: the PI controller lic at the left with the set point SP, the pump's gain, the tank as an integrator with the second inflow QD above it, its outlet through a square root and a gain below; the two requirement blocks underneath](../img/examples/DrainingTank.png)
+
+**The plant.** A tank of 0.5 m² drains freely through its outlet, 0.01·√h m³/s at a level h in m; a pump of 0.02 m³/s at 100 % fills it. The diagram builds it from blocks: an Integrator for the level (1/0.5 m² of what flows in and out), a Sqrt and a Gain for the outlet, a Gain for the pump. A second inflow QD comes and goes (negative: drawn off). A PI controller (200 % per m, an integral time of 1 min) holds the level at its set point SP of 0.5 m; it starts at 0.4 m. The experiment is 20 minutes.
+
+Two [requirements](../how-to/requirements.md): inBand, *the level between 0.3 and 0.7 m*, and pumpFree, *the pump never at its limits, between 1 and 99 %*.
+
+**What it shows.** A loop that is not linear proven for all time. The outlet's square root rules out a [linear loop's certificate](../how-to/requirements.md#a-linear-loop-stable-and-bounded-for-all-time), and z3 alone does not get there: it finds a level of 0.68 m with the integral part at 144 %, a state no run comes near (the runs: 26 to 46 %), which the invariants it guesses do not rule out. A [Lyapunov function](../how-to/requirements.md#a-loop-that-is-not-linear-a-lyapunov-function) about the loop's rest does:
+
+```sh
+fabelica --mo-prove DrainingTank.mo --induct --range QD=-0.002..0.002
+```
+
+Both are proven in some 5 s, the second inflow anywhere between −0.002 and 0.002 m³/s at every step. The Lyapunov function's level set, shown kept by every step in 42653 boxes, bounds the level to 0.16…0.84 m and the integral part to 19.7…51.1 %; with those bounds z3 rules out the state it found and proves the band. With the set point constant anywhere from 0.45 to 0.55 m as well, no level of the function is kept; the proof says so, and z3 alone finds the state above.
+
+**Try it.** Run it: the level passes 0.5 m after 30 s, overshoots to 0.5095 m at 50 s, and is within 1 mm of its set point from 200 s on. Set QD to 0.002 m³/s: the pump settles at 25.4 %; to −0.002, at 45.4 %. Change the outlet's gain, or the controller's: the proof finds the rest and the function anew.
+
+**What you should see.** The pump starts at 55.4 % (the integral part's 35.36 % plus 200 % per m of the 0.1 m missing) and settles at 35.36 %, what the outlet passes at 0.5 m. Both requirements hold.
+
+[Download DrainingTank.mo](DrainingTank.mo){ download="DrainingTank.mo" }
