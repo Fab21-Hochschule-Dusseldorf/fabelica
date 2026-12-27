@@ -789,6 +789,12 @@ mod tests {
         let (v, _) = prove_json(&load(&lyap("(level.y - SP)^2 + time", "100")), None, &[], &wide).unwrap_or_else(|e| panic!("{e}"));
         let r = &v["requirements"][0];
         assert!(r["detail"].as_str().unwrap_or_default().contains("by its boxes not: its V reads a value that changes beside the loop"), "{r}");
+        // (a Settles by the given V's fall for every set point: out of boxes before V's change went by its
+        // identities and the states along the rest the set point moves)
+        let settled = any.replace("  Fabelica.Automation.Requirements.InRange inBand", "  Fabelica.Automation.Requirements.Settles settled(U = level.y, Reference = SP, Tolerance = 0.1, Time = 3600) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Automation.Requirements.InRange inBand");
+        let (v, _) = prove_json(&load(&settled), None, &[], &wide).unwrap_or_else(|e| panic!("{e}"));
+        let r = &v["requirements"][0];
+        assert!(r["verdict"] == "proven" && r["needs"][0].as_str().unwrap_or_default().starts_with("lyap's V: V falls from 30 to 3.75 within 3600 steps"), "{r}");
         // (a Settles by V's fall: the level within 2 cm of its set point an hour after any instant, the
         // function's levels halved down to one whose set holds it, each band left within a share of the
         // hour; not within 10 minutes, V not falling that fast everywhere in its level set)

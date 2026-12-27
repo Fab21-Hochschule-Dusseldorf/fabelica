@@ -244,7 +244,7 @@ Level = 30
 fabelica --mo-prove DrainingTankAnySetPoint.mo --induct --const SP=0.3..0.7
 ```
 
-The function fabelica looks for is about one rest, the set point's middle, 0.5 m; for a set point anywhere from 0.3 to 0.7 m no level of it is kept by every step (the JSON's `lyapunov` says why). The one given follows the rest that the set point sets, since it reads SP. Its level 30 holds V at the start for every set point, and in some 660 000 boxes every step keeps V within it. Both are proven in some 9 s: lyap by its boxes, and inBand because V at most 30 holds the level within about 0.23 m of its set point. A block like this is what a language model, asked, can propose too.
+The function fabelica looks for is about one rest, the set point's middle, 0.5 m; for a set point anywhere from 0.3 to 0.7 m no level of it is kept by every step (the JSON's `lyapunov` says why). The one given follows the rest that the set point sets, since it reads SP. Its level 30 holds V at the start for every set point, and in some 1100 boxes every step keeps V within it. Both are proven in some 3 s: lyap by its boxes, and inBand because V at most 30 holds the level within about 0.23 m of its set point. A block like this is what a language model, asked, can propose too.
 
 **Try it.** Run it with SP at 0.3 or 0.7: the level moves from 0.5 m to its set point within some minutes and stays there, V falling from its start towards 0. Lower lyap's Level to 20: the proof refuses it, V at the start above 20 for a set point near 0.7 m (24.5) or 0.3 m (26.2), and a run with SP at 0.3 m violates it at once. Try a function of the level's error only, `(level.y - SP)^2` at a Level of 0.05: the proof shows the step from where the integral part drives the level away.
 

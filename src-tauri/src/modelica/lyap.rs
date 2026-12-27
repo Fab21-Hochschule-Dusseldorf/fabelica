@@ -11,7 +11,8 @@ use super::lti::stays;
 use fabelica_prove::affine::{Aff, Tri, Val};
 use fabelica_prove::model::{Kind, Model, Node, N};
 use fabelica_prove::slope::Dv;
-use fabelica_prove::tape::{TStep, Tape};
+use fabelica_prove::model::{Bin, Un};
+use fabelica_prove::tape::{Arith, TStep, Tape};
 
 pub struct NlCert {
     /// the level V stays at most
@@ -42,28 +43,33 @@ fn diff(vals: &[Val], u: u32, rf: u32) -> Option<Aff> {
 /// falling over each of its boxes by the band's width over that share, or after the step below the band.
 /// From any state within the level kept, any instant of any run, U − Reference is then within ±tol after
 /// that many steps and on: the steps, and the level reached.
-fn settle(step: &dyn Fn(&[f64], &[f64]) -> Option<(Aff, Option<Aff>, Option<Aff>)>, lo0: &[f64], hi0: &[f64], level: f64, tol: f64, at: usize, budget: usize) -> Result<(usize, f64), String> {
+#[allow(clippy::type_complexity)]
+fn settle(step: &dyn Fn(&[f64], &[f64]) -> Option<(Aff, Option<(Aff, Aff)>, Option<Aff>)>, lo0: &[f64], hi0: &[f64], level: f64, tol: f64, at: usize, budget: usize) -> Result<(usize, f64), String> {
     let width0: Vec<f64> = lo0.iter().zip(hi0).map(|(a, b)| (b - a).max(1e-300)).collect();
     let spent = std::cell::Cell::new(0usize);
     // (every box of the search box: skipped, passed, or halved, widest against the first box first)
-    let search = |test: &dyn Fn(&Aff, Option<&Aff>, Option<&Aff>) -> Option<bool>| -> Result<(), String> {
+    #[allow(clippy::type_complexity)]
+    let search = |test: &dyn Fn(&Aff, Option<&(Aff, Aff)>, Option<&Aff>) -> Option<bool>| -> Result<(), String> {
         let mut boxes = vec![(lo0.to_vec(), hi0.to_vec(), 0usize)];
         while let Some((lo, hi, depth)) = boxes.pop() {
             spent.set(spent.get() + 1);
             if spent.get() > budget {
                 return Err(format!("more than {budget} boxes"));
             }
+            let mut k = None;
             if let Some((v0, v1, e)) = step(&lo, &hi) {
                 match test(&v0, v1.as_ref(), e.as_ref()) {
                     Some(true) => continue,
                     Some(false) => return Err("no".into()),
                     None => {}
                 }
+                let read: Vec<&Aff> = std::iter::once(&v0).chain(v1.as_ref().map(|a| &a.1)).chain(e.as_ref()).collect();
+                k = Some(widest(&lo, &hi, &width0, &read));
             }
             if depth >= 60 {
                 return Err("no".into());
             }
-            let k = (0..lo.len()).max_by(|a, b| ((hi[*a] - lo[*a]) / width0[*a]).total_cmp(&((hi[*b] - lo[*b]) / width0[*b]))).unwrap_or(0);
+            let k = k.unwrap_or_else(|| widest(&lo, &hi, &width0, &[]));
             let mid = 0.5 * (lo[k] + hi[k]);
             let (mut hi_a, mut lo_b) = (hi.clone(), lo.clone());
             hi_a[k] = mid;
@@ -73,54 +79,156 @@ fn settle(step: &dyn Fn(&[f64], &[f64]) -> Option<(Aff, Option<Aff>, Option<Aff>
         }
         Ok(())
     };
-    // (the first level, halving, whose set holds U − Reference within ±tol and is kept: a box above it
-    // throughout, or within ±tol with V after the step within it or falling)
+    // (levels halved from the one kept down to the first whose set holds U − Reference within ±tol)
+    let within = |l: f64| search(&|v0, _, e| (v0.lo() > l || e.is_some_and(|e| e.lo() >= -tol && e.hi() <= tol)).then_some(true));
     let mut levels = vec![level];
-    let inner = loop {
+    loop {
         let l = *levels.last().unwrap_or(&level);
-        let ok = search(&|v0, v1, e| {
-            if v0.lo() > l {
-                return Some(true);
-            }
-            let held = e.is_some_and(|e| e.lo() >= -tol && e.hi() <= tol) && v1.is_some_and(|v1| v1.hi() <= l || v1.sub(v0).hi() <= 0.0);
-            held.then_some(true)
-        });
-        // (its set within ±tol but not kept, the inputs pushing V up there: no smaller one kept either)
-        let within = || search(&|v0, _, e| (v0.lo() > l || e.is_some_and(|e| e.lo() >= -tol && e.hi() <= tol)).then_some(true));
-        match ok {
-            Ok(()) => break l,
+        match within(l) {
+            Ok(()) => break,
             Err(e) if e != "no" => return Err(e),
-            Err(_) if within().is_ok() => return Err(format!("V's set at {} holds U − Reference within ±{}, but a step leads out of it (the inputs push V up there)", super::induct::show(l), super::induct::show(tol))),
             Err(_) if levels.len() > 30 => return Err(format!("no level of V down to {} whose set holds U − Reference within ±{}", super::induct::show(l), super::induct::show(tol))),
             Err(_) => levels.push(0.5 * l),
         }
-    };
-    let bands = levels.len() - 1;
-    if bands == 0 {
-        return Ok((0, inner));
     }
-    let share = at / bands;
+    let inner = *levels.last().unwrap_or(&level);
+    let bands = levels.len() - 1;
+    let share = if bands == 0 { at } else { at / bands };
     if share == 0 {
         return Err(format!("{bands} halvings of V to a level whose set holds U − Reference within ±{}, more than its Time's {at} steps", super::induct::show(tol)));
     }
-    // (each band left within its share: V falling by its width over the share over each box in it, or below
-    // it after the step)
-    for i in 0..bands {
-        let (top, low) = (levels[i], levels[i + 1]);
-        let fall = (top - low) / share as f64;
-        let ok = search(&|v0, v1, _| {
-            if v0.lo() > top || v0.hi() <= low {
-                return Some(true);
+    // (in one pass over the boxes: the inner level's set kept, a box in it within ±tol with V after the step
+    // within it or falling; each band left within its share, V falling by its width over the share over each
+    // box in it, or below it after the step; what a box no halving decides misses)
+    let why = std::cell::RefCell::new(String::new());
+    let ok = search(&|v0, v1, e| {
+        if v0.lo() > level {
+            return Some(true);
+        }
+        if v0.lo() <= inner && !(e.is_some_and(|e| e.lo() >= -tol && e.hi() <= tol) && v1.is_some_and(|(v1, dv)| v1.hi() <= inner || dv.hi() <= 0.0)) {
+            *why.borrow_mut() = format!("V's set at {} holds U − Reference within ±{}, but a step leads out of it (the inputs push V up there)", super::induct::show(inner), super::induct::show(tol));
+            return None;
+        }
+        for i in 0..bands {
+            let (top, low) = (levels[i], levels[i + 1]);
+            let fall = (top - low) / share as f64;
+            if v0.lo() <= top && v0.hi() > low && !v1.is_some_and(|(v1, dv)| v1.hi() <= low || dv.hi() <= -fall) {
+                *why.borrow_mut() = format!("V does not fall from {} to {} within {share} steps", super::induct::show(top), super::induct::show(low));
+                return None;
             }
-            v1.is_some_and(|v1| v1.hi() <= low || v1.sub(v0).hi() <= -fall).then_some(true)
-        });
-        match ok {
-            Ok(()) => {}
-            Err(e) if e != "no" => return Err(e),
-            Err(_) => return Err(format!("V does not fall from {} to {} within {share} steps", super::induct::show(top), super::induct::show(low))),
+        }
+        Some(true)
+    });
+    match ok {
+        Ok(()) => Ok((if bands == 0 { 0 } else { share * bands }, inner)),
+        Err(e) if e != "no" => Err(e),
+        Err(_) => Err(why.into_inner()),
+    }
+}
+
+/// A value before a step, after it, and its change, each in affine arithmetic: the change by an identity
+/// where the operation has one (Δ(a ± b) = Δa ± Δb, Δ(ab) = a₀Δb + Δa·b₁, Δ(a/b) = (Δa − q₁Δb)/b₀,
+/// Δa² = Δa(a₀ + a₁), Δ√a = Δa/(√a₀ + √a₁)) and narrowed by after − before, else after − before: V's
+/// change over a box about as small as the step, not lost in the errors of V before and of V after.
+#[derive(Clone)]
+enum Dif {
+    A(Aff, Aff, Aff),
+    B(Tri, Tri),
+}
+
+impl Dif {
+    fn vals(&self) -> (Val, Val) {
+        match self {
+            Dif::A(a0, a1, _) => (Val::A(a0.clone()), Val::A(a1.clone())),
+            Dif::B(t0, t1) => (Val::B(*t0), Val::B(*t1)),
         }
     }
-    Ok((share * bands, inner))
+    /// from the values before and after, and the change by an identity if there is one
+    fn of(v0: Val, v1: Val, d: Option<Aff>) -> Dif {
+        match (v0, v1) {
+            (Val::A(a0), Val::A(a1)) => {
+                let whole = a1.sub(&a0);
+                let d = match d.filter(|d| d.finite()) {
+                    Some(d) => d.bound((whole.lo(), whole.hi())),
+                    None => whole,
+                };
+                Dif::A(a0, a1, d)
+            }
+            (v0, v1) => Dif::B(v0.tri(), v1.tri()),
+        }
+    }
+}
+
+impl Arith for Dif {
+    fn konst(x: f64) -> Self {
+        Dif::A(Aff::konst(x), Aff::konst(x), Aff::konst(0.0))
+    }
+    fn boolean(b: bool) -> Self {
+        let t = if b { Tri::T } else { Tri::F };
+        Dif::B(t, t)
+    }
+    fn un(o: Un, a: &Self) -> Self {
+        let (a0, a1) = a.vals();
+        let (r0, r1) = (Val::un(o, &a0), Val::un(o, &a1));
+        let d = match (o, a, &r0, &r1) {
+            (Un::Neg, Dif::A(_, _, da), _, _) => Some(da.scale(-1.0)),
+            // (a root's argument above 0 before and after: below it the root is taken from 0)
+            (Un::Sqrt, Dif::A(x0, x1, da), Val::A(s0), Val::A(s1)) if x0.lo() > 0.0 && x1.lo() > 0.0 => Some(da.div(&s0.add(s1))),
+            _ => None,
+        };
+        Dif::of(r0, r1, d)
+    }
+    fn bin(o: Bin, a: &Self, b: &Self) -> Self {
+        let ((a0, a1), (b0, b1)) = (a.vals(), b.vals());
+        let (r0, r1) = (Val::bin(o, &a0, &b0), Val::bin(o, &a1, &b1));
+        let d = match (a, b, &r0, &r1) {
+            (Dif::A(x0, x1, dx), Dif::A(y0, y1, dy), Val::A(q0), Val::A(q1)) => match o {
+                Bin::Add => Some(dx.add(dy)),
+                Bin::Sub => Some(dx.sub(dy)),
+                Bin::Mul => Some(x0.mul(dy).add(&dx.mul(y1))),
+                Bin::Div => Some(dx.sub(&q1.mul(dy)).div(y0)),
+                Bin::Pow if y0.is_const() && y1 == y0 && y0.c == 2.0 => Some(dx.mul(&x0.add(x1))),
+                Bin::Pow if y0.is_const() && y1 == y0 && y0.c == 0.5 && x0.lo() > 0.0 && x1.lo() > 0.0 => Some(dx.div(&q0.add(q1))),
+                _ => None,
+            },
+            _ => None,
+        };
+        Dif::of(r0, r1, d)
+    }
+    fn ite(c: &Self, a: &Self, b: &Self) -> Self {
+        match c {
+            Dif::B(Tri::T, Tri::T) => a.clone(),
+            Dif::B(Tri::F, Tri::F) => b.clone(),
+            _ => {
+                let ((c0, c1), (a0, a1), (b0, b1)) = (c.vals(), a.vals(), b.vals());
+                Dif::of(Val::ite(&c0, &a0, &b0), Val::ite(&c1, &a1, &b1), None)
+            }
+        }
+    }
+}
+
+/// The dimension of a box to halve: the widest against the first box among those the values a test reads
+/// depend on (halving one they do not depend on narrows nothing), else among all.
+fn widest(lo: &[f64], hi: &[f64], width0: &[f64], read: &[&Aff]) -> usize {
+    let used = |k: usize| read.iter().any(|a| a.t.iter().any(|p| p.0 as usize == k));
+    let rel = |k: &usize| (hi[*k] - lo[*k]) / width0[*k];
+    let any = (0..lo.len()).any(used);
+    (0..lo.len()).filter(|k| !any || used(*k)).max_by(|a, b| rel(a).total_cmp(&rel(b))).unwrap_or(0)
+}
+
+/// The tape over the variables' values `vals` starts with: every variable's value, those held through a
+/// step kept.
+fn run_tape<T: Arith>(m: &Model, tape: &Tape, held: &std::collections::HashSet<u32>, mut vals: Vec<T>) -> Vec<T> {
+    let mut nv = vec![T::konst(0.0); m.nodes.len()];
+    for st in &tape.steps {
+        if let TStep::Assign { seg, var, value } = st {
+            fabelica_prove::tape::run(m, seg, &mut nv, &vals);
+            if !held.contains(var) {
+                vals[*var as usize] = nv[value.0 as usize].clone();
+            }
+        }
+    }
+    vals
 }
 
 fn solve(a: &[Vec<f64>], b: &[f64]) -> Option<Vec<f64>> {
@@ -302,30 +410,82 @@ pub fn given(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], h: f64, v: u32
     if !reads_ok(m, inp, &held, &src, &pn, v) {
         return Err("its V reads a value that changes beside the loop (the time, a free Boolean, a count, pre() of a continuous variable)".into());
     }
+    // (the states sheared along the rest the inputs constant through a run move, x = x* + S(w − w*) + δ with
+    // S = −A⁻¹B there, the boxes over δ and the inputs: a level set about a rest that moves with a set point
+    // is then a straight tube, not a slanted one that axis-parallel boxes cover only by the million; no shear
+    // without such an input or without a rest)
+    let wmid: Vec<f64> = varied.iter().map(|w| 0.5 * (w.1 + w.2)).collect();
+    let consts: Vec<usize> = (0..nl).filter(|l| varied[*l].3).collect();
+    #[allow(clippy::type_complexity)]
+    let shear: Option<(Vec<f64>, Vec<Vec<f64>>)> = if consts.is_empty() {
+        None
+    } else {
+        let v3: Vec<(u32, f64, f64)> = varied.iter().map(|w| (w.0, w.1, w.2)).collect();
+        rest(m, tape, &held, start, &v3).ok().and_then(|(xr, ja)| {
+            let a: Vec<Vec<f64>> = ja.iter().map(|r| r[..n].to_vec()).collect();
+            let cols: Option<Vec<Vec<f64>>> = (0..nl).map(|l| if varied[l].3 { solve(&a, &ja.iter().map(|r| -r[n + l]).collect::<Vec<_>>()) } else { Some(vec![0.0; n]) }).collect();
+            cols.filter(|c| c.iter().flatten().all(|x| x.is_finite())).map(|c| (xr, (0..n).map(|j| (0..nl).map(|l| c[l][j]).collect()).collect()))
+        })
+    };
+    // (δ of a state at x, the inputs at w; how far δ of one x spreads over the constant inputs' ranges; x at
+    // a box's middle)
+    let off = |j: usize, x: f64, w: &dyn Fn(usize) -> f64| -> f64 {
+        match &shear {
+            None => x,
+            Some((xr, s)) => x - xr[j] - consts.iter().map(|&l| s[j][l] * (w(l) - wmid[l])).sum::<f64>(),
+        }
+    };
+    let spread = |j: usize| -> f64 {
+        match &shear {
+            None => 0.0,
+            Some((_, s)) => consts.iter().map(|&l| s[j][l].abs() * 0.5 * (varied[l].2 - varied[l].1)).sum(),
+        }
+    };
+    let xmid = |lo: &[f64], hi: &[f64], j: usize| -> f64 {
+        let d = 0.5 * (lo[j] + hi[j]);
+        match &shear {
+            None => d,
+            Some((xr, s)) => xr[j] + d + consts.iter().map(|&l| s[j][l] * (0.5 * (lo[n + l] + hi[n + l]) - wmid[l])).sum::<f64>(),
+        }
+    };
+    let label = |j: usize| -> String {
+        let name = &m.vars[m.states[j].0 as usize].name;
+        if shear.is_some() {
+            format!("{name} off its rest")
+        } else {
+            name.clone()
+        }
+    };
     // (the search box: the runs' states and the start, widened by their span each side: a level set reaches
     // beyond what the runs did)
-    let mut lo0: Vec<f64> = m.states.iter().map(|(x, _)| start[*x as usize]).collect();
-    let mut hi0 = lo0.clone();
+    let x0: Vec<f64> = m.states.iter().map(|(x, _)| start[*x as usize]).collect();
+    let mut lo0: Vec<f64> = (0..n).map(|j| off(j, x0[j], &|l| wmid[l]) - spread(j)).collect();
+    let mut hi0: Vec<f64> = (0..n).map(|j| off(j, x0[j], &|l| wmid[l]) + spread(j)).collect();
+    let (start_lo, start_hi) = (lo0.clone(), hi0.clone());
+    let (mut xlo, mut xhi) = (x0.clone(), x0.clone());
     for smp in samples {
         for (j, (x, _)) in m.states.iter().enumerate() {
             let y = smp[*x as usize];
             if y.is_finite() {
-                lo0[j] = lo0[j].min(y);
-                hi0[j] = hi0[j].max(y);
+                let d = off(j, y, &|l| Some(smp[varied[l].0 as usize]).filter(|w| w.is_finite()).unwrap_or(wmid[l]));
+                lo0[j] = lo0[j].min(d);
+                hi0[j] = hi0[j].max(d);
+                xlo[j] = xlo[j].min(y);
+                xhi[j] = xhi[j].max(y);
             }
         }
     }
     for j in 0..n {
         let pad = (hi0[j] - lo0[j]) + 1e-6 * lo0[j].abs().max(hi0[j].abs()).max(1.0);
-        // (not past 0 where the runs stay on one side of it: a level, a concentration, V's root of it)
-        let (lo_run, hi_run) = (lo0[j], hi0[j]);
         lo0[j] -= pad;
         hi0[j] += pad;
-        if lo_run >= 0.0 {
-            lo0[j] = lo0[j].max(0.0);
+        // (not past 0 where the runs stay on one side of it: a level, a concentration, V's root of it; δ's
+        // bound that keeps x on that side for every constant input, the start kept within)
+        if xlo[j] >= 0.0 {
+            lo0[j] = lo0[j].max(off(j, 0.0, &|l| wmid[l]) + spread(j)).min(start_lo[j]);
         }
-        if hi_run <= 0.0 {
-            hi0[j] = hi0[j].min(0.0);
+        if xhi[j] <= 0.0 {
+            hi0[j] = hi0[j].min(off(j, 0.0, &|l| wmid[l]) - spread(j)).max(start_hi[j]);
         }
     }
     // (the tape over states and inputs as affine forms: every variable's value)
@@ -337,40 +497,55 @@ pub fn given(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], h: f64, v: u32
         for (l, w) in varied.iter().enumerate() {
             vals[w.0 as usize] = Val::A(ws[l].clone());
         }
-        let mut nv = vec![Val::A(Aff::konst(0.0)); m.nodes.len()];
-        for st in &tape.steps {
-            if let TStep::Assign { seg, var, value } = st {
-                fabelica_prove::tape::run(m, seg, &mut nv, &vals);
-                if !held.contains(var) {
-                    vals[*var as usize] = nv[value.0 as usize].clone();
-                }
-            }
+        run_tape(m, tape, &held, vals)
+    };
+    // (the same over a step: each value before, after and its change)
+    let run_step = |xs: &[Aff], next: &[Aff], dx: &[Aff], ws: &[Aff], ws1: &[Aff]| -> Vec<Dif> {
+        let mut vals: Vec<Dif> = (0..m.vars.len()).map(|i| if m.vars[i].boolean { Dif::boolean(start[i] != 0.0) } else { Dif::konst(start[i]) }).collect();
+        for (j, (x, _)) in m.states.iter().enumerate() {
+            vals[*x as usize] = Dif::A(xs[j].clone(), next[j].clone(), dx[j].clone());
         }
-        vals
+        for (l, w) in varied.iter().enumerate() {
+            vals[w.0 as usize] = Dif::A(ws[l].clone(), ws1[l].clone(), ws1[l].sub(&ws[l]));
+        }
+        run_tape(m, tape, &held, vals)
     };
     let aff = |x: &Val| -> Option<Aff> { if let Val::A(a) = x { a.finite().then(|| a.clone()) } else { None } };
     // (V over a box; after the step, V and the next states: the inputs constant through a run the same,
     // those new at each step anew)
     #[allow(clippy::type_complexity)]
-    let step = |lo: &[f64], hi: &[f64]| -> Option<(Aff, Option<(Aff, Vec<Aff>)>, Vec<Val>)> {
+    let step = |lo: &[f64], hi: &[f64], sheared: bool| -> Option<(Aff, Option<(Aff, Aff, Vec<Aff>)>, Vec<Val>)> {
         let sym = |k: usize| Aff::sym(0.5 * (lo[k] + hi[k]), k as u32, 0.5 * (hi[k] - lo[k]));
-        let xs: Vec<Aff> = (0..n).map(sym).collect();
         let ws: Vec<Aff> = (0..nl).map(|l| sym(n + l)).collect();
+        // (x from δ, or δ from x with the sign −1: along the rest the constant inputs move)
+        let along = |d: &[Aff], sign: f64| -> Vec<Aff> {
+            match (&shear, sheared) {
+                (Some((xr, s)), true) => (0..n).map(|j| consts.iter().fold(d[j].shift(sign * xr[j]), |acc, &l| Aff::lin(1.0, &acc, sign * s[j][l], &ws[l].shift(-wmid[l]), 0.0))).collect(),
+                _ => d.to_vec(),
+            }
+        };
+        let xs: Vec<Aff> = along(&(0..n).map(sym).collect::<Vec<_>>(), 1.0);
         let vals = run(&xs, &ws);
         let v0 = aff(&vals[v as usize])?;
         let f: Option<Vec<Aff>> = m.states.iter().map(|(_, d)| aff(&vals[*d as usize])).collect();
-        let next: Option<Vec<Aff>> = f.map(|f| {
+        // (the states' change over the step: Euler's, or the flow's)
+        let dx: Option<Vec<Aff>> = f.map(|f| {
             (0..n)
                 .map(|j| match gamma {
-                    Some(g) => (0..n).fold(xs[j].clone(), |acc, k| Aff::lin(1.0, &acc, g[j][k], &f[k], 0.0)),
-                    None => Aff::lin(1.0, &xs[j], h, &f[j], 0.0),
+                    Some(g) => (0..n).fold(Aff::konst(0.0), |acc, k| Aff::lin(1.0, &acc, g[j][k], &f[k], 0.0)),
+                    None => f[j].scale(h),
                 })
                 .collect()
         });
-        let after = next.and_then(|next| {
+        // (V after the step and its change, finite; the states after it as δ)
+        let after = dx.and_then(|dx| {
+            let next: Vec<Aff> = (0..n).map(|j| xs[j].add(&dx[j])).collect();
             let ws1: Vec<Aff> = (0..nl).map(|l| if varied[l].3 { ws[l].clone() } else { Aff::sym(0.5 * (varied[l].1 + varied[l].2), (n + nl + l) as u32, 0.5 * (varied[l].2 - varied[l].1)) }).collect();
-            let vals1 = run(&next, &ws1);
-            aff(&vals1[v as usize]).map(|v1| (v1, next))
+            let rs = run_step(&xs, &next, &dx, &ws, &ws1);
+            match &rs[v as usize] {
+                Dif::A(_, v1, dv) if v1.finite() && dv.finite() => Some((v1.clone(), dv.clone(), along(&next, -1.0))),
+                _ => None,
+            }
         });
         Some((v0, after, vals))
     };
@@ -379,10 +554,9 @@ pub fn given(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], h: f64, v: u32
     let total = (300_000_000 / m.nodes.len().max(1)).clamp(10_000, 3_000_000);
     // (V at the start, for every value of the inputs, their boxes split: the start within the level)
     {
-        let x0: Vec<f64> = m.states.iter().map(|(x, _)| start[*x as usize]).collect();
         let mut boxes = vec![(x0.iter().copied().chain(varied.iter().map(|w| w.1)).collect::<Vec<f64>>(), x0.iter().copied().chain(varied.iter().map(|w| w.2)).collect::<Vec<f64>>(), 0usize)];
         while let Some((lo, hi, depth)) = boxes.pop() {
-            let v0 = step(&lo, &hi).ok_or("V not finite at the start")?.0;
+            let v0 = step(&lo, &hi, false).ok_or("V not finite at the start")?.0;
             if v0.hi() <= level {
                 continue;
             }
@@ -418,32 +592,41 @@ pub fn given(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], h: f64, v: u32
                 return Err(format!("more than {total} boxes"));
             }
             // (V not finite over the box, a root of a value below 0 at its edge: halved as where undecided)
-            let st = step(&lo, &hi);
+            let st = step(&lo, &hi, true);
             if st.as_ref().is_some_and(|s| s.0.lo() > level) {
                 continue;
             }
             let mut out = None::<(usize, bool, String)>;
-            if let Some((v0, Some((v1, next)), _)) = &st {
+            let mut read: Vec<&Aff> = vec![];
+            if let Some((v0, Some((v1, dv, next)), vals)) = &st {
+                // (what fails: the states that leave the search box, V's level)
+                let vfail = !(v1.hi() <= level || dv.hi() <= 0.0);
+                read = next.iter().enumerate().filter(|(j, x)| x.lo() < blo[*j] || x.hi() > bhi[*j]).map(|(_, x)| x).chain(if vfail { vec![v0, dv] } else { vec![] }).collect();
                 let leaves = next.iter().enumerate().find(|(j, x)| x.lo() < blo[*j] || x.hi() > bhi[*j]);
-                out = leaves.map(|(j, x)| (j, x.hi() > bhi[j], format!("{} to {} … {}, the search box {} … {}", m.vars[m.states[j].0 as usize].name, super::induct::show(x.lo()), super::induct::show(x.hi()), super::induct::show(blo[j]), super::induct::show(bhi[j]))));
-                if leaves.is_none() && (v1.hi() <= level || v1.sub(v0).hi() <= 0.0) {
+                out = leaves.map(|(j, x)| (j, x.hi() > bhi[j], format!("{} to {} … {}, the search box {} … {}", label(j), super::induct::show(x.lo()), super::induct::show(x.hi()), super::induct::show(blo[j]), super::induct::show(bhi[j]))));
+                if leaves.is_none() && (v1.hi() <= level || dv.hi() <= 0.0) {
                     vlo = vlo.min(v0.lo());
-                    hull = Some(match hull {
+                    // (the states' values over the box: its corners, or x over δ and the inputs)
+                    let (xl, xh): (Vec<f64>, Vec<f64>) = match &shear {
                         None => (lo[..n].to_vec(), hi[..n].to_vec()),
-                        Some((a, b)) => ((0..n).map(|j| a[j].min(lo[j])).collect(), (0..n).map(|j| b[j].max(hi[j])).collect()),
+                        Some(_) => (0..n).map(|j| aff(&vals[m.states[j].0 as usize]).map_or((f64::NEG_INFINITY, f64::INFINITY), |a| (a.lo(), a.hi()))).unzip(),
+                    };
+                    hull = Some(match hull {
+                        None => (xl, xh),
+                        Some((a, b)) => ((0..n).map(|j| a[j].min(xl[j])).collect(), (0..n).map(|j| b[j].max(xh[j])).collect()),
                     });
                     continue;
                 }
             }
             if depth >= 60 {
-                let at = (0..n).map(|j| format!("{} = {}", m.vars[m.states[j].0 as usize].name, super::induct::show(0.5 * (lo[j] + hi[j])))).collect::<Vec<_>>().join(", ");
+                let at = (0..n).map(|j| format!("{} = {}", m.vars[m.states[j].0 as usize].name, super::induct::show(xmid(&lo, &hi, j)))).collect::<Vec<_>>().join(", ");
                 if st.is_none() {
                     return Err(format!("V not finite at {at}"));
                 }
                 failed = Some((at, out));
                 break;
             }
-            let k = (0..n + nl).max_by(|a, b| ((hi[*a] - lo[*a]) / width0[*a]).total_cmp(&((hi[*b] - lo[*b]) / width0[*b]))).unwrap_or(0);
+            let k = widest(&lo, &hi, &width0, &read);
             let mid = 0.5 * (lo[k] + hi[k]);
             let (mut hi_a, mut lo_b) = (hi.clone(), lo.clone());
             hi_a[k] = mid;
@@ -480,28 +663,18 @@ pub fn given(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], h: f64, v: u32
             if !(reads_ok(m, inp, &held, &src, &pn, u) && reads_ok(m, inp, &held, &src, &pn, rf)) {
                 return Err("its U or its Reference reads a value that changes beside the loop (the time, a free Boolean, a count)".to_string());
             }
-            let st = |lo: &[f64], hi: &[f64]| step(lo, hi).map(|(v0, after, vals)| (v0, after.map(|a| a.0), diff(&vals, u, rf)));
+            let st = |lo: &[f64], hi: &[f64]| step(lo, hi, true).map(|(v0, after, vals)| (v0, after.map(|a| (a.0, a.1)), diff(&vals, u, rf)));
             settle(&st, &blo, &bhi, level, tol, (time / h - 1e-9).ceil().max(0.0) as usize, total)
         })
         .collect();
     Ok(NlCert { level, boxes: count, bounds, settled })
 }
 
-/// The certificate, or why there is none: a discrete value the dynamics read that changes, the time read,
-/// a loop of equations, no rest, the step not stable there, no level its boxes show kept.
-#[allow(clippy::too_many_arguments)]
-pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: f64, outs: &[u32], settles: &[Settle]) -> Result<NlCert, String> {
-    let n = m.states.len();
-    if n == 0 {
-        return Err("no states".into());
-    }
-    // (boxes in more dimensions than some dozens do not cover a level set in any time)
-    if n > 30 {
-        return Err(format!("{n} states, more than 30: not by a Lyapunov function's boxes"));
-    }
-    let varied: Vec<(u32, f64, f64)> = inp.constant.iter().chain(&inp.ranges).copied().collect();
-    let nl = varied.len();
-    let (held, src, pn, _) = steady(m, tape, inp, start)?;
+/// The rest the varied inputs' middles set, Newton's from the start, and the derivatives' slopes there
+/// against the states and the varied inputs.
+#[allow(clippy::type_complexity)]
+fn rest(m: &Model, tape: &Tape, held: &std::collections::HashSet<u32>, start: &[f64], varied: &[(u32, f64, f64)]) -> Result<(Vec<f64>, Vec<Vec<f64>>), String> {
+    let (n, nl) = (m.states.len(), varied.len());
     // (the derivatives and their slopes at a point: states x, the varied inputs at w, the rest at the start)
     let nv_ = n + nl;
     let slope_at = |x: &[f64], w: &[f64]| -> Option<(Vec<f64>, Vec<Vec<f64>>)> {
@@ -549,8 +722,7 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
     };
     // (the rest the inputs' middles set: Newton from the start)
     let wmid: Vec<f64> = varied.iter().map(|w| 0.5 * (w.1 + w.2)).collect();
-    let x0: Vec<f64> = m.states.iter().map(|(s, _)| start[*s as usize]).collect();
-    let mut xs = x0.clone();
+    let mut xs: Vec<f64> = m.states.iter().map(|(s, _)| start[*s as usize]).collect();
     let mut rested = false;
     for _ in 0..60 {
         let (f, j) = slope_at(&xs, &wmid).ok_or("the derivatives not finite on the way to the rest")?;
@@ -573,6 +745,26 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
         return Err("no rest found for the inputs' middles".into());
     }
     let (_, ja) = slope_at(&xs, &wmid).ok_or("the derivatives not finite at the rest")?;
+    Ok((xs, ja))
+}
+
+/// The certificate, or why there is none: a discrete value the dynamics read that changes, the time read,
+/// a loop of equations, no rest, the step not stable there, no level its boxes show kept.
+#[allow(clippy::too_many_arguments)]
+pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: f64, outs: &[u32], settles: &[Settle]) -> Result<NlCert, String> {
+    let n = m.states.len();
+    if n == 0 {
+        return Err("no states".into());
+    }
+    // (boxes in more dimensions than some dozens do not cover a level set in any time)
+    if n > 30 {
+        return Err(format!("{n} states, more than 30: not by a Lyapunov function's boxes"));
+    }
+    let varied: Vec<(u32, f64, f64)> = inp.constant.iter().chain(&inp.ranges).copied().collect();
+    let nl = varied.len();
+    let (held, src, pn, _) = steady(m, tape, inp, start)?;
+    let (xs, ja) = rest(m, tape, &held, start, &varied)?;
+    let x0: Vec<f64> = m.states.iter().map(|(s, _)| start[*s as usize]).collect();
     // (Euler's step linearized there: Φ = I + hA; P from ΦᵀPΦ − P = −Q, Q scaled by how far each state goes
     // from the rest in that linear step: the start's transient and the inputs' summed responses, so that
     // the level set is as wide as the runs go in each direction)
@@ -802,7 +994,13 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
             if !(reads_ok(m, inp, &held, &src, &pn, u) && reads_ok(m, inp, &held, &src, &pn, rf)) {
                 return Err("its U or its Reference reads a value that changes beside the loop (the time, a free Boolean, a count)".to_string());
             }
-            let st = |lo: &[f64], hi: &[f64]| step(lo, hi).map(|(v, v1, vals)| (v, v1, diff(&vals, u, rf)));
+            let st = |lo: &[f64], hi: &[f64]| step(lo, hi).map(|(v, v1, vals)| {
+                let after = v1.map(|v1| {
+                    let d = v1.sub(&v);
+                    (v1, d)
+                });
+                (v, after, diff(&vals, u, rf))
+            });
             settle(&st, &lo_s, &hi_s, level, tol, (time / h - 1e-9).ceil().max(0.0) as usize, total)
         })
         .collect();
