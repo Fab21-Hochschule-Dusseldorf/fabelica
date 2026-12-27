@@ -82,14 +82,49 @@ pub(super) fn stays(m: &Model, src: &std::collections::HashMap<u32, N>, v: u32, 
     if let Some(&b) = memo.get(&v) {
         return b;
     }
-    memo.insert(v, true);
+    // (a cycle through pre() is a change, an accumulator's: false until shown; a hold, v = pre(v) along the
+    // branches decided at the start, stays)
+    memo.insert(v, false);
     let var = &m.vars[v as usize];
+    // (an if's condition decided at the start that stays itself: only then is the other branch never read;
+    // a clock's tick, false at the start, is not)
+    fn cond_stays(m: &Model, src: &std::collections::HashMap<u32, N>, c: N, varied_input: &dyn Fn(u32) -> bool, decided: &dyn Fn(N) -> Option<bool>, memo: &mut std::collections::HashMap<u32, bool>) -> bool {
+        let (mut stack, mut seen) = (vec![c], std::collections::HashSet::new());
+        while let Some(x) = stack.pop() {
+            if !seen.insert(x) {
+                continue;
+            }
+            match m.node(x) {
+                Node::Var(w) => {
+                    if !stays(m, src, w, varied_input, decided, memo) {
+                        return false;
+                    }
+                }
+                Node::Ite(c, a, b) => stack.extend([c, a, b]),
+                Node::Un(_, a) => stack.push(a),
+                Node::Bin(_, a, b) => stack.extend([a, b]),
+                Node::Num(_) | Node::Bool(_) => {}
+            }
+        }
+        true
+    }
+    let held_by_itself = |n: N, memo: &mut std::collections::HashMap<u32, bool>| {
+        let mut x = n;
+        while let Node::Ite(c, a, b) = m.node(x) {
+            match decided(c).filter(|_| cond_stays(m, src, c, varied_input, decided, memo)) {
+                Some(t) => x = if t { a } else { b },
+                None => break,
+            }
+        }
+        matches!(m.node(x), Node::Var(p) if m.pre.iter().any(|q| q.0 == p && q.1 == v))
+    };
     let b = match var.kind {
         Kind::State | Kind::Time => false,
         Kind::Input => !varied_input(v),
         Kind::Pre => m.pre.iter().find(|p| p.0 == v).is_some_and(|p| stays(m, src, p.1, varied_input, decided, memo)),
         _ => match src.get(&v) {
             None => false,
+            Some(&n) if held_by_itself(n, memo) => true,
             Some(&n) => {
                 let (mut stack, mut seen, mut ok) = (vec![n], std::collections::HashSet::new(), true);
                 while let Some(x) = stack.pop() {
@@ -98,7 +133,7 @@ pub(super) fn stays(m: &Model, src: &std::collections::HashMap<u32, N>, v: u32, 
                     }
                     match m.node(x) {
                         Node::Var(w) => ok = stays(m, src, w, varied_input, decided, memo),
-                        Node::Ite(c, a, b) => match decided(c) {
+                        Node::Ite(c, a, b) => match decided(c).filter(|_| cond_stays(m, src, c, varied_input, decided, memo)) {
                             Some(t) => stack.extend([c, if t { a } else { b }]),
                             None => stack.extend([c, a, b]),
                         },
@@ -176,10 +211,13 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
     // (a value of the loop: one that varies with a state or an input that varies; a product of two, a
     // quotient by one, a function of one is not linear, however smooth: a tank's outflow √h)
     let varies = |x: N| nv_[x.0 as usize].grad(nv).iter().any(|g| g.0 != 0.0 || g.1 != 0.0);
-    // (the derivatives' cone: the switches they pass, each with the unknown it is in)
+    // (a cone, the derivatives' or a value's: the switches it passes, each with the unknown it is in; the
+    // time, a free Boolean, a discrete value that changes, a product or a function of the loop's values
+    // refused)
+    let walk = |roots: Vec<(N, u32)>, memo: &mut std::collections::HashMap<u32, bool>| -> Result<Vec<(String, N, N)>, String> {
     let mut switches: Vec<(String, N, N)> = vec![];
     let mut seen = std::collections::HashSet::new();
-    let mut stack: Vec<(N, u32)> = m.states.iter().map(|(_, d)| src.get(d).map(|n| (*n, *d)).ok_or_else(|| format!("{}'s derivative solved in a loop", m.vars[*d as usize].name))).collect::<Result<_, _>>()?;
+    let mut stack = roots;
     while let Some((x, at)) = stack.pop() {
         if !seen.insert(x) {
             continue;
@@ -189,14 +227,14 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
             Node::Var(v) => {
                 let var = &m.vars[v as usize];
                 if var.kind == Kind::Time {
-                    return Err("the derivatives read the time".into());
+                    return Err("the loop reads the time".into());
                 }
                 if var.boolean && var.kind == Kind::Input && inp.free.contains(&v) {
                     return Err(format!("{} changes the dynamics (a mode)", var.name));
                 }
                 if var.kind == Kind::Pre || held.contains(&v) {
                     let now = if var.kind == Kind::Pre { m.pre.iter().find(|p| p.0 == v).map_or(v, |p| p.1) } else { v };
-                    if !stays(m, &src, now, &varied_input, &decided, &mut memo) {
+                    if !stays(m, &src, now, &varied_input, &decided, memo) {
                         return Err(format!("{}: a discrete value the dynamics read that changes (a mode)", m.vars[now as usize].name));
                     }
                 } else if var.kind == Kind::Unknown {
@@ -215,7 +253,8 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
                 switches.push((name(), a, b));
                 stack.extend([(a, at), (b, at)]);
             }
-            Node::Un(Un::Abs | Un::Sign | Un::Floor | Un::Ceil, a) => {
+            // (a sign or an absolute value switches at 0; floor and ceil at every whole number: not linear)
+            Node::Un(Un::Abs | Un::Sign, a) => {
                 let z = N(u32::MAX);
                 switches.push((name(), a, z));
                 stack.push((a, at));
@@ -237,6 +276,22 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
             Node::Num(_) | Node::Bool(_) => {}
         }
     }
+    Ok(switches)
+    };
+    let roots: Vec<(N, u32)> = m.states.iter().map(|(_, d)| src.get(d).map(|n| (*n, *d)).ok_or_else(|| format!("{}'s derivative solved in a loop", m.vars[*d as usize].name))).collect::<Result<_, _>>()?;
+    let switches = walk(roots, &mut memo)?;
+    // (a value asked for, an InRange's U, a Settles' U and Reference: linear where its cone is, and passes
+    // no switch but the loop's own, those the region keeps; else no bound of the certificate's for it)
+    let linear_value = |u: u32, memo: &mut std::collections::HashMap<u32, bool>| -> bool {
+        let var = &m.vars[u as usize];
+        match var.kind {
+            Kind::State => true,
+            Kind::Input => !var.boolean,
+            Kind::Pre => m.pre.iter().find(|p| p.0 == u).is_some_and(|p| stays(m, &src, p.1, &varied_input, &decided, memo)),
+            _ if held.contains(&u) => stays(m, &src, u, &varied_input, &decided, memo),
+            _ => src.get(&u).is_some_and(|&n| walk(vec![(n, u)], memo).is_ok_and(|sw| sw.iter().all(|s| switches.iter().any(|t| t.1 == s.1 && t.2 == s.2)))),
+        }
+    };
     // (the region's affine dynamics at the start: f = f₀ + Aξ + Bω)
     let mut f0 = vec![0.0; n];
     let mut a = vec![vec![0.0; n]; n];
@@ -253,7 +308,9 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
     for (label, p, q) in &switches {
         let dp = &nv_[p.0 as usize];
         let dq = if q.0 == u32::MAX { &zero } else { &nv_[q.0 as usize] };
-        let (Some(fp), Some(fq)) = (form(dp), form(dq)) else { continue };
+        let (Some(fp), Some(fq)) = (form(dp), form(dq)) else {
+            return Err(format!("{label}: a switch not linear in the loop's values where it starts"));
+        };
         let g: Vec<f64> = fp.g.iter().zip(&fq.g).map(|(x, y)| x - y).collect();
         if g.iter().all(|x| *x == 0.0) {
             continue;
@@ -286,12 +343,15 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
     let mb: Vec<Vec<f64>> = (0..nl).map(|l| solve(&a, &col(l))).collect::<Option<_>>().ok_or("the loop has no rest (its matrix singular)")?;
     let gb: Vec<Vec<f64>> = (0..nl).map(|l| mv(&gam, &col(l))).collect();
     let cidx: Vec<usize> = (0..nl).filter(|l| konst[*l]).collect();
+    if cidx.len() > 12 {
+        return Err(format!("{} inputs constant in a range, more than 12: the certificate goes over their ranges' corners", cidx.len()));
+    }
     let corners: Vec<Vec<f64>> = (0..1usize << cidx.len())
         .map(|c| cidx.iter().enumerate().map(|(b, &l)| if c >> b & 1 == 1 { varied[l].2 } else { varied[l].1 } - start[varied[l].0 as usize]).collect())
         .collect();
     // (every value bounded: the states, the switches' differences, the values asked for)
     let unit = |j: usize| Form { y0: start[m.states[j].0 as usize], g: (0..nv).map(|i| if i == j { 1.0 } else { 0.0 }).collect() };
-    let asked: Vec<(u32, Form)> = outs.iter().filter(|u| !m.states.iter().any(|s| s.0 == **u)).filter_map(|&u| form(&vals[u as usize]).map(|f| (u, f))).collect();
+    let asked: Vec<(u32, Form)> = outs.iter().filter(|u| !m.states.iter().any(|s| s.0 == **u)).filter(|u| linear_value(**u, &mut memo)).filter_map(|&u| form(&vals[u as usize]).map(|f| (u, f))).collect();
     let units: Vec<Form> = (0..n).map(unit).collect();
     // (a Settles whose Trigger stays true from the start, its window from the start on: U − Reference from
     // its Time on; one whose Trigger changes not yet)
@@ -300,7 +360,7 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
     // (one whose Trigger changes: after a Trigger at any instant, from any state the loop reaches)
     let mut aforms: Vec<(usize, Form, usize)> = vec![];
     for (j, &(u, rf, trig, time)) in settles.iter().enumerate() {
-        let (Some(fu), Some(fr)) = (form(&vals[u as usize]), form(&vals[rf as usize])) else {
+        let (Some(fu), Some(fr), true, true) = (form(&vals[u as usize]), form(&vals[rf as usize]), linear_value(u, &mut memo), linear_value(rf, &mut memo)) else {
             settled.push(Err("its U or its Reference not linear in the loop's values".to_string()));
             continue;
         };

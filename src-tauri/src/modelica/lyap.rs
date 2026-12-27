@@ -302,8 +302,11 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
     // (a level kept by every step: each box of its level set's bounding box and the inputs' ranges outside
     // it throughout, within it after the step, or V falling over it, the same symbols in both; halved where
     // none, widest first against the first box; the boxes it took, or why not)
-    // (a million boxes a level, a million and a half for all: a loop no level fits does not hold the proof up)
-    let budget = 1_000_000usize;
+    // (boxes by the model's size, each a pass over its nodes: some 6·10⁷ node evaluations for all levels, a
+    // million and a half boxes at most, two thirds of them for one level; a loop no level fits holds the
+    // proof up some seconds)
+    let total = (60_000_000 / m.nodes.len().max(1)).clamp(10_000, 1_500_000);
+    let budget = total * 2 / 3;
     let spent = std::cell::Cell::new(0usize);
     let check = |level: f64| -> Result<usize, String> {
         let half: Vec<f64> = (0..n).map(|i| (level * pinv[i][i]).max(0.0).sqrt()).collect();
@@ -315,8 +318,8 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
         while let Some((lo, hi, depth)) = boxes.pop() {
             count += 1;
             spent.set(spent.get() + 1);
-            if count > budget || spent.get() > 1_500_000 {
-                return Err(format!("more than {} boxes", count - 1));
+            if count > budget || spent.get() > total {
+                return Err(if spent.get() > total { format!("the {total} boxes for all levels spent") } else { format!("more than {budget} boxes") });
             }
             let (v, v1) = step(&lo, &hi).ok_or("the step not finite over a box")?;
             if v.lo() > level || v1.hi() <= level || v1.sub(&v).hi() <= 0.0 {

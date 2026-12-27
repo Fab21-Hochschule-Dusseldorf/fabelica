@@ -1342,9 +1342,15 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     let outs: Vec<u32> = reqs.iter().filter_map(|r| if let Req::InRange { u, .. } = r { Some(*u) } else { None }).collect();
     let settles: Vec<(u32, u32, u32, f64)> = reqs.iter().filter_map(|r| if let Req::Settles { trigger, u, reference, time, .. } = r { Some((*u, *reference, *trigger, *time)) } else { None }).collect();
     let cert = super::lti::certify(m, tape, inp, start, t0, h, &outs, &settles);
-    // (none, the loop not linear: a Lyapunov function about its rest, Euler's step kept within its level)
-    let lyapunov = match &cert {
-        Err(why) if why != "no states" => Some(super::lyap::certify(m, tape, inp, start, t0, h, &outs)),
+    // (the flow between the samples, exact where linear in each mode; else Euler's step, said)
+    let flowed = flow(m, tape, inp, start, t0, h).or_else(|why| cert.as_ref().map(|c| c.flow.clone()).map_err(|_| why));
+    // (none, the loop not linear and the step Euler's: a Lyapunov function about its rest, Euler's step kept
+    // within its level; its bounds are Euler's step's, no fact of an exact flow's frames)
+    let lyapunov = match (&cert, &flowed) {
+        (Err(why), Err(_)) if why != "no states" => {
+            super::prove::progress("induction: a Lyapunov function about the rest");
+            Some(super::lyap::certify(m, tape, inp, start, t0, h, &outs))
+        }
         _ => None,
     };
     let bounds: Vec<(u32, f64, f64)> = match (&cert, &lyapunov) {
@@ -1363,8 +1369,6 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             .collect()
     };
     let bounded = |f: &Frame| -> Vec<Bool> { bounds.iter().filter_map(|&(v, lo, hi)| if let Z::R(r) = &f.vars[v as usize] { Some(Bool::and(&[r.ge(num(lo)), r.le(num(hi))])) } else { None }).collect() };
-    // (the flow between the samples, exact where linear in each mode; else Euler's step, said)
-    let flowed = flow(m, tape, inp, start, t0, h).or_else(|why| cert.as_ref().map(|c| c.flow.clone()).map_err(|_| why));
     let fl = flowed.as_ref().ok();
     super::prove::progress("induction: runs with the inputs free");
     let runs = falsify::runs(m, tape, start, inp, t0, h, steps, fl);

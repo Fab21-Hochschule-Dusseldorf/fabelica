@@ -141,7 +141,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     let rates = ask
         .rates
         .iter()
-        .map(|(n, r)| if !ask.ranges.iter().any(|x| x.0 == *n) { Err(format!("--rate {n}: a rate for an input free in a range (--range {n}=LO..HI) only")) } else if !(*r >= 0.0) { Err(format!("--rate {n}: at least 0")) } else { Ok((input(n)?, *r)) })
+        .map(|(n, r)| if !ask.ranges.iter().any(|x| x.0 == *n) { Err(format!("--rate {n}: a rate for an input free in a range (--range {n}=LO..HI) only")) } else if !(*r >= 0.0 && r.is_finite()) { Err(format!("--rate {n}: a number of at least 0")) } else { Ok((input(n)?, *r)) })
         .collect::<Result<Vec<_>, String>>()?;
     let constant = ask.constant.iter().map(|(n, lo, hi)| Ok((input(n)?, *lo, *hi))).collect::<Result<Vec<_>, String>>()?;
     let free = ask.free.iter().map(|n| input(n)).collect::<Result<Vec<_>, String>>()?;
@@ -654,6 +654,30 @@ mod tests {
         let (v, _) = prove_json(&load(&tank), None, &[], &ProveAsk { constant: vec![(s("Q"), 0.5, 1.5)], induct: true, ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
         let why = v["linear"]["why"].as_str().unwrap_or_default();
         assert!(why.ends_with("a function of the loop's values, not linear"), "{why}");
+    }
+
+    /// What the certificates refuse rather than bound wrongly: a set point an accumulator raises at every tick
+    /// (a cycle through pre(): a mode), a measurement quantized by floor (not linear), a value asked for that
+    /// is not linear (no bound of the certificate's: z3 alone decides it), a rate that is no number.
+    #[test]
+    fn the_certificates_refuse_what_they_cannot_bound() {
+        const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+        let s = |x: &str| x.to_string();
+        let loop_with = |decl: &str, eqs: &str, sp: &str, pv: &str| format!("model L\n  Fabelica.Interfaces.RealInput D(start = 0){PL};\n{decl}  Fabelica.Automation.Control.PIDController tic(Kp = 1, Tn = 20, YStart = 20, SP = {sp}, PV = {pv}){PL};\n  Modelica.Blocks.Continuous.FirstOrder plant(k = 1, T = 10, initType = Modelica.Blocks.Types.Init.InitialOutput, y_start = 20, u = tic.Y + D){PL};\n  Fabelica.Automation.Requirements.InRange y(U = plant.y, Min = 0, Max = 100){PL};\n  Fabelica.Automation.Requirements.InRange sq(U = plant.y*plant.y, Min = 0, Max = 10000){PL};\nequation\n{eqs}  annotation(experiment(StopTime = 100, Interval = 1));\nend L;\n");
+        let ask = ProveAsk { ranges: vec![(s("D"), -1.0, 1.0)], induct: true, ..ProveAsk::default() };
+        let why = |text: &str| -> String {
+            let (v, _) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+            v["linear"]["why"].as_str().unwrap_or_default().to_string()
+        };
+        let plain = loop_with("", "", "20", "plant.y");
+        let (v, _) = prove_json(&load(&plain), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        assert!(v["linear"]["bounds"]["y.U"].is_array() && v["linear"]["bounds"].get("sq.U").is_none(), "{}", v["linear"]);
+        let ramp = loop_with("  discrete Real sp(start = 20, fixed = true);\n", "  when sample(0, 1) then\n    sp = min(pre(sp) + 0.01, 22);\n  end when;\n", "sp", "plant.y");
+        assert!(why(&ramp).contains("a discrete value the dynamics read that changes"), "{}", why(&ramp));
+        let quantized = loop_with("", "", "20", "floor(plant.y*10)/10");
+        assert!(why(&quantized).ends_with("not linear"), "{}", why(&quantized));
+        let inf = prove_json(&load(&plain), None, &[], &ProveAsk { rates: vec![(s("D"), f64::INFINITY)], ..ask.clone() }).err().unwrap_or_default();
+        assert!(inf.starts_with("--rate D: a number of at least 0"), "{inf}");
     }
 
     /// DrainingTank: its outlet's square root rules out a linear certificate; a Lyapunov function about its
