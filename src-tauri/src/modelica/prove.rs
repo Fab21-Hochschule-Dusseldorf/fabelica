@@ -500,16 +500,18 @@ fn timeline(v0: f64, changes: &[(f64, f64)], boolean: bool) -> String {
             _ => parts.iter().map(|p| format!("({p})")).collect::<Vec<_>>().join(" or "),
         };
     }
-    // (a value as found, every digit: rounded, a small flow became 0)
-    let full = |v: f64| format!("{v}");
-    let mut s = String::new();
-    let mut last = v0;
-    for &(t, v) in changes {
-        s += &format!("if time < {} then {} else", num(t), full(last));
-        s += " ";
-        last = v;
+    // (a value as found, every digit: rounded, a small flow became 0; the segments as a balanced if, its
+    // depth the log of their number: a rate's input walking for hours, thousands of changes, nests some 14
+    // deep, not thousands)
+    let segs: Vec<(f64, f64)> = std::iter::once((f64::NEG_INFINITY, v0)).chain(changes.iter().copied()).collect();
+    fn tree(segs: &[(f64, f64)]) -> String {
+        if segs.len() == 1 {
+            return format!("{}", segs[0].1);
+        }
+        let mid = segs.len() / 2;
+        format!("(if time < {} then {} else {})", num(segs[mid].0), tree(&segs[..mid]), tree(&segs[mid..]))
     }
-    s + &full(last)
+    tree(&segs)
 }
 
 /// The first of a requirement's counterexamples (the best first) a run of the simulator confirms, at
@@ -656,6 +658,21 @@ mod tests {
         let (v, _) = prove_json(&load(&tank), None, &[], &ProveAsk { constant: vec![(s("Q"), 0.5, 1.5)], induct: true, ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
         let why = v["linear"]["why"].as_str().unwrap_or_default();
         assert!(why.ends_with("a function of the loop's values, not linear"), "{why}");
+    }
+
+    /// A counterexample's input as a balanced if: three changes as two levels, ten thousand (a rate's input
+    /// walking for hours) nested some 14 deep, not ten thousand.
+    #[test]
+    fn a_counterexample_s_input_nests_by_its_log() {
+        assert_eq!(timeline(1.0, &[(1.0, 2.0), (2.0, 3.0), (3.0, 4.0)], false), "(if time < 2 then (if time < 1 then 1 else 2) else (if time < 3 then 3 else 4))");
+        let many: Vec<(f64, f64)> = (1..=10_000).map(|k| (k as f64, k as f64)).collect();
+        let text = timeline(0.0, &many, false);
+        let (mut depth, mut most) = (0i32, 0i32);
+        for c in text.chars() {
+            depth += match c { '(' => 1, ')' => -1, _ => 0 };
+            most = most.max(depth);
+        }
+        assert!(depth == 0 && most <= 16, "{most}");
     }
 
     /// What the certificates refuse rather than bound wrongly: a set point an accumulator raises at every tick
@@ -962,7 +979,7 @@ mod tests {
         assert_eq!(timeline(1.0, &[(0.5, 0.0)], true), "time < 0.5");
         assert_eq!(timeline(0.0, &[(2.0, 1.0), (3.0, 0.0)], true), "time >= 2 and time < 3");
         assert_eq!(timeline(0.0, &[], true), "false");
-        assert_eq!(timeline(2.0, &[(1.0, 5.0), (2.5, 3.0)], false), "if time < 1 then 2 else if time < 2.5 then 5 else 3");
+        assert_eq!(timeline(2.0, &[(1.0, 5.0), (2.5, 3.0)], false), "(if time < 1 then 2 else (if time < 2.5 then 5 else 3))");
     }
 
     /// A parameter given another value: one derived from it follows, as in the run (b = a + 1, a = 2:

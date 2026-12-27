@@ -671,10 +671,11 @@ impl<'a> Tr<'a> {
     fn pre_free(&mut self, vid: usize) -> Result<V, String> {
         let now = self.var_value(vid, Kind::Unknown)?.flatv();
         let names: Vec<String> = arr(&self.vars[vid]["scalar_names"]).iter().map(|s| s.as_str().unwrap_or("").to_string()).collect();
+        let boolean = self.vars[vid]["value_type"]["scalar"] == "boolean";
         let mut flat = vec![];
         for (n, x) in names.iter().zip(now) {
             let Node::Var(of) = self.m.node(x) else { return Err(format!("pre({n}): no variable")) };
-            let free = self.m.var(&format!("pre({n})"), Kind::Input, false);
+            let free = self.m.var(&format!("pre({n})"), Kind::Input, boolean);
             if !self.m.free_values.iter().any(|f| f.0 == free) {
                 self.m.free_values.push((free, of));
             }

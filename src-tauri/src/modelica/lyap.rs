@@ -70,6 +70,10 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
     if n == 0 {
         return Err("no states".into());
     }
+    // (boxes in more dimensions than some dozens do not cover a level set in any time)
+    if n > 30 {
+        return Err(format!("{n} states, more than 30: not by a Lyapunov function's boxes"));
+    }
     let varied: Vec<(u32, f64, f64)> = inp.constant.iter().chain(&inp.ranges).copied().collect();
     let nl = varied.len();
     let held: std::collections::HashSet<u32> = m.pre.iter().map(|p| p.1).collect();
@@ -228,23 +232,34 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
             sc[i] = sc[i].max(acc[i]).max(1e-6 * xs[i].abs().max(1.0));
         }
     }
-    let nn = n * n;
-    let mut big = vec![vec![0.0; nn]; nn];
-    let mut rhs = vec![0.0; nn];
-    for i in 0..n {
-        for j in 0..n {
-            let r = i * n + j;
-            rhs[r] = if i == j { -1.0 / (sc[i] * sc[i]) } else { 0.0 };
-            big[r][r] -= 1.0;
-            for a in 0..n {
-                for b in 0..n {
-                    big[r][a * n + b] += phi[a][i] * phi[b][j];
-                }
+    // (P = Σ Φᵀᵏ Q Φᵏ by doubling: P ← P + AᵀPA, A ← A², each a square of the last; Φ not stable: A grows)
+    let mul = |x: &[Vec<f64>], y: &[Vec<f64>]| -> Vec<Vec<f64>> { (0..n).map(|i| (0..n).map(|j| (0..n).map(|l| x[i][l] * y[l][j]).sum()).collect()).collect() };
+    let tr = |x: &[Vec<f64>]| -> Vec<Vec<f64>> { (0..n).map(|i| (0..n).map(|j| x[j][i]).collect()).collect() };
+    let mut p: Vec<Vec<f64>> = (0..n).map(|i| (0..n).map(|j| if i == j { 1.0 / (sc[i] * sc[i]) } else { 0.0 }).collect()).collect();
+    let mut a = phi.clone();
+    let norm = |x: &[Vec<f64>]| x.iter().map(|r| r.iter().map(|v| v.abs()).sum::<f64>()).fold(0.0, f64::max);
+    let mut converged = false;
+    for _ in 0..64 {
+        let next = mul(&mul(&tr(&a), &p), &a);
+        for i in 0..n {
+            for j in 0..n {
+                p[i][j] += next[i][j];
             }
         }
+        a = mul(&a, &a);
+        let na = norm(&a);
+        if !na.is_finite() || !p.iter().flatten().all(|v| v.is_finite()) {
+            break;
+        }
+        if na < 1e-15 {
+            converged = true;
+            break;
+        }
     }
-    let pv = solve(&big, &rhs).ok_or("Euler's step at the rest is not stable (no Lyapunov function of it)")?;
-    let p: Vec<Vec<f64>> = (0..n).map(|i| (0..n).map(|j| 0.5 * (pv[i * n + j] + pv[j * n + i])).collect()).collect();
+    if !converged {
+        return Err("Euler's step at the rest is not stable (no Lyapunov function of it)".into());
+    }
+    let p: Vec<Vec<f64>> = (0..n).map(|i| (0..n).map(|j| 0.5 * (p[i][j] + p[j][i])).collect()).collect();
     let lc = cholesky(&p).ok_or("Euler's step at the rest is not stable (its Lyapunov matrix not positive)")?;
     let pinv: Vec<Vec<f64>> = (0..n).map(|c| solve(&p, &(0..n).map(|i| if i == c { 1.0 } else { 0.0 }).collect::<Vec<_>>())).collect::<Option<Vec<_>>>().ok_or("its Lyapunov matrix singular")?;
     let v_at = |x: &[f64]| -> f64 { (0..n).map(|i| (0..n).map(|j| p[i][j] * (x[i] - xs[i]) * (x[j] - xs[j])).sum::<f64>()).sum() };

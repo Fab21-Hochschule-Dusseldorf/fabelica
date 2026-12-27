@@ -382,6 +382,24 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
     let from: Vec<usize> = (0..fs.len()).map(|fi| fi.checked_sub(n + forms.len() + asked.len()).map_or(0, |si| sforms[si].2)).collect();
     // (per value: the rest's slope in each input, y₀ + gx ξ* + gw ω)
     let rhos: Vec<Vec<f64>> = fs.iter().map(|f| (0..nl).map(|l| f.g[n + l] - f.g[..n].iter().zip(&mb[l]).map(|(g, x)| g * x).sum::<f64>()).collect()).collect();
+    // (the horizon at most, by squaring Φ: 2ʲ steps where its power contracts; not within 2²⁰, a million
+    // steps: not stable; the work its pass takes, steps by values by corners by inputs, refused where too
+    // much: a loop that settles over hours at an Interval of a second)
+    {
+        let (mut sq, mut j) = (phi.clone(), 0u32);
+        while inf_norm(&sq) > 1e-3 {
+            if j >= 20 || !sq.iter().flatten().all(|x| x.is_finite()) {
+                return Err(format!("the loop is not stable: its step's powers do not contract within {} s", (f64::powi(2.0, j as i32) * h).round()));
+            }
+            sq = mul(&sq, &sq);
+            j += 1;
+        }
+        let kmax = 1usize << j;
+        let work = kmax as f64 * (fs.len() as f64 * (corners.len() + 1) as f64 * (nl + 1) as f64 + (n * n * (nl + 1)) as f64);
+        if work > 4e9 {
+            return Err(format!("the loop settles over some {kmax} steps of {h} s: too many for its {} values over {} corners (an Interval longer against how slowly it settles)", fs.len(), corners.len()));
+        }
+    }
     // (every value's bounds, the inputs with a rate taken so (`slow`) or as free at every step: a rate whose
     // input crosses its range faster than the loop settles is the looser of the two; both hold)
     let pass = |slow: &[bool]| -> Result<(Vec<(f64, f64)>, usize, f64), String> {

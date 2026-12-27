@@ -609,7 +609,7 @@ fn instant(cx: &mut Ctx, pc: &Piece, combo: usize, t: f64, last_try: bool, may_s
     for (i, v) in m.vars.iter().enumerate() {
         vals.push(match v.kind {
             Kind::Time => Val::A(Aff::konst(t)),
-            Kind::Input if m.free_values.iter().any(|f| f.0 as usize == i) => Val::A(Aff::top()),
+            Kind::Input if m.free_values.iter().any(|f| f.0 as usize == i) => if v.boolean { Val::B(Tri::U) } else { Val::A(Aff::top()) },
             Kind::Input => {
                 if let Some(b) = p.free.iter().position(|x| *x as usize == i) {
                     Val::B(if combo >> b & 1 == 1 { Tri::T } else { Tri::F })
