@@ -123,6 +123,8 @@ pub fn simulate(m: &Model, tape: &Tape, start: &[f64], changes: &[Change], t0: f
     let mut out = vec![];
     let mut vals = start.to_vec();
     let mut c = 0;
+    // (a switch of the derivatives within a step: the step stopped at it, as the proof takes it)
+    let sw = fabelica_prove::reach::switches_of(m, tape);
     for k in 0..steps {
         let t = t0 + k as f64 * h;
         vals[m.time as usize] = t;
@@ -151,8 +153,15 @@ pub fn simulate(m: &Model, tape: &Tape, start: &[f64], changes: &[Change], t0: f
         }
         let dt = h / fine as f64;
         for j in 0..fine {
-            for (x, d) in &m.states {
-                vals[*x as usize] += dt * vals[*d as usize];
+            if sw.is_empty() {
+                for (x, d) in &m.states {
+                    vals[*x as usize] += dt * vals[*d as usize];
+                }
+            } else {
+                let Some(nx) = fabelica_prove::reach::step_point(m, tape, &sw, &vals, t + j as f64 * dt, dt) else { return (out, None) };
+                for ((x, _), v) in m.states.iter().zip(nx) {
+                    vals[*x as usize] = v;
+                }
             }
             // (pre() of a continuous variable, any value to the proof: the run's at the sample before)
             for (pv, src) in m.pre.iter().chain(&m.free_values) {

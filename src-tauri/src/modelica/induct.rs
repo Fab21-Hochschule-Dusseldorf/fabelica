@@ -419,7 +419,7 @@ fn real_node(m: &Model, n: N) -> bool {
 /// Every node of the model at an instant, its variables `vars`; what a node needs beyond its value
 /// (a square root's sign) into `side`; with `relax`, its products, quotients and functions as
 /// variables of their own, there.
-fn nodes(m: &Model, vars: &[Z], side: &mut Vec<Bool>, mut relax: Option<&mut Vec<Relax>>, lf: &[Lf]) -> Vec<Z> {
+fn nodes(m: &Model, vars: &[Z], side: &mut Vec<Bool>, mut relax: Option<&mut Vec<Relax>>, lf: &[Lf], force: &[(N, Bool)]) -> Vec<Z> {
     // (a value of numbers only, its linear form's constant: a number to z3 too)
     let folded = |n: N| real_node(m, n) && !matches!(m.node(n), Node::Var(_)) && lf[n.0 as usize].0.is_empty();
     let konst = |n: N| matches!(m.node(n), Node::Num(_)) || folded(n);
@@ -554,7 +554,11 @@ fn nodes(m: &Model, vars: &[Z], side: &mut Vec<Bool>, mut relax: Option<&mut Vec
                 }
             }
         };
-        nv.push(z);
+        // (a comparison on the side a step stopped at it leaves it)
+        nv.push(match force.iter().find(|f| f.0 .0 as usize == i) {
+            Some((_, b)) => Z::B(b.clone()),
+            None => z,
+        });
     }
     nv
 }
@@ -565,6 +569,13 @@ struct Frame {
 }
 
 fn frame(m: &Model, tag: &str, fixed: &dyn Fn(usize) -> Option<Z>, facts: &mut Vec<Bool>, relax: Option<&mut Vec<Relax>>, lf: &[Lf]) -> Frame {
+    frame_with(m, tag, fixed, facts, relax, lf, &[], None)
+}
+
+/// An instant within a step: comparisons forced (`force`: a switch the step stopped at, on its new side),
+/// the values the step holds (`held`, fixed by the caller) not solved for: their equations left out.
+#[allow(clippy::too_many_arguments)]
+fn frame_with(m: &Model, tag: &str, fixed: &dyn Fn(usize) -> Option<Z>, facts: &mut Vec<Bool>, relax: Option<&mut Vec<Relax>>, lf: &[Lf], force: &[(N, Bool)], held: Option<&std::collections::HashSet<u32>>) -> Frame {
     let vars: Vec<Z> = m
         .vars
         .iter()
@@ -578,8 +589,13 @@ fn frame(m: &Model, tag: &str, fixed: &dyn Fn(usize) -> Option<Z>, facts: &mut V
             })
         })
         .collect();
-    let nv = nodes(m, &vars, facts, relax, lf);
+    let nv = nodes(m, &vars, facts, relax, lf, force);
     for e in &m.eqs {
+        if let (Eqn::Def { var, .. }, Some(held)) = (e, held) {
+            if held.contains(var) {
+                continue;
+            }
+        }
         facts.push(match e {
             Eqn::Res { lhs, rhs } => match (&nv[lhs.0 as usize], &nv[rhs.0 as usize]) {
                 (Z::B(p), Z::B(q)) => p.iff(q),
@@ -932,7 +948,8 @@ fn boxed(m: &Model) -> Vec<u32> {
 
 /// Each node's range over the states in a box (the step's start), and at the next instant: the
 /// interval engine's enclosure of the two instants (inputs free, discrete values any).
-fn ranges(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, bx: &[(f64, f64)], t0: f64, h: f64) -> Option<(Vec<(f64, f64)>, Vec<(f64, f64)>)> {
+#[allow(clippy::type_complexity)]
+fn ranges(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, bx: &[(f64, f64)], t0: f64, h: f64) -> Option<(Vec<(f64, f64)>, Vec<(f64, f64)>, Option<Vec<(f64, f64)>>)> {
     use fabelica_prove::affine::{Aff, Tri, Val};
     use fabelica_prove::enclose::{self, Syms, Work};
     let mut syms = Syms::default();
@@ -978,13 +995,49 @@ fn ranges(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, bx: &[(f64, f64)]
     for (x, d) in &m.states {
         v1[*x as usize] = Val::A(Aff::lin(1.0, &v0[*x as usize].aff(), h, &v0[*d as usize].aff(), 0.0));
     }
+    // (a step that may stop at a switch: its states within a box B that x + [0, h]·f(B) does not leave,
+    // every instant on the way in it; the step's end x + h·f(B); B's values those of the instant a step
+    // stops at)
+    let mut rb = None;
+    if !live_switches(m, tape, inp).is_empty() {
+        let xr: Vec<(f64, f64)> = m.states.iter().map(|(x, _)| range(&v0[*x as usize])).collect();
+        let reach = |f: &[(f64, f64)]| -> Vec<(f64, f64)> { xr.iter().zip(f).map(|(x, f)| (x.0 + h * f.0.min(0.0), x.1 + h * f.1.max(0.0))).collect() };
+        let widen = |b: Vec<(f64, f64)>| -> Vec<(f64, f64)> { b.into_iter().map(|(lo, hi)| (lo - 0.1 * (hi - lo) - 1e-9 * lo.abs().max(1.0), hi + 0.1 * (hi - lo) + 1e-9 * hi.abs().max(1.0))).collect() };
+        let mut b = widen(reach(&m.states.iter().map(|(_, d)| range(&v0[*d as usize])).collect::<Vec<_>>()));
+        let mut found = None;
+        for _ in 0..10 {
+            let mut vb = v0.clone();
+            for (j, (x, _)) in m.states.iter().enumerate() {
+                vb[*x as usize] = iv(&mut syms, b[j].0, b[j].1);
+            }
+            let mut g = start.to_vec();
+            if enclose::instant(m, tape, &mut vb, &mut g, &mut syms, &mut w, &[]).is_err() {
+                break;
+            }
+            let fb: Vec<(f64, f64)> = m.states.iter().map(|(_, d)| range(&vb[*d as usize])).collect();
+            let nb = reach(&fb);
+            if nb.iter().all(|r| r.0.is_finite() && r.1.is_finite()) && nb.iter().zip(&b).all(|(n, o)| n.0 >= o.0 && n.1 <= o.1) {
+                fabelica_prove::tape::run(m, &all, &mut w.nv, &vb);
+                found = Some((w.nv.iter().map(range).collect::<Vec<_>>(), fb));
+                break;
+            }
+            b = widen(nb);
+        }
+        // (no such box: no ranges, the envelopes left out)
+        let (r_b, fb) = found?;
+        for (j, (x, _)) in m.states.iter().enumerate() {
+            let f = iv(&mut syms, fb[j].0, fb[j].1);
+            v1[*x as usize] = Val::A(Aff::lin(1.0, &v0[*x as usize].aff(), h, &f.aff(), 0.0));
+        }
+        rb = Some(r_b);
+    }
     for (pv, src) in &m.pre {
         v1[*pv as usize] = v0[*src as usize].clone();
     }
     enclose::instant(m, tape, &mut v1, &mut guess, &mut syms, &mut w, &[]).ok()?;
     fabelica_prove::tape::run(m, &all, &mut w.nv, &v1);
     let r1: Vec<(f64, f64)> = w.nv.iter().map(range).collect();
-    Some((r0, r1))
+    Some((r0, r1, rb))
 }
 
 /// The relaxed nodes' bounds for ranges `r` (the engine's: on a grid of 1e-9, outward, a value 0
@@ -1322,6 +1375,12 @@ pub struct Certs {
 /// for the search box their states span.
 #[allow(clippy::too_many_arguments)]
 pub fn certificates(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], reqs: &[Req], t0: f64, h: f64, given: &[(String, u32, f64)], steps: usize) -> Certs {
+    // (a step that stops at a switch of the derivatives: no certificate of that step yet, Euler's stopped
+    // step the induction's)
+    if !live_switches(m, tape, inp).is_empty() {
+        let why = "the states' derivatives switch within a step: Euler's step stopped at the switch, no certificate of it yet".to_string();
+        return Certs { cert: Err(why.clone()), flowed: Err(why.clone()), lyapunov: None, given: given.iter().map(|g| (g.0.clone(), Err(why.clone()))).collect() };
+    }
     let outs: Vec<u32> = reqs.iter().filter_map(|r| if let Req::InRange { u, .. } = r { Some(*u) } else { None }).collect();
     let settles: Vec<(u32, u32, u32, f64)> = reqs.iter().filter_map(|r| if let Req::Settles { trigger, u, reference, time, .. } = r { Some((*u, *reference, *trigger, *time)) } else { None }).collect();
     let cert = super::lti::certify(m, tape, inp, start, t0, h, &outs, &settles);
@@ -1364,9 +1423,9 @@ pub fn certificates(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], reqs: &
     Certs { cert, flowed, lyapunov, given }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], t0: f64, h: f64, steps: usize, extra: &[String], certs: &Certs) -> Result<Report, String> {
-    // (a step that stops at a switch of the derivatives: not encoded)
+/// The comparisons that switch the states' derivatives within a step, but those of constant inputs only
+/// (their branch kept through every step).
+fn live_switches(m: &Model, tape: &Tape, inp: &Inputs) -> Vec<N> {
     let constant = |n: N| -> bool {
         let mut st = vec![n];
         let mut seen = std::collections::HashSet::new();
@@ -1390,12 +1449,11 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         }
         true
     };
-    if let Some(r) = fabelica_prove::reach::switches(m, tape).into_iter().find(|r| !constant(*r)) {
-        let (mut reads, mut seen) = (vec![], vec![false; m.nodes.len()]);
-        m.reads(r, &mut reads, &mut seen);
-        let names = reads.iter().take(4).map(|v| m.vars[*v as usize].name.clone()).collect::<Vec<_>>().join(", ");
-        return Err(format!("induction: the states' derivatives switch within a step, at a comparison of {names}; a step stopped at a switch is not encoded for induction yet (the forward proof, without --induct, steps to it)"));
-    }
+    fabelica_prove::reach::switches(m, tape).into_iter().filter(|r| !constant(*r)).collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], t0: f64, h: f64, steps: usize, extra: &[String], certs: &Certs) -> Result<Report, String> {
     // (a linear loop's certificate where the dynamics are linear in the region their switches keep from
     // the start: its bounds facts at every sample, of every frame; its region's flow where the flow is not
     // linear everywhere, a controller's output limited)
@@ -1523,6 +1581,37 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         Some(point::eval_node(m, n, start))
     };
     let lf = linear_forms(m, &fixed);
+    // (a step stopped at a switch of the derivatives, located as the forward proof locates it: each a
+    // comparison of a difference linear in the states, the time and the values the step holds)
+    let sw = live_switches(m, tape, inp);
+    let held: std::collections::HashSet<u32> = m.pre.iter().map(|p| p.1).collect();
+    let mut gforms: Vec<(Bin, Vec<(u32, f64)>, f64)> = vec![];
+    for &r in &sw {
+        let refuse = || {
+            let (mut reads, mut seen) = (vec![], vec![false; m.nodes.len()]);
+            m.reads(r, &mut reads, &mut seen);
+            let names = reads.iter().take(4).map(|v| m.vars[*v as usize].name.clone()).collect::<Vec<_>>().join(", ");
+            format!("induction: the states' derivatives switch within a step at a comparison of {names} that is not linear in the states and the time; a step stopped there is not encoded for induction yet (the forward proof, without --induct, steps to it)")
+        };
+        let Node::Bin(op, a, b) = m.node(r) else { return Err(refuse()) };
+        if !matches!(op, Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge) {
+            return Err(refuse());
+        }
+        let mut terms: Vec<(u32, f64)> = vec![];
+        for (sgn, l) in [(1.0, &lf[a.0 as usize]), (-1.0, &lf[b.0 as usize])] {
+            for (atom, c) in &l.0 {
+                let Node::Var(v) = m.node(*atom) else { return Err(refuse()) };
+                if !(matches!(m.vars[v as usize].kind, Kind::State | Kind::Time | Kind::Input | Kind::Pre) || held.contains(&v)) {
+                    return Err(refuse());
+                }
+                match terms.iter_mut().find(|t| t.0 == v) {
+                    Some(t) => t.1 += sgn * c,
+                    None => terms.push((v, sgn * c)),
+                }
+            }
+        }
+        gforms.push((op, terms, lf[a.0 as usize].1 - lf[b.0 as usize].1));
+    }
     let mut alive: Vec<bool> = vec![true; cands.len()];
     let mut drop: Vec<Option<Drop>> = (0..cands.len()).map(|_| None).collect();
     let mut rounds = 0;
@@ -1603,6 +1692,96 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     let hh = num(h);
     let t_0 = f0.vars[m.time as usize].r();
     facts.push(t_0.ge(num(t0)));
+    // (a step stopped at a switch, as the forward proof takes it, leg by leg: Euler's end e of the share of
+    // the step left; each switch that crosses between the leg's ends at its θ, its difference's share there,
+    // linear between them; at the first θ those crossing there on their new sides (two of one surface,
+    // door <= 0 and door > 0, together) and those crossed before on theirs, the next leg from there. Four
+    // legs, a drive stopped and the next one starting twice: where the last one crosses a switch too, any
+    // value)
+    const LEGS: usize = 4;
+    let zero = || Real::from_rational(0, 1);
+    let stopped = |p: &Frame, tag: &str, facts: &mut Vec<Bool>, relax: &mut Vec<Relax>| -> Vec<Real> {
+        let n = m.states.len();
+        let kn = gforms.len();
+        // (a switch's difference at states st and time tm, the values the step holds p's)
+        let g = |k: usize, st: &[Real], tm: &Real| -> Real {
+            let (_, terms, c) = &gforms[k];
+            let mut t = vec![num(*c)];
+            for (v, a) in terms {
+                let val = match is_state[*v as usize] {
+                    Some(j) => st[j].clone(),
+                    None if *v == m.time => tm.clone(),
+                    None => p.vars[*v as usize].r(),
+                };
+                t.push(Real::mul(&[num(*a), val]));
+            }
+            add_all(&t)
+        };
+        let side = |k: usize, d: &Real| -> Bool {
+            match gforms[k].0 {
+                Bin::Lt => d.lt(zero()),
+                Bin::Le => d.le(zero()),
+                Bin::Gt => d.gt(zero()),
+                _ => d.ge(zero()),
+            }
+        };
+        let te = Real::add(&[p.vars[m.time as usize].r(), hh.clone()]);
+        let mut x: Vec<Real> = m.states.iter().map(|(s, _)| p.vars[*s as usize].r()).collect();
+        let mut f: Vec<Real> = m.states.iter().map(|(_, d)| p.vars[*d as usize].r()).collect();
+        let mut tm = p.vars[m.time as usize].r();
+        let mut left = num(1.0);
+        let mut sides: Vec<Bool> = (0..kn).map(|k| side(k, &g(k, &x, &tm))).collect();
+        let mut crossed: Vec<Bool> = vec![Bool::from_bool(false); kn];
+        let mut ends: Vec<(Bool, Vec<Real>)> = vec![];
+        for leg in 0..LEGS {
+            let kl = Real::mul(&[left.clone(), hh.clone()]);
+            let e: Vec<Real> = (0..n).map(|j| Real::add(&[x[j].clone(), Real::mul(&[kl.clone(), f[j].clone()])])).collect();
+            let gk: Vec<Real> = (0..kn).map(|k| g(k, &x, &tm)).collect();
+            let ge: Vec<Real> = (0..kn).map(|k| g(k, &e, &te)).collect();
+            let new: Vec<Bool> = (0..kn).map(|k| side(k, &ge[k])).collect();
+            // (one whose difference the leg does not change keeps its side: a drive resting at its end stop,
+            // on the surface, the switch on the side it was left)
+            let cross: Vec<Bool> = (0..kn).map(|k| Bool::and(&[sides[k].xor(&new[k]), gk[k].eq(ge[k].clone()).not()])).collect();
+            let none = all(&cross.iter().map(|c| c.not()).collect::<Vec<_>>());
+            ends.push((none.clone(), e));
+            if leg + 1 == LEGS {
+                break;
+            }
+            let thetas: Vec<Real> = (0..kn).map(|k| Real::new_const(format!("theta{k}.{leg}@{tag}"))).collect();
+            let theta = Real::new_const(format!("theta.{leg}@{tag}"));
+            facts.push(Bool::and(&[theta.ge(zero()), theta.le(num(1.0))]));
+            for k in 0..kn {
+                facts.push(cross[k].implies(Bool::and(&[Real::mul(&[thetas[k].clone(), Real::sub(&[gk[k].clone(), ge[k].clone()])]).eq(gk[k].clone()), theta.le(thetas[k].clone())])));
+            }
+            let first: Vec<Bool> = (0..kn).map(|k| Bool::and(&[cross[k].clone(), thetas[k].eq(theta.clone())])).collect();
+            facts.push(none.not().implies(any(&first)));
+            let dt = Real::mul(&[theta.clone(), kl.clone()]);
+            let xs: Vec<Real> = (0..n).map(|j| Real::add(&[x[j].clone(), Real::mul(&[dt.clone(), f[j].clone()])])).collect();
+            let ts = Real::add(&[tm.clone(), dt.clone()]);
+            // (on their sides there: those crossing first their new ones, those crossed before as they were
+            // left, the rest as they are)
+            let was: Vec<Bool> = sides.clone();
+            sides = (0..kn).map(|k| first[k].ite(&new[k], &crossed[k].ite(&was[k], &side(k, &g(k, &xs, &ts))))).collect();
+            crossed = (0..kn).map(|k| Bool::or(&[crossed[k].clone(), first[k].clone()])).collect();
+            let force: Vec<(N, Bool)> = sw.iter().copied().zip(sides.iter().cloned()).collect();
+            let fixed_s = |i: usize| -> Option<Z> {
+                if let Some(j) = is_state[i] {
+                    return Some(Z::R(xs[j].clone()));
+                }
+                if i == m.time as usize {
+                    return Some(Z::R(ts.clone()));
+                }
+                let v = &m.vars[i];
+                (v.kind == Kind::Input || v.kind == Kind::Pre || held.contains(&(i as u32))).then(|| p.vars[i].clone())
+            };
+            let fs = frame_with(m, &format!("s{leg}{tag}"), &fixed_s, facts, Some(&mut *relax), &lf, &force, Some(&held));
+            f = m.states.iter().map(|(_, d)| fs.vars[*d as usize].r()).collect();
+            left = Real::mul(&[left.clone(), Real::sub(&[num(1.0), theta.clone()])]);
+            x = xs;
+            tm = ts;
+        }
+        (0..n).map(|j| ends.iter().rev().fold(Real::fresh_const("switches"), |acc, (none, e)| none.ite(&e[j], &acc))).collect()
+    };
     // (a state after the step from frame p: the flow's x + Γ f(x) in the mode p holds, or Euler's)
     let advance = |p: &Frame, k: usize| -> Real {
         let (x, d) = m.states[k];
@@ -1627,9 +1806,14 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         }
         out
     };
+    let mut relax_s1 = vec![];
+    let nx1: Option<Vec<Real>> = (!sw.is_empty()).then(|| stopped(&f0, "1", &mut facts, &mut relax_s1));
     let fixed1 = |i: usize| -> Option<Z> {
         if let Some(j) = is_state[i] {
-            return Some(Z::R(advance(&f0, j)));
+            return Some(Z::R(match &nx1 {
+                Some(nx) => nx[j].clone(),
+                None => advance(&f0, j),
+            }));
         }
         if let Some(src) = pre_of[i] {
             return Some(f0.vars[src as usize].clone());
@@ -1672,7 +1856,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             let _ = input(i, "p", &mut pv);
         }
         // (its side conditions, a square root's, left out: fewer facts, no less sound)
-        let nv = nodes(m, &vars, &mut vec![], None, &lf);
+        let nv = nodes(m, &vars, &mut vec![], None, &lf, &[]);
         let held: std::collections::HashSet<u32> = m.pre.iter().map(|p| p.1).collect();
         let discrete = |v: u32| m.vars[v as usize].boolean || m.vars[v as usize].integer || held.contains(&v);
         let var_of = |n: N| if let Node::Var(v) = m.node(n) { Some(v) } else { None };
@@ -1776,10 +1960,13 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         solver.push();
         // (the products' and quotients' envelopes over the box the bounds still kept allow)
         let rr = ranges(m, tape, start, inp, &bx(&alive), t0, h);
-        if let Some((r0, r1)) = &rr {
+        if let Some((r0, r1, rb)) = &rr {
             let b = bx(&alive);
             for e in envelopes(m, &relax0, r0, Some(&b)).iter().chain(&envelopes(m, &relax1, r1, None)) {
                 solver.assert(e);
+            }
+            for e in rb.as_ref().map(|rb| envelopes(m, &relax_s1, rb, None)).unwrap_or_default() {
+                solver.assert(&e);
             }
         }
         for &k in &open {
@@ -1860,9 +2047,12 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         let kept: Vec<usize> = (0..cands.len()).filter(|&k| alive[k]).collect();
         solver.push();
         let b = bx(&alive);
-        if let Some((r0, r1)) = &ranges(m, tape, start, inp, &b, t0, h) {
+        if let Some((r0, r1, rb)) = &ranges(m, tape, start, inp, &b, t0, h) {
             for e in envelopes(m, &relax0, r0, Some(&b)).iter().chain(&envelopes(m, &relax1, r1, None)) {
                 solver.assert(e);
+            }
+            for e in rb.as_ref().map(|rb| envelopes(m, &relax_s1, rb, None)).unwrap_or_default() {
+                solver.assert(&e);
             }
         }
         let marks: Vec<Bool> = kept.iter().map(|k| Bool::new_const(format!("need{k}"))).collect();
@@ -1896,7 +2086,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         let rr = ranges(m, tape, start, inp, &b, t0, h);
         let var_node1: std::collections::HashMap<u32, usize> = (0..m.nodes.len()).filter_map(|i| if let Node::Var(v) = m.node(N(i as u32)) { Some((v, i)) } else { None }).collect();
         // (each derivative's greatest size over the box the invariants make)
-        let big: Option<Vec<f64>> = rr.as_ref().map(|(r0, _)| m.states.iter().map(|(_, d)| var_node1.get(d).map_or(f64::INFINITY, |n| r0[*n].0.abs().max(r0[*n].1.abs()))).collect());
+        let big: Option<Vec<f64>> = rr.as_ref().map(|(r0, _, _)| m.states.iter().map(|(_, d)| var_node1.get(d).map_or(f64::INFINITY, |n| r0[*n].0.abs().max(r0[*n].1.abs()))).collect());
         for (i, r) in reqs.iter().enumerate() {
             let Req::InRange { u, min, max, .. } = r else { continue };
             if !cands.iter().zip(&alive).any(|(c, a)| *a && matches!(c, Cand::Req(j) if *j == i)) {
@@ -1955,7 +2145,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             // (at the start, by the runs' first instant; and kept by a step)
             let at_start = samples.first().is_some_and(|s0| s0[*u as usize] <= max - margin && s0[*u as usize] >= min + margin);
             solver.push();
-            if let Some((r0, r1)) = &rr {
+            if let Some((r0, r1, _)) = &rr {
                 for e in envelopes(m, &relax0, r0, Some(&b)).iter().chain(&envelopes(m, &relax1, r1, None)) {
                     solver.assert(e);
                 }
@@ -1979,7 +2169,9 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     // Where it finds some, the steps before that state too (`back` of them, from any state the invariants
     // allow), so that a state no steps lead to, a ram fast at its top, is ruled out.
     let b_all = bx(&alive);
-    let r_all = ranges(m, tape, start, inp, &b_all, t0, h).map(|r| r.0);
+    let rr_all = ranges(m, tape, start, inp, &b_all, t0, h);
+    let r_all = rr_all.as_ref().map(|r| r.0.clone());
+    let rb_all = rr_all.and_then(|r| r.2);
     let kept: Vec<&Cand> = cands.iter().zip(&alive).filter(|(_, a)| **a).map(|(c, _)| c).collect();
     // (frames linked by the step: the first any state the invariants allow from t0 on, or the start)
     // (all the invariants up to frame `full`, after it the bounds the envelopes stand on and the discrete
@@ -2009,9 +2201,17 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                     frame(m, &t, &fixed, facts, Some(&mut relax), &lf)
                 }
                 Some(p) => {
+                    let mut relax_s = vec![];
+                    let nx = (!sw.is_empty()).then(|| stopped(p, &t, facts, &mut relax_s));
+                    if let Some(rb) = &rb_all {
+                        facts.extend(envelopes(m, &relax_s, rb, None));
+                    }
                     let fixed = |i: usize| -> Option<Z> {
                         if let Some(k) = is_state[i] {
-                            return Some(Z::R(advance(p, k)));
+                            return Some(Z::R(match &nx {
+                                Some(nx) => nx[k].clone(),
+                                None => advance(p, k),
+                            }));
                         }
                         if let Some(src) = pre_of[i] {
                             return Some(p.vars[src as usize].clone());
@@ -2337,8 +2537,16 @@ fn explain(m: &Model, tape: &Tape, inp: &Inputs, r: &Req, v0: &[f64], v1: &[f64]
         let mut x = v0.to_vec();
         point::solve(m, tape, &mut x).ok()?;
         let mut y = x.clone();
-        for (s, d) in &m.states {
-            y[*s as usize] = x[*s as usize] + h * x[*d as usize];
+        let sw = fabelica_prove::reach::switches_of(m, tape);
+        if sw.is_empty() {
+            for (s, d) in &m.states {
+                y[*s as usize] = x[*s as usize] + h * x[*d as usize];
+            }
+        } else {
+            let nx = fabelica_prove::reach::step_point(m, tape, &sw, &x, x[m.time as usize], h)?;
+            for ((s, _), v) in m.states.iter().zip(nx) {
+                y[*s as usize] = v;
+            }
         }
         for (pv, src) in &m.pre {
             y[*pv as usize] = x[*src as usize];

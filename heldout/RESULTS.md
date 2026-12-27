@@ -63,3 +63,11 @@ BatchMixer.mo  (50 s, flow {"exact": false, "why": "T's derivative not linear in
 PedestrianCrossing.mo: as before (3 proven, served violated)
 Lift.mo: as before (a switch within a step)
 ```
+
+## 2026-12-27, a step stopped at a switch by induction
+
+Lift no longer refused: its step stops at each switch of the derivatives (Euler's, located as the forward proof locates it, up to four legs). Its four requirements not proven in 108 s, each because a run of the proof's step violates it where the simulator's run with the same inputs does not (the forward proof, without `--induct`, finds the same runs of its step); the step at the PLC's cycle is not the simulator's there. The other plants as before: ThirdOrderLoop 1 proven, 3 not proven; BatchMixer refused (its cycle refines the step, the plant not linear); PedestrianCrossing 3 proven, served violated; ThreeTanks not taken (a fluid net's friction function).
+
+```
+all: 7 not proven, 4 proven, 1 violated
+```

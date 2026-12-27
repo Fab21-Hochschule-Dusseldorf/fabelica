@@ -798,6 +798,31 @@ mod tests {
         assert!(r["verdict"] == "not proven" && r["detail"].as_str().unwrap_or_default().contains("by the Lyapunov function: V does not fall from"), "{r}");
     }
 
+    /// A drive running to its end stop, by induction: the step stops at the switch as the forward proof's
+    /// does (where a switch crosses between a step's ends, located linearly, the next leg from there on its
+    /// new side; two of one surface together; one the leg does not move keeps its side); a door ramp, a
+    /// cabin that waits for its door, a limited integrator. A switch crossed back and forth within a step,
+    /// a sliding mode, not proven.
+    #[test]
+    fn a_step_stops_at_a_switch_by_induction() {
+        const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+        let verdicts = |text: &str, free: &[&str]| -> Vec<(String, String, Option<f64>)> {
+            let ask = ProveAsk { free: free.iter().map(|f| f.to_string()).collect(), induct: true, ..ProveAsk::default() };
+            let (v, _) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+            v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap().to_string(), r["verdict"].as_str().unwrap().to_string(), r["at"].as_f64())).collect()
+        };
+        let s = |x: &str| x.to_string();
+        let door = format!("model Door\n  Fabelica.Interfaces.BooleanInput OPEN(start = false){PL};\n  Real pos(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = pos, Min = -0.001, Max = 1.001){PL};\n  Fabelica.Automation.Requirements.InRange tight(U = pos, Min = 0, Max = 0.95){PL};\nequation\n  der(pos) = if OPEN and pos < 1 then 0.3 elseif not OPEN and pos > 0 then -0.3 else 0;\n  annotation(experiment(StopTime = 20, Interval = 1));\nend Door;\n");
+        assert_eq!(verdicts(&door, &["OPEN"]), [(s("r"), s("proven"), None), (s("tight"), s("violated"), Some(4.0))]);
+        // (the cabin moves only with its door shut, stops at 3.15 m, the door opens: three switches in a step)
+        let car = format!("model Car\n  Fabelica.Interfaces.BooleanInput UP(start = false){PL};\n  Real pos(start = 0, fixed = true);\n  Real door(start = 0, fixed = true);\n  Boolean moving = UP and pos < 3.15;\n  Fabelica.Automation.Requirements.InRange inShaft(U = pos, Min = 0, Max = 3.15){PL};\nequation\n  der(pos) = if moving and door <= 0 then 0.35 else 0;\n  der(door) = if not moving and door < 1 then 0.5 elseif moving and door > 0 then -0.5 else 0;\n  annotation(experiment(StopTime = 30, Interval = 1));\nend Car;\n");
+        assert_eq!(verdicts(&car, &["UP"]), [(s("inShaft"), s("proven"), None)]);
+        let lim = format!("model Lim\n  Fabelica.Interfaces.BooleanInput UP(start = false){PL};\n  Modelica.Blocks.Continuous.LimIntegrator car(k = 1, outMax = 6.05, outMin = 0, initType = Modelica.Blocks.Types.Init.InitialOutput, y_start = 0, u = if UP then 0.35 else -0.35){PL};\n  Fabelica.Automation.Requirements.InRange inShaft(U = car.y, Min = 0, Max = 6.05){PL};\n  annotation(experiment(StopTime = 60, Interval = 1));\nend Lim;\n");
+        assert_eq!(verdicts(&lim, &["UP"]), [(s("inShaft"), s("proven"), None)]);
+        let back = format!("model Back\n  Real pos(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = pos, Min = -0.001, Max = 1.001){PL};\nequation\n  der(pos) = if pos < 1 then 0.3 else -0.5;\n  annotation(experiment(StopTime = 20, Interval = 1));\nend Back;\n");
+        assert_eq!(verdicts(&back, &[]), [(s("r"), s("not proven"), None)]);
+    }
+
     /// A PLC's code as a PLC programmer writes it: an algorithm in `when sample()`, a clock every second
     /// sample counted as the run counts it (its tick at the start in the start values, not again), a PLC
     /// cycle shorter than the Interval stepped by it, one off every sample refused; a step chain's t[k];
