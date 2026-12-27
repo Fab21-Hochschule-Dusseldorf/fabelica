@@ -83,7 +83,11 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     // none such: refused by clocks_at)
     let fits = |g: f64| m.clocks.iter().all(|&(_, pe, ph)| [pe, ph - t0].iter().all(|x| (x / g - (x / g).round()).abs() < 1e-6));
     // (rounded to the nanosecond: 0.3/3 as 0.1, the samples' times as a run of 0.1 s has them)
+    let interval = h;
     let h = if fits(h) { h } else { (2..=1000).map(|k| (h / k as f64 * 1e9).round() / 1e9).find(|&g| g > 0.0 && fits(g)).unwrap_or(h) };
+    // (a step a clock refines is faithful where the plant's flow is exact or enclosed at any length; Euler's
+    // step of it is another system than a run's Euler step at its Interval: refused there, said what to do)
+    let refined = |why: &str| -> String { format!("the PLC's cycle refines the proof's step to {h} s, and the plant's step is Euler's ({why}): Euler's step of {h} s is not the run's of {interval} s: set the Interval to {h} s, the cycle's, to prove it") };
     m.clocks_at(t0, h)?;
     let prog = fabelica_prove::causal::program(&mut m)?;
     let tape = fabelica_prove::tape::tape(&m, &prog);
@@ -211,6 +215,11 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         let mut left_out = None;
         // (the certificates once, for every round)
         let certs = super::induct::certificates(&m, &tape, &inputs, &start, &reqs, t0, h);
+        if h < interval && !m.states.is_empty() {
+            if let Err(why) = &certs.flowed {
+                return Err(refined(why));
+            }
+        }
         let mut r = match super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra, &certs) {
             Ok(r) => r,
             // (z3 undecided with the blocks' own Conditions beside the guesses: proven without them, as
@@ -368,6 +377,9 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     let start_kept = start.clone();
     progress("enclosing every state the run can reach");
     let r = reach::prove(&reach::Problem { m: &m, tape: &tape, start, ranges, constant, free, reqs, assume: assume.clone() }, &opt);
+    if let (true, Some((_, why))) = (h < interval && !m.states.is_empty(), &r.flow) {
+        return Err(refined(why));
+    }
     // (one not proven, the inputs free: point runs over the time proven look for a run that violates it)
     let steps = ((t1 - t0) / h).round() as usize;
     let open = r.verdicts.iter().any(|v| !v.proven && !v.violated);
@@ -785,6 +797,14 @@ mod tests {
         let (v, _) = prove_json(&load(&left), None, &[], &ProveAsk { induct: true, ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
         let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
         assert_eq!(got, [("r", "not proven"), ("k", "proven"), ("p", "not proven")]);
+        // (a plant that is not linear beside a cycle that refines the step: the induction's Euler step of the
+        // cycle is not the run's, refused, the Interval to set said; the forward proof encloses the flow itself,
+        // at any step)
+        let curved = format!("model Curved\n  Real x(start = 1, fixed = true);\n  discrete Integer n(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = x, Min = 0.1){PL};\nequation\n  der(x) = -x*x;\n  when sample(0, 0.1) then\n    n = pre(n) + 1;\n  end when;\n  annotation(experiment(StopTime = 5, Interval = 1));\nend Curved;\n");
+        let refused = prove_json(&load(&curved), None, &[], &ProveAsk { induct: true, ..ProveAsk::default() }).err().unwrap_or_default();
+        assert!(refused.contains("set the Interval to 0.1 s, the cycle's, to prove it"), "{refused}");
+        let (v, _) = prove_json(&load(&curved), None, &[], &ProveAsk::default()).unwrap_or_else(|e| panic!("{e}"));
+        assert!(v["flow"]["enclosed"] == true && v["step"].as_f64() == Some(0.1), "{} {}", v["flow"], v["step"]);
         let off = prove_json(&load(&ticks("0.5", "0.123457")), None, &[], &ProveAsk::default()).err().unwrap_or_default();
         assert!(off.contains("its instants are not all at the run's samples"), "{off}");
         let chain = format!("model Chain\n  Fabelica.Interfaces.BooleanInput GO(start = false){PL};\n  Fabelica.Automation.Sampled.StepChain chain(N = 3, Start = GO, Reset = false, Transition = {{GO, not GO, GO}}){PL};\n  Fabelica.Automation.Requirements.Always steps(Condition = chain.Step >= 0 and chain.Step <= 3){PL};\n  annotation(experiment(StopTime = 5, Interval = 0.1));\nend Chain;\n");
