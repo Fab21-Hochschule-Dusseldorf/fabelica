@@ -1,0 +1,29 @@
+[
+  {
+    "model": "ThreeTanks.mo",
+    "free": ["P1_AUTO", "P1_HAND"],
+    "range": { "V3_Y": [0, 100] },
+    "intent": "t1Safe (T1 never above 1.85 m): expected to hold for every input, since the high-high trip at 1.75 m stops the pump in automatic and by hand and its 1 s run-down adds well under a centimetre. othersSafe (T2 and T3 never above 1.85 m): expected to hold for every input, since T2 and T3 are fed only from T1 by gravity through bottom connections at one height, so neither rises above T1's highest level. dryRunStop (P1 stands within 2 s of B0 below 0.15 m): expected to hold for every input, since the low switch blocks the run command in both modes and the drive runs down in 1 s. highAlarm (LAH1 within 5 s of T1 rising above 1.65 m): expected to hold for every input, subtly: the alarm needs T1 above 1.6 m for 2 s (it resets below 1.55 m), and T1 cannot fall 10 cm within 2 s because its in- and outflows move it by a few mm/s at most."
+  },
+  {
+    "model": "Lift.mo",
+    "free": ["CALL1", "CALL2", "CALL3"],
+    "intent": "closedWhileMoving (never moving with the doors open): expected to hold for every input, since the motor runs only in modes 4/5, which are entered only from mode 0 with the doors closed, and the doors move only in modes 1/3. openAtFloor (doors open only within 5 cm of a floor): expected to hold for every input, since the doors open only after the cabin stopped in the PLC cycle its new floor's switch (window +-2 cm, 2.5 cm travel per cycle) was seen. served3 (a call at floor 3 answered within 60 s): expected to hold for every input, subtly: the worst case is about 52 s (floor 3 called while its doors close, calls at floors 1 and 2 served down and up first), bounded by the collective control's order, the edge-triggered calls and the fixed travel and door times. inShaft (cabin within -0.05..6.05 m): expected to hold for every input, since it always stops at the end floors."
+  },
+  {
+    "model": "ThirdOrderLoop.mo",
+    "free": [],
+    "range": { "SP": [0, 80], "LOAD": [-10, 10] },
+    "intent": "outputLimits (controller output within 0..100 %): expected to hold for every input, the controller clamps its output. pvRange (process value within -10..110 %): expected to hold for every input in the ranges, since unit-gain lags fed with 0..100 % plus a load of -10..10 % stay within those bounds from a start at 0. overshoot (process value never above 90 %): holds for the inputs in the runs (set point steps within 0..80 %, load 0; peaks near 83 %) but not for every input: a load step from -10 % to +10 % at a set point of 80 % reaches about 95.7 %. settles (within 1 % of the set point 60 s after each set point move, until the next): holds for the inputs in the runs (set point steps, load constant at 0) but not for every input: a load change is no set point move, and a set point the controller cannot reach (say 0 % with a positive load) never settles."
+  },
+  {
+    "model": "BatchMixer.mo",
+    "free": ["START", "ESTOP", "RESET"],
+    "intent": "heaterCovered (heater only with at least 100 L in the vessel): expected to hold for every input, subtly: the heater is on only in step 3, which the chain enters only after filling to 300 L, and nothing drains in steps 1 to 4 (no interlock on the level itself). noShortCut (never an inlet and the drain open together): expected to hold for every input, the valves follow steps 1, 2 and 5 of a chain with one step active at a time. maxTemp (never above 70 degC): expected to hold for every input, since the heater is on only in step 3, which ends within a PLC cycle of 60 degC, and the inflows are colder. estop (all valves closed and heater off within 0.1 s of the emergency stop): expected to hold for every input, the button cuts the outputs directly. batchTime (a batch done within 30 min of its start): holds for the inputs in the run (one batch, no emergency stop) but not for every input: an emergency stop resets the chain, and without a new START (or with no RESET) the batch is never done."
+  },
+  {
+    "model": "PedestrianCrossing.mo",
+    "free": ["REQ"],
+    "intent": "noConflict (pedestrians green only while the cars have red alone): expected to hold for every input. served (pedestrians green within 30 s of a press): holds for the inputs in the run (a pedestrian waiting from the start, green after 25 s) but not for every input: a press in the first second of the 5 s clearance after a pedestrian green waits for the clearance, red-yellow, the full 20 s minimum green, yellow and all red, up to 31 s. minGreen (the cars keep green at least 15 s before their yellow): expected to hold for every input, the phase ends only after 20 s. aspect (each signal head shows a valid aspect): expected to hold for every input."
+  }
+]
