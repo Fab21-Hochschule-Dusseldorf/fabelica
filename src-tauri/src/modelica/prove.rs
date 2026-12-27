@@ -588,9 +588,10 @@ mod tests {
     }
 
     /// RoomTemperatureControl: its PI loop linear while the heater is between its limits, stable (a power of
-    /// its step contracts); its three InRange proven for all time for any set point and outside temperature
-    /// in their ranges, the gains changing at every step, by the bounds the certificate gives, the region's
-    /// flow exact. With a heater of 6 kW the controller reaches its limit: no certificate, said why.
+    /// its step contracts); its three InRange and its Settles proven for all time for any set point and outside
+    /// temperature in their ranges, the gains changing at every step, by the bounds the certificate gives
+    /// (the Settles' from its Time on), the region's flow exact. With a heater of 6 kW the controller reaches
+    /// its limit: no certificate, said why. An outside temperature with a rate; a rate on a constant refused.
     #[test]
     fn a_linear_loop_is_proven_for_all_time() {
         let s = |x: &str| x.to_string();
@@ -598,7 +599,9 @@ mod tests {
         let ask = ProveAsk { constant: vec![(s("SP"), 20.0, 22.0), (s("TOUT"), -10.0, -3.0)], ranges: vec![(s("GAINS"), 0.0, 0.5)], induct: true, ..ProveAsk::default() };
         let (v, all) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
         let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
-        assert!(all && got == [("comfort", "proven"), ("heater", "proven"), ("radiatorSafe", "proven")], "{got:?} {}", v["linear"]);
+        assert!(all && got == [("comfort", "proven"), ("heater", "proven"), ("radiatorSafe", "proven"), ("settled", "proven")], "{got:?} {}", v["linear"]);
+        let settled = v["requirements"][3]["needs"][0].as_str().unwrap_or_default();
+        assert!(settled.starts_with("the linear loop's certificate: U − Reference within -0.8") && settled.ends_with("from 21600 s on"), "{settled}");
         assert_eq!(v["flow"]["exact"], true, "{}", v["flow"]);
         let room: Vec<f64> = v["linear"]["bounds"]["room.T"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
         // (the morning's 19 °C within them, the overshoot of 22 °C's set point too)
@@ -615,7 +618,8 @@ mod tests {
         assert!(v["linear"]["why"].as_str().unwrap_or_default().ends_with("a limit reached"), "{}", v["linear"]);
         let (v, _) = prove_json(&load(text), None, &[], &cold(Some(0.0002))).unwrap_or_else(|e| panic!("{e}"));
         let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
-        assert_eq!(got, [("comfort", "not proven"), ("heater", "proven"), ("radiatorSafe", "proven")], "{}", v["linear"]);
+        assert_eq!(got, [("comfort", "not proven"), ("heater", "proven"), ("radiatorSafe", "proven"), ("settled", "not proven")], "{}", v["linear"]);
+        assert!(v["requirements"][3]["detail"].as_str().unwrap_or_default().starts_with("by the linear loop's certificate U − Reference lies between"), "{}", v["requirements"][3]);
         let room: Vec<f64> = v["linear"]["bounds"]["room.T"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
         assert!(room[0] > 17.5 && room[0] < 18.0, "{room:?}");
         let off = prove_json(&load(text), None, &[], &ProveAsk { rates: vec![(s("SP"), 0.001)], ..cold(None) }).err().unwrap_or_default();

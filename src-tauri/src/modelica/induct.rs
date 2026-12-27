@@ -1337,7 +1337,8 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     // the start: its bounds facts at every sample, of every frame; its region's flow where the flow is not
     // linear everywhere, a controller's output limited)
     let outs: Vec<u32> = reqs.iter().filter_map(|r| if let Req::InRange { u, .. } = r { Some(*u) } else { None }).collect();
-    let cert = super::lti::certify(m, tape, inp, start, t0, h, &outs);
+    let settles: Vec<(u32, u32, u32, f64)> = reqs.iter().filter_map(|r| if let Req::Settles { trigger, u, reference, time, .. } = r { Some((*u, *reference, *trigger, *time)) } else { None }).collect();
+    let cert = super::lti::certify(m, tape, inp, start, t0, h, &outs, &settles);
     let bounds: Vec<(u32, f64, f64)> = cert.as_ref().map_or(vec![], |c| c.bounds.clone());
     // (a rate's input between two frames one step apart: its change at most the rate times the step)
     let rated = |a: &str, b: &str| -> Vec<Bool> {
@@ -2101,7 +2102,18 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                     }
                     Some(Win::NoValues) => Verdict { name, proven: false, detail: format!("cvc5 found steps within its Time from where its Trigger rises that miss its Response, z3 could not decide them in 120 s (cvc5 gives no values); {quiet}"), cex: vec![], cti: None, between: None, needs: None },
                     Some(Win::Undecided) => Verdict { name, proven: false, detail: format!("{who} could not decide its window (steps within its Time from where its Trigger rises) in 120 s; {quiet}"), cex: vec![], cti: None, between: None, needs: None },
-                    None => Verdict { name, proven: false, detail: format!("a Settles: not proven by induction yet (the forward proof, without --induct, proves it over the experiment's time); {quiet}"), cex: vec![], cti: None, between: None, needs: None },
+                    None => {
+                        // (a Settles by the linear loop's certificate: U − Reference from its Time on)
+                        let j = reqs[..i].iter().filter(|q| matches!(q, Req::Settles { .. })).count();
+                        let (tol, time) = if let Req::Settles { tol, time, .. } = r { (*tol, *time) } else { (0.0, 0.0) };
+                        let forward = "the forward proof, without --induct, proves it over the experiment's time";
+                        match cert.as_ref().map(|c| &c.settled[j]) {
+                            Ok(Ok((lo, hi))) if -lo <= tol && *hi <= tol => Verdict { name, proven: true, detail: String::new(), cex: vec![], cti: None, between: None, needs: Some(vec![format!("the linear loop's certificate: U − Reference within {} … {} from {} s on", show(*lo), show(*hi), short(time))]) },
+                            Ok(Ok((lo, hi))) => Verdict { name, proven: false, detail: format!("by the linear loop's certificate U − Reference lies between {} and {} from {} s on, not within its Tolerance of {}; {quiet}", show(*lo), show(*hi), short(time), short(tol)), cex: vec![], cti: None, between: None, needs: None },
+                            Ok(Err(why)) => Verdict { name, proven: false, detail: format!("a Settles: {why} ({forward}); {quiet}"), cex: vec![], cti: None, between: None, needs: None },
+                            Err(why) => Verdict { name, proven: false, detail: format!("a Settles: not proven by induction without a linear loop's certificate ({why}; {forward}); {quiet}"), cex: vec![], cti: None, between: None, needs: None },
+                        }
+                    }
                 };
             };
             if proven {
@@ -2179,11 +2191,14 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     for ((v, b), need) in verdicts.iter_mut().zip(&between).zip(&needs) {
         if v.proven {
             v.between = *b;
-            // (the translation's own values, $cond…, left out)
-            v.needs = need.as_ref().map(|ks| ks.iter().filter(|&&k| readable(&cands[k])).map(|&k| match cands[k] {
-                Cand::Req(j) => format!("requirement {}", reqs[j].name()),
-                _ => cands[k].text(m),
-            }).collect());
+            // (the translation's own values, $cond…, left out; one proven without a core, a Settles by the
+            // linear loop's certificate, keeps what it says)
+            if let Some(ks) = need {
+                v.needs = Some(ks.iter().filter(|&&k| readable(&cands[k])).map(|&k| match cands[k] {
+                    Cand::Req(j) => format!("requirement {}", reqs[j].name()),
+                    _ => cands[k].text(m),
+                }).collect());
+            }
         }
     }
     let extra_kept = fate.iter().filter_map(|(l, _, k)| k.filter(|k| alive[*k]).map(|k| (l.clone(), cands[k].modelica(m)))).collect();

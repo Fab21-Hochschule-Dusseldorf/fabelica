@@ -34,6 +34,11 @@
   "room.QGains": 0.25,
   "room.T": 21.0055,
   "room.TOutside": -5.0,
+  "settled.Reference": 21.0,
+  "settled.ReqState": 0.5,
+  "settled.ReqTriggerAt": -10000000000.0,
+  "settled.Trigger": 1.0,
+  "settled.U": 21.0055,
   "thermostat.U": 21.0055,
   "thermostat.Y": 20.9995,
   "thermostat.lag1.u": 2.00546,
@@ -61,7 +66,7 @@
   "tic.v": 37.6666,
   "tic.x": -1.99942
  },
- "seconds": 1.9,
+ "seconds": 1.8,
  "t": [
   1080.0,
   3240.0,
