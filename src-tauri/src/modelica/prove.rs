@@ -188,7 +188,8 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         let invariants = super::prepare::library_invariants(items, dir, libs)?;
         // (the diagram's own Invariant blocks' Conditions too, where they read as candidates: their bounds
         // then tighten the step that proves them, as one kept from a language model did)
-        let own = super::prepare::own_invariants(items);
+        // (those that read as candidates: no others to leave out again)
+        let own: Vec<String> = super::prepare::own_invariants(items).into_iter().filter(|l| super::induct::readable(&m, l)).collect();
         let library: Vec<String> = invariants.iter().map(|(_, l)| l.clone()).chain(own.iter().cloned()).collect();
         let mut extra: Vec<String> = library.clone();
         let mut left_out = None;
@@ -221,8 +222,14 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                         break;
                     }
                 };
-                // (not one a library part or an Invariant block brings: a candidate already, or left out)
-                let new: Vec<String> = answer.lines().map(|l| l.trim().to_string()).filter(|l| (l.contains("<=") || l.contains(">=") || l.contains("=>")) && !extra.contains(l) && !library.contains(l)).collect();
+                // (not one a library part or an Invariant block brings: a candidate already, or left out;
+                // each once)
+                let mut new: Vec<String> = vec![];
+                for l in answer.lines().map(|l| l.trim().to_string()) {
+                    if (l.contains("<=") || l.contains(">=") || l.contains("=>")) && !extra.contains(&l) && !library.contains(&l) && !new.contains(&l) {
+                        new.push(l);
+                    }
+                }
                 if new.is_empty() {
                     break;
                 }

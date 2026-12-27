@@ -79,11 +79,15 @@ pub fn ask(spec: &str, prompt: &str) -> Result<String, String> {
 /// touches no command of the model's; in a session of its own, without the caller's terminal (an
 /// interactive shell would stop to take it); the file in a folder of this process's alone (not one
 /// another user of /tmp could plant); none after 5 s (its group killed), or for another shell.
-/// (asked by the app, handed to its proofs' processes as FABELICA_PROFILE_PATH)
+/// (asked by the app, handed to its proofs' processes as FABELICA_PROFILE_PATH; kept once found, asked
+/// again after a shell too slow, its first start cold)
 #[cfg(not(windows))]
-pub fn profile_path() -> Option<&'static str> {
-    static PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    PATH.get_or_init(|| {
+pub fn profile_path() -> Option<String> {
+    static PATH: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    if let Some(p) = PATH.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        return Some(p);
+    }
+    let found = (|| {
         let shell = std::env::var("SHELL").ok().filter(|s| s.ends_with("/zsh") || s.ends_with("/bash"))?;
         // (made here, failing where it is there already: no one else's)
         let dir = std::env::temp_dir().join(format!("fabelica-path-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
@@ -108,7 +112,7 @@ pub fn profile_path() -> Option<&'static str> {
             return None;
         };
         let t = std::time::Instant::now();
-        while child.try_wait().ok()?.is_none() {
+        while !matches!(child.try_wait(), Ok(Some(_))) {
             if t.elapsed() > std::time::Duration::from_secs(5) {
                 unsafe {
                     libc::kill(-(child.id() as i32), libc::SIGKILL);
@@ -122,8 +126,11 @@ pub fn profile_path() -> Option<&'static str> {
         let path = std::fs::read_to_string(&file).ok();
         let _ = std::fs::remove_dir_all(&dir);
         path.filter(|p| !p.is_empty())
-    })
-    .as_deref()
+    })();
+    if let Some(p) = &found {
+        *PATH.lock().unwrap_or_else(|e| e.into_inner()) = Some(p.clone());
+    }
+    found
 }
 
 #[cfg(all(test, not(windows)))]
@@ -135,7 +142,7 @@ mod tests {
         let shell = std::env::var("SHELL").unwrap_or_default();
         let p = super::profile_path();
         if shell.ends_with("/zsh") || shell.ends_with("/bash") {
-            assert!(p.is_some_and(|p| p.split(':').any(|d| d == "/bin" || d == "/usr/bin")), "{p:?}");
+            assert!(p.as_deref().is_some_and(|p| p.split(":").any(|d| d == "/bin" || d == "/usr/bin")), "{p:?}");
         } else {
             assert!(p.is_none(), "{p:?}");
         }
@@ -143,6 +150,6 @@ mod tests {
 }
 
 #[cfg(windows)]
-pub fn profile_path() -> Option<&'static str> {
+pub fn profile_path() -> Option<String> {
     None
 }

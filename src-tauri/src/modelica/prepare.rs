@@ -1135,10 +1135,36 @@ pub(super) fn own_invariants(items: &[Item]) -> Vec<String> {
         // (a name, `pre(x)` too: no spaces, no relation)
         (!n.is_empty() && !n.contains([' ', '<', '>', '='])).then(|| if neg { n.to_string() } else { format!("not {n}") })
     };
+    // (split at a word outside brackets; a part in brackets of its own, `(x >= 0)`, without them)
+    fn split<'a>(c: &'a str, word: &str) -> Vec<&'a str> {
+        let (mut out, mut depth, mut from) = (vec![], 0i32, 0);
+        for (i, ch) in c.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                _ if depth == 0 && c[i..].starts_with(word) => {
+                    out.push(&c[from..i]);
+                    from = i + word.len();
+                }
+                _ => {}
+            }
+        }
+        out.push(&c[from..]);
+        out.into_iter().map(|t| {
+            let t = t.trim();
+            // (its first bracket closed by its last character: `(x >= 0)`, not `(a + b) * (c)`)
+            let mut d = 0;
+            let closes = t.char_indices().find_map(|(i, ch)| {
+                d += match ch { '(' => 1, ')' => -1, _ => 0 };
+                (d == 0).then_some(i)
+            });
+            if t.starts_with('(') && closes == Some(t.len() - 1) { t[1..t.len() - 1].trim() } else { t }
+        }).collect()
+    }
     let lines = |c: &str| -> Vec<String> {
-        let ors: Vec<&str> = c.split(" or ").collect();
+        let ors: Vec<&str> = split(c, " or ");
         if ors.len() == 1 {
-            return c.split(" and ").map(|t| t.trim().to_string()).collect();
+            return split(c, " and ").into_iter().map(str::to_string).collect();
         }
         let guards: Option<Vec<String>> = ors[..ors.len() - 1].iter().map(|g| lit(g)).collect();
         match guards {
@@ -1604,6 +1630,10 @@ mod invariant_tests {
         assert_eq!(of("not a or not b or c"), ["a and b => c"]);
         assert_eq!(of("0.5*tunnel.CO - pre(count.Count) <= 50"), ["0.5*tunnel.CO - pre(count.Count) <= 50"]);
         assert!(of("x <= 1 or y <= 2").is_empty());
+        assert_eq!(of("(barrier.Angle >= 0) and (barrier.Angle <= 90)"), ["barrier.Angle >= 0", "barrier.Angle <= 90"]);
+        assert_eq!(of("not pre(a) or (x <= 1)"), ["pre(a) => x <= 1"]);
+        assert_eq!(of("not (a and b) or c"), Vec::<String>::new());
+        assert_eq!(of("(a + b) * (c) <= 1"), ["(a + b) * (c) <= 1"]);
     }
 
     /// A library invariant's names prefixed with its part's path: its words, numbers and functions' names

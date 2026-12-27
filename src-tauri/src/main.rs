@@ -2360,6 +2360,9 @@ async fn ident_run_data(id: u64, names: Vec<String>) -> Result<ident::Data, Stri
 /// Run `id`'s variables `names` as a CSV file (a twin's run: the data another diagram is fitted to).
 #[tauri::command]
 async fn ident_save_csv(id: u64, names: Vec<String>, path: String) -> Result<(), String> {
+    if !path.to_lowercase().ends_with(".csv") {
+        return Err(format!("{path}: not a .csv file"));
+    }
     blocking(move || ident::write_csv(&ident::run_data(id, &names)?, std::path::Path::new(&path))).await?
 }
 
@@ -2665,6 +2668,25 @@ struct ProveRequest {
 /// notwithstanding; forgotten when the dialog sets another)
 static LLM_KEY: Mutex<Option<(&'static str, String)>> = Mutex::new(None);
 
+/// The command the user confirmed in the core's question this session: a command another way wrote
+/// into the spec file is asked again before it runs.
+static LLM_CONFIRMED: Mutex<Option<String>> = Mutex::new(None);
+
+/// The core's question about running command `s` (true: confirmed).
+fn confirm_command(app: &tauri::AppHandle, s: &str) -> bool {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    let ok = app
+        .dialog()
+        .message(format!("Run this command for invariants, with the diagram's text on its standard input?\n\n{s}"))
+        .title("Language model")
+        .buttons(MessageDialogButtons::OkCancelCustom("Run it".into(), "Cancel".into()))
+        .blocking_show();
+    if ok {
+        *LLM_CONFIRMED.lock().unwrap_or_else(|e| e.into_inner()) = Some(s.to_string());
+    }
+    ok
+}
+
 fn llm_file() -> std::path::PathBuf {
     modelica::app_data().join("language-model.txt")
 }
@@ -2716,13 +2738,16 @@ async fn llm_set(app: tauri::AppHandle, spec: Option<String>, key: Option<String
     let key = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
     // (another one, or a key typed: asked, the core's question, what is run or where the diagram goes;
     // the one set already, without a key, not asked again)
-    if let Some(s) = spec.as_deref().filter(|s| was.as_deref() != Some(*s) || key.is_some()) {
-        let (ask, yes) = match s.split_once(':').filter(|_| llm_key_var(s).is_some()) {
+    let confirmed = LLM_CONFIRMED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(s) = spec.as_deref().filter(|s| was.as_deref() != Some(*s) || key.is_some() || (llm_key_var(s).is_none() && confirmed.as_deref() != Some(*s))) {
+        let ok = match s.split_once(':').filter(|_| llm_key_var(s).is_some()) {
             // (the address it goes to named: KI:connect's may be another server's, KICONNECT_BASE_URL)
-            Some((_, model)) => (format!("Send the diagram's text, its requirements and the proof's states to {} (model {model}) when a proof asks it for invariants{}?", modelica::llm_api_base(s).unwrap_or_default(), if key.is_some() { ", with the key typed" } else { "" }), "Send"),
-            None => (format!("Run this command for invariants, with the diagram's text on its standard input?\n\n{s}"), "Run it"),
+            Some((_, model)) => {
+                let ask = format!("Send the diagram's text, its requirements and the proof's states to {} (model {model}) when a proof asks it for invariants{}?", modelica::llm_api_base(s).unwrap_or_default(), if key.is_some() { ", with the key typed" } else { "" });
+                app.dialog().message(ask).title("Language model").buttons(MessageDialogButtons::OkCancelCustom("Send".into(), "Cancel".into())).blocking_show()
+            }
+            None => confirm_command(&app, s),
         };
-        let ok = app.dialog().message(ask).title("Language model").buttons(MessageDialogButtons::OkCancelCustom(yes.into(), "Cancel".into())).blocking_show();
         if !ok {
             return Err("not set: not confirmed".into());
         }
@@ -2773,7 +2798,17 @@ async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, 
     // Language Model dialog set, where the page asks for it, by induction only)
     // (`llm`: the one the tab shows; another set since, by another window, not asked)
     ask.llm = match llm.filter(|_| ask.induct) {
-        Some(shown) if llm_spec().as_deref() == Some(shown.as_str()) => Some(shown),
+        Some(shown) if llm_spec().as_deref() == Some(shown.as_str()) => {
+            // (a command run only once confirmed in this session's question: whatever wrote the file)
+            if llm_key_var(&shown).is_none() && LLM_CONFIRMED.lock().unwrap_or_else(|e| e.into_inner()).as_deref() != Some(shown.as_str()) {
+                let app = tauri::Manager::app_handle(&window).clone();
+                let s = shown.clone();
+                if !blocking(move || confirm_command(&app, &s)).await? {
+                    return Err("the language model's command was not confirmed: not run".into());
+                }
+            }
+            Some(shown)
+        }
         Some(_) => return Err("the language model was changed since, in another window: look at the tab's again".into()),
         None => None,
     };
@@ -2792,7 +2827,7 @@ async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, 
         // whose Cancel would leave that shell running)
         // (none found, empty: the process asks no shell of its own)
         if req.ask.llm.as_deref().is_some_and(|s| llm_key_var(s).is_none()) {
-            command.env("FABELICA_PROFILE_PATH", modelica::llm_profile_path().unwrap_or(""));
+            command.env("FABELICA_PROFILE_PATH", modelica::llm_profile_path().unwrap_or_default());
         }
         // (a process group of its own: a cancel kills a language model's command it started too)
         #[cfg(unix)]

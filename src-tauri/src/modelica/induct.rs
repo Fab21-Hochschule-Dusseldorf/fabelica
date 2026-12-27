@@ -123,6 +123,11 @@ fn cvc5_settle(z3: SatResult, c: Option<std::process::Child>, tally: &std::cell:
 
 /// An invariant in the words [`Cand::text`] writes it in (`[GUARD =>] SUM <= NUMBER`, `>=` too, or
 /// `P => Q` of Boolean values), its names the model's states, pre values and time; none where it is not.
+/// Whether `line` reads as a candidate of `m` (an invariant given beside the guesses).
+pub fn readable(m: &Model, line: &str) -> bool {
+    parse_cand(m, line).is_some()
+}
+
 fn parse_cand(m: &Model, line: &str) -> Option<Cand> {
     // (a discrete value also by its own name, `sfOn.Q` for `pre(sfOn.Q)`: an invariant reads it at the
     // step before)
