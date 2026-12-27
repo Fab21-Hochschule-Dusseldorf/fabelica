@@ -296,6 +296,11 @@ pub fn given(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], h: f64, v: u32
     let varied: Vec<(u32, f64, f64, bool)> = inp.constant.iter().map(|r| (r.0, r.1, r.2, true)).chain(inp.ranges.iter().map(|r| (r.0, r.1, r.2, false))).collect();
     let nl = varied.len();
     let (held, src, pn, _) = steady(m, tape, inp, start)?;
+    // (V of the loop's values only: one that reads the time, a free Boolean or a value that changes beside
+    // the loop would be judged by the boxes at its start value)
+    if !reads_ok(m, inp, &held, &src, &pn, v) {
+        return Err("its V reads a value that changes beside the loop (the time, a free Boolean, a count, pre() of a continuous variable)".into());
+    }
     // (the search box: the runs' states and the start, widened by their span each side: a level set reaches
     // beyond what the runs did)
     let mut lo0: Vec<f64> = m.states.iter().map(|(x, _)| start[*x as usize]).collect();

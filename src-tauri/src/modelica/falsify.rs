@@ -153,14 +153,17 @@ pub fn simulate(m: &Model, tape: &Tape, start: &[f64], changes: &[Change], t0: f
         }
         let dt = h / fine as f64;
         for j in 0..fine {
-            if sw.is_empty() {
-                for (x, d) in &m.states {
-                    vals[*x as usize] += dt * vals[*d as usize];
+            // (a step that does not end in a point, a switch crossed back and forth: Euler's, the run going on)
+            match (!sw.is_empty()).then(|| fabelica_prove::reach::step_point(m, tape, &sw, &vals, t + j as f64 * dt, dt)).flatten() {
+                Some(nx) => {
+                    for ((x, _), v) in m.states.iter().zip(nx) {
+                        vals[*x as usize] = v;
+                    }
                 }
-            } else {
-                let Some(nx) = fabelica_prove::reach::step_point(m, tape, &sw, &vals, t + j as f64 * dt, dt) else { return (out, None) };
-                for ((x, _), v) in m.states.iter().zip(nx) {
-                    vals[*x as usize] = v;
+                None => {
+                    for (x, d) in &m.states {
+                        vals[*x as usize] += dt * vals[*d as usize];
+                    }
                 }
             }
             // (pre() of a continuous variable, any value to the proof: the run's at the sample before)

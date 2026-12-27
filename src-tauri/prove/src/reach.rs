@@ -1047,19 +1047,67 @@ pub fn switches_of(m: &Model, tape: &Tape) -> Switches {
     Switches(switching(m, tape))
 }
 
-/// A point's step as the proof takes it: explicit Euler, stopped at each switch of the derivatives it
-/// crosses, on from there with it on its new side (`vals` the instant's values, solved); its states after
-/// the step, or none where an instant on the way is not solved.
+/// A point's step as the induction takes it: explicit Euler, leg by leg; each switch of the derivatives
+/// that crosses between a leg's ends at the share θ its two sides meet at, linear between them; at the
+/// first θ those crossing there on their new sides, those crossed before on theirs, the next leg from
+/// there (`vals` the instant's values, solved; the step's inputs and discrete values held). One whose
+/// sides a leg leaves as they were keeps its side (a drive resting at its stop). Its states after the step;
+/// none where an instant on the way is not solved or a dozen legs do not end it.
 pub fn step_point(m: &Model, tape: &Tape, sw: &Switches, vals: &[f64], t: f64, h: f64) -> Option<Vec<f64>> {
-    let v: Vec<Val> = m.vars.iter().zip(vals).map(|(var, x)| if var.boolean { Val::B(if *x != 0.0 { Tri::T } else { Tri::F }) } else { Val::A(Aff::konst(*x)) }).collect();
-    let x: Vec<Aff> = m.states.iter().map(|(s, _)| Aff::konst(vals[*s as usize])).collect();
-    let (mut syms, mut w) = (Syms::default(), Work::new(m));
-    // (a point's: a dozen switches, no sweep over the rest of the step for a few of them; a step that does
-    // not end in a point, none)
-    let out = located_up_to(m, tape, &sw.0, &mut syms, &mut w, &v, &x, t, h, vals, false, &[], 12, 12).ok()??;
-    let mut out: Vec<f64> = out.iter().map(|a| (a.hi() - a.lo() <= 1e-9 * a.lo().abs().max(a.hi().abs()).max(1.0)).then(|| 0.5 * (a.lo() + a.hi()))).collect::<Option<_>>()?;
-    // (a state the step stopped on a switch's surface, a drive at its end stop, door <= 0: there exactly,
-    // not a rounding off it that the next comparison takes for the other side)
+    let rels = &sw.0.rels;
+    let held: std::collections::HashSet<u32> = m.pre.iter().map(|p| p.1).collect();
+    let diff = |nv: &[f64], r: N| match m.node(r) {
+        Node::Bin(_, a, b) => nv[a.0 as usize] - nv[b.0 as usize],
+        _ => 0.0,
+    };
+    let at = |x: &[f64], tm: f64, force: &[(N, bool)]| -> Option<(Vec<f64>, Vec<f64>)> {
+        let mut v = vals.to_vec();
+        for (j, (s, _)) in m.states.iter().enumerate() {
+            v[*s as usize] = x[j];
+        }
+        v[m.time as usize] = tm;
+        let nv = crate::point::solve_within(m, tape, &mut v, &held, force).ok()?;
+        Some((v, nv))
+    };
+    let mut x: Vec<f64> = m.states.iter().map(|(s, _)| vals[*s as usize]).collect();
+    let (mut tm, mut left) = (t, 1.0);
+    let mut force: Vec<(N, bool)> = vec![];
+    let (mut v, mut nv) = at(&x, t, &force)?;
+    for _ in 0..12 {
+        let f: Vec<f64> = m.states.iter().map(|(_, d)| v[*d as usize]).collect();
+        let e: Vec<f64> = x.iter().zip(&f).map(|(x, f)| x + left * h * f).collect();
+        let (_, ne) = at(&e, t + h, &[])?;
+        // (each switch that crosses, its θ)
+        let crossing: Vec<(usize, f64)> = rels
+            .iter()
+            .enumerate()
+            .filter_map(|(k, r)| {
+                let (gk, ge) = (diff(&nv, *r), diff(&ne, *r));
+                ((nv[r.0 as usize] != 0.0) != (ne[r.0 as usize] != 0.0) && gk != ge).then(|| (k, (gk / (gk - ge)).clamp(0.0, 1.0)))
+            })
+            .collect();
+        let Some(theta) = crossing.iter().map(|c| c.1).min_by(f64::total_cmp) else {
+            return Some(snap(m, sw, e));
+        };
+        let dt = theta * left * h;
+        x = x.iter().zip(&f).map(|(x, f)| x + dt * f).collect();
+        tm += dt;
+        left *= 1.0 - theta;
+        for (k, th) in &crossing {
+            if *th <= theta {
+                let r = rels[*k];
+                force.retain(|c| c.0 != r);
+                force.push((r, ne[r.0 as usize] != 0.0));
+            }
+        }
+        (v, nv) = at(&x, tm, &force)?;
+    }
+    None
+}
+
+/// A state the step stopped on a switch's surface, a drive at its end stop, door <= 0: there exactly, not
+/// a rounding off it that the next comparison takes for the other side.
+fn snap(m: &Model, sw: &Switches, mut out: Vec<f64>) -> Vec<f64> {
     for r in &sw.0.rels {
         if let Node::Bin(_, a, b) = m.node(*r) {
             for (s, c) in [(a, b), (b, a)] {
@@ -1073,7 +1121,7 @@ pub fn step_point(m: &Model, tape: &Tape, sw: &Switches, vals: &[f64], t: f64, h
             }
         }
     }
-    Some(out)
+    out
 }
 
 fn switching(m: &Model, tape: &Tape) -> Switching {
@@ -1185,12 +1233,7 @@ enum Located {
 /// both in it).
 #[allow(clippy::too_many_arguments)]
 fn located(m: &Model, tape: &Tape, sw: &Switching, syms: &mut Syms, w: &mut Work, vals: &[Val], x: &[Aff], t: f64, h: f64, guess: &[f64], may_split: bool, rels: &[Decided]) -> Result<Option<Vec<Aff>>, Located> {
-    located_up_to(m, tape, sw, syms, w, vals, x, t, h, guess, may_split, rels, 4, 2)
-}
-
-/// `located`, up to `switches` switches crossed and `forks` ties forked.
-#[allow(clippy::too_many_arguments)]
-fn located_up_to(m: &Model, tape: &Tape, sw: &Switching, syms: &mut Syms, w: &mut Work, vals: &[Val], x: &[Aff], t: f64, h: f64, guess: &[f64], may_split: bool, rels: &[Decided], switches: usize, fork_most: usize) -> Result<Option<Vec<Aff>>, Located> {
+    const SWITCHES: usize = 4;
     let f: Vec<Aff> = m.states.iter().map(|(_, d)| vals[*d as usize].aff()).collect();
     // (a state that does not move: as it was, exactly)
     let step = |x: &Aff, k: &Aff, f: &Aff| if f.is_const() && f.c == 0.0 { x.clone() } else { Aff::lin(1.0, x, 1.0, &k.mul(f), 0.0) };
@@ -1250,7 +1293,7 @@ fn located_up_to(m: &Model, tape: &Tape, sw: &Switching, syms: &mut Syms, w: &mu
             let vs = at(w, syms, &xs, Aff::lin(1.0, &leg.tm, 1.0, &span, 0.0), vec![], None)?;
             Ok(leg.x.iter().zip(&leg.f).zip(&m.states).map(|((x, f), (_, d))| Aff::lin(1.0, x, 1.0, &kl.mul(&f.join(&vs[*d as usize].aff())), 0.0)).collect())
         };
-        if leg.path.len() == switches {
+        if leg.path.len() == SWITCHES {
             out.push(sweep(w, syms, &leg)?);
             continue;
         }
@@ -1313,7 +1356,7 @@ fn located_up_to(m: &Model, tape: &Tape, sw: &Switching, syms: &mut Syms, w: &mu
             out.push(sweep(w, syms, &leg)?);
             continue;
         }
-        if tie.is_some() && forks >= fork_most {
+        if tie.is_some() && forks >= 2 {
             out.push(sweep(w, syms, &leg)?);
             continue;
         }

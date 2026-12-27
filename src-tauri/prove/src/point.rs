@@ -93,6 +93,29 @@ pub fn solve(m: &Model, t: &Tape, vals: &mut [f64]) -> Result<(), String> {
     Ok(())
 }
 
+/// An instant within a step: the values in `held` kept as they are (the step holds them), the
+/// comparisons in `force` taken as given (a switch the step stopped at, on its new side), every other
+/// unknown solved; each node's value.
+pub fn solve_within(m: &Model, t: &Tape, vals: &mut [f64], held: &std::collections::HashSet<u32>, force: &[(N, bool)]) -> Result<Vec<f64>, String> {
+    let mut nv = vec![0.0; m.nodes.len()];
+    for s in &t.steps {
+        match s {
+            TStep::Assign { seg, var, value } => {
+                run_forced(m, seg, &mut nv, vals, force);
+                if !held.contains(var) {
+                    vals[*var as usize] = nv[value.0 as usize];
+                }
+            }
+            TStep::Loop(lp) => {
+                run_forced(m, &lp.before, &mut nv, vals, force);
+                solve_loop(m, lp, &mut nv, vals, force)?;
+            }
+        }
+    }
+    run_forced(m, &crate::tape::Seg { nodes: (0..m.nodes.len() as u32).map(N).collect() }, &mut nv, vals, force);
+    Ok(nv)
+}
+
 /// (the comparisons in `force` taken as given: a cut's or a crossing's side)
 pub(crate) fn residuals(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64], force: &[(N, bool)]) -> Vec<f64> {
     for (seg, v, x) in &lp.assigns {

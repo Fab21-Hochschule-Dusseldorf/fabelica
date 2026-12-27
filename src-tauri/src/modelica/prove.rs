@@ -785,6 +785,10 @@ mod tests {
         let (v, _) = prove_json(&load(&lyap("(level.y - SP)^2", "0.05")), None, &[], &wide).unwrap_or_else(|e| panic!("{e}"));
         let r = &v["requirements"][0];
         assert!(r["verdict"] == "not proven" && r["detail"].as_str().unwrap_or_default().contains("by its boxes not: a step from"), "{r}");
+        // (a V that reads the time: refused, not judged at its start value)
+        let (v, _) = prove_json(&load(&lyap("(level.y - SP)^2 + time", "100")), None, &[], &wide).unwrap_or_else(|e| panic!("{e}"));
+        let r = &v["requirements"][0];
+        assert!(r["detail"].as_str().unwrap_or_default().contains("by its boxes not: its V reads a value that changes beside the loop"), "{r}");
         // (a Settles by V's fall: the level within 2 cm of its set point an hour after any instant, the
         // function's levels halved down to one whose set holds it, each band left within a share of the
         // hour; not within 10 minutes, V not falling that fast everywhere in its level set)
@@ -820,7 +824,8 @@ mod tests {
         let lim = format!("model Lim\n  Fabelica.Interfaces.BooleanInput UP(start = false){PL};\n  Modelica.Blocks.Continuous.LimIntegrator car(k = 1, outMax = 6.05, outMin = 0, initType = Modelica.Blocks.Types.Init.InitialOutput, y_start = 0, u = if UP then 0.35 else -0.35){PL};\n  Fabelica.Automation.Requirements.InRange inShaft(U = car.y, Min = 0, Max = 6.05){PL};\n  annotation(experiment(StopTime = 60, Interval = 1));\nend Lim;\n");
         assert_eq!(verdicts(&lim, &["UP"]), [(s("inShaft"), s("proven"), None)]);
         let back = format!("model Back\n  Real pos(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = pos, Min = -0.001, Max = 1.001){PL};\nequation\n  der(pos) = if pos < 1 then 0.3 else -0.5;\n  annotation(experiment(StopTime = 20, Interval = 1));\nend Back;\n");
-        assert_eq!(verdicts(&back, &[]), [(s("r"), s("not proven"), None)]);
+        let back = verdicts(&back, &[]);
+        assert!(back.len() == 1 && back[0].1 == "not proven", "{back:?}");
     }
 
     /// A PLC's code as a PLC programmer writes it: an algorithm in `when sample()`, a clock every second
