@@ -395,7 +395,10 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
             j += 1;
         }
         let kmax = 1usize << j;
-        let work = kmax as f64 * (fs.len() as f64 * (corners.len() + 1) as f64 * (nl + 1) as f64 + (n * n * (nl + 1)) as f64);
+        // (each step: Φ's power by Φ, n³, its products with the inputs' columns, and every value over every
+        // corner; a second pass where an input has a rate, a third for a Settles after a Trigger)
+        let passes = 1.0 + slow.iter().any(|x| *x) as u8 as f64 + (!aforms.is_empty()) as u8 as f64;
+        let work = passes * kmax as f64 * (fs.len() as f64 * (corners.len() + 1) as f64 * (nl + 1) as f64 + (n * n * (n + nl + 1)) as f64);
         if work > 4e9 {
             return Err(format!("the loop settles over some {kmax} steps of {h} s: too many for its {} values over {} corners (an Interval longer against how slowly it settles)", fs.len(), corners.len()));
         }

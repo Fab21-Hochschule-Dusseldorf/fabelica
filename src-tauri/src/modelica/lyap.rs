@@ -277,7 +277,7 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
         v
     };
     // (the step over a box: the states and the varied inputs each a symbol of its own)
-    let step = |lo: &[f64], hi: &[f64]| -> Option<(Aff, Aff)> {
+    let step = |lo: &[f64], hi: &[f64]| -> Option<(Aff, Option<Aff>)> {
         let mut vals: Vec<Val> = (0..m.vars.len())
             .map(|i| {
                 let var = &m.vars[i];
@@ -314,8 +314,10 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
                 Val::B(_) => None,
             })
             .collect::<Option<_>>()?;
+        // (V over the box, finite; after the step none where it is not finite there, a root of a negative
+        // value at a corner outside the level set)
         let (v, v1) = (v_aff(&xa), v_aff(&next));
-        (v.finite() && v1.finite()).then_some((v, v1))
+        v.finite().then_some((v, v1.finite().then_some(v1)))
     };
     // (a level kept by every step: each box of its level set's bounding box and the inputs' ranges outside
     // it throughout, within it after the step, or V falling over it, the same symbols in both; halved where
@@ -339,8 +341,8 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
             if count > budget || spent.get() > total {
                 return Err(if spent.get() > total { format!("the {total} boxes for all levels spent") } else { format!("more than {budget} boxes") });
             }
-            let (v, v1) = step(&lo, &hi).ok_or("the step not finite over a box")?;
-            if v.lo() > level || v1.hi() <= level || v1.sub(&v).hi() <= 0.0 {
+            let (v, v1) = step(&lo, &hi).ok_or("V not finite over a box")?;
+            if v.lo() > level || v1.as_ref().is_some_and(|v1| v1.hi() <= level || v1.sub(&v).hi() <= 0.0) {
                 continue;
             }
             if depth >= 60 {
