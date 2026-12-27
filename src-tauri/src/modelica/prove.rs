@@ -191,12 +191,14 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         let own = super::prepare::own_invariants(items);
         let library: Vec<String> = invariants.iter().map(|(_, l)| l.clone()).chain(own.iter().cloned()).collect();
         let mut extra: Vec<String> = library.clone();
+        let mut left_out = None;
         let mut r = match super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra) {
             Ok(r) => r,
             // (z3 undecided with the blocks' own Conditions beside the guesses: proven without them, as
-            // before they were candidates)
+            // before they were candidates, the library's kept; said)
             Err(e) if !own.is_empty() && e.contains("z3") => {
-                extra.retain(|l| !own.contains(l));
+                extra = invariants.iter().map(|(_, l)| l.clone()).collect();
+                left_out = Some(format!("the Invariant blocks' Conditions left out of the guesses: with them {e}"));
                 super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra)?
             }
             Err(e) => return Err(e),
@@ -278,6 +280,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         listed.extend(out_reqs);
         listed.extend(assumed);
         kinds(&mut listed, &p.reqs);
+        let note = [r.assume_broken.filter(|(k, _)| *k > 0 && *k == r.runs).map(|(k, at)| format!("every one of the {k} point runs broke an assumption, the latest at {} s: the runs this proof is about may end there (a claim about few runs, or none)", num(at))), left_out].into_iter().flatten().reduce(|a, b| format!("{a}; {b}"));
         let library_invariants: Vec<serde_json::Value> = invariants.iter().map(|(inst, l)| serde_json::json!({ "inst": inst, "invariant": l, "fate": r.extra_fate.iter().find(|f| f.0 == *l).map(|f| f.1) })).collect();
         return Ok((
             serde_json::json!({
@@ -294,7 +297,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                 "llm": asked,
                 "library_invariants": library_invariants,
                 "assumptions": r.assume_broken.map(|(k, at)| serde_json::json!({ "runs_breaking": k, "runs": r.runs, "latest": if k > 0 { serde_json::json!(at) } else { serde_json::Value::Null } })),
-                "note": r.assume_broken.filter(|(k, _)| *k > 0 && *k == r.runs).map(|(k, at)| format!("every one of the {k} point runs broke an assumption, the latest at {} s: the runs this proof is about may end there (a claim about few runs, or none)", num(at))),
+                "note": note,
                 "flow": match &r.flow { Ok(n) => serde_json::json!({ "exact": true, "modes": n }), Err(why) => serde_json::json!({ "exact": false, "why": why }) },
                 "cvc5": r.cvc5.map(|(asked, decided)| serde_json::json!({ "asked": asked, "decided": decided })),
                 "seconds": clock.elapsed().as_secs_f64(),

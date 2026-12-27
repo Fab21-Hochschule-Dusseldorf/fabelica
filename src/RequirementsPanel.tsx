@@ -227,7 +227,8 @@ export function LanguageModelDialog() {
     try {
       await invoke("llm_set", { spec: kind === "off" ? null : kind === "cmd" ? text.trim() : `${kind}:${text.trim()}`, key: api && key.trim() ? key.trim() : null });
       await loadLm();
-      closeDialog();
+      // (closed meanwhile, Escape while fabelica's question was open: another dialog since not closed)
+      if (useS.getState().dialog?.k === "language-model") closeDialog();
     } catch (e) {
       setErr(String(e));
     } finally {

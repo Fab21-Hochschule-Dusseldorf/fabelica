@@ -73,21 +73,36 @@ pub fn ask(spec: &str, prompt: &str) -> Result<String, String> {
 /// The user's login shell's PATH (zsh or bash), asked once: as a terminal's (interactive, its ~/.zshrc
 /// read too, where installers put theirs), with no input and no output of its own, the PATH written to a
 /// file, so what the profile prints, waits for or leaves running (an `exec zsh`, a banner, an agent)
-/// touches no command of the model's; none after 5 s (its process group killed), or for another shell.
+/// touches no command of the model's; in a session of its own, without the caller's terminal (an
+/// interactive shell would stop to take it); the file in a folder of this process's alone (not one
+/// another user of /tmp could plant); none after 5 s (its group killed), or for another shell.
 #[cfg(not(windows))]
 fn profile_path() -> Option<&'static str> {
     static PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     PATH.get_or_init(|| {
         let shell = std::env::var("SHELL").ok().filter(|s| s.ends_with("/zsh") || s.ends_with("/bash"))?;
-        let file = std::env::temp_dir().join(format!("fabelica-path-{}", std::process::id()));
+        // (made here, failing where it is there already: no one else's)
+        let dir = std::env::temp_dir().join(format!("fabelica-path-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
+        std::fs::create_dir(&dir).ok()?;
+        let _ = std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700));
+        let file = dir.join("path");
         let mut cmd = std::process::Command::new(shell);
         cmd.args(["-ilc", "printf %s \"$PATH\" > \"$FABELICA_PATH_FILE\""])
             .env("FABELICA_PATH_FILE", &file)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
-        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-        let mut child = cmd.spawn().ok()?;
+        // SAFETY: setsid only, between fork and exec
+        unsafe {
+            std::os::unix::process::CommandExt::pre_exec(&mut cmd, || {
+                libc::setsid();
+                Ok(())
+            });
+        }
+        let Ok(mut child) = cmd.spawn() else {
+            let _ = std::fs::remove_dir_all(&dir);
+            return None;
+        };
         let t = std::time::Instant::now();
         while child.try_wait().ok()?.is_none() {
             if t.elapsed() > std::time::Duration::from_secs(5) {
@@ -95,13 +110,13 @@ fn profile_path() -> Option<&'static str> {
                     libc::kill(-(child.id() as i32), libc::SIGKILL);
                 }
                 let _ = child.wait();
-                let _ = std::fs::remove_file(&file);
+                let _ = std::fs::remove_dir_all(&dir);
                 return None;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         let path = std::fs::read_to_string(&file).ok();
-        let _ = std::fs::remove_file(&file);
+        let _ = std::fs::remove_dir_all(&dir);
         path.filter(|p| !p.is_empty())
     })
     .as_deref()
