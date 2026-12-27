@@ -2669,8 +2669,15 @@ fn llm_file() -> std::path::PathBuf {
     modelica::app_data().join("language-model.txt")
 }
 
+/// The spec set, as the dialog sets one only (`spec_ok`): a file written past it not taken.
 fn llm_spec() -> Option<String> {
-    std::fs::read_to_string(llm_file()).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    std::fs::read_to_string(llm_file()).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && spec_ok(s))
+}
+
+/// A spec of printable ASCII, one line, not long: a line below the first, a right-to-left mark, a
+/// character of no width could hide what the question shows.
+fn spec_ok(s: &str) -> bool {
+    s.len() <= 400 && s.chars().all(|c| (' '..='~').contains(&c))
 }
 
 /// The key variable an API spec reads (none: a command's).
@@ -2702,9 +2709,7 @@ fn llm_state() -> serde_json::Value {
 async fn llm_set(app: tauri::AppHandle, spec: Option<String>, key: Option<String>) -> Result<(), String> {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
     let spec = spec.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    // (printable ASCII, one line, not long: a line below the first, a right-to-left mark, a character of no
-    // width could hide what the question shows)
-    if spec.as_deref().is_some_and(|s| s.len() > 400 || !s.chars().all(|c| (' '..='~').contains(&c))) {
+    if spec.as_deref().is_some_and(|s| !spec_ok(s)) {
         return Err("a command or model name of one line, at most 400 characters, printable ASCII only".into());
     }
     let was = llm_spec();
@@ -2758,11 +2763,16 @@ fn prove_latest(label: &str) -> u64 {
 /// cancels it (`mo_prove_stop`); its steps told to the window as `prove:progress` as it takes them.
 /// ponytail: a cvc5 it started goes on to its own time limit (at most 120 s) once it is killed
 #[tauri::command]
-async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, libraries: Option<Vec<String>>, mut ask: modelica::ProveAsk, turn: u64, use_llm: Option<bool>) -> Result<serde_json::Value, String> {
+async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, libraries: Option<Vec<String>>, mut ask: modelica::ProveAsk, turn: u64, llm: Option<String>) -> Result<serde_json::Value, String> {
     use std::io::{BufRead, Read, Write};
     // (no language model from the page: its command runs in a shell, its API gets the diagram; the one the
     // Language Model dialog set, where the page asks for it, by induction only)
-    ask.llm = if use_llm == Some(true) && ask.induct { llm_spec() } else { None };
+    // (`llm`: the one the tab shows; another set since, by another window, not asked)
+    ask.llm = match llm.filter(|_| ask.induct) {
+        Some(shown) if llm_spec().as_deref() == Some(shown.as_str()) => Some(shown),
+        Some(_) => return Err("the language model was changed since, in another window: look at the tab's again".into()),
+        None => None,
+    };
     let key = ask.llm.as_deref().and_then(llm_key_var).and_then(|v| LLM_KEY.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|(kv, _)| *kv == v));
     let label = window.label().to_string();
     prove_turn(&label, turn);
@@ -2773,6 +2783,13 @@ async fn mo_prove(window: tauri::Window, items: Vec<Item>, dir: Option<String>, 
         // (the key typed this session, to this process alone)
         if let Some((var, k)) = &key {
             command.env(var, k);
+        }
+        // (a command's PATH from the login shell, asked once by the app: not by each proof's process,
+        // whose Cancel would leave that shell running)
+        if req.ask.llm.as_deref().is_some_and(|s| llm_key_var(s).is_none()) {
+            if let Some(p) = modelica::llm_profile_path() {
+                command.env("FABELICA_PROFILE_PATH", p);
+            }
         }
         // (a process group of its own: a cancel kills a language model's command it started too)
         #[cfg(unix)]
@@ -2860,6 +2877,10 @@ fn mo_requirements(run: u64) -> Option<Vec<modelica::Verdict>> {
 /// there is none; its other cases and settings as they are.
 #[tauri::command]
 async fn tests_add(file: String, case: serde_json::Value) -> Result<(), String> {
+    // (a test file: no other file the page could have this write, the language model's spec)
+    if !file.to_lowercase().ends_with(".json") {
+        return Err(format!("{file}: not a test file (.json)"));
+    }
     blocking(move || {
         let p = std::path::Path::new(&file);
         let mut spec: serde_json::Value = match std::fs::read_to_string(p) {

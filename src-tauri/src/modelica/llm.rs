@@ -76,10 +76,14 @@ pub fn ask(spec: &str, prompt: &str) -> Result<String, String> {
 /// touches no command of the model's; in a session of its own, without the caller's terminal (an
 /// interactive shell would stop to take it); the file in a folder of this process's alone (not one
 /// another user of /tmp could plant); none after 5 s (its group killed), or for another shell.
+/// (FABELICA_PROFILE_PATH: the app's, handed to a proof's process)
 #[cfg(not(windows))]
-fn profile_path() -> Option<&'static str> {
+pub fn profile_path() -> Option<&'static str> {
     static PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     PATH.get_or_init(|| {
+        if let Ok(p) = std::env::var("FABELICA_PROFILE_PATH") {
+            return Some(p).filter(|p| !p.is_empty());
+        }
         let shell = std::env::var("SHELL").ok().filter(|s| s.ends_with("/zsh") || s.ends_with("/bash"))?;
         // (made here, failing where it is there already: no one else's)
         let dir = std::env::temp_dir().join(format!("fabelica-path-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
@@ -136,4 +140,9 @@ mod tests {
             assert!(p.is_none(), "{p:?}");
         }
     }
+}
+
+#[cfg(windows)]
+pub fn profile_path() -> Option<&'static str> {
+    None
 }

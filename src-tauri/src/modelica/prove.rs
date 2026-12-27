@@ -221,7 +221,8 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                         break;
                     }
                 };
-                let new: Vec<String> = answer.lines().map(|l| l.trim().to_string()).filter(|l| (l.contains("<=") || l.contains(">=") || l.contains("=>")) && !extra.contains(l)).collect();
+                // (not one a library part or an Invariant block brings: a candidate already, or left out)
+                let new: Vec<String> = answer.lines().map(|l| l.trim().to_string()).filter(|l| (l.contains("<=") || l.contains(">=") || l.contains("=>")) && !extra.contains(l) && !library.contains(l)).collect();
                 if new.is_empty() {
                     break;
                 }

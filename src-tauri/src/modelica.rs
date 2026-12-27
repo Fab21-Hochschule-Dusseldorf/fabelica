@@ -34,7 +34,7 @@ mod falsify;
 mod llm;
 mod prove;
 pub use requirements::{requirement_verdicts, Verdict};
-pub use llm::api_base as llm_api_base;
+pub use llm::{api_base as llm_api_base, profile_path as llm_profile_path};
 pub use prove::{parse_range, prove_json, ProveAsk, TELL as PROVE_TELL};
 mod structure;
 pub use mqtt::Broker;

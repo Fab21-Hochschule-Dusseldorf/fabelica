@@ -44,7 +44,8 @@ const diagram = (s: State) => (s.view === "icon" && s.icon ? s.icon.stash.items 
  *  shown (the diagram it proved: another since, its verdicts greyed), the last run's verdicts (the
  *  diagram it ran, `ranOn`: another since, greyed too). */
 export const useProve = create<{ doc: number; setup: Setup; busy: boolean; step: string; since: number; error: string; note: string; proof: Proof | null; proved: Item[] | null; open: string | null; run: { id: number; verdicts: RunVerdict[] } | null; ranOn: Item[] | null; lm: Lm | null; askLm: boolean }>(() => ({ doc: -1, setup: NO_SETUP, busy: false, step: "", since: 0, error: "", note: "", proof: null, proved: null, open: null, run: null, ranOn: null, lm: null, askLm: false }));
-const loadLm = () => invoke<Lm>("llm_state").then((lm) => useProve.setState({ lm }), () => {});
+/** The language model set, read again; another than the tab's: its switch off again (ticked for the one shown). */
+const loadLm = () => invoke<Lm>("llm_state").then((lm) => useProve.setState((p) => ({ lm, askLm: p.askLm && p.lm?.spec === lm.spec })), () => {});
 /** The proofs asked: one asked since (or another document) takes the tab's, the earlier one's end not
  *  its. Their numbers rise across a reload of the page too (the core keeps the latest a window asked). */
 let proofs = 0;
@@ -58,7 +59,7 @@ useS.subscribe((s, was) => {
     const doc = s.doc;
     nextTurn();
     if (useProve.getState().busy) void invoke("mo_prove_stop", { turn: proofs });
-    useProve.setState({ doc, setup: NO_SETUP, busy: false, step: "", proof: null, proved: null, run: null, ranOn: null, open: null, error: "", note: "" });
+    useProve.setState({ doc, setup: NO_SETUP, busy: false, step: "", proof: null, proved: null, run: null, ranOn: null, open: null, error: "", note: "", askLm: false });
     void projectEntry("prove").then((v) => useS.getState().doc === doc && useProve.getState().setup === NO_SETUP && useProve.setState({ setup: setupOf(v) ?? NO_SETUP }));
   }
   // (saved for the first time or under another name: its setup into that folder's fabelica.json, or the
@@ -130,12 +131,14 @@ export async function prove() {
     const { path, libraries } = useS.getState(), items = diagram(useS.getState());
     const ask = askOf(st.setup, inputsOf(items));
     // (the language model asked where the tab says so, the one set when it is asked: by induction only)
-    const proof = await invoke<Proof>("mo_prove", { items, dir: dirOf(path), libraries, ask, turn: me, useLlm: ask.induct && st.askLm && !!st.lm?.spec });
+    const proof = await invoke<Proof>("mo_prove", { items, dir: dirOf(path), libraries, ask, turn: me, llm: ask.induct && st.askLm ? st.lm?.spec ?? null : null });
     if (!mine()) return;
     // (the first not proven opened)
     useProve.setState({ proof, proved: items, open: proof.requirements.find((r) => r.verdict !== "proven")?.inst ?? null });
   } catch (e) {
     if (mine() && String(e) !== "cancelled") useProve.setState({ error: e instanceof Error ? e.message : String(e) });
+    // (the language model changed in another window: the tab's shown again, its switch off)
+    if (String(e).includes("language model was changed")) void loadLm();
   } finally {
     void listening.then((off) => off(), () => {});
     if (proofs === me) useProve.setState({ busy: false, step: "" });
