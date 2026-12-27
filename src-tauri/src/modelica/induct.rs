@@ -771,6 +771,40 @@ pub fn flow(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: f64
             src.insert(*var, *value);
         }
     }
+    // (a Boolean no run of the proof changes: from inputs that are not free and parameters alone, a
+    // part's open Manual, the run's hand forcing kept off; its start value, no mode)
+    let mut memo: std::collections::HashMap<u32, bool> = Default::default();
+    fn varies(m: &Model, src: &std::collections::HashMap<u32, N>, inp: &Inputs, v: u32, memo: &mut std::collections::HashMap<u32, bool>) -> bool {
+        if let Some(&b) = memo.get(&v) {
+            return b;
+        }
+        memo.insert(v, true);
+        let var = &m.vars[v as usize];
+        let b = match var.kind {
+            Kind::Input => inp.free.contains(&v) || inp.ranges.iter().any(|r| r.0 == v),
+            Kind::Unknown => src.get(&v).is_none_or(|&n| {
+                let mut stack = vec![n];
+                let mut seen = std::collections::HashSet::new();
+                let mut any = false;
+                while let Some(x) = stack.pop() {
+                    if any || !seen.insert(x) {
+                        continue;
+                    }
+                    match m.node(x) {
+                        Node::Var(w) => any = varies(m, src, inp, w, memo),
+                        Node::Un(_, a) => stack.push(a),
+                        Node::Bin(_, a, b) => stack.extend([a, b]),
+                        Node::Ite(c, a, b) => stack.extend([c, a, b]),
+                        Node::Num(_) | Node::Bool(_) => {}
+                    }
+                }
+                any
+            }),
+            _ => true,
+        };
+        memo.insert(v, b);
+        b
+    }
     // (the Booleans the derivatives read; the time, a loop's unknown: not a flow of this kind)
     let mut modes: Vec<u32> = vec![];
     let mut seen = std::collections::HashSet::new();
@@ -788,6 +822,7 @@ pub fn flow(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: f64
                 match var.kind {
                     Kind::State => {}
                     Kind::Time => return Err("the derivatives read the time".into()),
+                    _ if var.boolean && !varies(m, &src, inp, v, &mut memo) => {}
                     _ if var.boolean => {
                         if !modes.contains(&v) {
                             modes.push(v);
@@ -804,7 +839,7 @@ pub fn flow(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: f64
         }
     }
     if modes.len() > 6 {
-        return Err(format!("{} discrete values its dynamics read, more than 6", modes.len()));
+        return Err(format!("{} discrete values its dynamics read, more than 6: {}", modes.len(), modes.iter().map(|v| m.vars[*v as usize].name.as_str()).collect::<Vec<_>>().join(", ")));
     }
     let wide = (-1e6, 1e6);
     let mut gamma: Vec<(Vec<bool>, Vec<Vec<f64>>)> = vec![];
@@ -820,6 +855,7 @@ pub fn flow(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: f64
                 }
                 match var.kind {
                     Kind::Time => Dv::konst_i((t0, t0 + 1e9)),
+                    Kind::Input if var.boolean && !inp.free.contains(&u) => Dv::B(if start[i] != 0.0 { Tri::T } else { Tri::F }),
                     _ if var.boolean => Dv::B(Tri::U),
                     Kind::Input => match inp.ranges.iter().chain(&inp.constant).find(|r| r.0 == u) {
                         Some(&(_, lo, hi)) => Dv::konst_i((lo, hi)),

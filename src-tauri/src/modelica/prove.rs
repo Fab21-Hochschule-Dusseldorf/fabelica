@@ -74,7 +74,15 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         .map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken.clone()).collect::<Vec<_>>().join("\n"))?;
     let ctx = rumoca_phase_codegen::dae_template_json(&dae).map_err(|e| e.to_string())?;
     let overrides: std::collections::HashMap<String, f64> = ask.params.iter().cloned().collect();
-    let mut m = fabelica_prove::model::build_with(&ctx, &overrides)?;
+    // (a function of Modelica.Fluid's or Modelica.Media's not taken: said to be the fluid net's)
+    let mut m = fabelica_prove::model::build_with(&ctx, &overrides).map_err(|e| if e.contains("Modelica.Fluid") || e.contains("Modelica.Media") { format!("the proof does not take this part of a fluid net's yet: {e}") } else { e })?;
+    // (a PLC's cycle shorter than the Interval, `when sample(0, 0.1)` in steps of 0.5 s: the proof steps
+    // by the longest step that divides them, its requirements judged at each, stricter than the run;
+    // none such: refused by clocks_at)
+    let fits = |g: f64| m.clocks.iter().all(|&(_, pe, ph)| [pe, ph - t0].iter().all(|x| (x / g - (x / g).round()).abs() < 1e-6));
+    // (rounded to the nanosecond: 0.3/3 as 0.1, the samples' times as a run of 0.1 s has them)
+    let h = (1..=1000).map(|k| (h / k as f64 * 1e9).round() / 1e9).find(|&g| g > 0.0 && fits(g)).unwrap_or(h);
+    m.clocks_at(t0, h)?;
     let prog = fabelica_prove::causal::program(&mut m)?;
     let tape = fabelica_prove::tape::tape(&m, &prog);
     // where it starts: the run's values at its start, with the same parameters
@@ -559,6 +567,32 @@ mod tests {
         let (v, _) = prove_json(&load(text), None, &[], ask).unwrap_or_else(|e| panic!("{e}"));
         assert!(v["stopped"].is_null(), "{}", v["stopped"]);
         v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap().to_string(), r["verdict"].as_str().unwrap().to_string(), r["at"].as_f64())).collect()
+    }
+
+    /// A PLC's code as a PLC programmer writes it: an algorithm in `when sample()`, a clock every second
+    /// sample counted as the run counts it (its tick at the start in the start values, not again), a PLC
+    /// cycle shorter than the Interval stepped by it, one off every sample refused; a step chain's t[k];
+    /// pre() of a continuous variable and of a state (a PI controller's at its hold's release).
+    #[test]
+    fn a_plc_s_sampled_code_is_proven() {
+        const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+        let s = |x: &str| x.to_string();
+        let alg = format!("model Alg\n  Fabelica.Interfaces.BooleanInput B(start = false){PL};\n  discrete Integer n(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = n, Min = 0, Max = 3){PL};\nalgorithm\n  when sample(0, 0.5) then\n    n := if B then min(pre(n) + 1, 3) else 0;\n  end when;\n  annotation(experiment(StopTime = 5, Interval = 0.5));\nend Alg;\n");
+        assert_eq!(proved_text(&alg, &ProveAsk { free: vec![s("B")], induct: true, ..ProveAsk::default() }), [(s("r"), s("proven"), None)]);
+        // (the run: n 1 at 0 s, 6 at 5 s)
+        let ticks = |iv: &str, start: &str| format!("model Ticks\n  discrete Integer n(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange six(U = n, Max = 6){PL};\n  Fabelica.Automation.Requirements.InRange five(U = n, Max = 5){PL};\nequation\n  when sample({start}, 1) then\n    n = pre(n) + 1;\n  end when;\n  annotation(experiment(StopTime = 5, Interval = {iv}));\nend Ticks;\n");
+        for iv in ["0.5", "0.3"] {
+            let (v, _) = prove_json(&load(&ticks(iv, "0")), None, &[], &ProveAsk::default()).unwrap_or_else(|e| panic!("{e}"));
+            let got: Vec<(&str, &str, Option<f64>)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap(), r["at"].as_f64())).collect();
+            assert_eq!(got, [("six", "proven", None), ("five", "violated", Some(5.0))], "{iv}");
+            assert_eq!(v["step"].as_f64(), Some(if iv == "0.5" { 0.5 } else { 0.1 }));
+        }
+        let off = prove_json(&load(&ticks("0.5", "0.123457")), None, &[], &ProveAsk::default()).err().unwrap_or_default();
+        assert!(off.contains("its instants are not all at the run's samples"), "{off}");
+        let chain = format!("model Chain\n  Fabelica.Interfaces.BooleanInput GO(start = false){PL};\n  Fabelica.Automation.Sampled.StepChain chain(N = 3, Start = GO, Reset = false, Transition = {{GO, not GO, GO}}){PL};\n  Fabelica.Automation.Requirements.Always steps(Condition = chain.Step >= 0 and chain.Step <= 3){PL};\n  annotation(experiment(StopTime = 5, Interval = 0.1));\nend Chain;\n");
+        assert_eq!(proved_text(&chain, &ProveAsk { free: vec![s("GO")], induct: true, ..ProveAsk::default() }), [(s("steps"), s("proven"), None)]);
+        let pi = format!("model Pi\n  Fabelica.Interfaces.RealInput SP(start = 50){PL};\n  Fabelica.Automation.Control.PIDController tic(Kp = 1, Tn = 20){PL};\n  Modelica.Blocks.Continuous.FirstOrder plant(k = 1, T = 10, initType = Modelica.Blocks.Types.Init.InitialOutput, y_start = 0){PL};\n  Fabelica.Automation.Requirements.InRange y(Min = 0, Max = 100){PL};\nequation\n  connect(SP, tic.SP);\n  connect(plant.y, tic.PV);\n  connect(tic.Y, plant.u);\n  connect(tic.Y, y.U);\n  annotation(experiment(StopTime = 100, Interval = 0.5));\nend Pi;\n");
+        assert_eq!(proved_text(&pi, &ProveAsk { ranges: vec![(s("SP"), 0.0, 80.0)], induct: true, ..ProveAsk::default() }), [(s("y"), s("proven"), None)]);
     }
 
     /// The examples' requirements proven over their runs as given (the violations the runs find,

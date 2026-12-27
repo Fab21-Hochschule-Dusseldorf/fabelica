@@ -116,6 +116,8 @@ pub struct Model {
     pub relations: Vec<N>,
     /// The comparisons that make no events: under noEvent or smooth, in a function's body
     pub smooth: std::collections::HashSet<N>,
+    /// Each periodic clock's (`sample(phase, period)`) tick, a Boolean unknown, its period and its phase
+    pub clocks: Vec<(u32, f64, f64)>,
     walked: std::collections::HashSet<N>,
 }
 
@@ -189,6 +191,45 @@ impl Model {
             }
         }
     }
+
+    /// The clocks read at a run's samples, h apart from t0, as the proof steps: none at the start, its
+    /// tick there already in the run's start values; one that ticks at each sample true from its phase on
+    /// (no floor of the time for a solver); one whose instants are not all samples refused, a step would
+    /// miss them.
+    pub fn clocks_at(&mut self, t0: f64, h: f64) -> Result<(), String> {
+        for (var, period, phase) in self.clocks.clone() {
+            let whole = |x: f64| (x / h - (x / h).round()).abs() < 1e-6;
+            if !whole(period) || !whole(phase - t0) {
+                return Err(format!("sample({phase}, {period}): its instants are not all at the run's samples, {h} s apart from {t0} s; the proof steps from sample to sample: an Interval that divides its period and its start"));
+            }
+            let t = self.v(self.time);
+            let lo = self.num(if phase > t0 + h / 2.0 { phase - h / 2.0 } else { t0 + h / 2.0 });
+            let mut value = self.bin(Bin::Ge, t, lo);
+            if (period / h).round() != 1.0 {
+                // (its instants a whole number of periods after its phase)
+                let (ph, pe) = (self.num(phase), self.num(period));
+                let d = self.bin(Bin::Sub, t, ph);
+                let q = self.bin(Bin::Div, d, pe);
+                let half = self.num(0.5);
+                let qh = self.bin(Bin::Add, q, half);
+                let whole = self.un(Un::Floor, qh);
+                let off = self.bin(Bin::Sub, q, whole);
+                let off = self.un(Un::Abs, off);
+                let eps = self.num(1e-6);
+                let near = self.bin(Bin::Le, off, eps);
+                value = self.bin(Bin::And, value, near);
+            }
+            for e in self.eqs.iter_mut() {
+                if let Eqn::Def { var: v, value: x } = e {
+                    if *v == var {
+                        *x = value;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn find(&self, name: &str, kind: Kind) -> Option<u32> {
         self.by_name.get(&(name.to_string(), kind)).copied()
     }
@@ -381,6 +422,7 @@ struct Tr<'a> {
     vars: &'a [Value],
     funcs: &'a [Value],
     domains: &'a [Value],
+    clocks: &'a [Value],
     conds: &'a [Value],
     rels: &'a [Value],
     m: Model,
@@ -402,6 +444,7 @@ pub fn build_with(ctx: &Value, overrides: &HashMap<String, f64>) -> Result<Model
         vars: arr(&ctx["variables"]),
         funcs: arr(&ctx["functions"]),
         domains: arr(&ctx["domains"]),
+        clocks: arr(&sy["clocks"]["clocks"]),
         conds: arr(&sy["conditions"]["conditions"]),
         rels: arr(&sy["conditions"]["relations"]),
         m: Model::default(),
@@ -621,6 +664,26 @@ impl<'a> Tr<'a> {
         Ok(Self::shape(&flat, &dims))
     }
 
+    /// pre() of a continuous variable: its value at the sample before, carried by a copy of its own (the
+    /// variable itself not held through the step as a discrete value is, and a loop pre() breaks kept
+    /// broken: a PI controller's `held = pre(Y)` beside `Y = if holding then held …`). Its value just
+    /// before the instant where it does not change over a step.
+    fn pre_sampled(&mut self, vid: usize) -> Result<V, String> {
+        let now = self.var_value(vid, Kind::Unknown)?.flatv();
+        let names: Vec<String> = arr(&self.vars[vid]["scalar_names"]).iter().map(|s| s.as_str().unwrap_or("").to_string()).collect();
+        let mut flat = vec![];
+        for (n, x) in names.iter().zip(now) {
+            let pre = self.m.var(&format!("pre({n})"), Kind::Pre, false);
+            if !self.m.pre.iter().any(|p| p.0 == pre) {
+                let copy = self.m.var(&format!("{n}$sample"), Kind::Unknown, false);
+                self.m.eqs.push(Eqn::Def { var: copy, value: x });
+                self.m.pre.push((pre, copy));
+            }
+            flat.push(self.m.v(pre));
+        }
+        Ok(Self::shape(&flat, &Self::dims(&self.vars[vid])))
+    }
+
     fn der_value(&mut self, vid: usize) -> Result<V, String> {
         let v = &self.vars[vid];
         let names: Vec<String> = arr(&v["scalar_names"]).iter().map(|s| s.as_str().unwrap_or("").to_string()).collect();
@@ -716,6 +779,9 @@ impl<'a> Tr<'a> {
                     "algebraic" | "discrete_real" | "discrete_value" => self.var_value(id, Kind::Unknown)?,
                     "derivative" => self.der_value(id)?,
                     "pre_discrete_real" | "pre_discrete_value" => self.var_value(id, Kind::Pre)?,
+                    "pre_algebraic" => self.pre_sampled(id)?,
+                    // (a state's: it does not jump at an event)
+                    "pre_state" => self.var_value(id, Kind::State)?,
                     "time" => V::S(self.m.v(self.m.time)),
                     "condition" => V::S(self.cond(int(&c["id"]))?),
                     "binder" => {
@@ -830,7 +896,19 @@ impl<'a> Tr<'a> {
             Some("whole") => Ok(V::A(b.items()?.clone().into_iter().map(|x| self.index(x, rest, env)).collect::<Result<_, _>>()?)),
             Some("index") => {
                 let iv = self.tr(int(&s["expression"]) as usize, env)?;
-                let i = self.concrete(&iv)?;
+                let Ok(i) = self.concrete(&iv) else {
+                    // (a subscript the run decides, a step chain's t[k]: each element where it is that
+                    // one, the last where none is)
+                    let (i, items) = (iv.s()?, b.items()?.clone());
+                    let mut acc = self.index(items.last().cloned().ok_or("an empty array subscripted")?, rest, env)?;
+                    for (k, x) in items.iter().enumerate().rev().skip(1) {
+                        let x = self.index(x.clone(), rest, env)?;
+                        let kn = self.m.num((k + 1) as f64);
+                        let c = self.m.bin(Bin::Eq, i, kn);
+                        acc = self.ite_v(c, &x, &acc)?;
+                    }
+                    return Ok(acc);
+                };
                 let x = b.items()?.get((i - 1) as usize).cloned().ok_or("a subscript outside its array")?;
                 self.index(x, rest, env)
             }
@@ -1215,14 +1293,53 @@ impl<'a> Tr<'a> {
             // a step of the run is never its initial instant
             Some("initial") => self.m.boolean(false),
             Some("discrete") => self.tr(int(&o["expression"]) as usize, &Env::default())?.s()?,
+            Some("clock") => self.clock(int(&o["clock"]))?,
             k => return Err(format!("condition {k:?}: not yet")),
         })
+    }
+
+    /// A periodic clock's tick (`when sample(phase, period)`): true at its instants, the time a whole
+    /// number of periods after its phase ([`Model::clocks_at`] reads it at a run's samples).
+    fn clock(&mut self, k: i64) -> Result<N, String> {
+        let name = format!("$clock{k}");
+        if let Some(v) = self.m.find(&name, Kind::Unknown) {
+            return Ok(self.m.v(v));
+        }
+        let o = &self.clocks.get(k as usize).ok_or("a clock not there")?["operation"];
+        let frac = |v: &Value| v["num"].as_f64().zip(v["den"].as_f64()).map(|(n, d)| n / d);
+        let (Some("periodic"), Some(period), Some(phase), Some("absolute")) = (o["kind"].as_str(), frac(&o["lattice"]["period"]), frac(&o["lattice"]["phase"]), o["anchor"].as_str()) else {
+            return Err(format!("a clock {}: not yet", o["kind"]));
+        };
+        if !(period > 0.0) {
+            return Err(format!("sample({phase}, {period}): a period above 0 is needed"));
+        }
+        let var = self.m.var(&name, Kind::Unknown, true);
+        let (t, ph, pe) = (self.m.v(self.m.time), self.m.num(phase), self.m.num(period));
+        let d = self.m.bin(Bin::Sub, t, ph);
+        let q = self.m.bin(Bin::Div, d, pe);
+        let half = self.m.num(0.5);
+        let qh = self.m.bin(Bin::Add, q, half);
+        let whole = self.m.un(Un::Floor, qh);
+        let off = self.m.bin(Bin::Sub, q, whole);
+        let off = self.m.un(Un::Abs, off);
+        let eps = self.m.num(1e-6);
+        let near = self.m.bin(Bin::Le, off, eps);
+        let lo = self.m.num(phase - 1e-6 * period);
+        let after = self.m.bin(Bin::Ge, t, lo);
+        let value = self.m.bin(Bin::And, after, near);
+        self.m.eqs.push(Eqn::Def { var, value });
+        self.m.clocks.push((var, period, phase));
+        Ok(self.m.v(var))
     }
 
     /// True at the instant the condition turns true: the condition's own value at the instant
     /// before is kept as a pre value.
     fn rises(&mut self, cid: i64) -> Result<N, String> {
         let o = self.conds.get(cid as usize).ok_or("a condition not there")?["operation"].clone();
+        // (a clock fires at each of its ticks, however close: no rise of a value)
+        if o["kind"] == "clock" {
+            return self.clock(int(&o["clock"]));
+        }
         if o["kind"] == "any_rise" {
             let (a, b) = (self.rises(int(&o["lhs"]))?, self.rises(int(&o["rhs"]))?);
             return Ok(self.m.bin(Bin::Or, a, b));
