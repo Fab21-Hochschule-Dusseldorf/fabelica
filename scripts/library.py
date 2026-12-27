@@ -4109,11 +4109,11 @@ parts["Bulk"] = ('"Bulk solids conveyed, as mass balances: a screw feeder under 
           par("Real", "Capacity", "2", "kg/s", "What it delivers at full speed") + bulk_drive("0.5")
           + rout("Flow", pin_r(-20), "kg/s", "What it delivers (to a belt\'s Feed)"),
           BULK_RAMP + "      Flow = Capacity*Speed/100;\n",
-          icon(poly([(-60, 90), (60, 90), (60, 50), (20, 10), (-20, 10), (-60, 50), (-60, 90)], fill=CONTENT),
+          invariants(icon(poly([(-60, 90), (60, 90), (60, 50), (20, 10), (-20, 10), (-60, 50), (-60, 90)], fill=CONTENT),
                rect("{{-90, 10}, {90, -40}}", fill=state("Run")),
                line([(-80, -15), (-65, 5), (-50, -35), (-35, 5), (-20, -35), (-5, 5), (10, -35), (25, 5), (40, -35), (55, 5), (70, -35), (80, -15)]),
                line([(90, -15), (100, -15), (100, -20)]),
-               live("{{-60, -45}, {60, -70}}", 'String(Flow, format = ".2f") + " kg/s"'), name("{{-150, 135}, {150, 100}}")),
+               live("{{-60, -45}, {60, -70}}", 'String(Flow, format = ".2f") + " kg/s"'), name("{{-150, 135}, {150, 100}}")), "Speed >= 0", "Speed <= 100"),
           protected=BULK_TARGET),
     block("BeltConveyor", "Belt conveyor for bulk solids: Run 1 (its motor\'s contactor) brings its belt up to full speed, 0 to a stop, as a first-order lag of time constant T (95 % of the way after 3 T). What Feed brings collects in its feed chute; the running belt draws it off, the share 1/DrawTime of it a second at full speed (in proportion to its speed below), and carries it Length at BeltSpeed to its end, where it falls off (Discharge). The belt as Stretches stretches of it, each well mixed: what it carries spreads a little on the way and is off it not at once after Length/BeltSpeed but over some more time. Its chute holds ChuteCapacity: more, and it jams (Jam). IsRunning: its speed monitor, at full speed (99 %)",
           par("Real", "Length", "10", "m", "From its feed chute to its end") + par("Real", "BeltSpeed", "0.5", "m/s", "Belt speed at full speed")
@@ -4129,10 +4129,10 @@ parts["Bulk"] = ('"Bulk solids conveyed, as mass balances: a screw feeder under 
           BULK_RAMP + "      der(Chute) = Feed - Speed/100*Chute/DrawTime;\n      der(m[1]) = Speed/100*Chute/DrawTime - pass*m[1];\n"
           "      for i in 2:Stretches loop\n        der(m[i]) = pass*(m[i - 1] - m[i]);\n      end for;\n"
           "      Discharge = pass*m[Stretches];\n      Load = sum(m);\n      Jam = Chute > ChuteCapacity;\n",
-          icon(poly([(-95, 90), (-35, 90), (-55, 35), (-75, 35), (-95, 90)], fill="DynamicSelect(%s, if Jam then %s else %s)" % (W, ABNORMAL, W)),
+          invariants(icon(poly([(-95, 90), (-35, 90), (-55, 35), (-75, 35), (-95, 90)], fill="DynamicSelect(%s, if Jam then %s else %s)" % (W, ABNORMAL, W)),
                ell("{{-90, 20}, {-50, -20}}", fill=state("Run")), ell("{{50, 20}, {90, -20}}", fill=state("Run")),
                line([(-70, 20), (70, 20)], thick="0.5"), line([(-70, -20), (70, -20)], thick="0.5"),
-               live("{{-60, -28}, {60, -52}}", 'String(Load, format = ".1f") + " kg"'), name("{{-150, 135}, {150, 100}}")),
+               live("{{-60, -28}, {60, -52}}", 'String(Load, format = ".1f") + " kg"'), name("{{-150, 135}, {150, 100}}")), "Speed >= 0", "Speed <= 100", "Chute >= 0"),
           protected=BULK_TARGET + '      Real pass(unit = "1/s") = Speed/100*BeltSpeed*Stretches/Length "Each stretch\'s share passed on a second";\n'),
     block("Bin", "Bin for bulk solids: In fills it; Full (its full switch) at FullPercent of its Capacity, Overflow above its Capacity (it spills)",
           par("Real", "Capacity", "400", "kg", "What it holds") + par("Real", "FullPercent", "85", "", "Its full switch, in % of Capacity")
@@ -4143,11 +4143,11 @@ parts["Bulk"] = ('"Bulk solids conveyed, as mass balances: a screw feeder under 
           + rout("Full", pin_r(20), "", "Its full switch: 1 at FullPercent and above", boolean=True)
           + rout("Overflow", pin_r(50), "", "1: above its Capacity, it spills", boolean=True),
           "      der(Mass) = In;\n      Level = 100*Mass/Capacity;\n      Full = Level >= FullPercent;\n      Overflow = Mass > Capacity;\n",
-          icon(rect("DynamicSelect({{-70, -80}, {70, -40}}, {{-70, -80}, {70, -80 + 160*min(1, max(0, Mass/Capacity))}})", fill=CONTENT, line=CONTENT),
+          invariants(icon(rect("DynamicSelect({{-70, -80}, {70, -40}}, {{-70, -80}, {70, -80 + 160*min(1, max(0, Mass/Capacity))}})", fill=CONTENT, line=CONTENT),
                line([(-70, 80), (-70, -80), (70, -80), (70, 80)], thick="1"),
                with_attr(line([(55, -80 + 1.6 * 85), (70, -80 + 1.6 * 85)]).replace("points = {{55, 56}, {70, 56}}", "points = DynamicSelect({{55, 56}, {70, 56}}, {{55, -80 + 1.6*FullPercent}, {70, -80 + 1.6*FullPercent}})"), BY_PARAMETERS),
                lamp("{{-60, 72}, {-40, 52}}", "Overflow", bad=True), lamp("{{-30, 72}, {-10, 52}}", "Full"),
-               live("{{-60, 0}, {60, -25}}", 'String(Mass, format = ".0f") + " kg"'), name("{{-150, 125}, {150, 90}}"))),
+               live("{{-60, 0}, {60, -25}}", 'String(Mass, format = ".0f") + " kg"'), name("{{-150, 125}, {150, 90}}")), "Mass >= 0")),
 ])
 
 # Traffic ------------------------------------------------------------------------------------------
@@ -4178,11 +4178,11 @@ parts["Traffic"] = ('"Road traffic: a one-way tunnel bore with its vehicles, its
       Vehicles = pre(Vehicles) + (if EntryLoop and not pre(EntryLoop) then 1 else 0) - (if ExitLoop and not pre(ExitLoop) then 1 else 0);
       der(CO) = (Emission*Vehicles - Airflow*CO)/(Length*Area);
 """,
-          icon(poly(ARCH, fill=W), line([(-100, -60), (100, -60)], thick="1"), line([(0, -60), (0, -45)]), line([(0, -35), (0, -20)]),
+          invariants(icon(poly(ARCH, fill=W), line([(-100, -60), (100, -60)], thick="1"), line([(0, -60), (0, -45)]), line([(0, -35), (0, -20)]),
                rect("{{-84, 44}, {-72, 20}}", fill=C), ell("{{-82, 42}, {-74, 34}}", fill=abnormal("not Green"), line=C), ell("{{-82, 30}, {-74, 22}}", fill=state("Green"), line=C),
                ell("{{-30, 90}, {30, 40}}", fill=W, line=ABNORMAL), live("{{-25, 78}, {25, 52}}", "String(SpeedLimit)"),
                live("{{-70, 30}, {70, 5}}", 'String(Vehicles) + " vehicles"'), live("{{-70, 0}, {70, -25}}", 'String(CO, format = ".1f") + " ppm CO"'),
-               name("{{-150, 145}, {150, 110}}"))),
+               name("{{-150, 145}, {150, 110}}")), "Vehicles >= 0", "CO >= 0")),
     block("JetFans", "Jet fans of a tunnel, two groups: Fan1 and Fan2 (their contactors) each blow Flow1 and Flow2 m3/s of fresh air through it, the natural draft NaturalFlow besides; Airflow to a TunnelBore",
           par("Real", "Flow1", "150", "m3/s", "What fan group 1 blows") + par("Real", "Flow2", "250", "m3/s", "What fan group 2 blows") + par("Real", "NaturalFlow", "10", "m3/s", "The natural draft, the fans off")
           + rin("Fan1", pin_l(40), "", "Fan group 1's contactor: 1 runs it", boolean=True) + rin("Fan2", pin_l(-40), "", "Fan group 2's contactor: 1 runs it", boolean=True)
@@ -4251,9 +4251,9 @@ parts["Traffic"] = ('"Road traffic: a one-way tunnel bore with its vehicles, its
       UnderArm = inUnder or outUnder;
       Busy = Phase <> 0;
 """,
-          icon(rect("{{-100, 90}, {100, -90}}", fill=W), line([(0, 90), (0, -90)], color=ABNORMAL, thick="1"),
+          invariants(icon(rect("{{-100, 90}, {100, -90}}", fill=W), line([(0, 90), (0, -90)], color=ABNORMAL, thick="1"),
                rect("{{-80, 60}, {-20, -20}}", fill=state("Outer")), rect("{{20, 60}, {80, -20}}", fill=state("Inner")),
-               live("{{-90, -35}, {90, -65}}", 'String(Cars) + " cars"'), name("{{-150, 135}, {150, 95}}")),
+               live("{{-90, -35}, {90, -65}}", 'String(Cars) + " cars"'), name("{{-150, 135}, {150, 95}}")), "Cars >= 0", "outBefore => Cars >= 1", "outUnder => Cars >= 1", "outPast => Cars >= 1"),
           protected="""      Boolean inBefore(start = false, fixed = true), inUnder(start = false, fixed = true), inPast(start = false, fixed = true) "A car coming in: before the arm, under it, past it";
       Boolean outBefore(start = false, fixed = true), outUnder(start = false, fixed = true), outPast(start = false, fixed = true) "A car going out: before the arm, under it, past it";
       Boolean arrive(start = false, fixed = true) "A car to come in, its own or Arriving";
@@ -4282,10 +4282,10 @@ parts["Machines"] = ('"Machines as their motion, signals in and out: a press wit
       AtTop = Position <= 1;
       AtBottom = Position >= Stroke - 1;
 """,
-          icon(rect("{{-100, 90}, {-80, -90}}", fill=W), rect("{{80, 90}, {100, -90}}", fill=W), rect("{{-100, 100}, {100, 80}}", fill=W),
+          invariants(icon(rect("{{-100, 90}, {-80, -90}}", fill=W), rect("{{80, 90}, {100, -90}}", fill=W), rect("{{-100, 100}, {100, 80}}", fill=W),
                rect("{{-80, -70}, {80, -90}}", fill=CONTENT, line=C),
                rect("DynamicSelect({{-60, 80}, {60, 40}}, {{-60, 80 - 100*min(1, max(0, Position/Stroke))}, {60, 40 - 100*min(1, max(0, Position/Stroke))}})", fill=state("Down")),
-               live("{{-78, -40}, {78, -64}}", 'String(Position, format = ".0f") + " mm"'), name("{{-150, 145}, {150, 110}}"))),
+               live("{{-78, -40}, {78, -64}}", 'String(Position, format = ".0f") + " mm"'), name("{{-150, 145}, {150, 110}}")), "Position >= 0", "Position <= Stroke")),
 ])
 
 parts["Reactors"] = ('"Reactors"', [

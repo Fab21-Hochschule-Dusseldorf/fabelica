@@ -121,7 +121,8 @@ fn cvc5_settle(z3: SatResult, c: Option<std::process::Child>, tally: &std::cell:
     res
 }
 
-/// An invariant in the words [`Cand::text`] writes it in (`[GUARD =>] SUM <= NUMBER`, `>=` too, or
+/// An invariant in the words [`Cand::text`] writes it in (`[GUARD =>] SUM <= NUMBER`, `>=` too, the number
+/// a parameter's name too, or
 /// `P => Q` of Boolean values), its names the model's states, pre values and time; none where it is not.
 /// Whether `line` reads as a candidate of `m` (an invariant given beside the guesses).
 pub fn readable(m: &Model, line: &str) -> bool {
@@ -160,7 +161,8 @@ fn parse_cand(m: &Model, line: &str) -> Option<Cand> {
     if guard2.is_some() {
         return None;
     }
-    let c: f64 = rhs.trim().parse().ok()?;
+    // (the bound a number, or a parameter's name, its value the model's: a Press's `Position <= Stroke`)
+    let c: f64 = rhs.trim().parse().ok().or_else(|| m.params.get(rhs.trim()).copied())?;
     // (terms: a sign, a number, `*`, a name; the names read as they are written, brackets and all)
     let spaced = lhs.replace('*', " ").replace('+', " + ");
     let mut terms: Vec<(u32, f64)> = vec![];

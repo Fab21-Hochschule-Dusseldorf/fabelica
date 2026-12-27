@@ -716,6 +716,9 @@ mod tests {
         for i in ["pre(apart.Q) => pre(window.rose) - time <= -0.51", "-press.Position - 0.443649 press.Speed <= 0", "-press.Position - 0.056351 press.Speed <= 0"] {
             assert!(inv.contains(&i), "{i}: {inv:?}");
         }
+        // (the Press's own invariants, its stroke a parameter's name: kept)
+        let lib: Vec<(&str, &str)> = v["library_invariants"].as_array().unwrap().iter().map(|l| (l["invariant"].as_str().unwrap(), l["fate"].as_str().unwrap_or(""))).collect();
+        assert_eq!(lib, [("press.Position >= 0", "kept"), ("press.Position <= press.Stroke", "kept")]);
         let one = text.replace("not (holdL.Y or holdR.Y), Reset = not (HAND_L and HAND_R) or holdL.Y or holdR.Y)", "not holdL.Y, Reset = not (HAND_L and HAND_R) or holdL.Y)").replace("holdL(T = 10, U = HAND_L)", "holdL(T = 10, U = HAND_L and HAND_R)");
         assert_ne!(one, text);
         let r = verdicts(&one)["requirements"][3].clone();
@@ -800,7 +803,7 @@ mod tests {
 
     /// What a proof may use: an Assumption (the tunnel's reset only with the bore empty: its count right for
     /// all time with T0 free too, the assumption listed as assumed), an Invariant (the barrier's arm between
-    /// its ends: proven; one at most 45 degrees: violated by a run), the Barrier's own invariants (kept). A
+    /// its ends: proven; one at most 45 degrees: violated by a run), the Barrier's and the lane's own invariants (kept). A
     /// run tells an assumption not met as such.
     #[test]
     fn invariants_and_assumptions_help_the_proof() {
@@ -820,7 +823,7 @@ mod tests {
         assert_eq!(got[6..], [(s("armRange"), s("proven")), (s("wrong"), s("violated"))], "{got:?}");
         assert!(got[..6].iter().all(|r| r.1 == "proven"), "{got:?}");
         let fates: Vec<(&str, &str)> = v["library_invariants"].as_array().unwrap().iter().map(|l| (l["invariant"].as_str().unwrap(), l["fate"].as_str().unwrap_or(""))).collect();
-        assert_eq!(fates, [("barrier.Angle >= 0", "kept"), ("barrier.Angle <= 90", "kept")]);
+        assert_eq!(fates, [("barrier.Angle >= 0", "kept"), ("barrier.Angle <= 90", "kept"), ("lane.Cars >= 0", "kept"), ("lane.outBefore => lane.Cars >= 1", "kept"), ("lane.outUnder => lane.Cars >= 1", "kept"), ("lane.outPast => lane.Cars >= 1", "kept")]);
         let early = format!("model Early\n  Fabelica.Automation.Requirements.Assumption soon(Condition = time < 1){};\n  Fabelica.Automation.Requirements.Always later(Condition = time < 1.5){};\n  annotation(experiment(StopTime = 2, Interval = 0.5));\nend Early;\n", pl(0), pl(40));
         let (id, _, log, _) = run_to_end_given(&load(&early), None, &[], &Given::default()).unwrap_or_else(|e| panic!("{e}"));
         assert!(log.iter().any(|l| l.starts_with("assumption not met: soon at 1 s")), "{log:?}");
