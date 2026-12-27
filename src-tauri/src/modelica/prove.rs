@@ -595,6 +595,7 @@ mod tests {
     #[test]
     fn a_linear_loop_is_proven_for_all_time() {
         let s = |x: &str| x.to_string();
+        const PL0: &str = " annotation(Placement(transformation(extent = {{-2, -2}, {2, 2}})))";
         let text = EXAMPLES.iter().find(|e| e.0 == "RoomTemperatureControl").unwrap().1;
         let ask = ProveAsk { constant: vec![(s("SP"), 20.0, 22.0), (s("TOUT"), -10.0, -3.0)], ranges: vec![(s("GAINS"), 0.0, 0.5)], induct: true, ..ProveAsk::default() };
         let (v, all) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
@@ -624,6 +625,12 @@ mod tests {
         assert!(room[0] > 17.5 && room[0] < 18.0, "{room:?}");
         let off = prove_json(&load(text), None, &[], &ProveAsk { rates: vec![(s("SP"), 0.001)], ..cold(None) }).err().unwrap_or_default();
         assert!(off.starts_with("--rate SP: a rate for an input free in a range"), "{off}");
+        // (a Settles after a Trigger at any instant, a button the loop does not read: from any state it reaches,
+        // the gains constant, within 1 K from 6 h on)
+        let stepped = text.replace("Tolerance = 1, Time = 21600)", "Tolerance = 1, Time = 21600, Trigger = STEP)").replace("  Fabelica.Interfaces.RealInput SP(", &format!("  Fabelica.Interfaces.BooleanInput STEP(start = false){PL0};\n  Fabelica.Interfaces.RealInput SP("));
+        let ask = ProveAsk { constant: vec![(s("SP"), 20.0, 22.0), (s("TOUT"), -10.0, -3.0), (s("GAINS"), 0.0, 0.5)], free: vec![s("STEP")], induct: true, ..ProveAsk::default() };
+        let (v, _) = prove_json(&load(&stepped), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!((v["requirements"][3]["inst"].as_str(), v["requirements"][3]["verdict"].as_str()), (Some("settled"), Some("proven")), "{}", v["requirements"][3]);
         // (a tank's outflow √h: smooth, with a slope at the start, not linear: no certificate)
         const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
         let tank = format!("model Tank\n  Fabelica.Interfaces.RealInput Q(start = 1){PL};\n  Real h(start = 1, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = h, Min = 0, Max = 10){PL};\nequation\n  der(h) = Q - sqrt(h);\n  annotation(experiment(StopTime = 100, Interval = 1));\nend Tank;\n");

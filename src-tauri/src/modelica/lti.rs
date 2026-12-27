@@ -296,21 +296,21 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
     // its Time on; one whose Trigger changes not yet)
     let mut settled: Vec<Result<(f64, f64), String>> = vec![];
     let mut sforms: Vec<(usize, Form, usize)> = vec![];
+    // (one whose Trigger changes: after a Trigger at any instant, from any state the loop reaches)
+    let mut aforms: Vec<(usize, Form, usize)> = vec![];
     for (j, &(u, rf, trig, time)) in settles.iter().enumerate() {
-        let f = if !matches!(vals[trig as usize].tri(), Tri::T) || !stays(m, &src, trig, &varied_input, &decided, &mut memo) {
-            Err("its Trigger changes: a Settles after a Trigger in the run not by the certificate yet".to_string())
-        } else if let (Some(fu), Some(fr)) = (form(&vals[u as usize]), form(&vals[rf as usize])) {
-            Ok(Form { y0: fu.y0 - fr.y0, g: fu.g.iter().zip(&fr.g).map(|(a, b)| a - b).collect() })
-        } else {
-            Err("its U or its Reference not linear in the loop's values".to_string())
+        let (Some(fu), Some(fr)) = (form(&vals[u as usize]), form(&vals[rf as usize])) else {
+            settled.push(Err("its U or its Reference not linear in the loop's values".to_string()));
+            continue;
         };
-        match f {
-            Ok(f) => {
-                sforms.push((j, f, (time / h - 1e-9).ceil().max(0.0) as usize));
-                settled.push(Ok((0.0, 0.0)));
-            }
-            Err(e) => settled.push(Err(e)),
+        let f = Form { y0: fu.y0 - fr.y0, g: fu.g.iter().zip(&fr.g).map(|(a, b)| a - b).collect() };
+        let at = (time / h - 1e-9).ceil().max(0.0) as usize;
+        if matches!(vals[trig as usize].tri(), Tri::T) && stays(m, &src, trig, &varied_input, &decided, &mut memo) {
+            sforms.push((j, f, at));
+        } else {
+            aforms.push((j, f, at));
         }
+        settled.push(Ok((0.0, 0.0)));
     }
     let fs: Vec<&Form> = units.iter().chain(forms.iter().map(|f| &f.1)).chain(asked.iter().map(|a| &a.1)).chain(sforms.iter().map(|s| &s.1)).collect();
     // (each value's transient counted from step `from` on: a Settles' from its Time)
@@ -464,6 +464,64 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
     }
     for (si, (j, _, _)) in sforms.iter().enumerate() {
         settled[*j] = Ok(bound(n + forms.len() + asked.len() + si));
+    }
+    // (after a Trigger at any instant: the state then anywhere within its bounds, its gap e to the rest the
+    // inputs set then within those bounds less the rest's range; from the Time on, |gx Φʲ e| at most
+    // Σ|gx Φʲ| times e's largest; the rest, the inputs' responses and the tails as above, the inputs as
+    // declared after the Trigger too: the Trigger's own logic not read)
+    if !aforms.is_empty() {
+        let emax: Vec<f64> = (0..n)
+            .map(|i| {
+                let rc = -(mf0[i] + (0..nl).map(|l| mb[l][i] * mid[l]).sum::<f64>());
+                let rh: f64 = (0..nl).filter(|l| varied[*l].3 || slow[*l]).map(|l| mb[l][i].abs() * half[l]).sum();
+                let (lo, hi) = (bounds[i].1 - start[m.states[i].0 as usize] - rc - rh, bounds[i].2 - start[m.states[i].0 as usize] - rc + rh);
+                lo.abs().max(hi.abs())
+            })
+            .collect();
+        let e_inf = emax.iter().cloned().fold(0.0, f64::max);
+        let fast: Vec<bool> = (0..nl).map(|l| !varied[l].3 && !slow[l]).collect();
+        for (j, f, at) in &aforms {
+            let gx = &f.g[..n];
+            let g1: f64 = gx.iter().map(|x| x.abs()).sum();
+            let (mut tr, mut sum, mut tail, mut pmax) = (0.0f64, 0.0, 0.0, 0.0f64);
+            let mut pk: Vec<Vec<f64>> = (0..n).map(|i| (0..n).map(|c| if i == c { 1.0 } else { 0.0 }).collect()).collect();
+            for kk in 0..k {
+                let v: Vec<f64> = (0..n).map(|c| (0..n).map(|i| gx[i] * pk[i][c]).sum()).collect();
+                if kk >= *at {
+                    tr = tr.max(v.iter().zip(&emax).map(|(a, e)| a.abs() * e).sum());
+                }
+                pmax = pmax.max(inf_norm(&pk));
+                for l in 0..nl {
+                    if fast[l] {
+                        let pg = mv(&pk, &gb[l]);
+                        sum += v.iter().zip(&gb[l]).map(|(a, b)| a * b).sum::<f64>().abs() * half[l];
+                        tail += pg.iter().map(|x| x.abs()).fold(0.0, f64::max) * half[l];
+                    } else if slow[l] {
+                        let pm = mv(&pk, &mb[l]);
+                        sum += v.iter().zip(&mb[l]).map(|(a, b)| a * b).sum::<f64>().abs() * dstep[l];
+                        tail += pm.iter().map(|x| x.abs()).fold(0.0, f64::max) * dstep[l];
+                    }
+                }
+                pk = mul(&phi, &pk);
+            }
+            let dot = |w: &[f64]| gx.iter().zip(w).map(|(g, x)| g * x).sum::<f64>();
+            let rho: Vec<f64> = (0..nl).map(|l| f.g[n + l] - dot(&mb[l])).collect();
+            let mut r_lo = f.y0 - dot(&mf0);
+            let mut r_hi = r_lo;
+            let mut spread = tr + sum + g1 * q / (1.0 - q) * (pmax * e_inf + tail);
+            for l in 0..nl {
+                if fast[l] {
+                    r_lo += rho[l] * mid[l];
+                    r_hi += rho[l] * mid[l];
+                    spread += f.g[n + l].abs() * half[l];
+                } else {
+                    r_lo += rho[l] * mid[l] - rho[l].abs() * half[l];
+                    r_hi += rho[l] * mid[l] + rho[l].abs() * half[l];
+                }
+            }
+            let r = 1e-6 * (r_lo.abs().max(r_hi.abs()) + spread).max(1e-9);
+            settled[*j] = Ok((r_lo - spread - r, r_hi + spread + r));
+        }
     }
     Ok(Cert { horizon: k, q, bounds, region, flow: Flow { modes: vec![], gamma: vec![(vec![], gam)], stray: vec![stray] }, settled })
 }
