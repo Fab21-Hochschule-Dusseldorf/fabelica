@@ -14,7 +14,8 @@
     {"name": "IdentTank", "title": "A tank whose parameters are estimated"},
     {"name": "LevelFlowRig", "title": "A laboratory rig for flow and level"},
     {"name": "FlowControlWithOverride", "title": "Flow control, level override"},
-    {"name": "DrainingTank", "title": "Level of a draining tank, proven by a Lyapunov function"}
+    {"name": "DrainingTank", "title": "Level of a draining tank, proven by a Lyapunov function"},
+    {"name": "DrainingTankAnySetPoint", "title": "Level of a draining tank at any set point, a Lyapunov function given"}
   ]},
   {"theme": "Flow and pressure", "page": "flow-and-pressure.md", "examples": [
     {"name": "PressureReducingStation", "title": "Pressure reducing station"},

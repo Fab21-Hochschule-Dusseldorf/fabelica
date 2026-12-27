@@ -1314,12 +1314,18 @@ pub struct Certs {
     pub cert: Result<super::lti::Cert, String>,
     pub flowed: Result<Flow, String>,
     pub lyapunov: Option<Result<super::lyap::NlCert, String>>,
+    /// each LyapunovFunction block's (its name): its V kept at most its Level by every step, or why not
+    pub given: Vec<(String, Result<super::lyap::NlCert, String>)>,
 }
 
-pub fn certificates(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], reqs: &[Req], t0: f64, h: f64) -> Certs {
+/// `given`: the LyapunovFunction blocks, each its name, its V and its Level; `steps`, the runs' length,
+/// for the search box their states span.
+#[allow(clippy::too_many_arguments)]
+pub fn certificates(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], reqs: &[Req], t0: f64, h: f64, given: &[(String, u32, f64)], steps: usize) -> Certs {
     let outs: Vec<u32> = reqs.iter().filter_map(|r| if let Req::InRange { u, .. } = r { Some(*u) } else { None }).collect();
     let settles: Vec<(u32, u32, u32, f64)> = reqs.iter().filter_map(|r| if let Req::Settles { trigger, u, reference, time, .. } = r { Some((*u, *reference, *trigger, *time)) } else { None }).collect();
     let cert = super::lti::certify(m, tape, inp, start, t0, h, &outs, &settles);
+    let nl_settles: Vec<super::lyap::Settle> = reqs.iter().filter_map(|r| if let Req::Settles { u, reference, time, tol, .. } = r { Some((*u, *reference, *time, *tol)) } else { None }).collect();
     // (the flow between the samples, exact where linear in each mode; else Euler's step, said)
     let flowed = flow(m, tape, inp, start, t0, h).or_else(|why| cert.as_ref().map(|c| c.flow.clone()).map_err(|_| why));
     // (none, the loop not linear and the step Euler's: a Lyapunov function about its rest, Euler's step kept
@@ -1327,11 +1333,35 @@ pub fn certificates(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], reqs: &
     let lyapunov = match (&cert, &flowed) {
         (Err(why), Err(_)) if why != "no states" => {
             super::prove::progress("induction: a Lyapunov function about the rest");
-            Some(super::lyap::certify(m, tape, inp, start, t0, h, &outs))
+            Some(super::lyap::certify(m, tape, inp, start, t0, h, &outs, &nl_settles))
         }
         _ => None,
     };
-    Certs { cert, flowed, lyapunov }
+    // (a Lyapunov function given: checked by boxes over a search box the runs span, the step Euler's or the
+    // flow's where it is exact in one mode)
+    let given = if given.is_empty() {
+        vec![]
+    } else {
+        super::prove::progress("induction: the Lyapunov functions given, by boxes");
+        let runs = falsify::runs(m, tape, start, inp, t0, h, steps, flowed.as_ref().ok());
+        let samples: Vec<&Vec<f64>> = runs.iter().flat_map(|r| r.claimed().iter()).collect();
+        given
+            .iter()
+            .map(|(name, v, level)| {
+                let r = match &flowed {
+                    Ok(f) if f.gamma.len() > 1 => Err(format!("the plant's flow has {} modes: not by a Lyapunov function's boxes yet", f.gamma.len())),
+                    Ok(f) => super::lyap::given(m, tape, inp, start, h, *v, *level, Some(&f.gamma[0].1), &samples, &nl_settles),
+                    Err(_) => super::lyap::given(m, tape, inp, start, h, *v, *level, None, &samples, &nl_settles),
+                };
+                super::prove::progress(&match &r {
+                    Ok(c) => format!("induction: {name}'s V kept at most {} by its boxes ({} boxes)", show(c.level), c.boxes),
+                    Err(e) => format!("induction: {name}'s V not by its boxes: {e}"),
+                });
+                (name.clone(), r)
+            })
+            .collect()
+    };
+    Certs { cert, flowed, lyapunov, given }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1369,12 +1399,14 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     // (a linear loop's certificate where the dynamics are linear in the region their switches keep from
     // the start: its bounds facts at every sample, of every frame; its region's flow where the flow is not
     // linear everywhere, a controller's output limited)
-    let Certs { cert, flowed, lyapunov } = certs;
-    let bounds: Vec<(u32, f64, f64)> = match (cert, lyapunov) {
+    let Certs { cert, flowed, lyapunov, given: lyap_given } = certs;
+    let mut bounds: Vec<(u32, f64, f64)> = match (cert, lyapunov) {
         (Ok(c), _) => c.bounds.clone(),
         (_, Some(Ok(l))) => l.bounds.clone(),
         _ => vec![],
     };
+    // (a Lyapunov function given and kept: its boxes' bounds facts too)
+    bounds.extend(lyap_given.iter().filter_map(|g| g.1.as_ref().ok()).flat_map(|c| c.bounds.iter().copied()));
     // (a rate's input between two frames one step apart: its change at most the rate times the step)
     let rated = |a: &str, b: &str| -> Vec<Bool> {
         inp.rates
@@ -2121,6 +2153,10 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                 let detail = if proven { format!("{} (a run violates it, the induction proved it: a defect of the proof's)", c.why) } else { c.why.clone() };
                 return Verdict { name, proven: false, detail, cex, cti: None, between: None, needs: None };
             }
+            // (a LyapunovFunction block whose boxes show its V kept at most its Level: proven so)
+            if let Some((_, Ok(g))) = lyap_given.iter().find(|g| g.0 == name) {
+                return Verdict { name, proven: true, detail: String::new(), cex: vec![], cti: None, between: None, needs: Some(vec![format!("its boxes: V at most {} kept by every step ({} boxes)", short(g.level), g.boxes)]) };
+            }
             let Some(k) = k else {
                 return match windows[i].take() {
                     Some(Win::Proven) => Verdict { name, proven: true, detail: String::new(), cex: vec![], cti: None, between: None, needs: None },
@@ -2149,7 +2185,17 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                             Ok(Ok((lo, hi))) if -lo <= tol && *hi <= tol => Verdict { name, proven: true, detail: String::new(), cex: vec![], cti: None, between: None, needs: Some(vec![format!("the linear loop's certificate: U − Reference within {} … {} from {} s on", show(*lo), show(*hi), short(time))]) },
                             Ok(Ok((lo, hi))) => Verdict { name, proven: false, detail: format!("by the linear loop's certificate U − Reference lies between {} and {} from {} s on, not within its Tolerance of {}; {quiet}", show(*lo), show(*hi), short(time), short(tol)), cex: vec![], cti: None, between: None, needs: None },
                             Ok(Err(why)) => Verdict { name, proven: false, detail: format!("a Settles: {why} ({forward}); {quiet}"), cex: vec![], cti: None, between: None, needs: None },
-                            Err(why) => Verdict { name, proven: false, detail: format!("a Settles: not proven by induction without a linear loop's certificate ({why}; {forward}); {quiet}"), cex: vec![], cti: None, between: None, needs: None },
+                            Err(why) => {
+                                // (by a Lyapunov function's fall: fabelica's own, or one given)
+                                let nl: Vec<(String, &super::lyap::NlCert)> = lyapunov.as_ref().and_then(|l| l.as_ref().ok()).map(|c| ("the Lyapunov function".to_string(), c)).into_iter().chain(lyap_given.iter().filter_map(|g| g.1.as_ref().ok().map(|c| (format!("{}'s V", g.0), c)))).collect();
+                                match nl.iter().find_map(|(who, c)| c.settled.get(j).and_then(|s| s.as_ref().ok()).map(|s| (who, c.level, *s))) {
+                                    Some((who, level, (steps, inner))) => Verdict { name, proven: true, detail: String::new(), cex: vec![], cti: None, between: None, needs: Some(vec![format!("{who}: V falls from {} to {} within {steps} steps ({} s), its set holding U − Reference within ±{}", short(level), short(inner), short(steps as f64 * h), short(tol))]) },
+                                    None => {
+                                        let nl_why: String = nl.iter().filter_map(|(who, c)| c.settled.get(j).and_then(|s| s.as_ref().err()).map(|e| format!("; by {who}: {e}"))).collect();
+                                        Verdict { name, proven: false, detail: format!("a Settles: not proven by induction without a linear loop's certificate ({why}{nl_why}; {forward}); {quiet}"), cex: vec![], cti: None, between: None, needs: None }
+                                    }
+                                }
+                            }
                         }
                     }
                 };
@@ -2226,12 +2272,18 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             out
         });
     let mut verdicts = verdicts;
+    // (a LyapunovFunction block its boxes did not show kept: why, beside the induction's own detail)
+    for v in verdicts.iter_mut().filter(|v| !v.proven) {
+        if let Some((_, Err(why))) = lyap_given.iter().find(|g| g.0 == v.name) {
+            v.detail = format!("{}; by its boxes not: {why}", v.detail);
+        }
+    }
     for ((v, b), need) in verdicts.iter_mut().zip(&between).zip(&needs) {
         if v.proven {
             v.between = *b;
             // (the translation's own values, $cond…, left out; one proven without a core, a Settles by the
-            // linear loop's certificate, keeps what it says)
-            if let Some(ks) = need {
+            // linear loop's certificate, a Lyapunov function given by its boxes, keeps what it says)
+            if let (Some(ks), false) = (need, lyap_given.iter().any(|g| g.0 == v.name && g.1.is_ok())) {
                 v.needs = Some(ks.iter().filter(|&&k| readable(&cands[k])).map(|&k| match cands[k] {
                     Cand::Req(j) => format!("requirement {}", reqs[j].name()),
                     _ => cands[k].text(m),

@@ -43,7 +43,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Learned](#automationlearned) | MLPController |
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
 | [Automation.MQTT](#automationmqtt) | Subscribe, SubscribeBoolean, Publish, PublishBoolean, Connection |
-| [Automation.Requirements](#automationrequirements) | Always, InRange, Within, Settles, Invariant, Assumption |
+| [Automation.Requirements](#automationrequirements) | Always, InRange, Within, Settles, Invariant, Assumption, LyapunovFunction |
 | [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, Fab21Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Stopper, Workers, Buffer, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, MobileRobot, RotaryTable, StarWheel, Fixture, Guide, LeadIn, Channel, GuideRing, Plate, Profile, WiringDuct, Tank, Fittings, Fab21 |
 | [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, Stepper, UltrasonicSensor, BMP280, MAX31865, MPU6050, SSD1306, LCD1602, SevenSegment, DS18B20, DHT22, WS2812, PWMDriver |
 
@@ -2059,7 +2059,7 @@ Preview (`Fabelica.Previews.HeatLoss`): Two tanks of 90 l at 80 degC cooling to 
 
 `Fabelica.Thermal.WallCapacity`: Heat capacity of a vessel's wall between a jacket and the contents: the wall takes Q_In (a jacket's heat, a HeatLoss's) and gives UA_inner\*(T - T contents) to the contents (Q, to the tank's Q), so the heat reaches them later: Mass\*cp\*dT/dt = Q_In - Q. It starts at TemperatureStart: set it as the tank's. MW is the contents' measuring point (M) with the wall's temperature, for a jacket's or a HeatLoss's M.
 
-See example [Hot water storage overnight](../examples/heat-losses-and-buildings.md#hotwaterstorage).
+See the examples [Hot water storage overnight](../examples/heat-losses-and-buildings.md#hotwaterstorage), [Room temperature control, proven for all time](../examples/heat-losses-and-buildings.md#roomtemperaturecontrol).
 
 Preview (`Fabelica.Previews.WallCapacity`): A jacket's 10 kW for 10 min into a wall of 200 kg of steel, through it into 100 kg of water: the wall warms first, the water later, and on after the heat is off.
 
@@ -2134,7 +2134,7 @@ Preview (`Fabelica.Previews.Radiator`): Heat output over the supply temperature 
 
 `Fabelica.Thermal.Room`: Room or building zone, lumped: one temperature T, C\*dT/dt = Q + QGains - UA\*(T - TOutside); T in degC out, and as a measuring point M (for a TemperatureIndicator). At rest T = TOutside + (Q + QGains)/UA; it gets there with the time constant C/UA.
 
-See the examples [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), [Room temperature: a servo on the radiator's valve](../examples/microcontrollers.md#picoroomtemperature), [Sensors on I2C and SPI: two buses, two drivers, a plausibility check](../examples/microcontrollers.md#picobussensors), [A greenhouse monitor: 1-Wire, a DHT22, a character LCD and a LED bar](../examples/microcontrollers.md#picogreenhouse).
+See the examples [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), [Room temperature control, proven for all time](../examples/heat-losses-and-buildings.md#roomtemperaturecontrol), [Room temperature: a servo on the radiator's valve](../examples/microcontrollers.md#picoroomtemperature), [Sensors on I2C and SPI: two buses, two drivers, a plausibility check](../examples/microcontrollers.md#picobussensors), [A greenhouse monitor: 1-Wire, a DHT22, a character LCD and a LED bar](../examples/microcontrollers.md#picogreenhouse).
 
 Preview (`Fabelica.Previews.Room`): A room heated by 2 kW for 12 h, then not: towards 20 K above the outside (UA 100 W/K) and back, with the time constant C/UA = 5.6 h.
 
@@ -2606,7 +2606,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Control.PIDController`: PID controller: Y = Kp\*(e + integral of e/Tn + Tv\*de/dt) + FF in %, e = SP - PV, held between YMin and YMax (the integral part does not wind up there: Y leaves a limit as soon as the deviation turns). Y falls as PV rises above SP (heating, a tank's inlet valve); with DirectActing it rises (cooling, a tank's outlet valve). Manual: Y follows YManual, and back in automatic it goes on from there. Hold (a measurement's fault): Y holds what it was as Hold came (YStart, on from the start), the integral part stands, and released Y goes on from the held value with PV as it is then. Manual beats Hold, Hold beats automatic.
 
-See the examples [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Flow control, level override](../examples/tanks-and-levels.md#flowcontrolwithoverride), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Split-range temperature control](../examples/heat-and-temperature.md#splitrangetemperature), [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [District heating line](../examples/heat-losses-and-buildings.md#districtheatingline), 7 more of the [examples](../examples/index.md).
+See the examples [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Flow control, level override](../examples/tanks-and-levels.md#flowcontrolwithoverride), [Level of a draining tank, proven by a Lyapunov function](../examples/tanks-and-levels.md#drainingtank), [Level of a draining tank at any set point, a Lyapunov function given](../examples/tanks-and-levels.md#drainingtankanysetpoint), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Split-range temperature control](../examples/heat-and-temperature.md#splitrangetemperature), 10 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.PIDController`): A set point step to 50 on a lag of 10 s: a P controller (Kp 2) settles a third below, a PI controller (Tn 10 s) reaches it.
 
@@ -3324,7 +3324,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Instrumentation.SensorLag`: Sensor lag: Y follows U through one lag of T1 (Order First) or through two in series, T1 and T2 (Second: a sensor in a thermowell, the well's lag and the sensor's own); a step of U is 63 % through after T1 (First). At rest at the start: Y starts at U.
 
-See the examples [Thermowell and 4-20 mA loop](../examples/measurement-chains.md#temperaturetransmitter), [Noisy level, filtered](../examples/measurement-chains.md#levelcontrolnoisy).
+See the examples [Room temperature control, proven for all time](../examples/heat-losses-and-buildings.md#roomtemperaturecontrol), [Thermowell and 4-20 mA loop](../examples/measurement-chains.md#temperaturetransmitter), [Noisy level, filtered](../examples/measurement-chains.md#levelcontrolnoisy).
 
 Preview (`Fabelica.Previews.SensorLag`): A step through one lag of 10 s, and through two of 10 s and 5 s (a sensor in a thermowell): the second starts slowly.
 
@@ -6050,7 +6050,7 @@ See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.
 
 `Fabelica.Automation.Requirements.InRange`: A requirement: U between Min and Max while Active, from From on (a level never above its overflow, a temperature in its band). Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (never Active from From on); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
 
-See the examples [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark).
+See the examples [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), [Level of a draining tank, proven by a Lyapunov function](../examples/tanks-and-levels.md#drainingtank), [Level of a draining tank at any set point, a Lyapunov function given](../examples/tanks-and-levels.md#drainingtankanysetpoint), [Room temperature control, proven for all time](../examples/heat-losses-and-buildings.md#roomtemperaturecontrol), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark).
 
 **Connectors**
 
@@ -6110,7 +6110,7 @@ See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.
 
 `Fabelica.Automation.Requirements.Settles`: A requirement: from Time after each Trigger (as it turns true) until the next, U within Tolerance of Reference: a set point reached and held (a level within 0.05 m of its set point 120 s after the start). Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (no Trigger its Time before the run's end); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
 
-See example [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements).
+See the examples [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), [Room temperature control, proven for all time](../examples/heat-losses-and-buildings.md#roomtemperaturecontrol).
 
 **Connectors**
 
@@ -6174,6 +6174,34 @@ See example [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#t
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `ReqState` | Real |  | 0 not tested (yet), 1 holds (so far), 2 violated (the run sets it) |
+
+<a id="fabelica-automation-requirements-lyapunovfunction"></a>
+
+### LyapunovFunction
+
+`Fabelica.Automation.Requirements.LyapunovFunction`: A Lyapunov function: V, an expression of the model's values, stays at most Level in every state the model can reach, an invariant (V &lt;= Level) stated to help prove its requirements where a loop is not linear (a tank's outflow by the square root of its level). V about the rest the inputs set, a quadratic form of the states' distances from it, is the usual one: its level set then holds the loop as it moves. Watched in each run as an Invariant is. A proof by induction checks it by boxes: V at the start at most Level for every value of the inputs, and every box of a search box the runs span, widened by their span each side and grown where a step leaves it, lies above Level throughout, or V after the step lies within Level (or falls) and the step stays in the search box; then it is proven, and V at most Level and the bounds of the boxes not above Level are facts of every step.
+
+See example [Level of a draining tank at any set point, a Lyapunov function given](../examples/tanks-and-levels.md#drainingtankanysetpoint).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `V` | Real input |  | The function: an expression of the model's values (states, inputs, the set point a rest depends on) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Level` | Real | `1` |  | Its level: V at most this in every state |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Condition` | Boolean |  | V at most its Level: what the run watches, as an Invariant's |
+| `ReqState` | Real |  | 0 not tested (yet), 1 holds (so far), 2 violated (the run sets it) |
+| `ReqFalseAt` | Real |  | When Condition last turned false (the run reads it) |
 
 ## Handling
 

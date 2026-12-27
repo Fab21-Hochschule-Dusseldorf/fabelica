@@ -225,3 +225,29 @@ Both are proven in some 5 s, the second inflow anywhere between −0.002 and 0.0
 **What you should see.** The pump starts at 55.4 % (the integral part's 35.36 % plus 200 % per m of the 0.1 m missing) and settles at 35.36 %, what the outlet passes at 0.5 m. Both requirements hold.
 
 [Download DrainingTank.mo](DrainingTank.mo){ download="DrainingTank.mo" }
+
+## Level of a draining tank at any set point, a Lyapunov function given {#drainingtankanysetpoint}
+
+![The DrainingTankAnySetPoint diagram: the draining tank of DrainingTank, its PI controller lic, the pump, the tank's integrator, the outlet's square root; underneath the requirement inBand and the LyapunovFunction block lyap](../img/examples/DrainingTankAnySetPoint.png)
+
+**The plant.** The draining tank of [DrainingTank](#drainingtank), started at 0.5 m, its PI controller holding the level at a set point SP anywhere from 0.3 to 0.7 m. One requirement, inBand: *the level between 0.05 and 0.95 m*. And a [LyapunovFunction](../reference/library.md#fabelica-automation-requirements-lyapunovfunction) block, lyap, with a function of the level's error and of the integral part's distance from its rest, 50·√SP % (what the pump needs to hold the level at SP):
+
+```modelica
+V = 641.76*(level.y - SP)^2 - 6.25*(level.y - SP)*(lic.integral - 50*sqrt(SP))
+    + 0.16527*(lic.integral - 50*sqrt(SP))^2,
+Level = 30
+```
+
+**What it shows.** A [Lyapunov function given](../how-to/requirements.md#a-loop-that-is-not-linear-a-lyapunov-function) where fabelica finds none of its own:
+
+```sh
+fabelica --mo-prove DrainingTankAnySetPoint.mo --induct --const SP=0.3..0.7
+```
+
+The function fabelica looks for is about one rest, the set point's middle, 0.5 m; for a set point anywhere from 0.3 to 0.7 m no level of it is kept by every step (the JSON's `lyapunov` says why). The one given follows the rest that the set point sets, since it reads SP. Its level 30 holds V at the start for every set point, and in some 660 000 boxes every step keeps V within it. Both are proven in some 9 s: lyap by its boxes, and inBand because V at most 30 holds the level within about 0.23 m of its set point. A block like this is what a language model, asked, can propose too.
+
+**Try it.** Run it with SP at 0.3 or 0.7: the level moves from 0.5 m to its set point within some minutes and stays there, V falling from its start towards 0. Lower lyap's Level to 20: the proof refuses it, V at the start above 20 for a set point near 0.7 m (24.5) or 0.3 m (26.2), and a run with SP at 0.3 m violates it at once. Try a function of the level's error only, `(level.y - SP)^2` at a Level of 0.05: the proof shows the step from where the integral part drives the level away.
+
+**What you should see.** The run holds inBand and lyap. V starts at 0 (the start is the rest of SP's 0.5 m) and stays at 0.
+
+[Download DrainingTankAnySetPoint.mo](DrainingTankAnySetPoint.mo){ download="DrainingTankAnySetPoint.mo" }

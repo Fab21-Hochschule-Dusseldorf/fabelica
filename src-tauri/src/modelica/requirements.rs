@@ -24,13 +24,15 @@ pub(super) enum ReqKind {
 }
 
 /// The classes a run watches, and what each is.
-pub(super) const REQ_CLASSES: [(&str, ReqKind); 6] = [
+pub(super) const REQ_CLASSES: [(&str, ReqKind); 7] = [
     ("Fabelica.Automation.Requirements.Always", ReqKind::Always),
     ("Fabelica.Automation.Requirements.InRange", ReqKind::InRange),
     ("Fabelica.Automation.Requirements.Within", ReqKind::Within),
     ("Fabelica.Automation.Requirements.Settles", ReqKind::Settles),
     ("Fabelica.Automation.Requirements.Invariant", ReqKind::Invariant),
     ("Fabelica.Automation.Requirements.Assumption", ReqKind::Assumption),
+    // (a Lyapunov function: an invariant, V at most its Level, a proof checks by boxes besides)
+    ("Fabelica.Automation.Requirements.LyapunovFunction", ReqKind::Invariant),
 ];
 
 /// What a requirement reads, in this order: its variables and parameters, each whether a Boolean; the

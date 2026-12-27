@@ -7592,6 +7592,19 @@ of the modeller. Increase nPorts to add an additional port.
       equation
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if ReqState > 1.5 then {236, 134, 41} elseif ReqState > 0.5 then {46, 158, 79} else {200, 200, 200}), fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "ASSUMPTION", textColor = {63, 63, 70}), Text(extent = {{-94, -22}, {94, -52}}, textString = DynamicSelect("", if ReqState > 1.5 then "not met" elseif ReqState > 0.5 then "holds" else "not tested"), textColor = {63, 63, 70}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end Assumption;
+
+      model LyapunovFunction "A Lyapunov function: V, an expression of the model's values, stays at most Level in every state the model can reach, an invariant (V <= Level) stated to help prove its requirements where a loop is not linear (a tank's outflow by the square root of its level). V about the rest the inputs set, a quadratic form of the states' distances from it, is the usual one: its level set then holds the loop as it moves. Watched in each run as an Invariant is. A proof by induction checks it by boxes: V at the start at most Level for every value of the inputs, and every box of a search box the runs span, widened by their span each side and grown where a step leaves it, lies above Level throughout, or V after the step lies within Level (or falls) and the step stays in the search box; then it is proven, and V at most Level and the bounds of the boxes not above Level are facts of every step"
+        Interfaces.RealInput V "The function: an expression of the model's values (states, inputs, the set point a rest depends on)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        parameter Real Level = 1 "Its level: V at most this in every state";
+        Boolean Condition = V <= Level "V at most its Level: what the run watches, as an Invariant's";
+        Real ReqState = 0 "0 not tested (yet), 1 holds (so far), 2 violated (the run sets it)";
+        discrete Real ReqFalseAt(start = -1e10, fixed = true) "When Condition last turned false (the run reads it)";
+      equation
+        when not Condition then
+          ReqFalseAt = time;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if ReqState > 1.5 then {236, 134, 41} elseif ReqState > 0.5 then {46, 158, 79} else {200, 200, 200}), fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "LYAPUNOV", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -12}}, textString = "V <= Level", textColor = {63, 63, 70}), Text(extent = {{-94, -22}, {94, -52}}, textString = DynamicSelect("", if ReqState > 1.5 then "violated" elseif ReqState > 0.5 then "holds" else "not tested"), textColor = {63, 63, 70}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end LyapunovFunction;
     end Requirements;
   end Automation;
 

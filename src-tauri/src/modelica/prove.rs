@@ -214,7 +214,14 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         let mut extra: Vec<String> = library.clone();
         let mut left_out = None;
         // (the certificates once, for every round)
-        let certs = super::induct::certificates(&m, &tape, &inputs, &start, &reqs, t0, h);
+        // (a LyapunovFunction block, an Invariant with its V and its Level: checked by boxes besides)
+        let given: Vec<(String, u32, f64)> = p
+            .reqs
+            .iter()
+            .filter(|q| q.kind == ReqKind::Invariant)
+            .filter_map(|q| Some((q.inst.clone(), m.find(&format!("{}.V", q.inst), Kind::Unknown).or_else(|| m.find(&format!("{}.V", q.inst), Kind::Input))?, *m.params.get(&format!("{}.Level", q.inst))?)))
+            .collect();
+        let certs = super::induct::certificates(&m, &tape, &inputs, &start, &reqs, t0, h, &given, steps);
         if h < interval && !m.states.is_empty() {
             if let Err(why) = &certs.flowed {
                 return Err(refined(why));
@@ -738,7 +745,8 @@ mod tests {
     /// DrainingTank: its outlet's square root rules out a linear certificate; a Lyapunov function about its
     /// rest, kept by every Euler step over its boxes, bounds its states, and with those the induction proves
     /// both requirements for a second inflow free at every step. With the set point constant in a range too,
-    /// no level is kept: said why.
+    /// no level is kept: said why. A function given (a LyapunovFunction block) about the rest the set point
+    /// sets is kept where none of its own is; a Settles proven by V's fall.
     #[test]
     fn a_nonlinear_loop_is_proven_by_a_lyapunov_function() {
         let s = |x: &str| x.to_string();
@@ -758,6 +766,36 @@ mod tests {
         let ask = ProveAsk { constant: vec![(s("SP"), 0.45, 0.55)], ..ask };
         let (v, all) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
         assert!(!all && v["lyapunov"]["why"].as_str().unwrap_or_default().starts_with("no level of the Lyapunov function about the rest kept by every step"), "{}", v["lyapunov"]);
+        // (a set point anywhere from 0.3 to 0.7 m, the start at 0.5 m: no level of the automatic function about
+        // one rest kept; one given about the rest the set point sets, quadratic in level and integral, kept at
+        // 30 by its boxes; V at most 30 a fact of every step, the level within 0.05 … 0.95 m proven by it)
+        let lyap = |v: &str, level: &str| {
+            rest.replace("  Fabelica.Automation.Requirements.InRange inBand", &format!("  Fabelica.Automation.Requirements.LyapunovFunction lyap(V = {v}, Level = {level}) annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));\n  Fabelica.Automation.Requirements.InRange inBand"))
+                .replace("Min = 0.3, Max = 0.7", "Min = 0.05, Max = 0.95")
+        };
+        // (DrainingTankAnySetPoint)
+        let wide = ProveAsk { constant: vec![(s("SP"), 0.3, 0.7)], induct: true, ..ProveAsk::default() };
+        let any = EXAMPLES.iter().find(|e| e.0 == "DrainingTankAnySetPoint").unwrap().1;
+        let (v, all) = prove_json(&load(any), None, &[], &wide).unwrap_or_else(|e| panic!("{e}"));
+        let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
+        assert!(v["lyapunov"]["why"].as_str().unwrap_or_default().starts_with("no level of the Lyapunov function about the rest kept by every step"), "{}", v["lyapunov"]);
+        assert!(all && got == [("inBand", "proven"), ("lyap", "proven")], "{}", v["requirements"]);
+        assert!(v["requirements"][1]["needs"][0].as_str().unwrap_or_default().starts_with("its boxes: V at most 30 kept by every step"), "{}", v["requirements"][1]);
+        // (the level's error alone: not kept where the integral drives the level away, said why)
+        let (v, _) = prove_json(&load(&lyap("(level.y - SP)^2", "0.05")), None, &[], &wide).unwrap_or_else(|e| panic!("{e}"));
+        let r = &v["requirements"][0];
+        assert!(r["verdict"] == "not proven" && r["detail"].as_str().unwrap_or_default().contains("by its boxes not: a step from"), "{r}");
+        // (a Settles by V's fall: the level within 2 cm of its set point an hour after any instant, the
+        // function's levels halved down to one whose set holds it, each band left within a share of the
+        // hour; not within 10 minutes, V not falling that fast everywhere in its level set)
+        let settles = |time: &str| text.replace("  Fabelica.Automation.Requirements.InRange inBand", &format!("  Fabelica.Automation.Requirements.Settles settled(U = level.y, Reference = SP, Tolerance = 0.02, Time = {time}) annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));\n  Fabelica.Automation.Requirements.InRange inBand"));
+        let plain = ProveAsk { induct: true, ..ProveAsk::default() };
+        let (v, _) = prove_json(&load(&settles("3600")), None, &[], &plain).unwrap_or_else(|e| panic!("{e}"));
+        let r = &v["requirements"][0];
+        assert!(r["verdict"] == "proven" && r["needs"][0].as_str().unwrap_or_default().starts_with("the Lyapunov function: V falls from"), "{r}");
+        let (v, _) = prove_json(&load(&settles("600")), None, &[], &plain).unwrap_or_else(|e| panic!("{e}"));
+        let r = &v["requirements"][0];
+        assert!(r["verdict"] == "not proven" && r["detail"].as_str().unwrap_or_default().contains("by the Lyapunov function: V does not fall from"), "{r}");
     }
 
     /// A PLC's code as a PLC programmer writes it: an algorithm in `when sample()`, a clock every second
