@@ -53,11 +53,12 @@ fn settle(step: &dyn Fn(&[f64], &[f64]) -> Option<(Aff, Option<Aff>, Option<Aff>
             if spent.get() > budget {
                 return Err(format!("more than {budget} boxes"));
             }
-            let (v0, v1, e) = step(&lo, &hi).ok_or("V not finite over a box")?;
-            match test(&v0, v1.as_ref(), e.as_ref()) {
-                Some(true) => continue,
-                Some(false) => return Err("no".into()),
-                None => {}
+            if let Some((v0, v1, e)) = step(&lo, &hi) {
+                match test(&v0, v1.as_ref(), e.as_ref()) {
+                    Some(true) => continue,
+                    Some(false) => return Err("no".into()),
+                    None => {}
+                }
             }
             if depth >= 60 {
                 return Err("no".into());
@@ -316,8 +317,16 @@ pub fn given(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], h: f64, v: u32
     }
     for j in 0..n {
         let pad = (hi0[j] - lo0[j]) + 1e-6 * lo0[j].abs().max(hi0[j].abs()).max(1.0);
+        // (not past 0 where the runs stay on one side of it: a level, a concentration, V's root of it)
+        let (lo_run, hi_run) = (lo0[j], hi0[j]);
         lo0[j] -= pad;
         hi0[j] += pad;
+        if lo_run >= 0.0 {
+            lo0[j] = lo0[j].max(0.0);
+        }
+        if hi_run <= 0.0 {
+            hi0[j] = hi0[j].min(0.0);
+        }
     }
     // (the tape over states and inputs as affine forms: every variable's value)
     let run = |xs: &[Aff], ws: &[Aff]| -> Vec<Val> {
@@ -408,15 +417,16 @@ pub fn given(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], h: f64, v: u32
             if count > total {
                 return Err(format!("more than {total} boxes"));
             }
-            let (v0, after, _) = step(&lo, &hi).ok_or("V not finite over a box")?;
-            if v0.lo() > level {
+            // (V not finite over the box, a root of a value below 0 at its edge: halved as where undecided)
+            let st = step(&lo, &hi);
+            if st.as_ref().is_some_and(|s| s.0.lo() > level) {
                 continue;
             }
             let mut out = None::<(usize, bool, String)>;
-            if let Some((v1, next)) = &after {
+            if let Some((v0, Some((v1, next)), _)) = &st {
                 let leaves = next.iter().enumerate().find(|(j, x)| x.lo() < blo[*j] || x.hi() > bhi[*j]);
                 out = leaves.map(|(j, x)| (j, x.hi() > bhi[j], format!("{} to {} … {}, the search box {} … {}", m.vars[m.states[j].0 as usize].name, super::induct::show(x.lo()), super::induct::show(x.hi()), super::induct::show(blo[j]), super::induct::show(bhi[j]))));
-                if leaves.is_none() && (v1.hi() <= level || v1.sub(&v0).hi() <= 0.0) {
+                if leaves.is_none() && (v1.hi() <= level || v1.sub(v0).hi() <= 0.0) {
                     vlo = vlo.min(v0.lo());
                     hull = Some(match hull {
                         None => (lo[..n].to_vec(), hi[..n].to_vec()),
@@ -426,7 +436,11 @@ pub fn given(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], h: f64, v: u32
                 }
             }
             if depth >= 60 {
-                failed = Some(((0..n).map(|j| format!("{} = {}", m.vars[m.states[j].0 as usize].name, super::induct::show(0.5 * (lo[j] + hi[j])))).collect::<Vec<_>>().join(", "), out));
+                let at = (0..n).map(|j| format!("{} = {}", m.vars[m.states[j].0 as usize].name, super::induct::show(0.5 * (lo[j] + hi[j])))).collect::<Vec<_>>().join(", ");
+                if st.is_none() {
+                    return Err(format!("V not finite at {at}"));
+                }
+                failed = Some((at, out));
                 break;
             }
             let k = (0..n + nl).max_by(|a, b| ((hi[*a] - lo[*a]) / width0[*a]).total_cmp(&((hi[*b] - lo[*b]) / width0[*b]))).unwrap_or(0);

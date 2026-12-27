@@ -325,6 +325,12 @@ type Lf = (Vec<(N, f64)>, f64);
 /// (`fixed`: the value of a node that reads constant inputs only, a switch forcing a signal by hand
 /// kept off: its branch taken)
 fn linear_forms(m: &Model, fixed: &dyn Fn(N) -> Option<f64>) -> Vec<Lf> {
+    linear_forms_of(m, fixed, &Default::default())
+}
+
+/// `linear_forms`, the unknowns in `atoms` atoms of their own, not their definitions (the values a step
+/// holds, as a switch within it sees them)
+fn linear_forms_of(m: &Model, fixed: &dyn Fn(N) -> Option<f64>, atoms: &std::collections::HashSet<u32>) -> Vec<Lf> {
     let mut def: std::collections::HashMap<u32, N> = Default::default();
     for e in &m.eqs {
         match e {
@@ -401,6 +407,7 @@ fn linear_forms(m: &Model, fixed: &dyn Fn(N) -> Option<f64>) -> Vec<Lf> {
         memo[n.0 as usize] = Some(l.clone());
         l
     }
+    def.retain(|v, _| !atoms.contains(v));
     (0..m.nodes.len()).map(|i| go(N(i as u32), m, &def, &mut memo, 0, &konst, &comb, &scale, fixed)).collect()
 }
 
@@ -1594,6 +1601,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         }
     }
     let mut gforms: Vec<(Bin, Vec<(u32, f64)>, f64)> = vec![];
+    let lfh = if sw.is_empty() { vec![] } else { linear_forms_of(m, &fixed, &held) };
     for &r in &sw {
         let refuse = || {
             let (mut reads, mut seen) = (vec![], vec![false; m.nodes.len()]);
@@ -1606,7 +1614,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             return Err(refuse());
         }
         let mut terms: Vec<(u32, f64)> = vec![];
-        for (sgn, l) in [(1.0, &lf[a.0 as usize]), (-1.0, &lf[b.0 as usize])] {
+        for (sgn, l) in [(1.0, &lfh[a.0 as usize]), (-1.0, &lfh[b.0 as usize])] {
             for (atom, c) in &l.0 {
                 let Node::Var(v) = m.node(*atom) else { return Err(refuse()) };
                 if !(matches!(m.vars[v as usize].kind, Kind::State | Kind::Time | Kind::Input | Kind::Pre) || held.contains(&v)) {
@@ -1618,7 +1626,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                 }
             }
         }
-        gforms.push((op, terms, lf[a.0 as usize].1 - lf[b.0 as usize].1));
+        gforms.push((op, terms, lfh[a.0 as usize].1 - lfh[b.0 as usize].1));
     }
     let mut alive: Vec<bool> = vec![true; cands.len()];
     let mut drop: Vec<Option<Drop>> = (0..cands.len()).map(|_| None).collect();

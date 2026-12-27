@@ -1184,10 +1184,18 @@ pub(super) fn own_invariants(items: &[Item]) -> Vec<String> {
         match comma {
             Some(i) if ok && depth == 0 => {
                 let (a, b) = (body[..i].trim(), body[i + 1..].trim());
-                let na = match a.strip_prefix("not ") {
-                    Some(x) => x.trim().to_string(),
-                    None if !a.contains(' ') => format!("not {a}"),
-                    None => format!("not ({a})"),
+                // (a `not` off a name or one bracketed group only: `not a or b` is no single premise's)
+                let single = |x: &str| {
+                    let mut d = 0;
+                    !x.contains(' ') || (x.starts_with('(') && x.char_indices().find_map(|(i, ch)| {
+                        d += match ch { '(' => 1, ')' => -1, _ => 0 };
+                        (d == 0).then_some(i)
+                    }) == Some(x.len() - 1))
+                };
+                let na = match a.strip_prefix("not ").map(str::trim) {
+                    Some(x) if single(x) => x.to_string(),
+                    _ if !a.contains(' ') => format!("not {a}"),
+                    _ => format!("not ({a})"),
                 };
                 format!("{na} or {b}")
             }
@@ -1672,6 +1680,7 @@ mod invariant_tests {
         assert_eq!(of("Fabelica.Automation.Requirements.implies(pre(tunnel.Green), tunnel.CO <= 100)"), ["pre(tunnel.Green) => tunnel.CO <= 100"]);
         assert_eq!(of("implies(not a, x <= 1)"), ["not a => x <= 1"]);
         assert!(of("implies(x > 1, y <= 2)").is_empty());
+        assert!(of("implies(not a or b, x <= 1)").is_empty() && of("implies(not a and b, x <= 1)").is_empty());
     }
 
     /// A library invariant's names prefixed with its part's path: its words, numbers and functions' names
