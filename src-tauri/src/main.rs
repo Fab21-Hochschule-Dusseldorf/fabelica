@@ -2662,7 +2662,7 @@ struct ProveRequest {
 /// it, kept in the app's data folder; its API key this session's alone (typed in the dialog, never in a
 /// file), else the environment's.
 /// (with the variable it was typed for: handed on only to that service, another window's spec file
-/// notwithstanding)
+/// notwithstanding; forgotten when the dialog sets another)
 static LLM_KEY: Mutex<Option<(&'static str, String)>> = Mutex::new(None);
 
 fn llm_file() -> std::path::PathBuf {
@@ -2735,10 +2735,14 @@ async fn llm_set(app: tauri::AppHandle, spec: Option<String>, key: Option<String
     .map_err(|e| format!("{}: {e}", f.display()))?;
     // (a key for the service set, kept with its variable; none given, the one typed before kept)
     let mut k = LLM_KEY.lock().unwrap_or_else(|e| e.into_inner());
+    // (another service, a command, none: the one typed forgotten, not used again unseen on a return)
     match (key, spec.as_deref().and_then(llm_key_var)) {
         (Some(key), Some(var)) => *k = Some((var, key)),
-        _ if spec.is_none() => *k = None,
-        _ => {}
+        (_, var) => {
+            if k.as_ref().is_some_and(|(v, _)| Some(*v) != var) {
+                *k = None;
+            }
+        }
     }
     Ok(())
 }
@@ -4260,9 +4264,12 @@ fn main() {
             while std::io::stdin().read(&mut b).is_ok_and(|n| n > 0) {}
             // (with what it started, a language model's command: its group's, it the leader)
             // ponytail: on Windows such a command goes on to its end
+            // (only as the leader mo_prove made it: started otherwise, its group is its caller's too)
             #[cfg(unix)]
             unsafe {
-                libc::kill(0, libc::SIGKILL);
+                if libc::getpgrp() == libc::getpid() {
+                    libc::kill(0, libc::SIGKILL);
+                }
             }
             std::process::exit(2);
         });

@@ -198,7 +198,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             // before they were candidates, the library's kept; said)
             Err(e) if !own.is_empty() && e.contains("z3") => {
                 extra = invariants.iter().map(|(_, l)| l.clone()).collect();
-                left_out = Some(format!("the Invariant blocks' Conditions left out of the guesses: with them {e}"));
+                left_out = Some(format!("proven again without the Invariant blocks' Conditions among the guesses, after: {e}"));
                 super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra)?
             }
             Err(e) => return Err(e),

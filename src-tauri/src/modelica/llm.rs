@@ -43,13 +43,13 @@ pub fn ask(spec: &str, prompt: &str) -> Result<String, String> {
     std::os::windows::process::CommandExt::raw_arg(cmd.arg("/C"), spec);
     #[cfg(not(windows))]
     {
-        // (the login shell's PATH, what a terminal has: in the app (its proof's process told it,
-        // FABELICA_PROFILE_PATH) first, the app's own short one, the Finder's, after it, so Homebrew's
-        // python3 goes before /usr/bin's; on the command line after the caller's, a terminal's already,
-        // a venv's first; an empty part would be the current folder: none)
+        // (in the app, its proof's process told the login shell's PATH (FABELICA_PROFILE_PATH), what a
+        // terminal has: it first, the app's own short one, the Finder's, after it, so claude's folder is
+        // found and Homebrew's python3 goes before /usr/bin's; on the command line the caller's, a
+        // terminal's or a script's own, as it is; an empty part would be the current folder: none)
         let caller = std::env::var("PATH").unwrap_or_default();
-        let profile = profile_path().unwrap_or("");
-        let parts = if std::env::var_os("FABELICA_PROFILE_PATH").is_some() { [profile, caller.as_str()] } else { [caller.as_str(), profile] };
+        let profile = std::env::var("FABELICA_PROFILE_PATH").unwrap_or_default();
+        let parts = [profile.as_str(), caller.as_str()];
         let path: Vec<&str> = parts.into_iter().filter(|p| !p.is_empty()).collect();
         cmd.args(["-c", spec]);
         if !path.is_empty() {
@@ -79,14 +79,11 @@ pub fn ask(spec: &str, prompt: &str) -> Result<String, String> {
 /// touches no command of the model's; in a session of its own, without the caller's terminal (an
 /// interactive shell would stop to take it); the file in a folder of this process's alone (not one
 /// another user of /tmp could plant); none after 5 s (its group killed), or for another shell.
-/// (FABELICA_PROFILE_PATH: the app's, handed to a proof's process)
+/// (asked by the app, handed to its proofs' processes as FABELICA_PROFILE_PATH)
 #[cfg(not(windows))]
 pub fn profile_path() -> Option<&'static str> {
     static PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     PATH.get_or_init(|| {
-        if let Ok(p) = std::env::var("FABELICA_PROFILE_PATH") {
-            return Some(p).filter(|p| !p.is_empty());
-        }
         let shell = std::env::var("SHELL").ok().filter(|s| s.ends_with("/zsh") || s.ends_with("/bash"))?;
         // (made here, failing where it is there already: no one else's)
         let dir = std::env::temp_dir().join(format!("fabelica-path-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
