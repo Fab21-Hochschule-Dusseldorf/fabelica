@@ -7605,6 +7605,33 @@ of the modeller. Increase nPorts to add an additional port.
         end when;
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if ReqState > 1.5 then {236, 134, 41} elseif ReqState > 0.5 then {46, 158, 79} else {200, 200, 200}), fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "LYAPUNOV", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -12}}, textString = "V <= Level", textColor = {63, 63, 70}), Text(extent = {{-94, -22}, {94, -52}}, textString = DynamicSelect("", if ReqState > 1.5 then "violated" elseif ReqState > 0.5 then "holds" else "not tested"), textColor = {63, 63, 70}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end LyapunovFunction;
+
+      function implies "Whether a implies b: b wherever a holds (not a or b). A Condition as it is meant: implies(tunnel.Vehicles > 90, fans.Fan1 and fans.Fan2)"
+        input Boolean a "The premise";
+        input Boolean b "What holds wherever the premise does";
+        output Boolean y "Whether b holds where a does";
+      algorithm
+        y := not a or b;
+        annotation(Inline = true);
+      end implies;
+
+      function iff "Whether a and b agree: both hold or neither"
+        input Boolean a;
+        input Boolean b;
+        output Boolean y "Whether both hold or neither";
+      algorithm
+        y := a and b or not a and not b;
+        annotation(Inline = true);
+      end iff;
+
+      function xor "Whether exactly one of a and b holds"
+        input Boolean a;
+        input Boolean b;
+        output Boolean y "Whether exactly one holds";
+      algorithm
+        y := a and not b or not a and b;
+        annotation(Inline = true);
+      end xor;
     end Requirements;
   end Automation;
 

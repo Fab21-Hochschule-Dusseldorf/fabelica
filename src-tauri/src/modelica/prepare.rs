@@ -1161,7 +1161,41 @@ pub(super) fn own_invariants(items: &[Item]) -> Vec<String> {
             if t.starts_with('(') && closes == Some(t.len() - 1) { t[1..t.len() - 1].trim() } else { t }
         }).collect()
     }
+    // (`implies(a, b)`, the library's function, as `not a or b`: its two arguments at the comma outside
+    // brackets)
+    let unfold = |c: &str| -> String {
+        let c = c.trim();
+        let Some(body) = ["Fabelica.Automation.Requirements.implies(", "implies("].iter().find_map(|p| c.strip_prefix(p)).and_then(|r| r.strip_suffix(')')) else { return c.to_string() };
+        let (mut depth, mut comma, mut ok) = (0i32, None, true);
+        for (i, ch) in body.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    ok &= depth >= 0;
+                }
+                ',' if depth == 0 => {
+                    ok &= comma.is_none();
+                    comma = Some(i);
+                }
+                _ => {}
+            }
+        }
+        match comma {
+            Some(i) if ok && depth == 0 => {
+                let (a, b) = (body[..i].trim(), body[i + 1..].trim());
+                let na = match a.strip_prefix("not ") {
+                    Some(x) => x.trim().to_string(),
+                    None if !a.contains(' ') => format!("not {a}"),
+                    None => format!("not ({a})"),
+                };
+                format!("{na} or {b}")
+            }
+            _ => c.to_string(),
+        }
+    };
     let lines = |c: &str| -> Vec<String> {
+        let c = &unfold(c);
         let ors: Vec<&str> = split(c, " or ");
         if ors.len() == 1 {
             return split(c, " and ").into_iter().map(str::to_string).collect();
@@ -1634,6 +1668,10 @@ mod invariant_tests {
         assert_eq!(of("not pre(a) or (x <= 1)"), ["pre(a) => x <= 1"]);
         assert_eq!(of("not (a and b) or c"), Vec::<String>::new());
         assert_eq!(of("(a + b) * (c) <= 1"), ["(a + b) * (c) <= 1"]);
+        // (the library's implies(a, b), as not a or b)
+        assert_eq!(of("Fabelica.Automation.Requirements.implies(pre(tunnel.Green), tunnel.CO <= 100)"), ["pre(tunnel.Green) => tunnel.CO <= 100"]);
+        assert_eq!(of("implies(not a, x <= 1)"), ["not a => x <= 1"]);
+        assert!(of("implies(x > 1, y <= 2)").is_empty());
     }
 
     /// A library invariant's names prefixed with its part's path: its words, numbers and functions' names

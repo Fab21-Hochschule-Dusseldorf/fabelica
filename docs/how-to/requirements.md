@@ -32,6 +32,14 @@ So a requirement says what a function block must do in terms of its own inputs a
 Condition = Modelica.Math.BooleanVectors.allTrue({not duty.Run[i] or duty.Ok[i] for i in 1:3})
 ```
 
+An implication reads better as one: Automation.Requirements has three logic functions, pure Modelica, `implies(a, b)` (*b wherever a holds*, `not a or b`), `iff(a, b)` (both or neither) and `xor(a, b)` (exactly one). [TunnelTraffic](../examples/sequences-and-interlocks.md#tunneltraffic)'s *with more than 90 vehicles both fan groups run*:
+
+```
+Condition = Fabelica.Automation.Requirements.implies(tunnel.Vehicles > 90, fans.Fan1 and fans.Fan2)
+```
+
+A run evaluates them as Modelica does; a proof reads them as the `and`, `or` and `not` they are, and an [Invariant](#help-the-proof-invariants-and-assumptions)'s `implies(g, b)`, its premise a Boolean, is the guess `g => b` as `not g or b` is. For many signals at once, `allTrue` and `anyTrue` are Modelica.Math.BooleanVectors'.
+
 ## Run and read the verdicts
 
 Each requirement gets one of three verdicts:

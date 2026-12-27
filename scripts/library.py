@@ -3837,6 +3837,35 @@ parts["Requirements"] = ('"What the model is to do, as blocks: a condition that 
           rin("V", pin_l(0), "", "The function: an expression of the model's values (states, inputs, the set point a rest depends on)") + par("Real", "Level", "1", "", "Its level: V at most this in every state")
           + '      Boolean Condition = V <= Level "V at most its Level: what the run watches, as an Invariant\'s";\n' + REQ_STATE + REQ_FALSE_AT_PLAIN,
           "      when not Condition then\n        ReqFalseAt = time;\n      end when;\n", req_ic("LYAPUNOV", "V <= Level")),
+    # (a requirement's Condition said as it is meant: logic as pure functions, standard Modelica; the proof
+    # reads them as the and, or and not they are)
+    """    function implies "Whether a implies b: b wherever a holds (not a or b). A Condition as it is meant: implies(tunnel.Vehicles > 90, fans.Fan1 and fans.Fan2)"
+      input Boolean a "The premise";
+      input Boolean b "What holds wherever the premise does";
+      output Boolean y "Whether b holds where a does";
+    algorithm
+      y := not a or b;
+      annotation(Inline = true);
+    end implies;
+""",
+    """    function iff "Whether a and b agree: both hold or neither"
+      input Boolean a;
+      input Boolean b;
+      output Boolean y "Whether both hold or neither";
+    algorithm
+      y := a and b or not a and not b;
+      annotation(Inline = true);
+    end iff;
+""",
+    """    function xor "Whether exactly one of a and b holds"
+      input Boolean a;
+      input Boolean b;
+      output Boolean y "Whether exactly one holds";
+    algorithm
+      y := a and not b or not a and b;
+      annotation(Inline = true);
+    end xor;
+""",
 ])
 
 # Instrumentation ----------------------------------------------------------------------------------
