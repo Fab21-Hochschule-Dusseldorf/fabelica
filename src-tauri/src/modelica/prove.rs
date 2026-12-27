@@ -824,6 +824,10 @@ mod tests {
         let s = |x: &str| x.to_string();
         let door = format!("model Door\n  Fabelica.Interfaces.BooleanInput OPEN(start = false){PL};\n  Real pos(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = pos, Min = -0.001, Max = 1.001){PL};\n  Fabelica.Automation.Requirements.InRange tight(U = pos, Min = 0, Max = 0.95){PL};\nequation\n  der(pos) = if OPEN and pos < 1 then 0.3 elseif not OPEN and pos > 0 then -0.3 else 0;\n  annotation(experiment(StopTime = 20, Interval = 1));\nend Door;\n");
         assert_eq!(verdicts(&door, &["OPEN"]), [(s("r"), s("proven"), None), (s("tight"), s("violated"), Some(4.0))]);
+        // (beside a Within, whose bookkeeping the run keeps: values the step holds that no equation sets)
+        let within = door.replace("model Door", "model DoorW").replace("end Door;", "end DoorW;").replace("equation\n", &format!("  Fabelica.Automation.Requirements.Within opened(Trigger = OPEN, Response = pos > -1, Time = 5){PL};\nequation\n"));
+        assert_eq!(verdicts(&within, &["OPEN"]), [(s("r"), s("proven"), None), (s("tight"), s("violated"), Some(4.0)), (s("opened"), s("proven"), None)]);
+        // (the cabin moves only with its door shut, stops at 3.15 m, the door opens: three switches in a step)
         // (the cabin moves only with its door shut, stops at 3.15 m, the door opens: three switches in a step)
         let car = format!("model Car\n  Fabelica.Interfaces.BooleanInput UP(start = false){PL};\n  Real pos(start = 0, fixed = true);\n  Real door(start = 0, fixed = true);\n  Boolean moving = UP and pos < 3.15;\n  Fabelica.Automation.Requirements.InRange inShaft(U = pos, Min = 0, Max = 3.15){PL};\nequation\n  der(pos) = if moving and door <= 0 then 0.35 else 0;\n  der(door) = if not moving and door < 1 then 0.5 elseif moving and door > 0 then -0.5 else 0;\n  annotation(experiment(StopTime = 30, Interval = 1));\nend Car;\n");
         assert_eq!(verdicts(&car, &["UP"]), [(s("inShaft"), s("proven"), None)]);
@@ -1050,6 +1054,19 @@ mod tests {
         let r = verdicts(&one)["requirements"][3].clone();
         assert_eq!((r["inst"].as_str(), r["verdict"].as_str()), (Some("notHeldTooLong"), Some("violated")), "{r}");
         assert_eq!(r["counterexample"]["run"]["confirmed"], true, "{r}");
+    }
+
+    /// An if within a when-equation (a PLC's step chain in an algorithm): each branch its own condition
+    /// beside the clock, as a run has it (the Lift of the held-out set ran on in its proof, every branch of
+    /// its mode taking the first one's value)
+    #[test]
+    fn an_if_within_a_when_keeps_each_branch_s_condition() {
+        const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+        let cycle = format!("model Cycle\n  Integer n(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = n, Min = 0, Max = 3){PL};\nalgorithm\n  when sample(0, 1) then\n    if pre(n) < 3 then\n      n := pre(n) + 1;\n    else\n      n := 0;\n    end if;\n  end when;\n  annotation(experiment(StopTime = 10, Interval = 1));\nend Cycle;\n");
+        for induct in [false, true] {
+            let (v, all) = prove_json(&load(&cycle), None, &[], &ProveAsk { induct, ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
+            assert!(all, "induct {induct}: {}", v["requirements"]);
+        }
     }
 
     /// A language model's invariants (--llm): a command's answer read line by line, each one's fate said

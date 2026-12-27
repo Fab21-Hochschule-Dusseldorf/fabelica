@@ -1592,12 +1592,23 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     // comparison of a difference linear in the states, the time and the values the step holds)
     let sw = live_switches(m, tape, inp);
     let held: std::collections::HashSet<u32> = m.pre.iter().map(|p| p.1).collect();
-    // (a value the step holds, fixed within it: each one an assignment's, none a loop's unknown it solves)
+    // (a value the step holds, fixed within it at the switch, its assignment left out there: each one the
+    // tape solves by its assignment, none a loop's unknown or an equation's that stays; one no equation
+    // sets, a requirement's bookkeeping the run keeps, is fixed with nothing against it)
     if !sw.is_empty() {
         let defined: std::collections::HashSet<u32> = m.eqs.iter().filter_map(|e| if let Eqn::Def { var, .. } = e { Some(*var) } else { None }).collect();
-        let solved: std::collections::HashSet<u32> = tape.steps.iter().filter_map(|st| if let TStep::Loop(lp) = st { Some(lp.tears.clone()) } else { None }).flatten().collect();
-        if let Some(v) = held.iter().find(|v| !defined.contains(v) || solved.contains(v)) {
-            return Err(format!("induction: {}, a value a step holds, is solved in a loop of equations; a step stopped at a switch is not encoded for it yet", m.vars[*v as usize].name));
+        let torn: std::collections::HashSet<u32> = tape.steps.iter().filter_map(|st| if let TStep::Loop(lp) = st { Some(lp.tears.clone()) } else { None }).flatten().collect();
+        let solved: std::collections::HashSet<u32> = tape
+            .steps
+            .iter()
+            .flat_map(|st| match st {
+                TStep::Assign { var, .. } => vec![*var],
+                TStep::Loop(lp) => lp.tears.iter().copied().chain(lp.assigns.iter().map(|a| a.1)).collect(),
+            })
+            .collect();
+        if let Some(v) = held.iter().find(|v| torn.contains(v) || (solved.contains(v) && !defined.contains(v))) {
+            let how = if torn.contains(v) { "in a loop of equations" } else { "by an equation, not assigned" };
+            return Err(format!("induction: {}, a value a step holds, is solved {how}; a step stopped at a switch is not encoded for it yet", m.vars[*v as usize].name));
         }
     }
     let mut gforms: Vec<(Bin, Vec<(u32, f64)>, f64)> = vec![];

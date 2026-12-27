@@ -71,3 +71,15 @@ Lift no longer refused: its step stops at each switch of the derivatives (Euler'
 ```
 all: 7 not proven, 4 proven, 1 violated
 ```
+
+## 2026-12-28, an if within a when-equation; values a step holds that no equation sets
+
+Measured after the step stopped at a switch (above), the review's round 3 refused Lift again: "served3.ReqAnsweredAt, a value a step holds, is solved in a loop of equations". The Within block's bookkeeping, which the run keeps, has no equation in the proof's model; held values without an assignment were refused although nothing pins them. Now only a held value the tape solves otherwise than by its assignment is refused (reproducer of our own: a ramp with a Within beside it).
+
+Then the cause of "a run of the proof's step violates it where the simulator's does not": rumoca gives each branch of an if within a when-equation (or a when-algorithm) a guard of its own besides the when's trigger, and the proof's model read only the trigger. Every branch then took the first one's value: Lift's `mode` became 4 at every cycle, so the cabin, its outputs already stopped and the doors opening, drove on past the third floor's window. The proof's model now takes each branch's guard (reproducer of our own: a counter that wraps at 3, proven where it was "violated"). The library's step chain (Step, Transition, StepChain, ServiceStep) has such ifs too; LevelControlRequirements is the one example of them with requirements.
+
+Lift (1155 s): its four requirements still not proven, now each by the induction itself, as with the other plants: z3's states no run reaches (the cabin at 6.03 m with its doors half open), served3's window undecided in 120 s. No run of the proof's step breaks them any more. The other plants as before.
+
+```
+all: 7 not proven, 4 proven, 1 violated
+```

@@ -515,7 +515,7 @@ pub fn build_with(ctx: &Value, overrides: &HashMap<String, f64>) -> Result<Model
             val = Some(match a["kind"].as_str() {
                 Some("always") => v,
                 Some("when") => {
-                    let fire = t.rises(int(&a["trigger"]))?;
+                    let fire = t.fires(a)?;
                     let prev = val.ok_or("a when-equation without a value to hold")?;
                     v.iter().zip(prev).map(|(&x, p)| t.m.ite(fire, x, p)).collect()
                 }
@@ -535,7 +535,7 @@ pub fn build_with(ctx: &Value, overrides: &HashMap<String, f64>) -> Result<Model
         if pairs.is_empty() {
             continue;
         }
-        let fire = if a["kind"] == "when" { t.rises(int(&a["trigger"]))? } else { t.m.boolean(true) };
+        let fire = if a["kind"] == "when" { t.fires(a)? } else { t.m.boolean(true) };
         for (l, rv) in pairs {
             let Node::Var(var) = t.m.node(l) else { return Err("a discrete real equation whose left side is no variable".into()) };
             let name = t.m.vars[var as usize].name.clone();
@@ -1390,6 +1390,21 @@ impl<'a> Tr<'a> {
     /// before is kept as a pre value. One with a clock (`when sample(0, 1) and running`): true now and not
     /// just before the instant, where its ticks are false: at each tick it holds at, a clock at every
     /// step too.
+    /// A when-equation's branch fires: its trigger rises, and its guard holds where it has one of its own
+    /// (an if within the when: `if pre(mode) == 0 then mode := 4; elseif …`, each branch the trigger and
+    /// its own condition; without it every branch took the first one's value)
+    fn fires(&mut self, a: &Value) -> Result<N, String> {
+        let trigger = int(&a["trigger"]);
+        let rise = self.rises(trigger)?;
+        match a["guard"].as_i64().filter(|g| *g != trigger) {
+            Some(g) => {
+                let c = self.cond(g)?;
+                Ok(self.m.bin(Bin::And, rise, c))
+            }
+            None => Ok(rise),
+        }
+    }
+
     fn rises(&mut self, cid: i64) -> Result<N, String> {
         let o = self.conds.get(cid as usize).ok_or("a condition not there")?["operation"].clone();
         if o["kind"] == "clock" {
