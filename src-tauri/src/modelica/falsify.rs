@@ -144,7 +144,7 @@ pub fn simulate(m: &Model, tape: &Tape, start: &[f64], changes: &[Change], t0: f
             for (i, (x, _)) in m.states.iter().enumerate() {
                 vals[*x as usize] += (0..d.len()).map(|j| g[i][j] * d[j]).sum::<f64>();
             }
-            for (pv, src) in &m.pre {
+            for (pv, src) in m.pre.iter().chain(&m.free_values) {
                 vals[*pv as usize] = vals[*src as usize];
             }
             continue;
@@ -154,7 +154,8 @@ pub fn simulate(m: &Model, tape: &Tape, start: &[f64], changes: &[Change], t0: f
             for (x, d) in &m.states {
                 vals[*x as usize] += dt * vals[*d as usize];
             }
-            for (pv, src) in &m.pre {
+            // (pre() of a continuous variable, any value to the proof: the run's at the sample before)
+            for (pv, src) in m.pre.iter().chain(&m.free_values) {
                 vals[*pv as usize] = vals[*src as usize];
             }
             if j + 1 < fine {

@@ -1117,15 +1117,17 @@ parts["Control"] = ('"Controllers and the blocks a control loop is built of: PID
       // deviation keeps its sign, however it shrinks, and leaves it as it turns. Without an integral
       // time it is a bias, and stays what it is)
       der(integral) = if Manual then (hand - v)/TTrack elseif holding then 0 else Ki*e + Kaw*(limited - v);
-      // (held: the output as the hold came, its value before that instant; from the start YStart. At
-      // the release the integral part is set, by its offset, so that the output goes on from the
-      // held value with PV as it is then, whatever PV did meanwhile (rumoca: a reinit of the
-      // integral beside a plant fails its initialization, even one that never comes))
+      // (held: the output as the hold came, its value before that instant: the manual one where it was in
+      // manual, else the limited one, both continuous there; from the start YStart. At the release the
+      // integral part is set, by its offset, so that the output goes on from the held value with PV as
+      // it is then, whatever PV did meanwhile (rumoca: a reinit of the integral beside a plant fails its
+      // initialization, even one that never comes). No pre() of a continuous value, which a proof does
+      // not take; pre(held), held as it was all through the hold, keeps the offset from a loop through it)
       when {initial() and holding, edge(holding)} then
-        held = if initial() then max(YMin, min(YMax, YStart)) else pre(Y);
+        held = if initial() then max(YMin, min(YMax, YStart)) elseif pre(Manual) then hand else limited;
       end when;
       when pre(holding) and not holding then
-        offset = held - pre(P) - pre(D) - pre(FF) - pre(integral);
+        offset = pre(held) - P - D - FF - integral;
       end when;
       Y = if Manual then hand elseif holding then held else limited;
     initial equation

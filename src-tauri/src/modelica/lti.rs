@@ -206,7 +206,7 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
         Tri::F => Some(false),
         Tri::U => None,
     };
-    let varied_input = |v: u32| inp.free.contains(&v) || varied.iter().any(|w| w.0 == v);
+    let varied_input = |v: u32| inp.free.contains(&v) || varied.iter().any(|w| w.0 == v) || m.free_values.iter().any(|f| f.0 == v);
     let mut memo: std::collections::HashMap<u32, bool> = Default::default();
     // (a value of the loop: one that varies with a state or an input that varies; a product of two, a
     // quotient by one, a function of one is not linear, however smooth: a tank's outflow √h)
@@ -231,6 +231,9 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
                 }
                 if var.boolean && var.kind == Kind::Input && inp.free.contains(&v) {
                     return Err(format!("{} changes the dynamics (a mode)", var.name));
+                }
+                if m.free_values.iter().any(|f| f.0 == v) {
+                    return Err(format!("{}: pre() of a continuous variable, any value, read by the loop", var.name));
                 }
                 if var.kind == Kind::Pre || held.contains(&v) {
                     let now = if var.kind == Kind::Pre { m.pre.iter().find(|p| p.0 == v).map_or(v, |p| p.1) } else { v };
@@ -287,7 +290,7 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
         let var = &m.vars[u as usize];
         match var.kind {
             Kind::State => true,
-            Kind::Input => !var.boolean,
+            Kind::Input => !var.boolean && !m.free_values.iter().any(|f| f.0 == u),
             Kind::Pre => m.pre.iter().find(|p| p.0 == u).is_some_and(|p| stays(m, &src, p.1, &varied_input, &decided, memo)),
             _ if held.contains(&u) => stays(m, &src, u, &varied_input, &decided, memo),
             _ => src.get(&u).is_some_and(|&n| walk(vec![(n, u)], memo).is_ok_and(|sw| sw.iter().all(|s| switches.iter().any(|t| t.1 == s.1 && t.2 == s.2)))),

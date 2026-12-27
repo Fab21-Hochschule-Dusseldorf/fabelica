@@ -707,6 +707,10 @@ mod tests {
         let level: Vec<f64> = v["lyapunov"]["bounds"]["level.y"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
         // (its level set about 0.5 m, the start's 0.4 m inside)
         assert!(level[0] < 0.4 && level[0] > 0.0 && level[1] > 0.5 && level[1] < 1.0, "{level:?}");
+        // (started at its rest, V there about 0: levels of their own, proven too)
+        let rest = text.replace("y_start = 0.4", "y_start = 0.5");
+        let (v, all) = prove_json(&load(&rest), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        assert!(all && v["lyapunov"]["level"].is_number(), "{}", v["lyapunov"]);
         let ask = ProveAsk { constant: vec![(s("SP"), 0.45, 0.55)], ..ask };
         let (v, all) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
         assert!(!all && v["lyapunov"]["why"].as_str().unwrap_or_default().starts_with("no level of the Lyapunov function about the rest kept by every step"), "{}", v["lyapunov"]);
@@ -736,6 +740,18 @@ mod tests {
         let third = format!("model Third\n  Real x(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = x, Max = 10){PL};\nequation\n  der(x) = 1;\n  annotation(experiment(StopTime = 2, Interval = 0.3333333333333333));\nend Third;\n");
         let (v, _) = prove_json(&load(&third), None, &[], &ProveAsk::default()).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(v["step"].as_f64(), Some(0.3333333333333333));
+        // (a when on a clock and a value, `sample(0, 0.5) and running`: at each tick it holds at, the clock at
+        // every step; the run: n 8 at 5 s)
+        let both = format!("model Both\n  discrete Integer n(start = 0, fixed = true);\n  Boolean running = time > 1.2;\n  Fabelica.Automation.Requirements.InRange eight(U = n, Max = 8){PL};\n  Fabelica.Automation.Requirements.InRange seven(U = n, Max = 7){PL};\nequation\n  when sample(0, 0.5) and running then\n    n = pre(n) + 1;\n  end when;\n  annotation(experiment(StopTime = 5, Interval = 0.5));\nend Both;\n");
+        let (v, _) = prove_json(&load(&both), None, &[], &ProveAsk::default()).unwrap_or_else(|e| panic!("{e}"));
+        let got: Vec<(&str, &str, Option<f64>)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap(), r["at"].as_f64())).collect();
+        assert_eq!(got, [("eight", "proven", None), ("seven", "violated", Some(5.0))]);
+        // (pre() of a continuous variable, its value just before an instant: any value; a claim on it alone not
+        // proven, one clamped as a transmitter's last good value proven within its clamp)
+        let left = format!("model Left\n  Real x(start = 0, fixed = true);\n  Real y = 2*x;\n  discrete Real seen(start = 0, fixed = true);\n  discrete Real kept(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = seen, Max = 10){PL};\n  Fabelica.Automation.Requirements.InRange k(U = kept, Min = 0, Max = 2){PL};\nequation\n  der(x) = 1 - x;\n  when sample(0, 1) then\n    seen = pre(y);\n    kept = min(max(pre(y), 0), 2);\n  end when;\n  annotation(experiment(StopTime = 5, Interval = 0.5));\nend Left;\n");
+        let (v, _) = prove_json(&load(&left), None, &[], &ProveAsk { induct: true, ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
+        let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
+        assert_eq!(got, [("r", "not proven"), ("k", "proven")]);
         let off = prove_json(&load(&ticks("0.5", "0.123457")), None, &[], &ProveAsk::default()).err().unwrap_or_default();
         assert!(off.contains("its instants are not all at the run's samples"), "{off}");
         let chain = format!("model Chain\n  Fabelica.Interfaces.BooleanInput GO(start = false){PL};\n  Fabelica.Automation.Sampled.StepChain chain(N = 3, Start = GO, Reset = false, Transition = {{GO, not GO, GO}}){PL};\n  Fabelica.Automation.Requirements.Always steps(Condition = chain.Step >= 0 and chain.Step <= 3){PL};\n  annotation(experiment(StopTime = 5, Interval = 0.1));\nend Chain;\n");

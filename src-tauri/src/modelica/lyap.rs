@@ -95,7 +95,7 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
         }
     }
     let decided = |c: N| -> Option<bool> { Some(pn[c.0 as usize] != 0.0) };
-    let varied_input = |v: u32| inp.free.contains(&v) || varied.iter().any(|w| w.0 == v);
+    let varied_input = |v: u32| inp.free.contains(&v) || varied.iter().any(|w| w.0 == v) || m.free_values.iter().any(|f| f.0 == v);
     let mut memo = Default::default();
     let mut seen = std::collections::HashSet::new();
     let mut stack: Vec<N> = m.states.iter().filter_map(|(_, d)| src.get(d).copied()).collect();
@@ -111,6 +111,9 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
                 }
                 if var.boolean && var.kind == Kind::Input && inp.free.contains(&v) {
                     return Err(format!("{} changes the dynamics (a mode)", var.name));
+                }
+                if m.free_values.iter().any(|f| f.0 == v) {
+                    return Err(format!("{}: pre() of a continuous variable, any value, read by the loop", var.name));
                 }
                 if var.kind == Kind::Pre || held.contains(&v) {
                     let now = if var.kind == Kind::Pre { m.pre.iter().find(|p| p.0 == v).map_or(v, |p| p.1) } else { v };
@@ -342,7 +345,11 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
     // (levels from just above the start's V up; between the last refused and the first kept, halved six
     // times: the smallest level found kept, its level set the narrowest)
     let mut tried = vec![];
-    let levels: Vec<f64> = if v0 > 0.0 { [1.0001, 1.5, 2.0, 3.0, 5.0, 10.0, 30.0, 100.0].iter().map(|k| v0 * k).collect() } else { [0.01, 0.1, 1.0, 10.0, 100.0].to_vec() };
+    // (multiples of V at the start and levels of their own, V scaled to about 1 where the loop goes: a start
+    // at or next to its rest, V there about 0, gets levels too)
+    let mut levels: Vec<f64> = [1.0001, 1.5, 2.0, 3.0, 5.0, 10.0, 30.0, 100.0].iter().map(|k| v0 * k).chain([0.01, 0.1, 1.0, 10.0, 100.0]).filter(|l| *l >= v0 * 1.0001 && *l > 0.0).collect();
+    levels.sort_by(f64::total_cmp);
+    levels.dedup();
     let mut found: Option<(f64, usize)> = None;
     let mut refused: Option<f64> = None;
     for level in levels {
@@ -388,7 +395,7 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
             let ok = match var.kind {
                 Kind::State => true,
                 Kind::Time => false,
-                Kind::Input => !(var.boolean && inp.free.contains(&w)),
+                Kind::Input => !(var.boolean && inp.free.contains(&w)) && !m.free_values.iter().any(|f| f.0 == w),
                 Kind::Pre => m.pre.iter().find(|p| p.0 == w).is_some_and(|p| stays(m, &src, p.1, &varied_input, &decided, &mut memo)),
                 _ if held.contains(&w) => stays(m, &src, w, &varied_input, &decided, &mut memo),
                 _ => match src.get(&w) {

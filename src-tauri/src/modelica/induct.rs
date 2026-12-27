@@ -790,7 +790,7 @@ pub fn flow(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: f64
         memo.insert(v, true);
         let var = &m.vars[v as usize];
         let b = match var.kind {
-            Kind::Input => inp.free.contains(&v) || inp.ranges.iter().chain(&inp.constant).any(|r| r.0 == v),
+            Kind::Input => inp.free.contains(&v) || inp.ranges.iter().chain(&inp.constant).any(|r| r.0 == v) || m.free_values.iter().any(|f| f.0 == v),
             Kind::Unknown => src.get(&v).is_none_or(|&n| {
                 let mut stack = vec![n];
                 let mut seen = std::collections::HashSet::new();
@@ -865,6 +865,7 @@ pub fn flow(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: f64
                 match var.kind {
                     Kind::Time => Dv::konst_i((t0, t0 + 1e9)),
                     Kind::Input if var.boolean && !inp.free.contains(&u) => Dv::B(if start[i] != 0.0 { Tri::T } else { Tri::F }),
+                    Kind::Input if m.free_values.iter().any(|f| f.0 == u) => Dv::konst_i((f64::NEG_INFINITY, f64::INFINITY)),
                     _ if var.boolean => Dv::B(Tri::U),
                     Kind::Input => match inp.ranges.iter().chain(&inp.constant).find(|r| r.0 == u) {
                         Some(&(_, lo, hi)) => Dv::konst_i((lo, hi)),
@@ -947,6 +948,7 @@ fn ranges(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, bx: &[(f64, f64)]
         match v.kind {
             Kind::Time => iv(syms, t, t + 1e9),
             Kind::Input if inp.free.contains(&u) => Val::B(Tri::U),
+            Kind::Input if m.free_values.iter().any(|f| f.0 == u) => iv(syms, -big, big),
             Kind::Input => match inp.ranges.iter().chain(&inp.constant).find(|r| r.0 == u) {
                 Some(&(_, lo, hi)) => iv(syms, lo, hi),
                 None if v.boolean => Val::B(if start[i] != 0.0 { Tri::T } else { Tri::F }),
@@ -1418,6 +1420,10 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         let u = i as u32;
         if inp.free.contains(&u) {
             return Some(Z::B(Bool::new_const(format!("u{i}@{tag}"))));
+        }
+        // (pre() of a continuous variable: any value)
+        if m.free_values.iter().any(|f| f.0 == u) {
+            return Some(Z::R(Real::new_const(format!("u{i}@{tag}"))));
         }
         if let Some(&(_, lo, hi)) = inp.ranges.iter().find(|r| r.0 == u) {
             let x = Real::new_const(format!("u{i}@{tag}"));

@@ -118,6 +118,9 @@ pub struct Model {
     pub smooth: std::collections::HashSet<N>,
     /// Each periodic clock's (`sample(phase, period)`) tick, a Boolean unknown, its period and its phase
     pub clocks: Vec<(u32, f64, f64)>,
+    /// pre() of a continuous variable, its value just before an instant, which a step from sample to
+    /// sample cannot say: any value (an input of its own, unbounded), and the variable it is of
+    pub free_values: Vec<(u32, u32)>,
     walked: std::collections::HashSet<N>,
 }
 
@@ -664,22 +667,18 @@ impl<'a> Tr<'a> {
         Ok(Self::shape(&flat, &dims))
     }
 
-    /// pre() of a continuous variable: its value at the sample before, carried by a copy of its own (the
-    /// variable itself not held through the step as a discrete value is, and a loop pre() breaks kept
-    /// broken: a PI controller's `held = pre(Y)` beside `Y = if holding then held …`). Its value just
-    /// before the instant where it does not change over a step.
-    fn pre_sampled(&mut self, vid: usize) -> Result<V, String> {
+    /// pre() of a continuous variable as any value: an input of its own, unbounded, beside the variable.
+    fn pre_free(&mut self, vid: usize) -> Result<V, String> {
         let now = self.var_value(vid, Kind::Unknown)?.flatv();
         let names: Vec<String> = arr(&self.vars[vid]["scalar_names"]).iter().map(|s| s.as_str().unwrap_or("").to_string()).collect();
         let mut flat = vec![];
         for (n, x) in names.iter().zip(now) {
-            let pre = self.m.var(&format!("pre({n})"), Kind::Pre, false);
-            if !self.m.pre.iter().any(|p| p.0 == pre) {
-                let copy = self.m.var(&format!("{n}$sample"), Kind::Unknown, false);
-                self.m.eqs.push(Eqn::Def { var: copy, value: x });
-                self.m.pre.push((pre, copy));
+            let Node::Var(of) = self.m.node(x) else { return Err(format!("pre({n}): no variable")) };
+            let free = self.m.var(&format!("pre({n})"), Kind::Input, false);
+            if !self.m.free_values.iter().any(|f| f.0 == free) {
+                self.m.free_values.push((free, of));
             }
-            flat.push(self.m.v(pre));
+            flat.push(self.m.v(free));
         }
         Ok(Self::shape(&flat, &Self::dims(&self.vars[vid])))
     }
@@ -779,7 +778,9 @@ impl<'a> Tr<'a> {
                     "algebraic" | "discrete_real" | "discrete_value" => self.var_value(id, Kind::Unknown)?,
                     "derivative" => self.der_value(id)?,
                     "pre_discrete_real" | "pre_discrete_value" => self.var_value(id, Kind::Pre)?,
-                    "pre_algebraic" => self.pre_sampled(id)?,
+                    // (pre() of a continuous variable: its value just before the instant, its left limit, which
+                    // a step from sample to sample cannot say: any value, a proof that needs it not proven)
+                    "pre_algebraic" => self.pre_free(id)?,
                     // (a state's: it does not jump at an event)
                     "pre_state" => self.var_value(id, Kind::State)?,
                     "time" => V::S(self.m.v(self.m.time)),
@@ -1332,28 +1333,9 @@ impl<'a> Tr<'a> {
         Ok(self.m.v(var))
     }
 
-    /// True at the instant the condition turns true: the condition's own value at the instant
-    /// before is kept as a pre value.
-    fn rises(&mut self, cid: i64) -> Result<N, String> {
-        let o = self.conds.get(cid as usize).ok_or("a condition not there")?["operation"].clone();
-        // (a clock fires at each of its ticks, however close: no rise of a value; so does a condition that is a
-        // clock's tick once its constants are folded, `sample(…) or not always` as rumoca writes a when's)
-        if o["kind"] == "clock" {
-            return self.clock(int(&o["clock"]));
-        }
-        if o["kind"] != "any_rise" {
-            let n = self.cond(cid)?;
-            if let Node::Var(v) = self.m.node(n) {
-                if self.m.clocks.iter().any(|c| c.0 == v) {
-                    return Ok(n);
-                }
-            }
-        }
-        if o["kind"] == "any_rise" {
-            let (a, b) = (self.rises(int(&o["lhs"]))?, self.rises(int(&o["rhs"]))?);
-            return Ok(self.m.bin(Bin::Or, a, b));
-        }
-        let (now, pre) = match self.cond_var.get(&cid) {
+    /// A condition's value as a variable of its own and its pre value, the condition at the step before.
+    fn cond_var_of(&mut self, cid: i64) -> (u32, u32) {
+        match self.cond_var.get(&cid) {
             Some(p) => *p,
             None => {
                 let now = self.m.var(&format!("$cond{cid}"), Kind::Unknown, true);
@@ -1362,7 +1344,67 @@ impl<'a> Tr<'a> {
                 self.cond_var.insert(cid, (now, pre));
                 (now, pre)
             }
-        };
+        }
+    }
+
+    /// Whether a condition reads a clock's tick.
+    fn has_clock(&self, cid: i64) -> bool {
+        let Some(o) = self.conds.get(cid as usize).map(|c| &c["operation"]) else { return false };
+        match o["kind"].as_str() {
+            Some("clock") => true,
+            Some("and" | "or" | "any_rise") => self.has_clock(int(&o["lhs"])) || self.has_clock(int(&o["rhs"])),
+            Some("not") => self.has_clock(int(&o["condition"])),
+            _ => false,
+        }
+    }
+
+    /// A condition with a clock just before the instant: every tick false there, the rest as at the step
+    /// before (its own pre value).
+    fn left(&mut self, cid: i64) -> Result<N, String> {
+        let o = self.conds.get(cid as usize).ok_or("a condition not there")?["operation"].clone();
+        Ok(match o["kind"].as_str() {
+            Some("clock") => self.m.boolean(false),
+            Some("and") => {
+                let (a, b) = (self.left(int(&o["lhs"]))?, self.left(int(&o["rhs"]))?);
+                self.m.bin(Bin::And, a, b)
+            }
+            Some("or") => {
+                let (a, b) = (self.left(int(&o["lhs"]))?, self.left(int(&o["rhs"]))?);
+                self.m.bin(Bin::Or, a, b)
+            }
+            Some("not") => {
+                let a = self.left(int(&o["condition"]))?;
+                self.m.un(Un::Not, a)
+            }
+            Some("always") => self.m.boolean(true),
+            Some("initial") => self.m.boolean(false),
+            _ => {
+                let (_, pre) = self.cond_var_of(cid);
+                self.m.v(pre)
+            }
+        })
+    }
+
+    /// True at the instant the condition turns true: the condition's own value at the instant
+    /// before is kept as a pre value. One with a clock (`when sample(0, 1) and running`): true now and not
+    /// just before the instant, where its ticks are false: at each tick it holds at, a clock at every
+    /// step too.
+    fn rises(&mut self, cid: i64) -> Result<N, String> {
+        let o = self.conds.get(cid as usize).ok_or("a condition not there")?["operation"].clone();
+        if o["kind"] == "clock" {
+            return self.clock(int(&o["clock"]));
+        }
+        if o["kind"] != "any_rise" && self.has_clock(cid) {
+            let now = self.cond(cid)?;
+            let before = self.left(cid)?;
+            let nb = self.m.un(Un::Not, before);
+            return Ok(self.m.bin(Bin::And, now, nb));
+        }
+        if o["kind"] == "any_rise" {
+            let (a, b) = (self.rises(int(&o["lhs"]))?, self.rises(int(&o["rhs"]))?);
+            return Ok(self.m.bin(Bin::Or, a, b));
+        }
+        let (now, pre) = self.cond_var_of(cid);
         let (n, p) = (self.m.v(now), self.m.v(pre));
         let np = self.m.un(Un::Not, p);
         Ok(self.m.bin(Bin::And, n, np))
