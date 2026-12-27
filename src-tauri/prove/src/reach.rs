@@ -1050,8 +1050,9 @@ pub fn switches_of(m: &Model, tape: &Tape) -> Switches {
 /// A point's step as the induction takes it: explicit Euler, leg by leg; each switch of the derivatives
 /// that crosses between a leg's ends at the share θ its two sides meet at, linear between them; at the
 /// first θ those crossing there on their new sides, those crossed before on theirs, the next leg from
-/// there (`vals` the instant's values, solved; the step's inputs and discrete values held). One whose
-/// sides a leg leaves as they were keeps its side (a drive resting at its stop). Its states after the step;
+/// there (`vals` the instant's values, solved; the step's inputs and discrete values held), a state against a
+/// number on the surface exactly. One whose sides a leg leaves as they were keeps its side (a drive resting
+/// at its stop). Its states after the step;
 /// none where an instant on the way is not solved or a dozen legs do not end it.
 pub fn step_point(m: &Model, tape: &Tape, sw: &Switches, vals: &[f64], t: f64, h: f64) -> Option<Vec<f64>> {
     let rels = &sw.0.rels;
@@ -1087,7 +1088,7 @@ pub fn step_point(m: &Model, tape: &Tape, sw: &Switches, vals: &[f64], t: f64, h
             })
             .collect();
         let Some(theta) = crossing.iter().map(|c| c.1).min_by(f64::total_cmp) else {
-            return Some(snap(m, sw, e));
+            return Some(e);
         };
         let dt = theta * left * h;
         x = x.iter().zip(&f).map(|(x, f)| x + dt * f).collect();
@@ -1098,6 +1099,7 @@ pub fn step_point(m: &Model, tape: &Tape, sw: &Switches, vals: &[f64], t: f64, h
                 let r = rels[*k];
                 force.retain(|c| c.0 != r);
                 force.push((r, ne[r.0 as usize] != 0.0));
+                snap(m, r, &mut x);
             }
         }
         (v, nv) = at(&x, tm, &force)?;
@@ -1105,23 +1107,19 @@ pub fn step_point(m: &Model, tape: &Tape, sw: &Switches, vals: &[f64], t: f64, h
     None
 }
 
-/// A state the step stopped on a switch's surface, a drive at its end stop, door <= 0: there exactly, not
-/// a rounding off it that the next comparison takes for the other side.
-fn snap(m: &Model, sw: &Switches, mut out: Vec<f64>) -> Vec<f64> {
-    for r in &sw.0.rels {
-        if let Node::Bin(_, a, b) = m.node(*r) {
-            for (s, c) in [(a, b), (b, a)] {
-                if let (Node::Var(v), Node::Num(k)) = (m.node(s), m.node(c)) {
-                    if let Some(j) = m.states.iter().position(|st| st.0 == v) {
-                        if (out[j] - k).abs() <= 1e-9 * k.abs().max(1.0) {
-                            out[j] = k;
-                        }
-                    }
+/// A state a leg stopped on a switch's surface at, the switch a state against a number (a drive at its end
+/// stop, door <= 0): there exactly, θ chosen so, not a rounding off it that the next comparison takes for
+/// the other side.
+fn snap(m: &Model, r: N, x: &mut [f64]) {
+    if let Node::Bin(_, a, b) = m.node(r) {
+        for (s, c) in [(a, b), (b, a)] {
+            if let (Node::Var(v), Node::Num(k)) = (m.node(s), m.node(c)) {
+                if let Some(j) = m.states.iter().position(|st| st.0 == v) {
+                    x[j] = k;
                 }
             }
         }
     }
-    out
 }
 
 fn switching(m: &Model, tape: &Tape) -> Switching {

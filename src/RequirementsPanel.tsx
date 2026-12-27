@@ -173,7 +173,10 @@ async function counterRun(r: ProofReq, realtime: boolean) {
   await simulateWith(given);
   const mo = useS.getState().mo;
   if (!mo || mo.id === before) return useProve.setState({ note: "", error: `${r.inst}'s counterexample: its run did not start (the Log says why)` });
-  for (const n of [...new Set(c.changes.map((ch) => ch.input)), ...(READS[r.kind ?? ""] ?? []).map((x) => `${r.inst}.${x}`)]) void addTrace(n, n, "");
+  // (what to trace by the block's own class where the diagram has it: a LyapunovFunction's V, its kind an Invariant's)
+  const sym = diagram(useS.getState()).find((it) => it.t === "sym" && it.attrs.InstName === r.inst);
+  const cls = sym && sym.t === "sym" ? KINDS.exec(sym.sym)?.[2] : undefined;
+  for (const n of [...new Set(c.changes.map((ch) => ch.input)), ...(READS[cls ?? r.kind ?? ""] ?? []).map((x) => `${r.inst}.${x}`)]) void addTrace(n, n, "");
   // (the violation where the simulator's run has it, the step's where it has none)
   const at = c.run.confirmed && c.run.at != null ? c.run.at : c.at;
   useProve.setState({ note: `${realtime ? "Real time replays" : "The plot shows"} ${r.inst}'s counterexample: its inputs as it sets them, the violation at ${num(at)} s${realtime ? "" : " under the cursor"}. The window is in ${realtime ? "Real time, its couplings off for this run" : "Simulate now"}.` });
