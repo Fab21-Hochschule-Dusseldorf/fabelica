@@ -356,24 +356,6 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             }
             if let Some(n) = &v.needs {
                 o["needs"] = n.clone().into();
-                // (a step that needs no invariant beside a certificate's bounds: its value's named where they
-                // imply it, an InRange's within its Min and Max; else the bounds on the states it stood on)
-                let inrange = reqs.iter().find_map(|q| match q {
-                    fabelica_prove::reach::Req::InRange { name, min, max, .. } if *name == v.name => Some((*min, *max)),
-                    _ => None,
-                });
-                let named = |who: &str, bounds: &[(String, f64, f64)]| -> Option<serde_json::Value> {
-                    let (_, lo, hi) = bounds.iter().find(|b| b.0 == format!("{}.U", v.name))?;
-                    Some(match inrange {
-                        Some((min, max)) if *lo >= min && *hi <= max => serde_json::json!([format!("{who} bounds: {}.U within {} … {}", v.name, super::induct::show(*lo), super::induct::show(*hi))]),
-                        _ => serde_json::json!([format!("none beside {who} bounds, facts of every step")]),
-                    })
-                };
-                if n.is_empty() {
-                    if let Some(x) = r.linear.as_ref().ok().and_then(|(_, _, b, _)| named("the linear loop's", b)).or_else(|| r.lyapunov.as_ref().and_then(|l| l.as_ref().ok()).and_then(|(_, _, b)| named("the Lyapunov function's", b))) {
-                        o["needs"] = x;
-                    }
-                }
             }
             if let Some((c, confirmed)) = confirm(items, dir, libs, ask, &m, &start, &v.cex, &v.name, &model, t0, h, stop, &assumptions) {
                 o["at"] = c["at"].clone();
@@ -755,6 +737,8 @@ mod tests {
         let (v, all) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
         let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
         assert!(all && got == [("comfort", "proven"), ("heater", "proven"), ("radiatorSafe", "proven"), ("settled", "proven")], "{got:?} {}", v["linear"]);
+        // (comfort by the certificate's bounds alone, its U within its Min and Max)
+        assert!(v["requirements"][0]["needs"][0].as_str().unwrap_or_default().starts_with("the linear loop's bounds: comfort.U within 18.07"), "{}", v["requirements"][0]);
         let settled = v["requirements"][3]["needs"][0].as_str().unwrap_or_default();
         assert!(settled.starts_with("the linear loop's certificate: U − Reference within -0.8") && settled.ends_with("from 21600 s on"), "{settled}");
         assert_eq!(v["flow"]["exact"], true, "{}", v["flow"]);
@@ -869,6 +853,9 @@ mod tests {
         let (v, all) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
         let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
         assert!(all && got == [("inBand", "proven"), ("pumpFree", "proven")], "{got:?} {}", v["lyapunov"]);
+        // (the band stands on the function's bounds, its step names them)
+        let needs = v["requirements"][0]["needs"].as_array().unwrap_or_else(|| panic!("{}", v["requirements"]));
+        assert!(needs.iter().any(|n| n == "the Lyapunov function's bounds, facts of every step"), "{needs:?}");
         assert!(v["linear"]["why"].as_str().unwrap_or_default().ends_with("not linear"), "{}", v["linear"]);
         let level: Vec<f64> = v["lyapunov"]["bounds"]["level.y"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
         // (its level set about 0.5 m, the start's 0.4 m inside)
@@ -879,7 +866,11 @@ mod tests {
         assert!(all && v["lyapunov"]["level"].is_number(), "{}", v["lyapunov"]);
         let ask = ProveAsk { constant: vec![(s("SP"), 0.45, 0.55)], ..ask };
         let (v, all) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
-        assert!(!all && v["lyapunov"]["why"].as_str().unwrap_or_default().starts_with("no level of the Lyapunov function about the rest kept by every step"), "{}", v["lyapunov"]);
+        // (the set point constant anywhere from 0.45 to 0.55 m too: a level kept about the middle's rest, V's
+        // change over a box by its identity; its bounds, the level 0.06 … 0.94 m, too wide for z3's step to keep
+        // the band)
+        let level: Vec<f64> = v["lyapunov"]["bounds"]["level.y"].as_array().unwrap_or_else(|| panic!("{}", v["lyapunov"])).iter().map(|x| x.as_f64().unwrap()).collect();
+        assert!(!all && level[0] < 0.1 && level[1] > 0.9 && v["requirements"][0]["verdict"] == "not proven", "{level:?} {}", v["requirements"]);
         // (a set point anywhere from 0.3 to 0.7 m, the start at 0.5 m: no level of the automatic function about
         // one rest kept; one given about the rest the set point sets, quadratic in level and integral, kept at
         // 30 by its boxes; V at most 30 a fact of every step, the level within 0.05 … 0.95 m proven by it)
@@ -894,6 +885,8 @@ mod tests {
         let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
         assert!(v["lyapunov"]["why"].as_str().unwrap_or_default().starts_with("no level of the Lyapunov function about the rest kept by every step"), "{}", v["lyapunov"]);
         assert!(all && got == [("inBand", "proven"), ("lyap", "proven")], "{}", v["requirements"]);
+        let needs = v["requirements"][0]["needs"].as_array().unwrap_or_else(|| panic!("{}", v["requirements"]));
+        assert!(needs.iter().any(|n| n == "lyap's bounds, V at most 30, facts of every step"), "{needs:?}");
         assert!(v["requirements"][1]["needs"][0].as_str().unwrap_or_default().starts_with("its boxes: V at most 30 kept by every step"), "{}", v["requirements"][1]);
         // (the level's error alone: not kept where the integral drives the level away, said why)
         let (v, _) = prove_json(&load(&lyap("(level.y - SP)^2", "0.05")), None, &[], &wide).unwrap_or_else(|e| panic!("{e}"));
@@ -1113,7 +1106,7 @@ mod tests {
         let (v, all) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
         assert!(all, "{}", v["requirements"]);
         let inv: Vec<&str> = v["invariants"].as_array().unwrap().iter().filter_map(|i| i.as_str()).collect();
-        for i in ["pre(tunnel.Vehicles) - pre(count.Count) <= 0", "pre(tunnel.Vehicles) <= 91", "-tunnel.CO <= -0"] {
+        for i in ["pre(tunnel.Vehicles) - pre(count.Count) <= 0", "pre(tunnel.Vehicles) <= 91", "-tunnel.CO <= 0"] {
             assert!(inv.contains(&i), "{i}: {inv:?}");
         }
         assert!(!inv.iter().any(|i| i.contains('$')), "{inv:?}");

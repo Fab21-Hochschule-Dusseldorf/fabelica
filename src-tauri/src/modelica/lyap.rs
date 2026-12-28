@@ -828,20 +828,23 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
     let pinv: Vec<Vec<f64>> = (0..n).map(|c| solve(&p, &(0..n).map(|i| if i == c { 1.0 } else { 0.0 }).collect::<Vec<_>>())).collect::<Option<Vec<_>>>().ok_or("its Lyapunov matrix singular")?;
     let v_at = |x: &[f64]| -> f64 { (0..n).map(|i| (0..n).map(|j| p[i][j] * (x[i] - xs[i]) * (x[j] - xs[j])).sum::<f64>()).sum() };
     let v0 = v_at(&x0);
-    // (V over a box in affine arithmetic: ‖Lᵀ(x − x*)‖², each square bounded)
-    let v_aff = |x: &[Aff]| -> Aff {
-        let mut v = Aff::konst(0.0);
-        for c in 0..n {
-            let mut z = Aff::konst(0.0);
-            for i in c..n {
-                z = Aff::lin(1.0, &z, lc[i][c], &x[i].shift(-xs[i]), 0.0);
-            }
-            v = v.add(&z.square());
-        }
-        v
+    // (Lᵀ(x − x*) over a box in affine arithmetic, V its squares' sum; Lᵀ of the states' change by a step)
+    let z_of = |x: &[Aff], at: &[f64]| -> Vec<Aff> {
+        (0..n)
+            .map(|c| {
+                let mut z = Aff::konst(0.0);
+                for i in c..n {
+                    z = Aff::lin(1.0, &z, lc[i][c], &x[i].shift(-at[i]), 0.0);
+                }
+                z
+            })
+            .collect()
     };
-    // (the step over a box: the states and the varied inputs each a symbol of its own)
-    let step = |lo: &[f64], hi: &[f64]| -> Option<(Aff, Option<Aff>, Vec<Val>)> {
+    let sq = |z: &[Aff]| z.iter().fold(Aff::konst(0.0), |v, z| v.add(&z.square()));
+    // (the step over a box: the states and the varied inputs each a symbol of its own; V, and after the
+    // step V and its change)
+    #[allow(clippy::type_complexity)]
+    let step = |lo: &[f64], hi: &[f64]| -> Option<(Aff, Option<(Aff, Aff)>, Vec<Val>)> {
         let mut vals: Vec<Val> = (0..m.vars.len())
             .map(|i| {
                 let var = &m.vars[i];
@@ -869,19 +872,28 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
                 }
             }
         }
-        let next: Vec<Aff> = m
+        let dx: Vec<Aff> = m
             .states
             .iter()
-            .enumerate()
-            .map(|(j, (_, d))| match &vals[*d as usize] {
-                Val::A(f) => Some(Aff::lin(1.0, &xa[j], h, f, 0.0)),
+            .map(|(_, d)| match &vals[*d as usize] {
+                Val::A(f) => Some(f.scale(h)),
                 Val::B(_) => None,
             })
             .collect::<Option<_>>()?;
         // (V over the box, finite; after the step none where it is not finite there, a root of a negative
-        // value at a corner outside the level set)
-        let (v, v1) = (v_aff(&xa), v_aff(&next));
-        v.finite().then_some((v, v1.finite().then_some(v1), vals))
+        // value at a corner outside the level set; V's change by ΔV = Σ Δz·(2z₀ + Δz), Δz = LᵀΔx, not V
+        // after less V before, whose squares' errors swamp a change as small as the step)
+        let z0 = z_of(&xa, &xs);
+        let dz = z_of(&dx, &vec![0.0; n]);
+        let z1: Vec<Aff> = z0.iter().zip(&dz).map(|(a, d)| a.add(d)).collect();
+        let (v, v1) = (sq(&z0), sq(&z1));
+        let dv = dz.iter().zip(&z0).fold(Aff::konst(0.0), |acc, (d, a)| acc.add(&d.mul(&Aff::lin(2.0, a, 1.0, d, 0.0))));
+        let after = (v1.finite() && dv.finite()).then(|| {
+            let whole = v1.sub(&v);
+            let dv = dv.bound((whole.lo(), whole.hi()));
+            (v1, dv)
+        });
+        v.finite().then_some((v, after, vals))
     };
     // (a level kept by every step: each box of its level set's bounding box and the inputs' ranges outside
     // it throughout, within it after the step, or V falling over it, the same symbols in both; halved where
@@ -905,15 +917,15 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
             if count > budget || spent.get() > total {
                 return Err(if spent.get() > total { format!("the {total} boxes for all levels spent") } else { format!("more than {budget} boxes") });
             }
-            let (v, v1, _) = step(&lo, &hi).ok_or("V not finite over a box")?;
-            if v.lo() > level || v1.as_ref().is_some_and(|v1| v1.hi() <= level || v1.sub(&v).hi() <= 0.0) {
+            let (v, after, _) = step(&lo, &hi).ok_or("V not finite over a box")?;
+            if v.lo() > level || after.as_ref().is_some_and(|(v1, dv)| v1.hi() <= level || dv.hi() <= 0.0) {
                 continue;
             }
             if depth >= 60 {
                 let at: Vec<String> = (0..n).map(|i| format!("{} = {}", m.vars[m.states[i].0 as usize].name, super::induct::show(0.5 * (lo[i] + hi[i])))).collect();
                 return Err(format!("a step from {} leaves it", at.join(", ")));
             }
-            let k = (0..n + nl).max_by(|a, b| ((hi[*a] - lo[*a]) / width0[*a]).total_cmp(&((hi[*b] - lo[*b]) / width0[*b]))).unwrap_or(0);
+            let k = widest(&lo, &hi, &width0, &std::iter::once(&v).chain(after.as_ref().map(|a| &a.1)).collect::<Vec<_>>());
             let mid = 0.5 * (lo[k] + hi[k]);
             let (mut hi_a, mut lo_b) = (hi.clone(), lo.clone());
             hi_a[k] = mid;
@@ -1000,13 +1012,7 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
             if !(reads_ok(m, inp, &held, &src, &pn, u) && reads_ok(m, inp, &held, &src, &pn, rf)) {
                 return Err("its U or its Reference reads a value that changes beside the loop (the time, a free Boolean, a count)".to_string());
             }
-            let st = |lo: &[f64], hi: &[f64]| step(lo, hi).map(|(v, v1, vals)| {
-                let after = v1.map(|v1| {
-                    let d = v1.sub(&v);
-                    (v1, d)
-                });
-                (v, after, diff(&vals, u, rf))
-            });
+            let st = |lo: &[f64], hi: &[f64]| step(lo, hi).map(|(v, after, vals)| (v, after, diff(&vals, u, rf)));
             settle(&st, &lo_s, &hi_s, level, tol, (time / h - 1e-9).ceil().max(0.0) as usize, total)
         })
         .collect();

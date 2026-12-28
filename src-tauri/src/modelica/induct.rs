@@ -696,7 +696,9 @@ fn nice(v: f64) -> f64 {
 
 fn short(x: f64) -> String {
     let s = format!("{:.6}", x);
-    s.trim_end_matches('0').trim_end_matches('.').to_string()
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    // (−0, or less than half a millionth below 0: 0)
+    if s == "-0" { "0".to_string() } else { s.to_string() }
 }
 
 /// A requirement at an instant (its frame, its time).
@@ -1465,13 +1467,18 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     // the start: its bounds facts at every sample, of every frame; its region's flow where the flow is not
     // linear everywhere, a controller's output limited)
     let Certs { cert, flowed, lyapunov, given: lyap_given } = certs;
-    let mut bounds: Vec<(u32, f64, f64)> = match (cert, lyapunov) {
-        (Ok(c), _) => c.bounds.clone(),
-        (_, Some(Ok(l))) => l.bounds.clone(),
-        _ => vec![],
-    };
-    // (a Lyapunov function given and kept: its boxes' bounds facts too)
-    bounds.extend(lyap_given.iter().filter_map(|g| g.1.as_ref().ok()).flat_map(|c| c.bounds.iter().copied()));
+    // (each certificate's bounds, what a step that stands on them names; a Lyapunov function given and kept:
+    // its boxes' bounds facts too)
+    #[allow(clippy::type_complexity)]
+    let sources: Vec<(String, &Vec<(u32, f64, f64)>)> = match (cert, lyapunov) {
+        (Ok(c), _) => Some(("the linear loop's bounds".to_string(), &c.bounds)),
+        (_, Some(Ok(l))) => Some(("the Lyapunov function's bounds".to_string(), &l.bounds)),
+        _ => None,
+    }
+    .into_iter()
+    .chain(lyap_given.iter().filter_map(|g| g.1.as_ref().ok().map(|c| (format!("{}'s bounds, V at most {}", g.0, short(c.level)), &c.bounds))))
+    .collect();
+    let bounds: Vec<(u32, f64, f64)> = sources.iter().flat_map(|s| s.1.iter().copied()).collect();
     // (a rate's input between two frames one step apart: its change at most the rate times the step)
     let rated = |a: &str, b: &str| -> Vec<Bool> {
         inp.rates
@@ -1482,7 +1489,8 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             })
             .collect()
     };
-    let bounded = |f: &Frame| -> Vec<Bool> { bounds.iter().filter_map(|&(v, lo, hi)| if let Z::R(r) = &f.vars[v as usize] { Some(Bool::and(&[r.ge(num(lo)), r.le(num(hi))])) } else { None }).collect() };
+    let bounded_by = |f: &Frame, bs: &[(u32, f64, f64)]| -> Vec<Bool> { bs.iter().filter_map(|&(v, lo, hi)| if let Z::R(r) = &f.vars[v as usize] { Some(Bool::and(&[r.ge(num(lo)), r.le(num(hi))])) } else { None }).collect() };
+    let bounded = |f: &Frame| bounded_by(f, &bounds);
     let fl = flowed.as_ref().ok();
     super::prove::progress("induction: runs with the inputs free");
     let runs = falsify::runs(m, tape, start, inp, t0, h, steps, fl);
@@ -1712,7 +1720,8 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     let f0 = frame(m, "0", &|i| input(i, "0", &mut vec![]), &mut facts, Some(&mut relax0), &lf);
     // (the runs proven for keep the assumptions at every instant, this one and the next)
     facts.extend(inp.assume.iter().map(|&c| f0.vars[c as usize].b()));
-    facts.extend(bounded(&f0));
+    // (the certificates' bounds in this frame and the next, each under a mark of its own)
+    let mut cert_facts: Vec<Vec<Bool>> = sources.iter().map(|s| bounded_by(&f0, s.1)).collect();
     for i in 0..m.vars.len() {
         let _ = input(i, "0", &mut facts);
     }
@@ -1852,7 +1861,9 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     };
     let f1 = frame(m, "1", &|i| fixed1(i).or_else(|| input(i, "1", &mut vec![])), &mut facts, Some(&mut relax1), &lf);
     facts.extend(inp.assume.iter().map(|&c| f1.vars[c as usize].b()));
-    facts.extend(bounded(&f1));
+    for (cf, s) in cert_facts.iter_mut().zip(&sources) {
+        cf.extend(bounded_by(&f1, s.1));
+    }
     facts.extend(rated("0", "1"));
     for i in 0..m.vars.len() {
         let _ = input(i, "1", &mut facts);
@@ -1919,6 +1930,16 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     let at1: Vec<Bool> = cands.iter().map(|c| item(c, &f1, &t_1)).collect();
     for f in &facts {
         solver.assert(f);
+    }
+    // (the certificates' bounds each under its mark, the marks true in a scope the core of what a step needs
+    // leaves: it may name them)
+    let cert_marks: Vec<Bool> = (0..sources.len()).map(|c| Bool::new_const(format!("cert{c}"))).collect();
+    for (mk, cf) in cert_marks.iter().zip(&cert_facts) {
+        solver.assert(mk.implies(all(cf)));
+    }
+    solver.push();
+    for mk in &cert_marks {
+        solver.assert(mk);
     }
     // (all at once: a counterexample drops what it breaks; where z3 cannot tell in time, each on its
     // own, one it cannot tell dropped: each kept by the step from all of them, all of them are)
@@ -2069,9 +2090,11 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     }
     // (each requirement kept: the invariants its step needs, z3's core of those it was given, the
     // envelopes over the box the invariants make asserted as in the rounds; none: z3 did not tell)
-    let needs: Vec<Option<Vec<usize>>> = {
+    #[allow(clippy::type_complexity)]
+    let needs: Vec<Option<(Vec<usize>, Vec<usize>)>> = {
         super::prove::progress("induction: the invariants each requirement needs");
         let kept: Vec<usize> = (0..cands.len()).filter(|&k| alive[k]).collect();
+        solver.pop(1);
         solver.push();
         let b = bx(&alive);
         if let Some((r0, r1, rb)) = &ranges(m, tape, start, inp, &b, t0, h) {
@@ -2094,13 +2117,17 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                 let k = cands.iter().position(|c| matches!(c, Cand::Req(j) if *j == i)).filter(|&k| alive[k])?;
                 solver.push();
                 solver.assert(at1[k].not());
-                let core = (solver.check_assumptions(&marks) == SatResult::Unsat).then(|| solver.get_unsat_core());
+                let all_marks: Vec<Bool> = marks.iter().chain(&cert_marks).cloned().collect();
+                let core = (solver.check_assumptions(&all_marks) == SatResult::Unsat).then(|| solver.get_unsat_core());
                 solver.pop(1);
-                core.map(|core| kept.iter().zip(&marks).filter(|(&j, mk)| j != k && core.contains(*mk)).map(|(&j, _)| j).collect())
+                core.map(|core| (kept.iter().zip(&marks).filter(|(&j, mk)| j != k && core.contains(*mk)).map(|(&j, _)| j).collect(), (0..cert_marks.len()).filter(|&c| core.contains(&cert_marks[c])).collect()))
             })
             .collect();
         solver.set_params(&timeout(60_000));
         solver.pop(1);
+        for mk in &cert_marks {
+            solver.assert(mk);
+        }
         out
     };
     // (an InRange proven where the flow is exact, its U the states' linear sum and values held through a
@@ -2510,11 +2537,29 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             v.between = *b;
             // (the translation's own values, $cond…, left out; one proven without a core, a Settles by the
             // linear loop's certificate, a Lyapunov function given by its boxes, keeps what it says)
-            if let (Some(ks), false) = (need, lyap_given.iter().any(|g| g.0 == v.name && g.1.is_ok())) {
-                v.needs = Some(ks.iter().filter(|&&k| readable(&cands[k])).map(|&k| match cands[k] {
-                    Cand::Req(j) => format!("requirement {}", reqs[j].name()),
-                    _ => cands[k].text(m),
-                }).collect());
+            // (a certificate's bounds it stands on named, an InRange's U among them within its Min and Max said)
+            if let (Some((ks, cs)), false) = (need, lyap_given.iter().any(|g| g.0 == v.name && g.1.is_ok())) {
+                let u = reqs.iter().find_map(|q| match q {
+                    Req::InRange { name, u, min, max, .. } if *name == v.name => Some((*u, *min, *max)),
+                    _ => None,
+                });
+                let cert = |c: usize| -> String {
+                    let (who, bs) = &sources[c];
+                    match u.and_then(|(u, min, max)| bs.iter().find(|b| b.0 == u && b.1 >= min && b.2 <= max)) {
+                        Some(&(u, lo, hi)) => format!("{who}: {} within {} … {}", m.vars[u as usize].name, show(lo), show(hi)),
+                        None => format!("{who}, facts of every step"),
+                    }
+                };
+                v.needs = Some(
+                    ks.iter()
+                        .filter(|&&k| readable(&cands[k]))
+                        .map(|&k| match cands[k] {
+                            Cand::Req(j) => format!("requirement {}", reqs[j].name()),
+                            _ => cands[k].text(m),
+                        })
+                        .chain(cs.iter().map(|&c| cert(c)))
+                        .collect(),
+                );
             }
         }
     }

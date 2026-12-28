@@ -218,7 +218,7 @@ Two [requirements](../how-to/requirements.md): inBand, *the level between 0.3 an
 fabelica --mo-prove DrainingTank.mo --induct --range QD=-0.002..0.002
 ```
 
-Both are proven in some 5 s, the second inflow anywhere between −0.002 and 0.002 m³/s at every step. The Lyapunov function's level set, shown kept by every step in some 24000 boxes, bounds the level to 0.16…0.84 m and the integral part to 19.6…51.1 %; with those bounds z3 rules out the state it found and proves the band. With the set point constant anywhere from 0.45 to 0.55 m as well, no level of the function is kept; the proof says so, and z3 alone finds the state above.
+Both are proven in some 5 s, the second inflow anywhere between −0.002 and 0.002 m³/s at every step. The Lyapunov function's level set, shown kept by every step in some 7000 boxes, bounds the level to 0.16…0.84 m and the integral part to 19.6…51.1 %; with those bounds z3 rules out the state it found and proves the band. With the set point constant anywhere from 0.45 to 0.55 m as well, a level of the function is still kept, but its set reaches from 0.06 to 0.94 m: too wide for z3's step to keep the band, and the proof says from where.
 
 **Try it.** Run it: the level passes 0.5 m after 30 s, overshoots to 0.5095 m at 50 s, and is within 1 mm of its set point from 200 s on. Set QD to 0.002 m³/s: the pump settles at 25.4 %; to −0.002, at 45.4 %. Change the outlet's gain, or the controller's: the proof finds the rest and the function anew.
 
