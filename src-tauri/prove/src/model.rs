@@ -116,6 +116,10 @@ pub struct Model {
     pub relations: Vec<N>,
     /// The comparisons that make no events: under noEvent or smooth, in a function's body
     pub smooth: std::collections::HashSet<N>,
+    /// The values a function's body assigns: an error of theirs that has grown becomes a symbol of its own
+    /// (affine arithmetic's error term, read twice in an iteration, the coordinate descent of a linear
+    /// MPC's plan, doubles at each pass where it does not cancel as a symbol does)
+    pub named: std::collections::HashSet<N>,
     /// Each periodic clock's (`sample(phase, period)`) tick, a Boolean unknown, its period and its phase
     pub clocks: Vec<(u32, f64, f64)>,
     /// pre() of a continuous variable, its value just before an instant, which a step from sample to
@@ -1233,9 +1237,13 @@ impl<'a> Tr<'a> {
                     let di = int(&s["definition"]);
                     let d = &defs[di as usize];
                     let v = self.tr(int(&d["rhs"]) as usize, env)?;
+                    self.m.named.extend(v.flatv());
                     env.defs.insert(di, v.clone());
                     cur.insert(int(&d["target"]), v);
                 }
+                // ((a, b) := f(x): an assignment of each output; an assertion changes no value)
+                Some("assignment_group") => self.run(fid, arr(&s["statements"]), env, cur)?,
+                Some("assertion") => {}
                 Some("conditional") => {
                     let mut arms = vec![];
                     for br in arr(&s["branches"]) {
@@ -1269,9 +1277,10 @@ impl<'a> Tr<'a> {
                     // the pass's end, and read after it; unrolled over its range)
                     let funcs = self.funcs;
                     let fd = &funcs[fid]["folds"][int(&s["fold"]) as usize];
-                    if !fd["continuation"].is_null() {
-                        return Err("a while loop: not yet".into());
-                    }
+                    // (a bounded while: its passes end at the first false continuation, read before each
+                    // pass's body; where the run decides it, a pass's values kept only while all held)
+                    let cont = fd["continuation"].as_i64();
+                    let mut alive: Option<N> = None;
                     let did = int(&fd["domain"]) as usize;
                     let ids = |k: &str| arr(&fd[k]).iter().map(int).collect::<Vec<i64>>();
                     let (targets, pdefs, udefs, odefs) = (ids("targets"), ids("parameter_definitions"), ids("update_definitions"), ids("output_definitions"));
@@ -1285,8 +1294,21 @@ impl<'a> Tr<'a> {
                             env.defs.insert(*p, v.clone());
                             cur.insert(*t, v.clone());
                         }
+                        if let Some(ci) = cont {
+                            let c = self.tr(ci as usize, env)?.s()?;
+                            let c = alive.map_or(c, |a| self.m.bin(Bin::And, a, c));
+                            match self.m.b(c) {
+                                Some(false) => break,
+                                Some(true) => alive = None,
+                                None => alive = Some(c),
+                            }
+                        }
                         self.run(fid, arr(&s["statements"]), env, cur)?;
-                        vals = read(env, &udefs)?;
+                        let new = read(env, &udefs)?;
+                        vals = match alive {
+                            None => new,
+                            Some(c) => new.iter().zip(&vals).map(|(n, o)| self.ite_v(c, n, o)).collect::<Result<_, _>>()?,
+                        };
                     }
                     for ((o, t), v) in odefs.iter().zip(&targets).zip(vals) {
                         env.defs.insert(*o, v.clone());
@@ -1302,6 +1324,18 @@ impl<'a> Tr<'a> {
     /// `b` with its element at `subs` set to `v` (an assignment to an array's element in a function).
     fn update(&mut self, b: V, subs: &[Value], v: V, env: &Env) -> Result<V, String> {
         let Some(s) = subs.first() else { return Ok(v) };
+        // (a slice, P[i, 1:n] := …: each of its elements set from the value's)
+        if s["kind"].as_str() == Some("slice") {
+            let at = self.tr(int(&s["expression"]) as usize, env)?;
+            let (at, vs) = (at.items()?.clone(), v.items()?.clone());
+            let mut items = b.items()?.clone();
+            for (i, x) in at.iter().zip(vs) {
+                let i = self.concrete(i).map_err(|_| "an assignment to elements the run decides: not yet")? as usize - 1;
+                let old = items.get(i).cloned().ok_or("an assignment outside its array")?;
+                items[i] = self.update(old, &subs[1..], x, env)?;
+            }
+            return Ok(V::A(items));
+        }
         if s["kind"].as_str() != Some("index") {
             return Err(format!("an assignment to a subscript {:?}: not yet", s["kind"]));
         }

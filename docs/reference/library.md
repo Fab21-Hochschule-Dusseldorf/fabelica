@@ -1932,7 +1932,7 @@ See example [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#t
 
 `Fabelica.Process.Traffic.Barrier`: A barrier arm and its drive, which runs the arm to its end as a barrier's own control does: Open sets it going up towards 90 degrees, Close down towards 0, both at once stop it, neither leaves it as it goes (Raising, Lowering). The arm moves as a damped drive, fast at first and slower towards its end, with the time constant T: from one end within 1 degree of the other after T\*ln(90) s. Up and Down: its end switches, within 1 degree of the top and of the bottom.
 
-See example [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark).
+See the examples [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark), [The car park as a sequence](../examples/sequences-and-interlocks.md#carparksequence).
 
 **Connectors**
 
@@ -1958,7 +1958,7 @@ See example [A car park with one barrier and two loops](../examples/sequences-an
 
 `Fabelica.Process.Traffic.CarParkLane`: One lane into a car park and out of it through a barrier, an induction loop on either side: Outer before the barrier, Inner behind it. A car coming in (Arriving rising, the lane free for Gap) stands on the outer loop until the arm is up and not coming down (ArmUp), then drives under it, on both loops for UnderTime, and on over the inner loop for LoopTime; then it is inside (Cars one more). One the arm does not let in drives away after Patience. A car going out (Leaving rising, a car inside that is not going out already) waits until the lane is free for Gap (OutWaiting), stands on the inner loop until the arm is up, drives under it and away over the outer loop; then Cars is one less. A car going out goes first where one could come in at the same time. Its own traffic besides: a car coming every 3600/ArrivalsPerHour s, one going every 3600/DeparturesPerHour s. UnderArm: a car under the arm; Busy: a car in the lane; Phase: where it is.
 
-See example [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark).
+See the examples [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark), [The car park as a sequence](../examples/sequences-and-interlocks.md#carparksequence).
 
 **Connectors**
 
@@ -2606,7 +2606,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Control.PIDController`: PID controller: Y = Kp\*(e + integral of e/Tn + Tv\*de/dt) + FF in %, e = SP - PV, held between YMin and YMax (the integral part does not wind up there: Y leaves a limit as soon as the deviation turns). Y falls as PV rises above SP (heating, a tank's inlet valve); with DirectActing it rises (cooling, a tank's outlet valve). Manual: Y follows YManual, and back in automatic it goes on from there. Hold (a measurement's fault): Y holds what it was as Hold came (YStart, on from the start), the integral part stands, and released Y goes on from the held value with PV as it is then. Manual beats Hold, Hold beats automatic.
 
-See the examples [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Flow control, level override](../examples/tanks-and-levels.md#flowcontrolwithoverride), [Level of a draining tank, proven by a Lyapunov function](../examples/tanks-and-levels.md#drainingtank), [Level of a draining tank at any set point, a Lyapunov function given](../examples/tanks-and-levels.md#drainingtankanysetpoint), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Split-range temperature control](../examples/heat-and-temperature.md#splitrangetemperature), 10 more of the [examples](../examples/index.md).
+See the examples [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Flow control, level override](../examples/tanks-and-levels.md#flowcontrolwithoverride), [Level of a draining tank, proven by a Lyapunov function](../examples/tanks-and-levels.md#drainingtank), [Level of a draining tank at any set point, a Lyapunov function given](../examples/tanks-and-levels.md#drainingtankanysetpoint), [Level of a draining tank, a learned correction proven within its bound](../examples/tanks-and-levels.md#learneddrainingtank), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), 11 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.PIDController`): A set point step to 50 on a lag of 10 s: a P controller (Kp 2) settles a third below, a PI controller (Tn 10 s) reaches it.
 
@@ -2948,7 +2948,7 @@ Preview (`Fabelica.Previews.Latch`): Set and Reset, twice both at once: with Res
 
 `Fabelica.Automation.Logic.And`: AND (&) of IEC 61131-3 as a function block diagram draws it: Y while every input is; two to four inputs (N), each and Y negated where its Not says, a circle at it. Its inputs bound to a variable show it at their pins: a network as a PLC programmer writes it.
 
-See the examples [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic), [A press with a two-hand control](../examples/sequences-and-interlocks.md#twohandpress), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark).
+See the examples [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic), [A press with a two-hand control](../examples/sequences-and-interlocks.md#twohandpress), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark), [The car park as a sequence](../examples/sequences-and-interlocks.md#carparksequence).
 
 **Connectors**
 
@@ -2977,7 +2977,7 @@ See the examples [Loading a bin with bulk solids](../examples/sequences-and-inte
 
 `Fabelica.Automation.Logic.Or`: OR (≥1) of IEC 61131-3 as a function block diagram draws it: Y while an input is; two to four inputs (N), each and Y negated where its Not says, a circle at it. Its inputs bound to a variable show it at their pins: a network as a PLC programmer writes it.
 
-See the examples [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic), [A press with a two-hand control](../examples/sequences-and-interlocks.md#twohandpress), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark).
+See the examples [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic), [A press with a two-hand control](../examples/sequences-and-interlocks.md#twohandpress), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark).
 
 **Connectors**
 
@@ -3127,7 +3127,7 @@ Preview (`Fabelica.Previews.EdgeDetector`): Pulses of 1 s at U's rise and at its
 
 `Fabelica.Automation.Logic.UpDownCounter`: Up-down counter, as a PLC's CTUD: Count goes up by 1 at each rise of Up and down by 1 at each rise of Down; both rising at the same time leave it as it is (one in, one out at once). Reset sets it to 0 and holds it there while it is 1. Count starts at Start; an Up or a Down of 1 at the start is a rise there (as in a PLC's first cycle); Down rising more often than Up takes it below 0.
 
-See the examples [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark).
+See the examples [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark), [The car park as a sequence](../examples/sequences-and-interlocks.md#carparksequence).
 
 **Connectors**
 
@@ -3183,7 +3183,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Sequence.InitialStep`: The first step of a sequence: active at the start: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut]) does, the first port the one of most priority. Active is the step as each cycle starts: from the cycle after the transition that enters it. nIn = 0: a step that none enters (a sequence's first); nOut = 0: an end step, left by none.
 
-See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
+See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [The car park as a sequence](../examples/sequences-and-interlocks.md#carparksequence), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -3213,7 +3213,7 @@ See the examples [Batch by a sequence with branches](../examples/sequences-and-i
 
 `Fabelica.Automation.Sequence.Step`: A step of a sequence: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut]) does, the first port the one of most priority. Active is the step as each cycle starts: from the cycle after the transition that enters it. nIn = 0: a step that none enters (a sequence's first); nOut = 0: an end step, left by none.
 
-See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
+See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [The car park as a sequence](../examples/sequences-and-interlocks.md#carparksequence), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -3309,7 +3309,7 @@ See example [Batch with a superstate and an emergency stop](../examples/sequence
 
 `Fabelica.Automation.Sequence.Transition`: A transition of a sequence, its condition an expression: it fires once all its steps (inPort[1..nIn], more than one: a join) are active, have been for WaitTime, its Condition holds and each of its steps lets it (of a step's transitions that want to, the one at its first port); it then leaves them and enters its steps out (outPort[1..nOut], more than one: parallel branches). One cycle each.
 
-See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
+See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [The car park as a sequence](../examples/sequences-and-interlocks.md#carparksequence), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -3943,7 +3943,7 @@ See the examples [Model predictive level control](../examples/tanks-and-levels.m
 
 `Fabelica.Automation.Predictive.LinearMPC`: Linear model predictive controller: its model x' = A x + B (u - U0), y = Y0 + C x + D (u - U0) around an operating point (a linearization of the plant: fabelica's linear analysis gives one), discretized exactly; each cycle the plan of Moves moves of its manipulated variable over the horizon whose prediction (the free response and the moves' step responses) stays nearest the set point, within YMin..YMax, with little movement, a quadratic problem solved in a fixed number of sweeps; the first move out. An observer (a Kalman filter) starts the model where the measurement is and estimates a disturbance beside the manipulated variable, so that it holds the set point without offset though the plant differs from its model; its matrices may be set while it runs (by an APC above it).
 
-See the examples [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), [Inverted pendulum on a cart](../examples/mechanics.md#invertedpendulum).
+See the examples [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), [Level of a draining tank by a linear MPC, proven](../examples/tanks-and-levels.md#drainingtanklinearmpc), [Inverted pendulum on a cart](../examples/mechanics.md#invertedpendulum).
 
 **Connectors**
 
@@ -3999,7 +3999,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Learned.MLPController`: A controller learned on its plant: a correction of another controller's output, Y = Baseline + Residual within YMin..YMax, Residual = ResidualMax\*tanh(a network's output) each cycle of Ts. The network sees the observations X normalized, (X - XMean)/XScale, through two hidden layers of tanh (H1 and H2 neurons) to a linear output; its weights W1, B1, W2, B2, W3, B3 are parameters, which fabelica trains on the diagram it is placed in (Learn: a cost over runs of the diagram in scenarios of its own, by CMA-ES). With its weights at 0 it passes the baseline. An observation that is not a finite number (NaN, infinite) sets Fault and makes Y the baseline for that cycle. Sampled: it runs as a PLC task, and exports as C and Structured Text.
 
-See example [Inverted pendulum on a cart](../examples/mechanics.md#invertedpendulum).
+See the examples [Level of a draining tank, a learned correction proven within its bound](../examples/tanks-and-levels.md#learneddrainingtank), [Inverted pendulum on a cart](../examples/mechanics.md#invertedpendulum).
 
 **Connectors**
 
@@ -6079,7 +6079,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Requirements.Always`: A requirement: Condition holds while Active, from From on. Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (never Active from From on); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
 
-See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Three pumps, two on duty](../examples/sequences-and-interlocks.md#dutystandbypumps), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic), [A press with a two-hand control](../examples/sequences-and-interlocks.md#twohandpress), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark).
+See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Three pumps, two on duty](../examples/sequences-and-interlocks.md#dutystandbypumps), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), 5 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -6108,7 +6108,7 @@ See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.
 
 `Fabelica.Automation.Requirements.InRange`: A requirement: U between Min and Max while Active, from From on (a level never above its overflow, a temperature in its band). Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (never Active from From on); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
 
-See the examples [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), [Level of a draining tank, proven by a Lyapunov function](../examples/tanks-and-levels.md#drainingtank), [Level of a draining tank at any set point, a Lyapunov function given](../examples/tanks-and-levels.md#drainingtankanysetpoint), [Room temperature control, proven for all time](../examples/heat-losses-and-buildings.md#roomtemperaturecontrol), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark).
+See the examples [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), [Level of a draining tank, proven by a Lyapunov function](../examples/tanks-and-levels.md#drainingtank), [Level of a draining tank at any set point, a Lyapunov function given](../examples/tanks-and-levels.md#drainingtankanysetpoint), [Level of a draining tank, a learned correction proven within its bound](../examples/tanks-and-levels.md#learneddrainingtank), [Level of a draining tank by a linear MPC, proven](../examples/tanks-and-levels.md#drainingtanklinearmpc), [Room temperature control, proven for all time](../examples/heat-losses-and-buildings.md#roomtemperaturecontrol), 8 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -6137,7 +6137,7 @@ See the examples [Level control and its requirements](../examples/tanks-and-leve
 
 `Fabelica.Automation.Requirements.Within`: A requirement: after each Trigger (as it turns true), Response true within Time (a valve open within 5 s of its command, an alarm within 2 s of a high level). Violated at the deadline of the first Trigger not answered in time; a Trigger while one waits counts from the earlier one. Watched in each run at its start and at each of its steps' ends; a Boolean's change at its very time (a pulse shorter than the Interval too), a value's (U) at those samples. Its verdict: holds, violated (at the first time), not tested (no Trigger answered); in the run's log, in Problems where violated, on its icon as the run goes (grey not tested, green holds, orange violated), in --mo-run's requirements (--verify: exit code 1 where one is violated). What it requires in words: its description in the diagram (Always noOverflow \\"The tank never overflows\\").
 
-See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [A press with a two-hand control](../examples/sequences-and-interlocks.md#twohandpress), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark).
+See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [A press with a two-hand control](../examples/sequences-and-interlocks.md#twohandpress), 3 more of the [examples](../examples/index.md).
 
 **Connectors**
 

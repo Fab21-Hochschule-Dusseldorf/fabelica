@@ -10,6 +10,12 @@ pub trait Arith: Clone {
     fn un(o: Un, a: &Self) -> Self;
     fn bin(o: Bin, a: &Self, b: &Self) -> Self;
     fn ite(c: &Self, a: &Self, b: &Self) -> Self;
+    /// Whether [`Arith::named`] does anything (affine forms): the point arithmetic skips its lookup
+    const NAMES: bool = false;
+    /// A value a function's body assigns (affine forms: its grown error a symbol of its own)
+    fn named(self) -> Self {
+        self
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -179,6 +185,6 @@ pub fn run_forced<T: Arith>(m: &Model, seg: &Seg, nv: &mut [T], vals: &[T], forc
             Node::Bin(o, a, b) => T::bin(o, &nv[a.0 as usize], &nv[b.0 as usize]),
             Node::Ite(c, a, b) => T::ite(&nv[c.0 as usize], &nv[a.0 as usize], &nv[b.0 as usize]),
         };
-        nv[n.0 as usize] = v;
+        nv[n.0 as usize] = if T::NAMES && m.named.contains(&n) { v.named() } else { v };
     }
 }

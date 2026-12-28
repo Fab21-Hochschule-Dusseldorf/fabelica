@@ -99,3 +99,11 @@ Measured after the prover read functions with for loops (unrolled over their ran
 ```
 all: 7 not proven, 4 proven, 1 violated
 ```
+
+## 2026-12-28, while loops, assignment groups and slices in functions; an error a function assigns becomes a symbol
+
+Measured after the prover read a function's bounded while loops (its passes ending at the first false continuation), its assignment groups (`(a, b) := f(x)`), its assertions and its assignments to slices, and after affine arithmetic gave an error grown beyond 1e-12 of a value a function assigns a symbol of its own (a LinearMPC's plan). No verdict changed. ThreeTanks is now taken past its friction function's assignment group and stops where BatchSequence and BatchAbort stop: induction refuses the switch of its pump drive's ramp (`p1_ACT.target` against `Y`), not linear in the states. ThirdOrderLoop (21 s) and Lift (1133 s) as before.
+
+```
+all: 7 not proven, 4 proven, 1 violated
+```

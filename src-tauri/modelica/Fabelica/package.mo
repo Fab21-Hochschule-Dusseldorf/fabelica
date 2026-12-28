@@ -5171,7 +5171,7 @@ of the modeller. Increase nPorts to add an additional port.
         end for;
       end driftWith;
 
-      function linearPlan "The plan of least cost of a linear model's prediction yf + G v: coordinate descent, 20 sweeps; along a move the cost a quadratic (piecewise, where the prediction passes a limit), its least by a Newton step kept within vMin..vMax, halved where the cost would rise"
+      function linearPlan "The plan of least cost of a linear model's prediction yf + G v: coordinate descent, 20 sweeps; along a move the cost a quadratic (piecewise, where the prediction passes a limit), its least by a Newton step kept within vMin..vMax, halved where a prediction passes a limit and the cost would rise"
         input Real yf[:, :] "The prediction with no move [move, step]";
         input Real G[size(yf, 1), size(yf, 2), size(yf, 1)] "Each move's step response";
         input Real vStart[size(yf, 1)] "Where it starts";
@@ -5199,6 +5199,7 @@ of the modeller. Increase nPorts to add an additional port.
         Real yt;
         Real J0;
         Real J1;
+        Boolean crossed;
       algorithm
         c := wMove/(span*span);
         for k in 1:size(v, 1) loop
@@ -5238,22 +5239,32 @@ of the modeller. Increase nPorts to add an additional port.
               end for;
             end for;
             dv := if h > 0.0 then min(vMax, max(vMin, v[m] - g/h)) - v[m] else 0.0;
-            // (halved while the cost would rise: past a limit's kink)
-            J1 := J0;
-            for trial in 1:10 loop
-              J1 := c*(v[m] + dv - a)*(v[m] + dv - a) + (if after then c*(b - v[m] - dv)*(b - v[m] - dv) else 0.0);
-              for k in 1:size(yf, 1) loop
-                for j in 1:size(yf, 2) loop
-                  yt := y[k, j] + G[k, j, m]*dv;
-                  over := if yt > yMax then yt - yMax elseif yt < yMin then yt - yMin else 0.0;
-                  J1 := J1 + w[j]*(yt - r)*(yt - r) + wLimit*over*over;
-                end for;
+            // (a prediction that passes a limit along the step: the cost's quadratic changes there, the
+            // step halved while the cost would rise; none passing one, the step is the quadratic's least)
+            crossed := false;
+            for k in 1:size(yf, 1) loop
+              for j in 1:size(yf, 2) loop
+                yt := y[k, j] + G[k, j, m]*dv;
+                crossed := crossed or (yt > yMax and not y[k, j] > yMax) or (y[k, j] > yMax and not yt > yMax) or (yt < yMin and not y[k, j] < yMin) or (y[k, j] < yMin and not yt < yMin);
               end for;
-              if J1 > J0 then
-                dv := dv/2.0;
-              end if;
             end for;
-            dv := if J1 > J0 then 0.0 else dv;
+            if crossed then
+              J1 := J0;
+              for trial in 1:10 loop
+                J1 := c*(v[m] + dv - a)*(v[m] + dv - a) + (if after then c*(b - v[m] - dv)*(b - v[m] - dv) else 0.0);
+                for k in 1:size(yf, 1) loop
+                  for j in 1:size(yf, 2) loop
+                    yt := y[k, j] + G[k, j, m]*dv;
+                    over := if yt > yMax then yt - yMax elseif yt < yMin then yt - yMin else 0.0;
+                    J1 := J1 + w[j]*(yt - r)*(yt - r) + wLimit*over*over;
+                  end for;
+                end for;
+                if J1 > J0 then
+                  dv := dv/2.0;
+                end if;
+              end for;
+              dv := if J1 > J0 then 0.0 else dv;
+            end if;
             v[m] := v[m] + dv;
             for k in 1:size(yf, 1) loop
               for j in 1:size(yf, 2) loop

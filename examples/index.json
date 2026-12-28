@@ -16,7 +16,8 @@
     {"name": "FlowControlWithOverride", "title": "Flow control, level override"},
     {"name": "DrainingTank", "title": "Level of a draining tank, proven by a Lyapunov function"},
     {"name": "DrainingTankAnySetPoint", "title": "Level of a draining tank at any set point, a Lyapunov function given"},
-    {"name": "LearnedDrainingTank", "title": "Level of a draining tank, a learned correction proven within its bound"}
+    {"name": "LearnedDrainingTank", "title": "Level of a draining tank, a learned correction proven within its bound"},
+    {"name": "DrainingTankLinearMPC", "title": "Level of a draining tank by a linear MPC, proven"}
   ]},
   {"theme": "Flow and pressure", "page": "flow-and-pressure.md", "examples": [
     {"name": "PressureReducingStation", "title": "Pressure reducing station"},
@@ -61,7 +62,8 @@
     {"name": "BinLoading", "title": "Loading a bin with bulk solids"},
     {"name": "TunnelTraffic", "title": "Traffic in a tunnel bore"},
     {"name": "TwoHandPress", "title": "A press with a two-hand control"},
-    {"name": "CarPark", "title": "A car park with one barrier and two loops"}
+    {"name": "CarPark", "title": "A car park with one barrier and two loops"},
+    {"name": "CarParkSequence", "title": "The car park as a sequence"}
   ]},
   {"theme": "Measurement chains", "page": "measurement-chains.md", "examples": [
     {"name": "TemperatureTransmitter", "title": "Thermowell and 4-20 mA loop"},

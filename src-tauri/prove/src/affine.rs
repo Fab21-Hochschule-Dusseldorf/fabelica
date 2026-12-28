@@ -518,7 +518,25 @@ fn sign_of(lo: f64, hi: f64, strict_lo: bool, strict_hi: bool) -> Tri {
     }
 }
 
+/// Symbols an error term becomes ([`Arith::named`]): above any a proof's own, each once.
+static NAMED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1 << 31);
+
 impl Arith for Val {
+    const NAMES: bool = true;
+    fn named(self) -> Val {
+        match self {
+            Val::A(mut a) if a.e > 1e-12 * (a.c.abs() + a.t.iter().map(|p| p.1.abs()).sum::<f64>()) && a.e.is_finite() => {
+                // (the symbols ascend in a form: a fresh one is above all it holds, unless another thread's)
+                a.t.push((NAMED.fetch_add(1, std::sync::atomic::Ordering::Relaxed), a.e));
+                if a.t.len() > 1 && a.t[a.t.len() - 2].0 > a.t[a.t.len() - 1].0 {
+                    a.t.sort_by_key(|p| p.0);
+                }
+                a.e = 0.0;
+                Val::A(a)
+            }
+            v => v,
+        }
+    }
     fn konst(x: f64) -> Self {
         Val::A(Aff::konst(x))
     }

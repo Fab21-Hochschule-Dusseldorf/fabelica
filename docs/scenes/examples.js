@@ -16,10 +16,12 @@ const PROOFS = {
   TunnelTraffic: { scope: "always", free: ["CAR_IN", "CAR_OUT"] },
   TwoHandPress: { scope: "always", free: ["HAND_L", "HAND_R", "FOOT"] },
   CarPark: { scope: "always", free: ["CAR_IN", "CAR_OUT"] },
+  CarParkSequence: { scope: "always", free: ["CAR_IN", "CAR_OUT"] },
   RoomTemperatureControl: { scope: "always", constant: { SP: [20, 22], TOUT: [-10, -3] }, range: { GAINS: [0, 0.5] } },
   DrainingTank: { scope: "always", range: { QD: [-0.002, 0.002] } },
   DrainingTankAnySetPoint: { scope: "always", constant: { SP: [0.3, 0.7] } },
   LearnedDrainingTank: { scope: "always", range: { QD: [-0.002, 0.002] } },
+  DrainingTankLinearMPC: { scope: "always", range: { QD: [-0.002, 0.002] } },
 };
 
 export default async function (app) {
@@ -65,7 +67,7 @@ export default async function (app) {
       }
     }
     await app.press("Prove");
-    await until(() => ![...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Proving …"), 900000, `${id}'s proof`);
+    await until(() => ![...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Proving …"), 2400000, `${id}'s proof`);
     // (the whole diagram, its blocks' marks)
     app.useS.setState({ fitToken: S().fitToken + 1 });
     await app.settle(800);

@@ -137,7 +137,7 @@ pub fn fabelica_files() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 91] = [
+pub const EXAMPLES: [(&str, &str); 93] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -229,6 +229,8 @@ pub const EXAMPLES: [(&str, &str); 91] = [
     ("DrainingTank", include_str!("../../examples/DrainingTank.mo")),
     ("DrainingTankAnySetPoint", include_str!("../../examples/DrainingTankAnySetPoint.mo")),
     ("LearnedDrainingTank", include_str!("../../examples/LearnedDrainingTank.mo")),
+    ("CarParkSequence", include_str!("../../examples/CarParkSequence.mo")),
+    ("DrainingTankLinearMPC", include_str!("../../examples/DrainingTankLinearMPC.mo")),
 ];
 
 /// The files an example needs beside it, (example, file, text) each, written to the folder it

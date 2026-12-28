@@ -29,6 +29,7 @@ Tanks filled, pumped and drained, their levels switched and controlled.
 - [**Level of a draining tank, proven by a Lyapunov function**](tanks-and-levels.md#drainingtank) (`DrainingTank`): a tank draining through its outlet by the square root of its level, a PI controller on its pump; its level band proven for all time though the loop is not linear.
 - [**Level of a draining tank at any set point, a Lyapunov function given**](tanks-and-levels.md#drainingtankanysetpoint) (`DrainingTankAnySetPoint`): the same tank with its set point anywhere from 0.3 to 0.7 m; a Lyapunov function given as a block, about the rest the set point sets, kept by every step where the one fabelica looks for is not.
 - [**Level of a draining tank, a learned correction proven within its bound**](tanks-and-levels.md#learneddrainingtank) (`LearnedDrainingTank`): the same tank with a learned correction of its PI controller, trained in the Learn tab; its level band proven for all time with the weights it has, the correction a disturbance within its own bound.
+- [**Level of a draining tank by a linear MPC, proven**](tanks-and-levels.md#drainingtanklinearmpc) (`DrainingTankLinearMPC`): the same tank under a LinearMPC; its plan followed sweep by sweep, both requirements proven for all time, the second inflow free.
 
 ## Flow and pressure
 
@@ -92,6 +93,7 @@ Protection and sequences beside the plant.
 - [**Traffic in a tunnel bore**](sequences-and-interlocks.md#tunneltraffic) (`TunnelTraffic`): vehicles counted at two loops, the portal light, the speed limit and the jet fans set by their number; the CO in the bore's air as a requirement.
 - [**A press with a two-hand control**](sequences-and-interlocks.md#twohandpress) (`TwoHandPress`): the ram driven down only by both hands within 0.5 s and the foot switch; its rules watched by observers of their own, proven for all time.
 - [**A car park with one barrier and two loops**](sequences-and-interlocks.md#carpark) (`CarPark`): cars told coming from going by the loop they reach first, counted, the barrier never down on a car; proven for all time, every car free.
+- [**The car park as a sequence**](sequences-and-interlocks.md#carparksequence) (`CarParkSequence`): the same car park, its PLC a sequence of steps and transitions; proven for all time, every car free, exactly one step always active.
 
 ## Measurement chains
 

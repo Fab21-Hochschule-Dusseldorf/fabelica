@@ -196,3 +196,30 @@ Three versions did not hold:
 ![CarPark in the Requirements tab after its proof, its two car inputs free, for all time: each requirement's verdict, its blocks marked in the diagram above](../img/examples/CarPark-proof.png)
 
 [Download CarPark.mo](CarPark.mo){ download="CarPark.mo" }
+
+## The car park as a sequence {#carparksequence}
+
+![The CarParkSequence diagram: on the left the PLC as a sequence, closed at the top, the way in down its left branch (on S1, on S2) and the way out down its right (on S2, on S1), each transition with its condition, a transition from either branch's first step back to closed for a car that does not drive through, and the four ways back into closed around the outside; below it the three & gates the conditions come from, s1First, loopsFree and s2First, and the counter on the transitions that end the ways; the lane and the barrier; on the right the six requirement blocks](../img/examples/CarParkSequence.png)
+
+**The plant** is [CarPark](#carpark)'s, its lane and barrier as they are there.
+
+**The PLC** is a sequence of [Automation.Sequence](../reference/library.md#automationsequence)'s steps and transitions, a task of 0.5 s. closed, its initial step, holds the arm down. A car on S1 and not on S2, with a place free (s1First, an & gate), moves it into the way in: inOnS1 (the arm up), then, the car on S2, inOnS2. A car on S2 and not on S1 (s2First) moves it into the way out: outOnS2, then outOnS1. With both loops free (loopsFree, an & of the two loops negated) it is back in closed. The transition that ends the way in counts up, the one that ends the way out counts down. A car that drives away from S1, or goes back from S2, takes the transition from the branch's first step back to closed, and is not counted. OPEN is on in every step but closed, CLOSE in closed. The directions are told apart by the step the chart is in, where CarPark needs latches and a check of the other latch in each set.
+
+Six requirements, five of them CarPark's:
+
+- countRight: *whenever the sequence rests in closed, the count is the number of cars inside*.
+- notOverfull, noHit and outInTime as in CarPark.
+- lampWhenFull: *with all 20 places taken and the sequence in closed, the full lamp is on*.
+- oneStep: *the sequence always in exactly one step*, its steps' Active summed.
+
+A sequence counts in its cycle: a car inside at 7.9998 s is counted by the cycle at 8 s. CarPark's latches count at the instant the lane is free; here *whenever the lane is free* would be violated in the sliver between the two. countRight and lampWhenFull are therefore said of the chart at rest, in closed, where the count has caught up. CarPark's notBoth, OPEN and CLOSE never at once, needs no proof here: they are one step's Active and its negation.
+
+**What it shows.** A sequence, fabelica's own state graph, proven for all time with the plant it runs. `--mo-prove` proves all six for the run as given, in some 20 s. With `--induct --free CAR_IN --free CAR_OUT` it proves all six [for all time](../how-to/requirements.md#prove-them-for-all-time-by-induction), in some 4 minutes, longer than CarPark's 40 s: each step keeps its state, the steps it may fire and each transition's count of cycles, and fabelica guesses and checks some 34 000 candidates over them. oneStep is among them: no order of cars brings the chart into two steps at once or into none.
+
+**Try it.** In Real time press CAR_IN while the lane is free and watch the chart: closed hands on to inOnS1, the arm goes up, the car reaches S2 (inOnS2) and is counted as the chart returns to closed. Take s1First's check for a place away (N = 2, its U3 gone): the forward proof shows the 21st car inside at 646.5 s.
+
+**What you should see.** The first car comes at the start: the chart is in inOnS1 at 0.5 s, in inOnS2 at 5.5 s with the arm up, and back in closed at 8.5 s with the count at 1. Cars going out take the right branch, the first at 50.5 s. At 607.5 s all 20 places are taken and FULL lights; from then on cars coming in wait on S1 and drive away while the chart stays in closed. All six requirements hold, the count 20 at the end as the cars inside.
+
+![CarParkSequence in the Requirements tab after its proof, its two car inputs free, for all time](../img/examples/CarParkSequence-proof.png)
+
+[Download CarParkSequence.mo](CarParkSequence.mo){ download="CarParkSequence.mo" }

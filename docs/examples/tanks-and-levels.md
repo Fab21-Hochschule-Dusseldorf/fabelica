@@ -283,3 +283,29 @@ So the proof holds for these weights, and for any others whose correction stays 
 ![LearnedDrainingTank in the Requirements tab after its proof, its second inflow free between −0.002 and 0.002 m³/s, for all time: inBand proven, its needs naming the learned correction's bound](../img/examples/LearnedDrainingTank-proof.png)
 
 [Download LearnedDrainingTank.mo](LearnedDrainingTank.mo){ download="LearnedDrainingTank.mo" }
+
+## Level of a draining tank by a linear MPC, proven {#drainingtanklinearmpc}
+
+![The DrainingTankLinearMPC diagram: the block diagram of DrainingTank, the PI controller replaced by the LinearMPC lic, the set point SP and the level into it, its output into the pump's gain; the requirements inBand at the level and pumpFree at the controller's output](../img/examples/DrainingTankLinearMPC.png)
+
+**The plant.** The draining tank of [DrainingTank](#drainingtank), its PI controller replaced by a [LinearMPC](../reference/library.md#automationpredictive). Its model is the tank linearized at 0.5 m: dh/dt = −0.0141·(h − 0.5) + 0.0004·(u − 35.36), the outlet's square root replaced by its tangent there. It plans three moves of the pump over a minute, once a second, and sends the first. Its observer, a Kalman filter, estimates what acts beside the pump: here the second inflow QD, and what the straight line misses of the square root. Two requirements as in DrainingTank: inBand, *the level between 0.3 and 0.7 m*, and pumpFree, *the pump between 1 and 99 %*.
+
+**What it shows.** A model predictive controller proven in its loop for all time:
+
+```sh
+fabelica --mo-prove DrainingTankLinearMPC.mo --induct --range QD=-0.002..0.002
+```
+
+Both are proven in some 12 minutes, the second inflow anywhere between −0.002 and 0.002 m³/s at every step. The proof follows the controller cycle by cycle as it runs: the observer's update, the model's step, and the plan's 20 sweeps of coordinate descent, each sweep a Newton step per move. The invariants it finds and proves: the level between 0.400 and 0.542 m, the pump between 22.1 and 48.9 %, the estimated disturbance within ±10.7 %, and the plan's moves bounded. No Lyapunov function is needed, and none is found: the controller's own states, its plan and its estimate, are discrete values that change, and z3 takes them as they are.
+
+Two things in fabelica made this possible. The plan's line search halves a move only where a prediction passes YMin or YMax. Elsewhere the cost along a move is a quadratic and its Newton step its least, and the comparison would only tie in rounding. And the proof's affine arithmetic gives an error term its own symbol where a function assigns a value, once it has grown. Coordinate descent reads each move twice, directly and through the prediction; an error kept as a bare bound doubles at each such pass instead of cancelling.
+
+Over the run as given, without `--induct`, the enclosure is tight at first: the pump's command 3·10⁻⁵ % wide after 5 s. It widens by some 15 % a step through the controller's states, 0.5 % wide after a minute: induction is the way to all time here.
+
+**Try it.** Run it beside [DrainingTank](#drainingtank) and [LearnedDrainingTank](#learneddrainingtank): the same start, 0.4 m. Raise lic's MoveWeight from 0.5 to 5: calmer and slower. Set QD to 0.002 m³/s while it runs: the observer finds it and the pump makes up for it, without offset.
+
+**What you should see.** The pump starts at 45.7 % and falls as the level rises: 0.446 m after 10 s, 0.484 m after 30 s, within 1 mm of 0.5 m from 76 s on, without overshoot, the pump settling at 35.36 %. Both requirements hold.
+
+![DrainingTankLinearMPC in the Requirements tab after its proof, its second inflow free between −0.002 and 0.002 m³/s, for all time](../img/examples/DrainingTankLinearMPC-proof.png)
+
+[Download DrainingTankLinearMPC.mo](DrainingTankLinearMPC.mo){ download="DrainingTankLinearMPC.mo" }

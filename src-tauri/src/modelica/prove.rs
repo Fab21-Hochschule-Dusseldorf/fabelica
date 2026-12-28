@@ -1077,6 +1077,39 @@ mod tests {
         assert_eq!(got, [("noOverfill", "proven"), ("notDry", "proven"), ("fillOrDrain", "proven"), ("pumpWithOutlet", "proven"), ("fillsInTime", "violated")]);
     }
 
+    /// CarParkSequence, CarPark's PLC as a sequence of steps and transitions in a cycle of 0.5 s: its six
+    /// requirements, exactly one step active among them, proven for all time with both car inputs free.
+    #[test]
+    fn the_car_park_as_a_sequence_is_proven_by_induction() {
+        let s = |x: &str| x.to_string();
+        let ask = ProveAsk { free: vec![s("CAR_IN"), s("CAR_OUT")], induct: true, ..ProveAsk::default() };
+        let got = proved("CarParkSequence", &ask);
+        let all = ["countRight", "notOverfull", "lampWhenFull", "noHit", "outInTime", "oneStep"].map(|n| (s(n), s("proven"), None)).to_vec();
+        assert_eq!(got, all);
+    }
+
+    /// DrainingTankLinearMPC, forward: the LinearMPC's plan followed through its 20 sweeps of coordinate
+    /// descent each cycle, the pump's command enclosed tightly (an error term doubled at each pass where it
+    /// is a bound, not a symbol, took it to ±7700 % in the first cycle), both requirements proven for the
+    /// first 10 s.
+    #[test]
+    fn a_linear_mpc_is_followed_through_its_plan() {
+        let text = EXAMPLES.iter().find(|e| e.0 == "DrainingTankLinearMPC").unwrap().1;
+        let ask = ProveAsk { until: Some(10.0), ..ProveAsk::default() };
+        let got = proved_text(text, &ask);
+        assert_eq!(got.iter().map(|g| g.1.as_str()).collect::<Vec<_>>(), ["proven", "proven"], "{got:?}");
+    }
+
+    /// A time table's interpolation, a function with a bounded while loop (its passes end at the first
+    /// false continuation): its values as the run's, a bound passed where the run passes it.
+    #[test]
+    fn a_while_loop_in_a_function_is_followed() {
+        let text = "model TT\n  Modelica.Blocks.Sources.TimeTable tt(table = [0, 0; 10, 1; 20, 1; 30, 0]);\n  Fabelica.Automation.Requirements.InRange upToOne(U = tt.y, Max = 1.001);\n  Fabelica.Automation.Requirements.InRange belowHalf(U = tt.y, Max = 0.5);\n  annotation(experiment(StopTime = 40, Interval = 1));\nend TT;\n";
+        let got = proved_text(text, &ProveAsk::default());
+        let s = |x: &str| x.to_string();
+        assert_eq!(got, [(s("upToOne"), s("proven"), None), (s("belowHalf"), s("violated"), Some(6.0))]);
+    }
+
     /// CarPark: as given proven over its run; both car inputs free, all six for all time (the arm
     /// linear in each of its drive's modes: the exact flow; a car before the arm and the arm going up
     /// imply the PLC's latch for it, an implication of two). Its PLC without the check for a place:
