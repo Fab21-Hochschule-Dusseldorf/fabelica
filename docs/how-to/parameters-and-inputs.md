@@ -23,6 +23,8 @@ An input needs no source: one that nothing is connected to takes a preset. Under
 
 The diagram runs without a source for it. In **Real time** it can be set by hand in the part's faceplate: see [Operate a plant by hand](operate-by-hand.md).
 
+An input given an expression in the text, `window(U = HAND_L or HAND_R)`, shows it at its pin in the diagram, as a function block diagram writes a variable at a block's input; a long one is cut short there and shown whole when the pointer rests on it.
+
 ## See what a part is connected to
 
 **Outputs** and **Ports** list the part's other connectors and what each is connected to. During a run a signal connector's value is shown beside it, and **Values** lists the part's other variables.

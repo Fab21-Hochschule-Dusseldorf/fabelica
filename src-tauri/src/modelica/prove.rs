@@ -746,7 +746,7 @@ mod tests {
         // (the morning's 19 °C within them, the overshoot of 22 °C's set point too)
         assert!(room[0] > 18.0 && room[0] < 19.0 && room[1] > 23.0 && room[1] < 25.0, "{room:?}");
         assert!(v["linear"]["contraction"].as_f64().unwrap() < 1e-2 && v["linear"]["region"].as_array().unwrap().len() == 2, "{}", v["linear"]);
-        let small = text.replace("Q_In = 10*tic.Y/100", "Q_In = 6*tic.Y/100");
+        let small = text.replace("power(k = 10/100)", "power(k = 6/100)");
         let (v, all) = prove_json(&load(&small), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
         let why = v["linear"]["why"].as_str().unwrap_or_default();
         assert!(!all && why.starts_with("tic.limited: a switch it passes changes its branch") && why.ends_with("a limit reached"), "{why}");
@@ -830,7 +830,7 @@ mod tests {
         let inf = prove_json(&load(&plain), None, &[], &ProveAsk { rates: vec![(s("D"), f64::INFINITY)], ..ask.clone() }).err().unwrap_or_default();
         assert!(inf.starts_with("--rate D: a number of at least 0"), "{inf}");
         // (a count beside the tank: no bound of the Lyapunov function's for it, and not proven for all time)
-        let tank = EXAMPLES.iter().find(|e| e.0 == "DrainingTank").unwrap().1.replace("  annotation(experiment", &format!("  discrete Integer n(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange cnt(U = n, Max = 5000){PL};\nequation\n  when sample(0, 1) then\n    n = pre(n) + 1;\n  end when;\n  annotation(experiment"));
+        let tank = EXAMPLES.iter().find(|e| e.0 == "DrainingTank").unwrap().1.replacen("equation\n", &format!("  discrete Integer n(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange cnt(U = n, Max = 5000){PL};\nequation\n  when sample(0, 1) then\n    n = pre(n) + 1;\n  end when;\n"), 1);
         let (v, _) = prove_json(&load(&tank), None, &[], &ProveAsk { ranges: vec![(s("QD"), -0.002, 0.002)], induct: true, ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
         let cnt = v["requirements"].as_array().unwrap().iter().find(|r| r["inst"] == "cnt").unwrap();
         assert!(v["lyapunov"]["bounds"].is_object() && v["lyapunov"]["bounds"].get("cnt.U").is_none() && cnt["verdict"] != "proven", "{} {cnt}", v["lyapunov"]);
@@ -1046,7 +1046,7 @@ mod tests {
         // (what countRight's step needs: the count against the cars, none of the translation's own values)
         let needs: Vec<&str> = v["requirements"][0]["needs"].as_array().unwrap_or_else(|| panic!("{}", v["requirements"][0])).iter().filter_map(|n| n.as_str()).collect();
         assert!(needs.iter().any(|n| n.contains("count.Count")) && !needs.iter().any(|n| n.contains('$') || n.contains("countRight")), "{needs:?}");
-        let text = EXAMPLES.iter().find(|e| e.0 == "CarPark").unwrap().1.replace(" and count.Count < 20, Reset", ", Reset");
+        let text = EXAMPLES.iter().find(|e| e.0 == "CarPark").unwrap().1.replace("N = 4, NotU2 = true, NotU3 = true, U1 = lane.Outer, U2 = lane.Inner, U3 = pre(leaving.Q), U4 = count.Count < 20", "N = 3, NotU2 = true, NotU3 = true, U1 = lane.Outer, U2 = lane.Inner, U3 = pre(leaving.Q)");
         let broken = proved_text(&text, &ProveAsk::default());
         assert_eq!(broken[1], (s("notOverfull"), s("violated"), Some(646.0)), "{broken:?}");
     }
@@ -1160,7 +1160,7 @@ mod tests {
         // (the Press's own invariants, its stroke a parameter's name: kept)
         let lib: Vec<(&str, &str)> = v["library_invariants"].as_array().unwrap().iter().map(|l| (l["invariant"].as_str().unwrap(), l["fate"].as_str().unwrap_or(""))).collect();
         assert_eq!(lib, [("press.Position >= 0", "kept"), ("press.Position <= press.Stroke", "kept")]);
-        let one = text.replace("not (holdL.Y or holdR.Y), Reset = not (HAND_L and HAND_R) or holdL.Y or holdR.Y)", "not holdL.Y, Reset = not (HAND_L and HAND_R) or holdL.Y)").replace("holdL(T = 10, U = HAND_L)", "holdL(T = 10, U = HAND_L and HAND_R)");
+        let one = text.replace("late(N = 3, U1 = window.Y, U2 = holdL.Y, U3 = holdR.Y)", "late(U1 = window.Y, U2 = holdL.Y)").replace("N = 4, NotU1 = true, NotU2 = true, U1 = HAND_L, U2 = HAND_R, U3 = holdL.Y, U4 = holdR.Y", "N = 3, NotU1 = true, NotU2 = true, U1 = HAND_L, U2 = HAND_R, U3 = holdL.Y").replace("holdL(T = 10, U = HAND_L)", "holdL(T = 10, U = HAND_L and HAND_R)");
         assert_ne!(one, text);
         let r = verdicts(&one)["requirements"][3].clone();
         assert_eq!((r["inst"].as_str(), r["verdict"].as_str()), (Some("notHeldTooLong"), Some("violated")), "{r}");
@@ -1207,7 +1207,7 @@ mod tests {
     /// vehicles: airQuality not proven (it can be reached), CO at most 100 ppm kept.
     #[test]
     fn a_language_model_s_invariants_are_proven_or_dropped() {
-        let text = EXAMPLES.iter().find(|e| e.0 == "TunnelTraffic").unwrap().1.replace("Fan1 = count.Count > 30 and", "Fan1 = count.Count > 40 and");
+        let text = EXAMPLES.iter().find(|e| e.0 == "TunnelTraffic").unwrap().1.replace("U1 = count.Count > 30, U2 = count.Count <= 60", "U1 = count.Count > 40, U2 = count.Count <= 60");
         let llm = "printf '%s\\n' 'tunnel.CO <= 100' 'tunnel.CO <= 0.5' 'foo.bar <= 3' 'tunnel.CO <= 30' 'tunnel.CO + 5 <= 100' '5 + tunnel.CO <= 100' 'not pre(tunnel.Green) => tunnel.CO <= 100' '0.5 tunnel.CO - count.Count <= 50' 'tunnel.CO - 0.0000001 count.Count <= 100'";
         let ask = ProveAsk { free: vec!["CAR_IN".into(), "CAR_OUT".into()], induct: true, llm: Some(llm.into()), ..ProveAsk::default() };
         let (v, _) = prove_json(&load(&text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));

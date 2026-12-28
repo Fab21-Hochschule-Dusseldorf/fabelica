@@ -8,6 +8,7 @@ The package `Fabelica.Automation.Logic` holds the blocks interlocks and sequence
 |---|---|---|
 | **LimitSwitch** | **Above** above UpperLimit, **Below** below LowerLimit, each back only once U is **Hysteresis** inside its limit | an alarm or a trip on any signal: a high temperature, a low level; **Priority** (1 Urgent … 4 Low) lights its lamps in that alarm's colour with its number |
 | **Latch** | **Set** sets **Q**, **Reset** resets it; both at once: **ResetPriority** says who wins | a trip that holds until acknowledged; a start/stop memory |
+| **And**, **Or** | & and ≥1 of IEC 61131-3: **Y** while every input is (And), while one is (Or); 2 to 4 inputs (**N**), each and Y negated by its **Not** parameter, a circle at it | the conditions of a set or a reset, as a function block diagram writes them |
 | **OnDelay** | **Y** follows U's rise once U has stayed 1 for **T** | riding through a short dip or spike; a hold time |
 | **OffDelay** | **Y** follows U's fall once U has stayed 0 for **T** | a stirrer or a fan running on |
 | **Voter2oo3** | **Y** while two of three channels are 1, **Discrepancy** while they disagree | a trip from three sensors that neither one failed sensor sets off nor one failed sensor stops |
@@ -16,6 +17,8 @@ The package `Fabelica.Automation.Logic` holds the blocks interlocks and sequence
 | **StepChain** | a sequence of N steps: **Start**, **Transition[i]**, **Reset** in; **Step**, **Active[i]**, **Done** out | a batch: fill, heat, hold, drain |
 
 The [reference](../reference/library.md#automationlogic) lists every parameter and connector, and in the Component Library each block's preview shows what it does.
+
+A PLC's logic is drawn as a function block diagram draws it: a block's input bound to a variable or an expression (`U1 = HAND_L`, `U3 = pre(armed.Q)`, `U4 = count.Count < 20`) shows it at its pin, so a network needs no wire from each input it reads; a wire goes from one block's output to the next block's input within a network, and a network reads another's result by its name (`Reset = loopsFree.Y`). [TwoHandPress](../examples/sequences-and-interlocks.md#twohandpress), [CarPark](../examples/sequences-and-interlocks.md#carpark) and [BinLoading](../examples/sequences-and-interlocks.md#binloading) are written so.
 
 ## The conventions
 

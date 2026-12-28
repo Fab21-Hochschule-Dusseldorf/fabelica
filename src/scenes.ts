@@ -49,11 +49,37 @@ export const api = {
     await sleep(ms);
     await frames();
   },
-  /** A picture of the window: docs/img/<scene>/<id>.png. */
-  async shot(id: string) {
-    await api.settle(400);
-    // (a picture not taken fails the scene: docs-shots.sh names it)
-    await invoke("scene_shot", { name: `${scene}/${id}` }).catch((e) => { throw new Error(`picture ${scene}/${id}: ${e}`); });
+  /** A picture of the window: docs/img/<scene>/<id>.png; `canvas`: the diagram's canvas alone, without
+   *  its minimap and zoom buttons. */
+  async shot(id: string, canvas = false) {
+    let hide: HTMLStyleElement | undefined, crop: number[] | undefined;
+    if (canvas) {
+      hide = document.createElement("style");
+      hide.textContent = '[aria-label="Graph minimap"], [aria-label="Graph controls"] { visibility: hidden }';
+      document.head.append(hide);
+      // (what is drawn, 24 points around, within the canvas where it is not covered: the toolbar lies over
+      // its top)
+      const svg = world().ownerSVGElement!, r = svg.getBoundingClientRect();
+      const mid = r.left + r.width / 2, shown = (y: number) => { const e = document.elementFromPoint(mid, y); return !!e && svg.contains(e); };
+      let top = r.top, bottom = r.bottom;
+      while (top < bottom && !shown(top + 1)) top += 1;
+      while (bottom > top && !shown(bottom - 1)) bottom -= 1;
+      const c = { left: r.left, right: r.right, top, bottom };
+      // (the legend in where it adds little empty room: within a fifth of the drawing's height of it)
+      const drawn = world().getBoundingClientRect(), key = document.querySelector('[aria-label="Connector legend"]')?.getBoundingClientRect();
+      const near = !!key && key.width > 0 && Math.max(drawn.top - key.bottom, drawn.left - key.right) < drawn.height / 5;
+      const parts = near ? [drawn, key!] : [drawn];
+      const x0 = Math.max(c.left, Math.min(...parts.map((r) => r.left)) - 24), y0 = Math.max(c.top, Math.min(...parts.map((r) => r.top)) - 24);
+      const x1 = Math.min(c.right, Math.max(...parts.map((r) => r.right)) + 24), y1 = Math.min(c.bottom, Math.max(...parts.map((r) => r.bottom)) + 24);
+      crop = [x0, y0, x1 - x0, y1 - y0, window.innerWidth, window.innerHeight];
+    }
+    try {
+      await api.settle(400);
+      // (a picture not taken fails the scene: docs-shots.sh names it)
+      await invoke("scene_shot", { name: `${scene}/${id}`, crop }).catch((e) => { throw new Error(`picture ${scene}/${id}: ${e}`); });
+    } finally {
+      hide?.remove();
+    }
   },
   /** A key as pressed on the schematic (the page's hotkeys: "r", "Escape", "Enter" with metaKey …). */
   async key(key: string, mods: KeyMods = {}) {

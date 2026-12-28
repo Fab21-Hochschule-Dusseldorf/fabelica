@@ -3609,6 +3609,62 @@ of the modeller. Increase nPorts to add an additional port.
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-92, 56}, {-30, 24}}, textString = DynamicSelect("S", if ResetPriority then "S" else "S1"), visible = DynamicSelect(true, true)), Text(extent = {{-92, -24}, {-30, -56}}, textString = DynamicSelect("R1", if ResetPriority then "R1" else "R"), visible = DynamicSelect(true, true)), Text(extent = {{40, 16}, {92, -16}}, textString = "Q"), Rectangle(extent = {{-18, 18}, {18, -18}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Q then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end Latch;
 
+      model And "AND (&) of IEC 61131-3 as a function block diagram draws it: Y while every input is; two to four inputs (N), each and Y negated where its Not says, a circle at it. Its inputs bound to a variable show it at their pins: a network as a PLC programmer writes it"
+        parameter Integer N(min = 2, max = 4) = 2 "Its inputs, 2 to 4: U1 to UN" annotation(Evaluate = true);
+        parameter Boolean NotU1 = false "U1 negated: a circle at it" annotation(Evaluate = true);
+        parameter Boolean NotU2 = false "U2 negated: a circle at it" annotation(Evaluate = true);
+        parameter Boolean NotU3 = false "U3 negated: a circle at it" annotation(Evaluate = true);
+        parameter Boolean NotU4 = false "U4 negated: a circle at it" annotation(Evaluate = true);
+        parameter Boolean NotY = false "Y negated: a circle at it" annotation(Evaluate = true);
+        Interfaces.BooleanInput U1(start = true) "Input 1" annotation(Placement(transformation(extent = {{-120, 50}, {-100, 70}})));
+        Interfaces.BooleanInput U2(start = true) "Input 2" annotation(Placement(transformation(extent = {{-120, 10}, {-100, 30}})));
+        Interfaces.BooleanInput U3(start = true) if N >= 3 "Input 3" annotation(Placement(transformation(extent = {{-120, -30}, {-100, -10}})));
+        Interfaces.BooleanInput U4(start = true) if N >= 4 "Input 4" annotation(Placement(transformation(extent = {{-120, -70}, {-100, -50}})));
+        Interfaces.BooleanOutput Y "Output" annotation(Placement(transformation(extent = {{100, 50}, {120, 70}})));
+      protected
+        Interfaces.BooleanInput u3 "U3 where it is there, else true";
+        Interfaces.BooleanInput u4 "U4 where it is there, else true";
+      equation
+        connect(U3, u3);
+        connect(U4, u4);
+        if N < 3 then
+          u3 = true;
+        end if;
+        if N < 4 then
+          u4 = true;
+        end if;
+        Y = if NotY then not ((if NotU1 then not U1 else U1) and (if NotU2 then not U2 else U2) and (if NotU3 then not u3 else u3) and (if NotU4 then not u4 else u4)) else (if NotU1 then not U1 else U1) and (if NotU2 then not U2 else U2) and (if NotU3 then not u3 else u3) and (if NotU4 then not u4 else u4);
+        annotation(Icon(graphics = {Rectangle(extent = DynamicSelect({{-100, 80}, {100, 0}}, if N >= 4 then {{-100, 80}, {100, -80}} elseif N >= 3 then {{-100, 80}, {100, -40}} else {{-100, 80}, {100, 0}}), lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid, visible = DynamicSelect(true, true)), Text(extent = {{-70, 74}, {70, 34}}, textString = "&"), Ellipse(extent = {{-100, 68}, {-84, 52}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid, visible = DynamicSelect(false, NotU1)), Ellipse(extent = {{-100, 28}, {-84, 12}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid, visible = DynamicSelect(false, NotU2)), Ellipse(extent = {{-100, -12}, {-84, -28}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid, visible = DynamicSelect(false, NotU3 and N >= 3)), Ellipse(extent = {{-100, -52}, {-84, -68}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid, visible = DynamicSelect(false, NotU4 and N >= 4)), Ellipse(extent = {{84, 68}, {100, 52}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid, visible = DynamicSelect(false, NotY)), Text(extent = {{-150, 108}, {150, 78}}, textString = "%name")}));
+      end And;
+
+      model Or "OR (≥1) of IEC 61131-3 as a function block diagram draws it: Y while an input is; two to four inputs (N), each and Y negated where its Not says, a circle at it. Its inputs bound to a variable show it at their pins: a network as a PLC programmer writes it"
+        parameter Integer N(min = 2, max = 4) = 2 "Its inputs, 2 to 4: U1 to UN" annotation(Evaluate = true);
+        parameter Boolean NotU1 = false "U1 negated: a circle at it" annotation(Evaluate = true);
+        parameter Boolean NotU2 = false "U2 negated: a circle at it" annotation(Evaluate = true);
+        parameter Boolean NotU3 = false "U3 negated: a circle at it" annotation(Evaluate = true);
+        parameter Boolean NotU4 = false "U4 negated: a circle at it" annotation(Evaluate = true);
+        parameter Boolean NotY = false "Y negated: a circle at it" annotation(Evaluate = true);
+        Interfaces.BooleanInput U1(start = false) "Input 1" annotation(Placement(transformation(extent = {{-120, 50}, {-100, 70}})));
+        Interfaces.BooleanInput U2(start = false) "Input 2" annotation(Placement(transformation(extent = {{-120, 10}, {-100, 30}})));
+        Interfaces.BooleanInput U3(start = false) if N >= 3 "Input 3" annotation(Placement(transformation(extent = {{-120, -30}, {-100, -10}})));
+        Interfaces.BooleanInput U4(start = false) if N >= 4 "Input 4" annotation(Placement(transformation(extent = {{-120, -70}, {-100, -50}})));
+        Interfaces.BooleanOutput Y "Output" annotation(Placement(transformation(extent = {{100, 50}, {120, 70}})));
+      protected
+        Interfaces.BooleanInput u3 "U3 where it is there, else false";
+        Interfaces.BooleanInput u4 "U4 where it is there, else false";
+      equation
+        connect(U3, u3);
+        connect(U4, u4);
+        if N < 3 then
+          u3 = false;
+        end if;
+        if N < 4 then
+          u4 = false;
+        end if;
+        Y = if NotY then not ((if NotU1 then not U1 else U1) or (if NotU2 then not U2 else U2) or (if NotU3 then not u3 else u3) or (if NotU4 then not u4 else u4)) else (if NotU1 then not U1 else U1) or (if NotU2 then not U2 else U2) or (if NotU3 then not u3 else u3) or (if NotU4 then not u4 else u4);
+        annotation(Icon(graphics = {Rectangle(extent = DynamicSelect({{-100, 80}, {100, 0}}, if N >= 4 then {{-100, 80}, {100, -80}} elseif N >= 3 then {{-100, 80}, {100, -40}} else {{-100, 80}, {100, 0}}), lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid, visible = DynamicSelect(true, true)), Text(extent = {{-70, 74}, {70, 34}}, textString = "≥1"), Ellipse(extent = {{-100, 68}, {-84, 52}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid, visible = DynamicSelect(false, NotU1)), Ellipse(extent = {{-100, 28}, {-84, 12}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid, visible = DynamicSelect(false, NotU2)), Ellipse(extent = {{-100, -12}, {-84, -28}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid, visible = DynamicSelect(false, NotU3 and N >= 3)), Ellipse(extent = {{-100, -52}, {-84, -68}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid, visible = DynamicSelect(false, NotU4 and N >= 4)), Ellipse(extent = {{84, 68}, {100, 52}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid, visible = DynamicSelect(false, NotY)), Text(extent = {{-150, 108}, {150, 78}}, textString = "%name")}));
+      end Or;
+
       model OnDelay "On delay: Y follows U's rise once U has stayed 1 for T, its fall at once; a pulse shorter than T passes nothing. Remaining: the time left until Y follows"
         parameter Real T(unit = "s") = 5.0 "Delay time";
         Interfaces.BooleanInput U "Input" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));

@@ -1259,6 +1259,32 @@ def step_bar(k):
     return ("Line(points = DynamicSelect({{-15, %s}, {15, %s}}, {{-15, %s}, {15, %s}}), color = %s, thickness = 0.5, visible = DynamicSelect(%s, N > %d))"
             % (fmt(step_slot(k, 5)), fmt(step_slot(k, 5)), y, y, C, "true" if k < 5 else "false", k))
 SINE = [(-85 + 130 * k / 24, 42 * math.sin(2 * math.pi * k / 24)) for k in range(25)]
+# (IEC 61131-3's AND and OR as a function block diagram draws them: & and ≥1, two to four inputs, each and
+# the output negated by a circle; an input left out its neutral value, true for &, false for ≥1)
+def gate(cls, sym, neutral, desc):
+    ins = [("U1", 60, None), ("U2", 20, None), ("U3", -20, "N >= 3"), ("U4", -60, "N >= 4")]
+    ev = " annotation(Evaluate = true);\n"
+    decls = par("Integer", "N", "2", "", "Its inputs, 2 to 4: U1 to UN")[:-2].replace("Integer N", "Integer N(min = 2, max = 4)") + ev
+    for n, _, _ in ins:
+        decls += par("Boolean", "Not" + n, "false", "", "%s negated: a circle at it" % n)[:-2] + ev
+    decls += par("Boolean", "NotY", "false", "", "Y negated: a circle at it")[:-2] + ev
+    for n, y, cond in ins:
+        decl = rin(n, pin_l(y), "", "Input %s" % n[1:], start=neutral, boolean=True)
+        if cond:
+            decl = decl.replace(" %s(start = %s) " % (n, neutral), " %s(start = %s) if %s " % (n, neutral, cond))
+        decls += decl
+    decls += rout("Y", pin_r(60), "", "Output", boolean=True)
+    op = " and " if sym == "&" else " or "
+    terms = op.join("(if Not%s then not %s else %s)" % (n, v, v) for n, v in [("U1", "U1"), ("U2", "U2"), ("U3", "u3"), ("U4", "u4")])
+    eqs = ("      connect(U3, u3);\n      connect(U4, u4);\n"
+           "      if N < 3 then\n        u3 = %s;\n      end if;\n      if N < 4 then\n        u4 = %s;\n      end if;\n" % (neutral, neutral)
+           + "      Y = if NotY then not (%s) else %s;\n" % (terms, terms))
+    box = 'Rectangle(extent = DynamicSelect({{-100, 80}, {100, 0}}, if N >= 4 then {{-100, 80}, {100, -80}} elseif N >= 3 then {{-100, 80}, {100, -40}} else {{-100, 80}, {100, 0}}), lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid, %s)' % (C, W, BY_PARAMETERS)
+    circ = lambda ext, cond: 'Ellipse(extent = %s, lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid, visible = DynamicSelect(false, %s))' % (ext, C, W, cond)
+    marks = [circ("{{-100, %s}, {-84, %s}}" % (fmt(y + 8), fmt(y - 8)), "Not%s" % n + (" and %s" % c if c else "")) for n, y, c in ins] + [circ("{{84, 68}, {100, 52}}", "NotY")]
+    ic = icon(box, text("{{-70, 74}, {70, 34}}", sym), *marks, name("{{-150, 125}, {150, 90}}"))
+    prot = '      Interfaces.BooleanInput u3 "U3 where it is there, else %s";\n      Interfaces.BooleanInput u4 "U4 where it is there, else %s";\n' % (neutral, neutral)
+    return block(cls, desc, decls, eqs, ic, protected=prot)
 parts["Logic"] = ('"Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, duty and standby, edge detector, up-down counter, step chain; Boolean signals in and out; an alarm\'s priority"', [
     'type AlarmPriority = enumeration(None "None: no alarm, a state in greys", Urgent "1 Urgent: a protective function, a trip", High "2 High", Medium "3 Medium", Low "4 Low") "An alarm\'s priority (ISA-18.2): its color and number on the symbol, from the palette (ISA-101)";\n',
     block("LimitSwitch", "Limit switch: Above as U rises above UpperLimit, Below as it falls below LowerLimit; each switches back only once U is Hysteresis inside its limit again. The alarm or trip switch on any signal: a high temperature, a low level; with a Priority its lamps light in that alarm's color, with its number. UseUpperLimit and UseLowerLimit decide its equations (a side switched off has none): set them before a run",
@@ -1283,6 +1309,8 @@ parts["Logic"] = ('"Interlocks and sequences: limit switch, latch, on and off de
           block_ic('Text(extent = {{-92, 56}, {-30, 24}}, textString = DynamicSelect("S", if ResetPriority then "S" else "S1"), %s)' % BY_PARAMETERS,
                    'Text(extent = {{-92, -24}, {-30, -56}}, textString = DynamicSelect("R1", if ResetPriority then "R1" else "R"), %s)' % BY_PARAMETERS,
                    text("{{40, 16}, {92, -16}}", "Q"), lamp("{{-18, 18}, {18, -18}}", "Q"))),
+    gate("And", "&", "true", "AND (&) of IEC 61131-3 as a function block diagram draws it: Y while every input is; two to four inputs (N), each and Y negated where its Not says, a circle at it. Its inputs bound to a variable show it at their pins: a network as a PLC programmer writes it"),
+    gate("Or", "≥1", "false", "OR (≥1) of IEC 61131-3 as a function block diagram draws it: Y while an input is; two to four inputs (N), each and Y negated where its Not says, a circle at it. Its inputs bound to a variable show it at their pins: a network as a PLC programmer writes it"),
     delay("OnDelay", "On delay: Y follows U's rise once U has stayed 1 for T, its fall at once; a pulse shorter than T passes nothing. Remaining: the time left until Y follows",
           True, '''      when U then
         rose = time;

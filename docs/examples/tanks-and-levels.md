@@ -84,6 +84,8 @@ Tanks filled, pumped and drained, their levels measured, switched and held by co
 
 **What you should see.** As given, reserve is violated at 600 s (the valve at 100 %) and settled at 900 s (the level at 1.563 m, 6 cm above its set point, falling slowly); noOverflow holds (the level peaks at 1.57 m, at 840 s). Their icons turn orange as the run passes those times, noOverflow's green at its start. With k 150 and Ti 400 s all three hold and `--verify` exits with 0; with k 150 and Ti 200 s the valve keeps its reserve, but the level overshoots and settled is violated.
 
+![LevelControlRequirements in the Requirements tab after its proof, over the run as given: each requirement's verdict, its blocks marked in the diagram above](../img/examples/LevelControlRequirements-proof.png)
+
 [Download LevelControlRequirements.mo](LevelControlRequirements.mo){ download="LevelControlRequirements.mo" }
 
 ## Model predictive level control {#levelmpc}
@@ -206,9 +208,9 @@ It also shows a plant's parameters estimated from a test on the plant itself. Be
 
 ## Level of a draining tank, proven by a Lyapunov function {#drainingtank}
 
-![The DrainingTank diagram: the PI controller lic at the left with the set point SP, the pump's gain, the tank as an integrator with the second inflow QD above it, its outlet through a square root and a gain below; the two requirement blocks underneath](../img/examples/DrainingTank.png)
+![The DrainingTank diagram as a block diagram: the set point SP into the PI controller lic, its output through the pump's gain into the sum inflow, the second inflow QD into it from above; the sum into the tank's integrator level; the level back to the controller, down through the square root root and the outlet's gain into the sum's negative input, and on to the requirement inBand at the right; pumpFree below the controller at its output](../img/examples/DrainingTank.png)
 
-**The plant.** A tank of 0.5 m² drains freely through its outlet, 0.01·√h m³/s at a level h in m; a pump of 0.02 m³/s at 100 % fills it. The diagram builds it from blocks: an Integrator for the level (1/0.5 m² of what flows in and out), a Sqrt and a Gain for the outlet, a Gain for the pump. A second inflow QD comes and goes (negative: drawn off). A PI controller (200 % per m, an integral time of 1 min) holds the level at its set point SP of 0.5 m; it starts at 0.4 m. The experiment is 20 minutes.
+**The plant.** A tank of 0.5 m² drains freely through its outlet, 0.01·√h m³/s at a level h in m; a pump of 0.02 m³/s at 100 % fills it. The diagram builds it from blocks: an Integrator for the level (1/0.5 m² of what flows in and out), an Add3 for what flows in and out, a Sqrt and a Gain for the outlet, a Gain for the pump. A second inflow QD comes and goes (negative: drawn off). A PI controller (200 % per m, an integral time of 1 min) holds the level at its set point SP of 0.5 m; it starts at 0.4 m. The experiment is 20 minutes.
 
 Two [requirements](../how-to/requirements.md): inBand, *the level between 0.3 and 0.7 m*, and pumpFree, *the pump never at its limits, between 1 and 99 %*.
 
@@ -224,11 +226,13 @@ Both are proven in some 5 s, the second inflow anywhere between −0.002 and 0.0
 
 **What you should see.** The pump starts at 55.4 % (the integral part's 35.36 % plus 200 % per m of the 0.1 m missing) and settles at 35.36 %, what the outlet passes at 0.5 m. Both requirements hold.
 
+![DrainingTank in the Requirements tab after its proof, its second inflow free between −0.002 and 0.002 m³/s, for all time: each requirement's verdict, its blocks marked in the diagram above](../img/examples/DrainingTank-proof.png)
+
 [Download DrainingTank.mo](DrainingTank.mo){ download="DrainingTank.mo" }
 
 ## Level of a draining tank at any set point, a Lyapunov function given {#drainingtankanysetpoint}
 
-![The DrainingTankAnySetPoint diagram: the draining tank of DrainingTank, its PI controller lic, the pump, the tank's integrator, the outlet's square root; underneath the requirement inBand and the LyapunovFunction block lyap](../img/examples/DrainingTankAnySetPoint.png)
+![The DrainingTankAnySetPoint diagram: the block diagram of DrainingTank, its set point SP into the PI controller lic, the pump, the sum, the tank's integrator, the outlet's square root and gain back to the sum; at the right the requirement inBand at the level and the LyapunovFunction block lyap](../img/examples/DrainingTankAnySetPoint.png)
 
 **The plant.** The draining tank of [DrainingTank](#drainingtank), started at 0.5 m, its PI controller holding the level at a set point SP anywhere from 0.3 to 0.7 m. One requirement, inBand: *the level between 0.05 and 0.95 m*. And a [LyapunovFunction](../reference/library.md#fabelica-automation-requirements-lyapunovfunction) block, lyap, with a function of the level's error and of the integral part's distance from its rest, 50·√SP % (what the pump needs to hold the level at SP):
 
@@ -249,5 +253,7 @@ The function fabelica looks for is about one rest, the set point's middle, 0.5 m
 **Try it.** Run it with SP at 0.3 or 0.7: the level moves from 0.5 m to its set point within some minutes and stays there, V falling from its start towards 0. Lower lyap's Level to 20: the proof refuses it, V at the start above 20 for a set point near 0.7 m (24.5) or 0.3 m (26.2), and a run with SP at 0.3 m violates it at once. Try a function of the level's error only, `(level.y - SP)^2` at a Level of 0.05: the proof shows the step from where the integral part drives the level away.
 
 **What you should see.** The run holds inBand and lyap. V starts at 0 (the start is the rest of SP's 0.5 m) and stays at 0.
+
+![DrainingTankAnySetPoint in the Requirements tab after its proof, its set point constant anywhere from 0.3 to 0.7 m, for all time: each requirement's verdict, its blocks marked in the diagram above](../img/examples/DrainingTankAnySetPoint-proof.png)
 
 [Download DrainingTankAnySetPoint.mo](DrainingTankAnySetPoint.mo){ download="DrainingTankAnySetPoint.mo" }

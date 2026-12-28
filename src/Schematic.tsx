@@ -393,6 +393,37 @@ function PortLabels({ it, def, hide }: { it: Extract<Item, { t: "sym" }>; def: S
   );
 }
 
+/** An input bound by a modifier (`U = HAND_L or HAND_R`): its expression at its pin, a short line out to
+ *  it, as a function block diagram writes a variable at a block's input; a long one cut short, whole on
+ *  hover. */
+function BoundInputs({ it, def }: { it: Extract<Item, { t: "sym" }>; def: SymbolDef }) {
+  const named = instPins(it, def), at = pins(it, def);
+  if (named.length === 1 && !named[0].name) return null; // (the diagram's own connector: nothing bound at it)
+  const mods = modifiers(it.attrs.Modifiers ?? "");
+  const bound = (n: string) => mods.find((m) => m.startsWith(n) && /^\s*=/.test(m.slice(n.length)))?.replace(/^[^=]*=/, "").trim();
+  const [x0, y0, x1, y1] = symBox(it, def);
+  return (
+    <g className="fill-[var(--text)] font-mono" stroke="none">
+      {named.map((p, k) => {
+        const e = p.dir === "in" && p.name ? bound(p.name) : undefined;
+        if (!e) return null;
+        const [x, y] = at[k], s = [x - x0, x1 - x, y - y0, y1 - y].reduce((b, d, j, a) => (d < a[b] ? j : b), 0);
+        const [ux, uy] = [[-1, 0], [1, 0], [0, -1], [0, 1]][s], len = 24;
+        // (the requirements' logic functions by their own names: implies(…), not the library's path)
+        const shown = e.replace(/\bFabelica\.Automation\.Requirements\./g, ""), short = shown.length > 40 ? `${shown.slice(0, 39)}…` : shown;
+        return (
+          <g key={p.name}>
+            <title>{`${p.name} = ${e}`}</title>
+            <line x1={x} y1={y} x2={x + ux * len} y2={y + uy * len} stroke="var(--sch-wire)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+            <text x={x + ux * (len + 4)} y={y + uy * (len + 4)} textAnchor={ux < 0 ? "end" : ux > 0 ? "start" : "middle"} dominantBaseline={uy < 0 ? "auto" : uy > 0 ? "hanging" : "central"}
+              style={{ fontSize: "clamp(9px, calc(9px / var(--k, 1)), 24px)" }}>{short}</text>
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
 /** A linear analysis point on a connection: a badge on its longest segment, u an
  *  input perturbation, y an output measurement, L the loop opened there (its line broken). */
 function AnalysisMark({ pts, ap }: { pts: Pt[]; ap: "in" | "out" | "loop" }) {
@@ -558,6 +589,7 @@ const ItemView = memo(function ItemView({ it, lib, leftward, conn, sel, hide, sh
           ) : def ? <use href={`#sym-${def.name}`} transform={matrix(it.rot, it.x, it.y, scaleOf(it))} style={{ "--s": Math.abs(scaleOf(it)[1]) } as React.CSSProperties} />
             : <rect x={it.x - 16} y={it.y - 16} width={32} height={32} strokeDasharray="4 3" />}
           {def?.mo?.length && ports ? <PortLabels it={it} def={def} hide={hide} /> : null}
+          {def?.mo?.length ? <BoundInputs it={it} def={def} /> : null}
           {def?.mo?.length ? <MoNames it={it} def={def} /> : <>
             {def?.texts && <SymTexts def={def} it={it} />}
             {def && (def.pin_labels || def.pins.some((p) => p.just)) && <PinLabels it={it} def={def} />}

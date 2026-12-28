@@ -60,7 +60,7 @@ Heat that leaves and heat that takes its time: a storage tank losing its heat th
 
 ## Room temperature control, proven for all time {#roomtemperaturecontrol}
 
-![The RoomTemperatureControl diagram: the PI controller tic at the left with the set point SP; the room in the middle with the outside temperature TOUT and the internal gains GAINS, the thermostat above it, the radiator beside it at its measuring point; below them the four requirement blocks](../img/examples/RoomTemperatureControl.png)
+![The RoomTemperatureControl diagram as a signal flow: the set point SP into the PI controller tic, its output through the heater's gain power into the radiator, the radiator's heat into the room, the outside temperature TOUT and the internal gains GAINS into the room, the thermostat above taking the room's temperature back to the controller; the requirement blocks at the signals they watch, comfort and settled at the right](../img/examples/RoomTemperatureControl.png)
 
 **The plant.** A room (2 MJ/K, 150 W/K to the outside at TOUT, internal gains GAINS) is heated by a radiator, its body and its water 134 kJ/K, 120 W/K to the room, from a heater of 10 kW. A thermostat on the wall measures the room with a lag of 2 min, and a PI controller (8 % per K, an integral time of 40 min) holds the set point SP of 21 °C. In the morning the room is at 19 °C, the radiator at 45 °C; it is −5 °C outside, with 0.25 kW of gains. The experiment is 12 hours.
 
@@ -82,5 +82,7 @@ Two versions are not proven, and the proof says why: the heater would reach a li
 **Try it.** Run it: the room passes 21 °C after 53 minutes, overshoots to 22.23 °C and swings in. Set SP to 22 °C, or TOUT to −10 °C, and run again: each run stays within the bounds the proof gave. Raise the controller's gain Kp to 20: the loop swings more, and its proof ends at the heater's lower limit: the controller would ask for down to −48 %.
 
 **What you should see.** The room is at 21.32 °C after an hour and at its highest, 22.23 °C, after 1 h 43 min; the heater is down to 28.1 % at 2 h 19 min. At four hours the room is at 20.59 °C, and from 6 h 21 min on within 0.1 K of 21 °C. The heater settles at 36.5 %: 3.65 kW, what the room loses at 26 K to the outside, less the gains. All four requirements hold.
+
+![RoomTemperatureControl in the Requirements tab after its proof, set point and outside temperature constant in their ranges, the gains free in theirs, for all time: each requirement's verdict, its blocks marked in the diagram above](../img/examples/RoomTemperatureControl-proof.png)
 
 [Download RoomTemperatureControl.mo](RoomTemperatureControl.mo){ download="RoomTemperatureControl.mo" }

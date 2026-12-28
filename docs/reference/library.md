@@ -35,7 +35,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Thermal](#thermal) | HeatLoss, WallCapacity, Radiator, Room, BufferTank, CombinedHeatPower, WoodStove, HeatPump, CombustionChamber |
 | [Automation.Drives](#automationdrives) | ValveDrive, ValveDriveOpenClose, ValveDrivePulse, ValvePositioner, PumpDrive, PumpDrivePulse |
 | [Automation.Control](#automationcontrol) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D |
-| [Automation.Logic](#automationlogic) | LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, DutyStandby, EdgeDetector, UpDownCounter, StepChain |
+| [Automation.Logic](#automationlogic) | LimitSwitch, Latch, And, Or, OnDelay, OffDelay, Voter2oo3, DutyStandby, EdgeDetector, UpDownCounter, StepChain |
 | [Automation.Sequence](#automationsequence) | StepOut, StepIn, TransitionIn, TransitionOut, InitialStep, Step, ServiceStep, SuperStep, Transition, TransitionWithSignal |
 | [Automation.Instrumentation](#automationinstrumentation) | SensorLag, Transmitter, Noise, Quantizer |
 | [Automation.Sampled](#automationsampled) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D, LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
@@ -2941,6 +2941,64 @@ Preview (`Fabelica.Previews.Latch`): Set and Reset, twice both at once: with Res
 |---|---|---|---|---|
 | `ResetPriority` | Boolean | `true` |  | Set and Reset at once: true, Reset wins (Q 0); false, Set wins (Q 1) |
 | `InitialState` | Boolean | `false` |  | Q at the start, until Set or Reset |
+
+<a id="fabelica-automation-logic-and"></a>
+
+### And
+
+`Fabelica.Automation.Logic.And`: AND (&) of IEC 61131-3 as a function block diagram draws it: Y while every input is; two to four inputs (N), each and Y negated where its Not says, a circle at it. Its inputs bound to a variable show it at their pins: a network as a PLC programmer writes it.
+
+See the examples [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic), [A press with a two-hand control](../examples/sequences-and-interlocks.md#twohandpress), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `U1` | Boolean input |  | `true` | Input 1 |
+| `U2` | Boolean input |  | `true` | Input 2 |
+| `U3` | Boolean input |  | `true` | Input 3 |
+| `U4` | Boolean input |  | `true` | Input 4 |
+| `Y` | Boolean output |  |  | Output |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `N` | Integer | `2` |  | Its inputs, 2 to 4: U1 to UN |
+| `NotU1` | Boolean | `false` |  | U1 negated: a circle at it |
+| `NotU2` | Boolean | `false` |  | U2 negated: a circle at it |
+| `NotU3` | Boolean | `false` |  | U3 negated: a circle at it |
+| `NotU4` | Boolean | `false` |  | U4 negated: a circle at it |
+| `NotY` | Boolean | `false` |  | Y negated: a circle at it |
+
+<a id="fabelica-automation-logic-or"></a>
+
+### Or
+
+`Fabelica.Automation.Logic.Or`: OR (≥1) of IEC 61131-3 as a function block diagram draws it: Y while an input is; two to four inputs (N), each and Y negated where its Not says, a circle at it. Its inputs bound to a variable show it at their pins: a network as a PLC programmer writes it.
+
+See the examples [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [Traffic in a tunnel bore](../examples/sequences-and-interlocks.md#tunneltraffic), [A press with a two-hand control](../examples/sequences-and-interlocks.md#twohandpress), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `U1` | Boolean input |  | `false` | Input 1 |
+| `U2` | Boolean input |  | `false` | Input 2 |
+| `U3` | Boolean input |  | `false` | Input 3 |
+| `U4` | Boolean input |  | `false` | Input 4 |
+| `Y` | Boolean output |  |  | Output |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `N` | Integer | `2` |  | Its inputs, 2 to 4: U1 to UN |
+| `NotU1` | Boolean | `false` |  | U1 negated: a circle at it |
+| `NotU2` | Boolean | `false` |  | U2 negated: a circle at it |
+| `NotU3` | Boolean | `false` |  | U3 negated: a circle at it |
+| `NotU4` | Boolean | `false` |  | U4 negated: a circle at it |
+| `NotY` | Boolean | `false` |  | Y negated: a circle at it |
 
 <a id="fabelica-automation-logic-ondelay"></a>
 

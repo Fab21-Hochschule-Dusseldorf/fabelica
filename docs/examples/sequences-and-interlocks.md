@@ -14,6 +14,8 @@ Plants with their protection and their sequence built in: a pump that must not r
 
 **What you should see.** The pump draws more (some 3 kg/s) than the feed brings (1.39 kg/s), so the level falls from 1 m and passes 0.3 m after some 410 s. 5 s later P710_OK and the pump go off, and the feed alone fills the tank again, 1.39 mm a second. Past 0.4 m LSL710 is off again, but the pump stays off to the end: nobody acknowledged. With P710_ACK held from the start the trip still wins while the level is low, and the pump runs again as the level passes 0.4 m. tripsInTime holds: LSL710 comes on at 411.1 s, the pump is off 5 s later. neverDry is not tested: the protection stops the pump at 0.29 m, so the level never gets below 0.2 m. With T 90 s both are violated: tripsInTime at 421.1 s, 10 s after the low level, and neverDry at 471.7 s, as the level passes 0.2 m with the pump still running.
 
+![PumpDryRunProtection in the Requirements tab after its proof, over the run as given: each requirement's verdict, its blocks marked in the diagram above](../img/examples/PumpDryRunProtection-proof.png)
+
 [Download PumpDryRunProtection.mo](PumpDryRunProtection.mo){ download="PumpDryRunProtection.mo" }
 
 ## Two-out-of-three heater trip {#heatertrip2oo3}
@@ -28,6 +30,8 @@ Plants with their protection and their sequence built in: a pump that must not r
 
 **What you should see.** The water warms by 0.054 K a second at first: 50 kW less 5 kW of loss, on 199 kg. At 79 °C, after 168 s, the first switch: H715_DISC comes on, no trip. At 80 °C, after 187 s, the second: H715_OK goes off, the heater with it. Now the tank cools by its loss, 0.43 K a minute: below 80 °C at once, so the voter lets go, and below 79 °C after 327 s, where H715_DISC goes off with the last switch. The heater stays off all the same, to the end: the trip holds until acknowledged. The third switch never switches. All four requirements hold: the water passes 79.5 °C after 178 s, and tripsInTime sees the instant two switches are on, though it lasts no time, as the water falls below 80 °C at once. With two switches failed low notScalding is violated at 282.5 s, as the water passes 85 °C, and tripsInTime is not tested: two switches never come on. With one failed high the trip comes with the first sound switch, at 79 °C: heatsUp is violated at 300 s, the degraded trip told. A voter that trips on one switch (Y = U1 or U2 or U3) is caught twice: noSingleTrip at 168.3 s, the first switch's own time, and heatsUp at 300 s.
 
+![HeaterTrip2oo3 in the Requirements tab after its proof, its switch-on and acknowledgement free over the run: each requirement's verdict, its blocks marked in the diagram above](../img/examples/HeaterTrip2oo3-proof.png)
+
 [Download HeaterTrip2oo3.mo](HeaterTrip2oo3.mo){ download="HeaterTrip2oo3.mo" }
 
 ## Three pumps, two on duty {#dutystandbypumps}
@@ -41,6 +45,8 @@ Plants with their protection and their sequence built in: a pump that must not r
 **Try it.** In Real time switch P2_OK off and on again. On the command line: `fabelica --mo-run DutyStandbyPumps.mo --verify --set "P2_OK=not (time > 180 and time < 240)"`. Then switch two pumps off, P1_OK and P3_OK: with a demand of 2 only P2 runs, and asDemanded still holds, as far as they are ready.
 
 **What you should see.** P2 runs alone, 2.64 kg/s into the header; from 120 s P3 too, 5.28 kg/s; from 300 s P2 alone again. All three requirements hold. With P2 not ready from 180 to 240 s P1 runs in its place, and the header keeps its 5.28 kg/s; at 240 s P2 is back and P1 off. A selection that forgets Ok runs P2 while it is not ready: asDemanded and onlyReady are violated at 180 s.
+
+![DutyStandbyPumps in the Requirements tab after its proof, over the run as given: each requirement's verdict, its blocks marked in the diagram above](../img/examples/DutyStandbyPumps-proof.png)
 
 [Download DutyStandbyPumps.mo](DutyStandbyPumps.mo){ download="DutyStandbyPumps.mo" }
 
@@ -104,7 +110,7 @@ Two step chains are the program. Filtering: PL1 and the stirrer run until VA1 is
 
 ## Loading a bin with bulk solids {#binloading}
 
-![The BinLoading diagram: below, screw feeder SF301 under its silo onto belt conveyor BC302, its feed chute at its start, into bin B303; above them the stop latch, the run-on timer and the contactors of the belt and the feeder, the buttons on the left; on the right the six requirement blocks](../img/examples/BinLoading.png)
+![The BinLoading diagram, the PLC's logic as a function block diagram: networks of & and ≥1 boxes, the buttons and the bin's full switch written at their inputs, into the stop latch and its run-on timer, the belt's contactor and the feeder's; below, screw feeder SF301 onto belt conveyor BC302 into bin B303; on the right the six requirement blocks, each with its condition at its input](../img/examples/BinLoading.png)
 
 **The plant.** Screw feeder SF301 under a silo delivers 2 kg/s at full speed onto belt conveyor BC302, 10 m at 0.5 m/s, which drops what it carries into bin B303 of 400 kg, its full switch at 85 %. The parts are [Process.Bulk](../reference/library.md#processbulk)'s: mass balances, each drive following its contactor as a first-order lag (the feeder's time constant 0.5 s, the belt's 1 s) and reporting full speed (IsRunning, at 99 %); the belt keeps what falls into its feed chute and draws it off as it runs. The control is four blocks of Automation.Logic: bcOn, the belt's contactor, a Latch set by its start button (its stop button not pressed, no emergency stop, the bin not full) and reset by the emergency stop or once the run-on is over; stopping, a stop asked for by the belt's stop button or the full bin, cleared by its start button (a Latch whose set wins: a stop still pressed holds it); runOn, an OnDelay of 60 s on it; sfOn, the feeder's contactor, set by its start button only while the belt runs at full speed and no stop is asked for, reset by its stop button, the emergency stop, a stop of the belt, the belt slowing down or the full bin. The buttons are the PLC's inputs, the stop buttons and the emergency stop break contacts (1: not pressed). Six [requirements](../how-to/requirements.md), three on the control and three on the plant: feederAtSpeed, *the feeder runs only while the belt runs at full speed*; emergencyStop, *both drives off at once*; fullStopsFeeder, *a full bin stops the feeder at once* (each an Always); noJam, *the feed chute never holds more than its 20 kg*, and noSpill, *the bin never spills* (InRange); emptyAfterStop, *a stop of the running belt leaves it empty within 70 s, unless a start withdraws it first or the emergency stop comes* (Within, its Trigger the stop button or the full bin while the belt's contactor is on, its Response less than 0.5 kg on the belt, the stop withdrawn or the emergency stop).
 
@@ -114,11 +120,13 @@ Two step chains are the program. Filtering: PL1 and the stirrer run until VA1 is
 
 **What you should see.** All buttons are held from the start. The belt is at full speed after 4.6 s, the feeder starts with it and delivers its 2 kg/s within 2.5 s more. While both run the chute holds 2 kg and the belt 40 kg, 20 s of the feed. At 196.1 s the bin's full switch comes on at 340 kg: the feeder stops, the belt runs on and stops at 256.1 s with 0.04 kg on it; the bin ends at 383 kg. All six requirements hold. With FullPercent 95 % the bin is full at 380 kg and spills at 226.5 s, noSpill violated there; it ends at 423 kg. With a run-on of 20 s the belt stops at 216.1 s with 8.3 kg on it, and emptyAfterStop is violated at 266.1 s, 70 s after the full switch.
 
+![BinLoading in the Requirements tab after its proof, its five buttons free, for all time: each requirement's verdict, its blocks marked in the diagram above](../img/examples/BinLoading-proof.png)
+
 [Download BinLoading.mo](BinLoading.mo){ download="BinLoading.mo" }
 
 ## Traffic in a tunnel bore {#tunneltraffic}
 
-![The TunnelTraffic diagram: below, the jet fans and the tunnel bore with its portal light, its speed limit sign, its vehicles and the CO in its air; above them the PLC's up-down counter, the inputs on the left; on the right the six requirement blocks](../img/examples/TunnelTraffic.png)
+![The TunnelTraffic diagram: the PLC's up-down counter, the loops and T0 written at its inputs; fan group 1 from an & and a ≥1 box on the count, the light and the speed limit as comparisons of the count at the bore's inputs; the jet fans blowing into the bore; on the right the eight requirement blocks, each with its condition at its input](../img/examples/TunnelTraffic.png)
 
 **The plant.** A one-way tunnel bore of one lane, 1 km long, 45 m² of air across ([Process.Traffic](../reference/library.md#processtraffic)'s TunnelBore). A vehicle drives in over the entry loop where the portal light was green, and out over the exit loop; the bore knows how many are in it. Each vehicle in it gives off 20 cm³/s of CO, and the air the jet fans and the natural draft blow through carries it out (JetFans: the draft 10 m³/s, fan group 1 150 m³/s, group 2 250 m³/s). The bore's own traffic: 600 vehicles an hour at the portal, one every 6 s, and 450 an hour out, one every 8 s; CAR_IN and CAR_OUT send vehicles of their own, each rise one. The control: count, an [UpDownCounter](../reference/library.md#updowncounter), counts at the two loops, one vehicle in and one out at the same time leaving it as it was; T0 sets it to 0. By the count: up to 30 vehicles the fans off and 100 km/h, from 31 fan group 1 and 80 km/h, from 61 group 2 instead and 60 km/h, above 90 both groups, 40 km/h and the light red. Six [requirements](../how-to/requirements.md): countRight, *the count is the number of vehicles in the bore*; redWhenFull, fansAtFull and slowWhenBusy, the table's rows over the vehicles in the bore (each an Always); notOvercrowded, *never more than the 120 vehicles it holds in a queue*, and airQuality, *the CO never above 70 ppm* (InRange).
 
@@ -128,11 +136,13 @@ Two step chains are the program. Filtering: PL1 and the stirrer run until VA1 is
 
 **What you should see.** Vehicles come in faster than they leave: 25 after 10 min, 50 after 20, 75 after 30. Fan group 1 comes on at 726 s with the 31st vehicle, group 2 instead at 1446 s with the 61st, both at 2166 s with the 91st, the light red and the limit 40 km/h; from then on the count is 90 or 91, the light green again for each vehicle that leaves until the next one is in. The CO is at most 6.42 ppm, just before both groups run. All six requirements hold.
 
+![TunnelTraffic in the Requirements tab after its proof, its two car inputs free, for all time: each requirement's verdict, its blocks marked in the diagram above](../img/examples/TunnelTraffic-proof.png)
+
 [Download TunnelTraffic.mo](TunnelTraffic.mo){ download="TunnelTraffic.mo" }
 
 ## A press with a two-hand control {#twohandpress}
 
-![The TwoHandPress diagram: in the middle the PLC's blocks, the latch armed, the timers window, holdL and holdR and the latch release, below them the press with its ram; the buttons on the left; on the right the five requirement blocks and below them their observers, two timers of 0.5 s, the latch apart and two timers of 10 s](../img/examples/TwoHandPress.png)
+![The TwoHandPress diagram, the PLC's logic as a function block diagram: networks for the window and the hold timers, the latch armed set by both hands off, the release set by an & of both hands, ready and in time and taken back by a ≥1, and an & of the release and the foot switch driving the press down; below, the observers; on the right the five requirement blocks, each with its condition at its input](../img/examples/TwoHandPress.png)
 
 **The plant.** A press of 200 mm stroke ([Process.Machines](../reference/library.md#processmachines)' Press): its valve open, the ram goes down, at first at 400 mm/s and slower towards the bottom; its valve closed, it stops and goes back up. Its valve and its own mass make it follow with a time constant of 0.05 s. The operator has a button for each hand, HAND_L and HAND_R, and a foot switch, FOOT. The PLC: release, a Latch, is set when both hands are on their buttons, the second within 0.5 s of the first (window, an OnDelay on either hand), and only once both hands had let go since the last release (armed, a Latch); it is reset as a hand lets go or when a hand has been on for more than 10 s (holdL, holdR). The valve opens while the release is set and the foot switch pressed. Five [requirements](../how-to/requirements.md): bothHands and footSwitch, *the ram driven down only while both hands, and the foot, are on their buttons*; together, *never after hands that came more than 0.5 s apart, until both have let go*; notHeldTooLong, *never with a hand held longer than 10 s* (each an Always); and stopsInTime, *the ram standing within 0.25 s of a hand leaving its button, unless both are back on* (a Within): a hand needs that long for the 0.4 m from its button to the tool at 1.6 m/s. The requirements read observers of their own, not the PLC's timers: watchL and watchR, a hand on for 0.5 s; apart, a Latch set by one hand on 0.5 s while the other is not, reset when both have let go; heldL and heldR, a hand on for more than 10 s.
 
@@ -142,11 +152,13 @@ Two step chains are the program. Filtering: PL1 and the stirrer run until VA1 is
 
 **What you should see.** All three buttons are held from the start. The ram goes down at once, at most at 334 mm/s, and is at the bottom at 2.42 s. At 10 s the hands have been on for 10 s: the release lapses, the valve closes, and the ram is back at the top at 12.42 s. Four requirements hold; stopsInTime is not tested, no hand lets go in this run.
 
+![TwoHandPress in the Requirements tab after its proof, both hands and the foot switch free, for all time: each requirement's verdict, its blocks marked in the diagram above](../img/examples/TwoHandPress-proof.png)
+
 [Download TwoHandPress.mo](TwoHandPress.mo){ download="TwoHandPress.mo" }
 
 ## A car park with one barrier and two loops {#carpark}
 
-![The CarPark diagram: on the left the car buttons and the PLC's outputs OPEN, CLOSE and FULL; beside them its blocks, the latches entering and leaving and the counter; in the middle the lane with its two loops and below it the barrier; on the right the six requirement blocks](../img/examples/CarPark.png)
+![The CarPark diagram, the PLC's logic as a function block diagram: & boxes on the loops into the latches entering and leaving, both loops free as a box of its own, the counter's up and down boxes, a ≥1 for OPEN and an & of four negated inputs for CLOSE; the lane and the barrier with OPEN and CLOSE at their inputs; on the right the six requirement blocks, each with its condition at its input](../img/examples/CarPark.png)
 
 **The plant.** A car park of 20 places with one lane in and out through one barrier ([Process.Traffic](../reference/library.md#processtraffic)' CarParkLane and Barrier). An induction loop lies on either side of the barrier, S1 outside and S2 inside. A car coming in stands on S1 until the arm is up, then drives under it over both loops for 2 s and on over S2 for 1 s. A car the arm does not let in drives away after 15 s. A car going out waits until the lane has been free for 1 s, stands on S2 until the arm is up, and leaves over S1. The lane's own cars come every 20 s and go every 50 s; CAR_IN and CAR_OUT add more. The barrier's own control runs its arm to its end, up or down, within 1 degree of it in 4.5 s. A driver goes under the arm only while it is up and was not coming down.
 
@@ -172,5 +184,7 @@ Three versions did not hold:
 **Try it.** In Real time press CAR_IN while the lane is free: the arm goes up, a car passes, and the count goes up by one. Run it on to 11 minutes: the car park is full, the lamp is on, and the lane's own cars wait on S1 and drive away, while cars going out still get out. Remove `and count.Count < 20` from entering's Set: the forward proof shows the 21st car.
 
 **What you should see.** The first car comes at the start. The arm is up at 4.5 s, the car is counted at 7.5 s, and the arm is down again at 12 s. At 607 s all 20 places are taken and FULL lights. From then on a car going out goes first: at 608 s one drives onto S2 with the car park full. The lane's own cars coming in wait on S1 and drive away, the first at 654.5 s, five by the end. All six requirements hold; the car that asks to go out at 899.5 s is not under the arm before the run ends.
+
+![CarPark in the Requirements tab after its proof, its two car inputs free, for all time: each requirement's verdict, its blocks marked in the diagram above](../img/examples/CarPark-proof.png)
 
 [Download CarPark.mo](CarPark.mo){ download="CarPark.mo" }

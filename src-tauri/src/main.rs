@@ -4132,9 +4132,10 @@ fn scene(window: tauri::Window) -> Option<(String, String)> {
 }
 
 /// The window as `<NOMOSPICE_SHOTS>/<name>.png`, 1600 px wide (`label`: another one, a window the
-/// scene opened). (Sync: on the main thread, where AppKit wants the window asked.)
+/// scene opened; `crop`: a part of its page alone). (Sync: on the main thread, where AppKit wants the
+/// window asked.)
 #[tauri::command]
-fn scene_shot(app: tauri::AppHandle, window: tauri::WebviewWindow, name: String, label: Option<String>) -> Result<(), String> {
+fn scene_shot(app: tauri::AppHandle, window: tauri::WebviewWindow, name: String, label: Option<String>, crop: Option<[f64; 6]>) -> Result<(), String> {
     if !cfg!(debug_assertions) {
         return Err("dev builds only".into());
     }
@@ -4150,8 +4151,23 @@ fn scene_shot(app: tauri::AppHandle, window: tauri::WebviewWindow, name: String,
         let ns = window.ns_window().map_err(|e| e.to_string())? as *mut objc2::runtime::AnyObject;
         let number: isize = unsafe { objc2::msg_send![ns, windowNumber] };
         // (-o: no shadow, -x: no sound; the window alone, whatever lies over it)
-        let ok = std::process::Command::new("screencapture").arg("-o").arg("-x").arg(format!("-l{number}")).arg(&file).status().map_err(|e| e.to_string())?.success()
-            && std::process::Command::new("sips").args(["--resampleWidth", "1600"]).arg(&file).stdout(std::process::Stdio::null()).status().map_err(|e| e.to_string())?.success();
+        let sips = |args: &[String]| std::process::Command::new("sips").args(args).arg(&file).stdout(std::process::Stdio::null()).status().map(|s| s.success()).unwrap_or(false);
+        let mut ok = std::process::Command::new("screencapture").arg("-o").arg("-x").arg(format!("-l{number}")).arg(&file).status().map_err(|e| e.to_string())?.success();
+        // (`crop`: a part of the page, x y width height in its points, and the page's width and height;
+        // at most 1600 pixels wide or high; the whole window 1600 wide)
+        ok = ok && match crop {
+            Some([x, y, w, h, pw, ph]) => {
+                let s = window.scale_factor().map_err(|e| e.to_string())?;
+                // (the page below the title bar, as the page says it is high: the picture's height less
+                // the page's, its width alike; the window's own size counts the title bar in)
+                let got = std::process::Command::new("sips").args(["-g", "pixelWidth", "-g", "pixelHeight"]).arg(&file).output().map_err(|e| e.to_string())?;
+                let dim = |k: &str| String::from_utf8_lossy(&got.stdout).lines().find_map(|l| l.trim().strip_prefix(k).and_then(|v| v.trim().parse::<f64>().ok()));
+                let (dx, dy) = ((dim("pixelWidth:").unwrap_or(0.0) - pw * s) / 2.0, dim("pixelHeight:").unwrap_or(0.0) - ph * s);
+                let px = |v: f64| format!("{}", v.round().max(0.0) as i64);
+                sips(&["-c".into(), px(h * s), px(w * s), "--cropOffset".into(), px(y * s + dy), px(x * s + dx)]) && sips(&["-Z".into(), "1600".into()])
+            }
+            None => sips(&["--resampleWidth".into(), "1600".into()]),
+        };
         if !ok {
             let _ = std::fs::remove_file(&file); // (no half-made picture left for the docs)
             return Err(format!("{}: not captured", file.display()));
