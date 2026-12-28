@@ -3532,6 +3532,90 @@ fn shape_cli(started_in: &std::path::Path) -> i32 {
 /// `--mo-learn FILE [--lib DIR].. [--write]`: trains its learned controller by the task its project's
 /// fabelica.json keeps for it (learn → its file name), each generation said on stderr; --write puts
 /// the weights found into the file.
+/// The MSL the app brings: a macOS bundle's Resources, else beside the program, else the source tree's.
+pub(crate) fn use_bundled_msl() {
+    let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())).unwrap_or_default();
+    if let Some(msl) = [exe.join("../Resources/msl"), exe.join("msl")].into_iter().find(|d| d.join("Complex.mo").is_file()) {
+        modelica::set_msl_dir(msl);
+    }
+}
+
+/// A diagram run to its end, its values at the times asked (`samples` middles of as many parts of it,
+/// `every` so many seconds, or `at`; its end where none): the expressions `exprs`, or with `signals` the
+/// model's own variables; with `digest` every other's mean over those times; its log, its solver's
+/// statistics, its material flow, its requirements' verdicts; `error`: what stopped it before its end.
+/// The command line's `--mo-run`, the MCP's `modelica_simulate`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn mo_run_values(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], given: &modelica::Given, samples: Option<usize>, every: Option<f64>, at: Vec<f64>, exprs: &[String], signals: bool, with_digest: bool) -> Result<serde_json::Value, String> {
+    let (id, names, log, stopped) = modelica::run_to_end_given(&items, dir, &libs, &given)?;
+    let (time, _) = modelica::trace("0", id, None).ok_or("no run")??; // (a constant: its times)
+    let (begin, end) = (time.first().copied().unwrap_or(0.0), time.last().copied().unwrap_or(0.0));
+    let times: Vec<f64> = match (samples, every) {
+        // (the middles of N parts of the run: off the round instants its events fall on)
+        (Some(n), _) => (0..n).map(|k| begin + (k as f64 + 0.5) * (end - begin) / n as f64).collect(),
+        (_, Some(d)) => (0..).map(|k| k as f64 * d).take_while(|t| *t <= end + 1e-9).collect(),
+        _ if at.is_empty() => vec![end],
+        _ => at,
+    };
+    // (--signals: the model's own variables, what its diagram shows at its boundary; a model
+    // without any, its first 30 by name)
+    let listed = exprs.is_empty() && signals;
+    let mut rest = exprs.to_vec();
+    if listed {
+        let mut all: Vec<&String> = names.iter().filter(|n| !n.starts_with('$') && n.as_str() != "time").collect();
+        all.sort();
+        // (those a plot's expression can name: a clocked model's own `firstTick` is none, and
+        // a model whose only own variables are such has its first 30 by name as one without any)
+        let named = |n: &&String| matches!(modelica::trace(n, id, None), Some(Ok(_)));
+        let own: Vec<&String> = all.iter().copied().filter(|n| !n.contains('.')).filter(named).collect();
+        rest = if own.is_empty() { all.into_iter().filter(named).take(30).cloned().collect() } else { own.into_iter().cloned().collect() };
+    }
+    let mut values = serde_json::Map::new();
+    // (--signals: a variable whose name is not one a plot's expression can name, a clocked
+    // model's `firstTick`, is left out, not the run's failure)
+    for e in &rest {
+        let traced = modelica::trace(e, id, None).ok_or("no run")?;
+        let (x, y) = match traced {
+            Err(_) if listed => continue,
+            t => t?,
+        };
+        let v: Vec<f64> = times.iter().map(|t| y[x.partition_point(|s| *s < t - 1e-9).min(y.len().saturating_sub(1))]).collect();
+        values.insert(e.clone(), v.into());
+    }
+    // (--digest: every other variable too, as its mean over those times: what a corpus compares,
+    // where a controller holds a signal whatever changed behind it)
+    let mut digest = serde_json::Map::new();
+    if with_digest {
+        for n in names.iter().filter(|n| !n.starts_with('$') && !values.contains_key(n.as_str())) {
+            if let Some(Ok((x, y))) = modelica::trace(n, id, None) {
+                let sum: f64 = times.iter().map(|t| y[x.partition_point(|s| *s < t - 1e-9).min(y.len().saturating_sub(1))]).sum();
+                digest.insert(n.clone(), (sum / times.len().max(1) as f64).into());
+            }
+        }
+    }
+    let mut out = serde_json::json!({ "t": times, "values": values, "variables": names.len(), "log": log });
+    // (a run that stopped before its end: what stopped it, and the exit code says so too)
+    if let Some(e) = stopped {
+        out["error"] = e.into();
+    }
+    if !digest.is_empty() {
+        out["digest"] = digest.into();
+    }
+    // (its material flow's statistics, where it has one)
+    if let Some(f) = modelica::flow_stats(id) {
+        out["flow"] = f;
+    }
+    // (what its solver did: steps, rejected ones, Jacobians, the shortest step, events)
+    if let Some(s) = modelica::run_stats(id) {
+        out["stats"] = serde_json::to_value(s).unwrap_or_default();
+    }
+    // (its requirements' verdicts, where it has requirement blocks)
+    if let Some(v) = modelica::requirement_verdicts(id) {
+        out["requirements"] = serde_json::to_value(v).unwrap_or_default();
+    }
+    Ok(out)
+}
+
 fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
     let args: Vec<String> = std::env::args().skip(1).filter(|a| a != mode).collect();
     let (mut file, mut libs, mut rest, mut flags) = (None, vec![], vec![], vec![]);
@@ -3680,11 +3764,7 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
         eprintln!("--replications: prints each run's material flow statistics and their summary, no values: not with expressions, --at, --every, --samples, --signals, --digest");
         return 2;
     }
-    // the MSL the app brings: a macOS bundle's Resources, else beside the program, else the source tree's
-    let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())).unwrap_or_default();
-    if let Some(msl) = [exe.join("../Resources/msl"), exe.join("msl")].into_iter().find(|d| d.join("Complex.mo").is_file()) {
-        modelica::set_msl_dir(msl);
-    }
+    use_bundled_msl();
     // (a test file's cases, each a run: passed or not, with points; 1 where one failed, 2 where the
     // file is no test file)
     if mode == "--mo-test" {
@@ -3944,73 +4024,7 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             }
             return Ok(out);
         }
-        let (id, names, log, stopped) = modelica::run_to_end_given(&items, dir, &libs, &given)?;
-        let (time, _) = modelica::trace("0", id, None).ok_or("no run")??; // (a constant: its times)
-        let (begin, end) = (time.first().copied().unwrap_or(0.0), time.last().copied().unwrap_or(0.0));
-        let times: Vec<f64> = match (samples, every) {
-            // (the middles of N parts of the run: off the round instants its events fall on)
-            (Some(n), _) => (0..n).map(|k| begin + (k as f64 + 0.5) * (end - begin) / n as f64).collect(),
-            (_, Some(d)) => (0..).map(|k| k as f64 * d).take_while(|t| *t <= end + 1e-9).collect(),
-            _ if at.is_empty() => vec![end],
-            _ => at,
-        };
-        // (--signals: the model's own variables, what its diagram shows at its boundary; a model
-        // without any, its first 30 by name)
-        let listed = rest.is_empty() && flags.iter().any(|f| f == "--signals");
-        let mut rest = rest.clone();
-        if listed {
-            let mut all: Vec<&String> = names.iter().filter(|n| !n.starts_with('$') && n.as_str() != "time").collect();
-            all.sort();
-            // (those a plot's expression can name: a clocked model's own `firstTick` is none, and
-            // a model whose only own variables are such has its first 30 by name as one without any)
-            let named = |n: &&String| matches!(modelica::trace(n, id, None), Some(Ok(_)));
-            let own: Vec<&String> = all.iter().copied().filter(|n| !n.contains('.')).filter(named).collect();
-            rest = if own.is_empty() { all.into_iter().filter(named).take(30).cloned().collect() } else { own.into_iter().cloned().collect() };
-        }
-        let mut values = serde_json::Map::new();
-        // (--signals: a variable whose name is not one a plot's expression can name, a clocked
-        // model's `firstTick`, is left out, not the run's failure)
-        for e in &rest {
-            let traced = modelica::trace(e, id, None).ok_or("no run")?;
-            let (x, y) = match traced {
-                Err(_) if listed => continue,
-                t => t?,
-            };
-            let v: Vec<f64> = times.iter().map(|t| y[x.partition_point(|s| *s < t - 1e-9).min(y.len().saturating_sub(1))]).collect();
-            values.insert(e.clone(), v.into());
-        }
-        // (--digest: every other variable too, as its mean over those times: what a corpus compares,
-        // where a controller holds a signal whatever changed behind it)
-        let mut digest = serde_json::Map::new();
-        if flags.iter().any(|f| f == "--digest") {
-            for n in names.iter().filter(|n| !n.starts_with('$') && !values.contains_key(n.as_str())) {
-                if let Some(Ok((x, y))) = modelica::trace(n, id, None) {
-                    let sum: f64 = times.iter().map(|t| y[x.partition_point(|s| *s < t - 1e-9).min(y.len().saturating_sub(1))]).sum();
-                    digest.insert(n.clone(), (sum / times.len().max(1) as f64).into());
-                }
-            }
-        }
-        let mut out = serde_json::json!({ "t": times, "values": values, "variables": names.len(), "log": log });
-        // (a run that stopped before its end: what stopped it, and the exit code says so too)
-        if let Some(e) = stopped {
-            out["error"] = e.into();
-        }
-        if !digest.is_empty() {
-            out["digest"] = digest.into();
-        }
-        // (its material flow's statistics, where it has one)
-        if let Some(f) = modelica::flow_stats(id) {
-            out["flow"] = f;
-        }
-        // (what its solver did: steps, rejected ones, Jacobians, the shortest step, events)
-        if let Some(s) = modelica::run_stats(id) {
-            out["stats"] = serde_json::to_value(s).unwrap_or_default();
-        }
-        // (its requirements' verdicts, where it has requirement blocks)
-        if let Some(v) = modelica::requirement_verdicts(id) {
-            out["requirements"] = serde_json::to_value(v).unwrap_or_default();
-        }
-        Ok(out)
+        mo_run_values(&items, dir, &libs, &given, samples, every, at, &rest, flags.iter().any(|f| f == "--signals"), flags.iter().any(|f| f == "--digest"))
     })();
     match got {
         Ok(v) => {
@@ -4374,7 +4388,8 @@ fn main() {
         std::process::exit(shape_cli(&started_in));
     }
     if std::env::args().any(|a| a == "--mcp") {
-        // MCP server on stdio instead of the GUI (same libraries as the app)
+        // MCP server on stdio instead of the GUI (same libraries as the app, its MSL)
+        use_bundled_msl();
         if let Some(list) = config_dir().and_then(|d| std::fs::read(d.join("libraries.json")).ok()).and_then(|b| serde_json::from_slice::<Vec<library::Source>>(&b).ok()) {
             library::set_sources(list);
         }

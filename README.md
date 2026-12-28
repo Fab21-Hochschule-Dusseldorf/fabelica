@@ -231,7 +231,8 @@ fabelica --lib-install owner/repository        # install a Modelica library from
 { "mcpServers": { "fabelica": { "command": "/path/to/fabelica", "args": ["--mcp"] } } }
 ```
 
-The MCP tools read, write, netlist and simulate schematics and search the model libraries
+The MCP tools take Modelica diagrams (`modelica_examples`, `modelica_library`, `modelica_check`,
+`modelica_simulate`, `modelica_prove`, `modelica_linearize`, `modelica_test`) and SPICE schematics
 (`simulate`, `netlist`, `read_schematic`, `write_schematic`, `library_search`, `library_get`,
 `examples`). The manual's [command line page](docs/reference/command-line.md) has every option.
 

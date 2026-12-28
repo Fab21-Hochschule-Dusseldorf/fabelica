@@ -1,8 +1,9 @@
-//! `nomospice --mcp`: a Model Context Protocol server on stdio (newline-delimited JSON-RPC 2.0),
-//! so AI clients can read/write schematics, netlist and simulate them with ngspice, and search
-//! the model libraries, without the GUI.
+//! `fabelica --mcp`: a Model Context Protocol server on stdio (newline-delimited JSON-RPC 2.0), so AI
+//! clients work without the GUI: SPICE schematics (read, write, netlist, simulate with ngspice, the model
+//! libraries) and Modelica diagrams (the examples, check, run with the requirements' verdicts, proof of
+//! the requirements, linearization, test files, the Modelica libraries' classes).
 
-use crate::{library, ngspice, schematic};
+use crate::{library, modelica, ngspice, schematic};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -12,6 +13,13 @@ const PROTOCOL: &str = "2025-06-18";
 fn tools() -> Value {
     let path = json!({ "type": "string", "description": "Path to an LTspice-compatible .asc schematic, or a SPICE netlist (.cir, .net, .sp, .spi, .ckt: read as a schematic of one directive holding it); absolute, or relative to the server's working directory" });
     let asc = json!({ "type": "string", "description": "Schematic as .asc text (alternative to path)" });
+    let libraries = json!({ "type": "array", "items": { "type": "string" }, "description": "Modelica library folders (relative to the server's working directory) or github:owner/repo@ref entries as installed, besides the configured ones" });
+    let mo = json!({
+        "path": { "type": "string", "description": "A Modelica diagram (.mo); absolute, or relative to the server's working directory" },
+        "text": { "type": "string", "description": "The diagram's Modelica text (instead of path)" },
+        "example": { "type": "string", "description": "One of fabelica's examples by name (instead of path)" },
+        "libraries": libraries,
+    });
     json!([
         {
             "name": "simulate",
@@ -34,7 +42,7 @@ fn tools() -> Value {
         },
         {
             "name": "write_schematic",
-            "description": "Write .asc text to a file (Latin-1 like LTspice). Refuses to replace an existing file unless overwrite is true.",
+            "description": "Write .asc text to a file (Latin-1 like LTspice), or a Modelica diagram's text to a .mo file (refused where it does not parse). Refuses to replace an existing file unless overwrite is true.",
             "inputSchema": { "type": "object", "required": ["path", "asc"], "properties": {
                 "path": path, "asc": asc, "overwrite": { "type": "boolean" }
             } }
@@ -53,10 +61,125 @@ fn tools() -> Value {
         },
         {
             "name": "examples",
-            "description": "Example schematics (.asc text) shipped with nomospice, a good starting point for the .asc format: symbols res cap ind voltage current diode npn pnp nmos pmos opamp ..., grid of 16 units, pins listed by the netlist tool.",
+            "description": "Example SPICE schematics (.asc text) shipped with fabelica, a good starting point for the .asc format: symbols res cap ind voltage current diode npn pnp nmos pmos opamp ..., grid of 16 units, pins listed by the netlist tool. The Modelica examples: modelica_examples.",
             "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "modelica_examples",
+            "description": "fabelica's Modelica examples (process plants, control loops, PLC sequences, requirements and their proofs, MCU blocks, material flow): without `name` the list (name, theme, title); with `name` its text, the files it brings, and its page in the manual. The other modelica_* tools take an example by `example`.",
+            "inputSchema": { "type": "object", "properties": { "name": { "type": "string", "description": "An example's name (TunnelTraffic)" } } }
+        },
+        {
+            "name": "modelica_check",
+            "description": "Check a Modelica diagram as the window's check does: errors and warnings with where they are, the counts of equations and variables. structure: true gives the structure instead (state candidates, the states integrated and those demoted, BLT blocks, algebraic loops).",
+            "inputSchema": { "type": "object", "properties": with(&mo, &[("structure", json!({ "type": "boolean" }))]) }
+        },
+        {
+            "name": "modelica_simulate",
+            "description": "Run a Modelica diagram to its end (its experiment's StopTime) and return values: each expression of `signals` (a variable, `tank.level`, or an expression of them) at `points` instants evenly through the run, or at the times `at`; without signals the model's own variables. Also the run's log, its solver's statistics, its material flow, what stopped it before its end (`error`), and each requirement block's verdict (holds, violated at a time, not tested). A run stops after 300 s of computing.",
+            "inputSchema": { "type": "object", "properties": with(&mo, &[
+                ("signals", json!({ "type": "array", "items": { "type": "string" } })),
+                ("points", json!({ "type": "integer", "description": "instants through the run (default 100, max 2000)" })),
+                ("at", json!({ "type": "array", "items": { "type": "number" }, "description": "times to give the values at, instead of points" })),
+                ("parameters", json!({ "type": "object", "additionalProperties": { "type": "number" }, "description": "parameter values, by name (`lic.k`)" })),
+                ("inputs", json!({ "type": "object", "additionalProperties": { "type": "string" }, "description": "the diagram's inputs as expressions of time (`if time > 100 then 0.6 else 0.4`)" })),
+            ]) }
+        },
+        {
+            "name": "modelica_prove",
+            "description": "Prove a diagram's requirement blocks (Always, InRange, Within, Settles; Invariant and Assumption as lemmas) for every run asked: inputs `free` (any Boolean or value at every step), in a `ranges` (any value in it at every step), `constants` (unknown but held), with `rates` (at most so much per second). Without induct over the experiment's time; with induct: true for all time (invariants guessed and proven by z3, a linear loop's certificate, a Lyapunov function's). Each requirement: proven, violated (with a counterexample a run confirms), or not proven (why, a step's counterexample, which values no run reached), with what its proof needs. May take minutes.",
+            "inputSchema": { "type": "object", "properties": with(&mo, &[
+                ("induct", json!({ "type": "boolean", "description": "for all time, not over the experiment's time" })),
+                ("free", json!({ "type": "array", "items": { "type": "string" } })),
+                ("ranges", json!({ "type": "object", "additionalProperties": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "description": "an input any value in [lo, hi] at every step" })),
+                ("constants", json!({ "type": "object", "additionalProperties": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "description": "an input any value in [lo, hi], held through a run" })),
+                ("rates", json!({ "type": "object", "additionalProperties": { "type": "number" }, "description": "a ranged input's largest change per second" })),
+                ("until", json!({ "type": "number", "description": "the forward proof's end, in s (default: the experiment's StopTime)" })),
+                ("parameters", json!({ "type": "object", "additionalProperties": { "type": "number" } })),
+            ]) }
+        },
+        {
+            "name": "modelica_linearize",
+            "description": "Linearize a diagram from its inputs to its outputs, at its start or, with from_run, where its run ends (trim: at its rest): state-space matrices, transfer functions, poles and zeros, gain and phase margins, step response figures.",
+            "inputSchema": { "type": "object", "properties": with(&mo, &[
+                ("inputs", json!({ "type": "array", "items": { "type": "string" } })),
+                ("outputs", json!({ "type": "array", "items": { "type": "string" } })),
+                ("from_run", json!({ "type": "boolean" })),
+                ("trim", json!({ "type": "boolean" })),
+            ]) }
+        },
+        {
+            "name": "modelica_test",
+            "description": "Run a test file (JSON: cases, each a model run with inputs and parameters, and the values or requirement verdicts it should give): each case passed or not, with its points.",
+            "inputSchema": { "type": "object", "required": ["path"], "properties": { "path": { "type": "string" }, "libraries": libraries.clone() } }
+        },
+        {
+            "name": "modelica_library",
+            "description": "The Modelica classes a diagram can use (the Fabelica library, the Modelica Standard Library, the configured libraries): with `query` (words in a class's name or description) the models, blocks and signal connectors that match; with `name` (fully qualified) a class's description, its members (parameters, inputs, outputs, connectors and parts, with their types) and the file it is written in.",
+            "inputSchema": { "type": "object", "properties": {
+                "query": { "type": "string" }, "name": { "type": "string" },
+                "limit": { "type": "integer", "description": "most classes listed (default 30)" },
+                "path": { "type": "string", "description": "a diagram whose folder's classes count too" },
+                "libraries": libraries,
+            } }
         }
     ])
+}
+
+/// A tool's properties: those given and the extra ones.
+fn with(base: &Value, extra: &[(&str, Value)]) -> Value {
+    let mut o = base.clone();
+    for (k, v) in extra {
+        o[*k] = v.clone();
+    }
+    o
+}
+
+/// A Modelica diagram of a request: its text and its folder; a file's `path`, the `text` given, or an
+/// `example` by name (one that brings files, its resources: written with them into a folder of its own).
+fn diagram_of(base: &Path, args: &Value) -> Result<(String, Option<PathBuf>), String> {
+    if let Some(t) = args["text"].as_str() {
+        return Ok((t.to_string(), None));
+    }
+    if let Some(p) = args["path"].as_str() {
+        let path = resolve(base, p);
+        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        return Ok((modelica::decode(&bytes), path.parent().map(Path::to_path_buf)));
+    }
+    let name = args["example"].as_str().ok_or("give `path`, `text` or `example`")?.trim_end_matches(".mo");
+    let text = modelica::EXAMPLES.iter().find(|e| e.0 == name).map(|e| e.1).ok_or(format!("no example {name}: modelica_examples lists them"))?;
+    let files: Vec<(&str, &[u8])> = modelica::EXAMPLE_FILES.iter().filter(|f| f.0 == name).map(|f| (f.1, f.2.as_bytes())).chain(modelica::EXAMPLE_BLOBS.iter().filter(|f| f.0 == name).map(|f| (f.1, f.2))).collect();
+    if files.is_empty() {
+        return Ok((text.to_string(), None));
+    }
+    let dir = std::env::temp_dir().join(format!("fabelica-mcp-{name}-{}", std::process::id()));
+    for (rel, bytes) in files {
+        let f = dir.join(rel);
+        std::fs::create_dir_all(f.parent().unwrap_or(&dir)).map_err(|e| e.to_string())?;
+        std::fs::write(&f, bytes).map_err(|e| format!("{}: {e}", f.display()))?;
+    }
+    std::fs::write(dir.join(format!("{name}.mo")), text).map_err(|e| e.to_string())?;
+    Ok((text.to_string(), Some(dir)))
+}
+
+/// The library folders of a request: those it names (a folder, relative to the server's working
+/// directory, or `github:owner/repo@ref` as installed) before the configured ones.
+fn libs_of(base: &Path, args: &Value) -> Vec<PathBuf> {
+    let named: Vec<String> = args["libraries"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|e| if e.starts_with("github:") { e.to_string() } else { resolve(base, e).to_string_lossy().into_owned() }).collect();
+    modelica::library_folders(&named)
+}
+
+/// `{name: number}` as pairs.
+fn numbers(v: &Value) -> Vec<(String, f64)> {
+    v.as_object().into_iter().flatten().filter_map(|(k, x)| x.as_f64().map(|x| (k.clone(), x))).collect()
+}
+
+/// `{name: [lo, hi]}` as triples.
+fn intervals(v: &Value) -> Result<Vec<(String, f64, f64)>, String> {
+    v.as_object().into_iter().flatten().map(|(k, x)| match x.as_array().map(|a| a.iter().filter_map(Value::as_f64).collect::<Vec<_>>()).as_deref() {
+        Some([lo, hi]) if lo <= hi => Ok((k.clone(), *lo, *hi)),
+        _ => Err(format!("{k}: give [lo, hi], lo not above hi")),
+    }).collect()
 }
 
 /// Relative tool paths resolve against the directory the server was started in (the process
@@ -84,7 +207,7 @@ fn schematic_at(base: &Path, args: &Value) -> Result<(Vec<schematic::Item>, Opti
             }
             // (its runs are rumoca's, not ngspice's; its text is the model, as a file to read)
             if crate::modelica::is_diagram(&path.to_string_lossy()) {
-                return Err(format!("{}: a Modelica diagram, not a SPICE schematic: read it as text, run it in fabelica", path.display()));
+                return Err(format!("{}: a Modelica diagram, not a SPICE schematic: the modelica_* tools take it", path.display()));
             }
             let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             Ok((schematic::load(&path.to_string_lossy(), &bytes).0, Some(path))) // (a netlist too)
@@ -192,7 +315,7 @@ fn call(base: &Path, name: &str, args: &Value) -> Result<Value, String> {
         }
         "write_schematic" => {
             let path = resolve(base, args["path"].as_str().ok_or("`path` missing")?);
-            let asc = args["asc"].as_str().ok_or("`asc` missing")?;
+            let asc = args["asc"].as_str().or(args["text"].as_str()).ok_or("`asc` missing")?;
             if schematic::is_symbol(&path.to_string_lossy()) {
                 return Err(format!("{}: a symbol, not a schematic", path.display()));
             }
@@ -228,6 +351,111 @@ fn call(base: &Path, name: &str, args: &Value) -> Result<Value, String> {
             Ok(json!({ "name": e.name, "kind": e.kind, "pins": e.pins, "source": e.source, "symbol": e.symbol, "text": text }))
         }
         "examples" => Ok(json!(schematic::EXAMPLES.iter().map(|(n, s)| json!({ "name": n, "asc": s })).collect::<Vec<_>>())),
+        "modelica_examples" => match args["name"].as_str().map(|n| n.trim_end_matches(".mo")) {
+            None => Ok(json!(modelica::example_index().into_iter().map(|(theme, name, title)| json!({ "name": name, "theme": theme, "title": title })).collect::<Vec<_>>())),
+            Some(name) => {
+                let text = modelica::EXAMPLES.iter().find(|e| e.0 == name).map(|e| e.1).ok_or(format!("no example {name}"))?;
+                let files: Vec<&str> = modelica::EXAMPLE_FILES.iter().filter(|f| f.0 == name).map(|f| f.1).chain(modelica::EXAMPLE_BLOBS.iter().filter(|f| f.0 == name).map(|f| f.1)).collect();
+                Ok(json!({ "name": name, "text": text, "files": files, "manual": modelica::example_page(name).map(|p| format!("https://fab21-hochschule-dusseldorf.github.io/fabelica/{p}")) }))
+            }
+        },
+        "modelica_check" => {
+            let (text, dir) = diagram_of(base, args)?;
+            let libs = libs_of(base, args);
+            if args["structure"].as_bool().unwrap_or(false) {
+                return modelica::structure_json(&text, dir.as_deref(), &libs);
+            }
+            Ok(modelica::check_json(&text, dir.as_deref(), &libs))
+        }
+        "modelica_simulate" => {
+            let (text, dir) = diagram_of(base, args)?;
+            let libs = libs_of(base, args);
+            let items = modelica::load(&text);
+            let mut given = modelica::Given { params: numbers(&args["parameters"]), limit: Some(300.0), ..Default::default() };
+            given.inputs = args["inputs"].as_object().into_iter().flatten().filter_map(|(k, e)| e.as_str().map(|e| (k.clone(), e.to_string()))).collect();
+            let at: Vec<f64> = args["at"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+            let (start, stop, _) = modelica::experiment3(&text);
+            if let Some(bad) = at.iter().find(|t| **t < start - 1e-9 || **t > stop + 1e-9) {
+                return Err(format!("at {bad}: outside the run, which goes from {start} to {stop} s"));
+            }
+            let points = (at.is_empty()).then(|| args["points"].as_u64().unwrap_or(100).clamp(1, 2000) as usize);
+            // (the solver stops at the instants asked: their values its, not the step's before)
+            given.times = match points {
+                Some(n) => (0..n).map(|k| start + (k as f64 + 0.5) * (stop - start) / n as f64).collect(),
+                None => at.clone(),
+            };
+            let signals: Vec<String> = args["signals"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
+            crate::mo_run_values(&items, dir.as_deref(), &libs, &given, points, None, at, &signals, signals.is_empty(), false)
+        }
+        "modelica_prove" => {
+            let (text, dir) = diagram_of(base, args)?;
+            let libs = libs_of(base, args);
+            let ask = modelica::ProveAsk {
+                free: args["free"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect(),
+                ranges: intervals(&args["ranges"])?,
+                constant: intervals(&args["constants"])?,
+                rates: numbers(&args["rates"]),
+                params: numbers(&args["parameters"]),
+                until: args["until"].as_f64(),
+                induct: args["induct"].as_bool().unwrap_or(false),
+                ..Default::default()
+            };
+            let (mut v, all) = modelica::prove_json(&modelica::load(&text), dir.as_deref(), &libs, &ask)?;
+            v["proven"] = json!(all);
+            Ok(v)
+        }
+        "modelica_linearize" => {
+            let (text, dir) = diagram_of(base, args)?;
+            let libs = libs_of(base, args);
+            let items = modelica::load(&text);
+            let names = |k: &str| args[k].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect::<Vec<_>>();
+            let op = if args["from_run"].as_bool().unwrap_or(false) {
+                let (id, _, _, stopped) = modelica::run_to_end_said(&items, dir.as_deref(), &libs)?;
+                if let Some(e) = stopped {
+                    return Err(format!("the run did not reach its end: {e}"));
+                }
+                Some(modelica::snapshot(id).ok_or("the run left no state")?)
+            } else {
+                None
+            };
+            let ask = modelica::LinAsk { op, trim: args["trim"].as_bool().unwrap_or(false), inputs: names("inputs"), outputs: names("outputs") };
+            let mut out = serde_json::to_value(modelica::linearization(&items, dir.as_deref(), &libs, &ask)?).map_err(|e| e.to_string())?;
+            // (the curves: hundreds of points each, left out)
+            for c in out["analysis"]["channels"].as_array_mut().into_iter().flatten() {
+                for k in ["w", "mag_db", "phase_deg", "re", "im", "t", "step"] {
+                    c.as_object_mut().map(|o| o.remove(k));
+                }
+            }
+            Ok(out)
+        }
+        "modelica_test" => {
+            let path = resolve(base, args["path"].as_str().ok_or("`path` missing")?);
+            modelica::run_tests(&path, &libs_of(base, args), None, false)
+        }
+        "modelica_library" => {
+            let dir = args["path"].as_str().and_then(|p| resolve(base, p).parent().map(Path::to_path_buf));
+            let libs = libs_of(base, args);
+            let lib = modelica::MoLib::for_dir(dir.as_deref(), &libs);
+            if let Some(name) = args["name"].as_str() {
+                let (q, desc, kind) = lib.names().into_iter().find(|n| n.0 == name).ok_or(format!("no class {name}: query finds them"))?;
+                let members: Vec<Value> = lib.members("", &q).into_iter().map(|(n, ty, d, prefix)| json!({ "name": n, "type": ty, "description": d, "prefix": prefix })).collect();
+                let file = modelica::class_file(&q, dir.as_deref(), &libs, "").map(|f| f.to_string_lossy().into_owned());
+                return Ok(json!({ "name": q, "kind": kind, "description": desc, "members": members, "file": file }));
+            }
+            let words: Vec<String> = args["query"].as_str().unwrap_or("").split_whitespace().map(str::to_lowercase).collect();
+            let limit = args["limit"].as_u64().unwrap_or(30).clamp(1, 500) as usize;
+            let hits: Vec<Value> = lib
+                .classes()
+                .into_iter()
+                .filter(|(n, d, _)| {
+                    let hay = format!("{} {}", n.to_lowercase(), d.to_lowercase());
+                    words.iter().all(|w| hay.contains(w.as_str()))
+                })
+                .take(limit)
+                .map(|(n, d, k)| json!({ "name": n, "description": d, "kind": k }))
+                .collect();
+            Ok(json!(hits))
+        }
         _ => Err(format!("unknown tool {name}")),
     }
 }
@@ -240,7 +468,7 @@ fn handle(base: &Path, msg: &Value) -> Option<Value> {
             "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL),
             "capabilities": { "tools": {} },
             "serverInfo": { "name": "fabelica", "version": env!("CARGO_PKG_VERSION") },
-            "instructions": "Circuit simulation with ngspice on LTspice-compatible .asc schematics. Start with `examples` to see the format, `library_search` for part models, then `simulate` with traces."
+            "instructions": "fabelica: Modelica diagrams of process plants and their automation, and SPICE circuits. Modelica: modelica_examples lists the examples (their text as a start for a diagram of your own), modelica_library finds the classes to use, write_schematic writes a .mo, modelica_check checks it, modelica_simulate runs it (values and the requirement blocks' verdicts), modelica_prove proves its requirements, modelica_linearize gives transfer functions. Circuits: `examples` shows the .asc format, `library_search` finds part models, `simulate` runs ngspice with traces."
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tools() })),
@@ -285,6 +513,36 @@ pub fn serve(base: PathBuf) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Modelica tools on an example: listed, its text and page, checked clean, run with its
+    /// requirements' verdicts, proven for all time, its library's classes found and one described.
+    #[test]
+    fn modelica_tools_take_an_example() {
+        let base = std::env::temp_dir();
+        let list = call(&base, "modelica_examples", &json!({})).unwrap();
+        assert!(list.as_array().unwrap().iter().any(|e| e["name"] == "DrainingTank" && e["theme"].is_string()), "{list}");
+        let ex = call(&base, "modelica_examples", &json!({ "name": "DrainingTank" })).unwrap();
+        assert!(ex["text"].as_str().unwrap().contains("model DrainingTank") && ex["manual"].as_str().unwrap().ends_with("#drainingtank"), "{ex}");
+        let chk = call(&base, "modelica_check", &json!({ "example": "DrainingTank" })).unwrap();
+        assert_eq!(chk["errors"], 0, "{chk}");
+        let run = call(&base, "modelica_simulate", &json!({ "example": "DrainingTank", "signals": ["level.y"], "points": 5, "inputs": { "SP": "0.45" } })).unwrap();
+        let level: Vec<f64> = run["values"]["level.y"].as_array().unwrap().iter().filter_map(Value::as_f64).collect();
+        assert!(level.len() == 5 && (level[4] - 0.45).abs() < 0.01, "{run}");
+        assert!(run["requirements"].as_array().is_some_and(|r| r.len() == 2 && r.iter().all(|r| r["verdict"] == "holds")), "{run}");
+        let pr = call(&base, "modelica_prove", &json!({ "example": "DrainingTank", "induct": true, "ranges": { "QD": [-0.002, 0.002] } })).unwrap();
+        assert_eq!(pr["proven"], true, "{pr}");
+        assert!(call(&base, "modelica_prove", &json!({ "example": "DrainingTank", "ranges": { "QD": [1, 0] } })).unwrap_err().contains("lo not above hi"));
+        let hits = call(&base, "modelica_library", &json!({ "query": "lyapunov" })).unwrap();
+        assert!(hits.as_array().unwrap().iter().any(|h| h["name"] == "Fabelica.Automation.Requirements.LyapunovFunction"), "{hits}");
+        let cls = call(&base, "modelica_library", &json!({ "name": "Fabelica.Automation.Requirements.LyapunovFunction" })).unwrap();
+        assert!(cls["members"].as_array().unwrap().iter().any(|m| m["name"] == "Level" && m["prefix"] == "parameter"), "{cls}");
+        // (a diagram given to the SPICE tools: pointed to these)
+        let mo = base.join(format!("fabelica-mcp-{}.mo", std::process::id()));
+        std::fs::write(&mo, ex["text"].as_str().unwrap()).unwrap();
+        let e = call(&base, "netlist", &json!({ "path": mo })).unwrap_err();
+        let _ = std::fs::remove_file(&mo);
+        assert!(e.contains("modelica_* tools"), "{e}");
+    }
 
     #[test]
     fn library_text_stays_local() {
