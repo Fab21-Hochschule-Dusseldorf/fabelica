@@ -316,6 +316,23 @@ enum RK {
     Div(Real, Real, N),
     /// w in its range only
     Range,
+    /// w = x·y, two terms of the located step (the share of a leg a switch is crossed at and a derivative,
+    /// a switch's change, the share left), each in the range its source gives
+    Prod(Real, Real, Src, Src),
+    /// w within its source's range (a derivative's over the step)
+    In(Src),
+}
+
+/// Where a factor of a located step's product finds its range each round.
+#[derive(Clone, Copy)]
+enum Src {
+    Fix(f64, f64),
+    /// a node's (a derivative's within the step)
+    Node(N),
+    /// a switch's difference a − b within the step
+    Diff(N, N),
+    /// the change of a switch's difference a − b between two instants within the step
+    Change(N, N),
 }
 
 /// Each node as a sum of atoms and a constant: sums, differences, multiples and negations taken
@@ -327,13 +344,15 @@ type Lf = (Vec<(N, f64)>, f64);
 /// (`fixed`: the value of a node that reads constant inputs only, a switch forcing a signal by hand
 /// kept off: its branch taken)
 fn linear_forms(m: &Model, fixed: &dyn Fn(N) -> Option<f64>) -> Vec<Lf> {
-    linear_forms_of(m, fixed, &Default::default())
+    linear_forms_of(m, fixed, &Default::default(), &[])
 }
 
 /// `linear_forms`, the unknowns in `atoms` atoms of their own, not their definitions (the values a step
 /// holds, as a switch within it sees them)
-fn linear_forms_of(m: &Model, fixed: &dyn Fn(N) -> Option<f64>, atoms: &std::collections::HashSet<u32>) -> Vec<Lf> {
-    let mut def: std::collections::HashMap<u32, N> = Default::default();
+/// (`solved`: definitions besides the equations', the tape's assignments of unknowns it isolates: a
+/// vessel's level from its volume and its volume from its mass)
+fn linear_forms_of(m: &Model, fixed: &dyn Fn(N) -> Option<f64>, atoms: &std::collections::HashSet<u32>, solved: &[(u32, N)]) -> Vec<Lf> {
+    let mut def: std::collections::HashMap<u32, N> = solved.iter().copied().collect();
     for e in &m.eqs {
         match e {
             Eqn::Def { var, value } => {
@@ -404,6 +423,16 @@ fn linear_forms_of(m: &Model, fixed: &dyn Fn(N) -> Option<f64>, atoms: &std::col
             Node::Bin(Bin::Mul, a, b) if konst(a).is_some() => scale(&f(b), konst(a).unwrap()),
             Node::Bin(Bin::Mul, a, b) if konst(b).is_some() => scale(&f(a), konst(b).unwrap()),
             Node::Bin(Bin::Div, a, b) if konst(b).is_some_and(|k| k != 0.0) => scale(&f(a), 1.0 / konst(b).unwrap()),
+            // (a factor whose form is a number, an unknown solved as one: a medium's constant density)
+            Node::Bin(o @ (Bin::Mul | Bin::Div), a, b) => {
+                let (la, lb) = (f(a), f(b));
+                match (o, la.0.is_empty(), lb.0.is_empty()) {
+                    (Bin::Mul, true, _) => scale(&lb, la.1),
+                    (Bin::Mul, _, true) => scale(&la, lb.1),
+                    (Bin::Div, _, true) if lb.1 != 0.0 => scale(&la, 1.0 / lb.1),
+                    _ => atom,
+                }
+            }
             _ => atom,
         };
         memo[n.0 as usize] = Some(l.clone());
@@ -575,6 +604,8 @@ fn nodes(m: &Model, vars: &[Z], side: &mut Vec<Bool>, mut relax: Option<&mut Vec
 /// One instant's variables (`tag` in their names), its equations into `facts`.
 struct Frame {
     vars: Vec<Z>,
+    /// each node's value at it (a switch's term of values the step holds, read at the step's start)
+    nv: Vec<Z>,
 }
 
 fn frame(m: &Model, tag: &str, fixed: &dyn Fn(usize) -> Option<Z>, facts: &mut Vec<Bool>, relax: Option<&mut Vec<Relax>>, lf: &[Lf]) -> Frame {
@@ -616,7 +647,7 @@ fn frame_with(m: &Model, tag: &str, fixed: &dyn Fn(usize) -> Option<Z>, facts: &
             },
         });
     }
-    Frame { vars }
+    Frame { vars, nv }
 }
 
 /// An invariant guessed: Σ a·x ≤ c over states (and real pre values), under a discrete value where
@@ -1083,6 +1114,47 @@ fn envelopes(m: &Model, relax: &[Relax], r: &[(f64, f64)], bx: Option<&[(f64, f6
         }
         match &rl.kind {
             RK::Mul(x, y, a, b) if fin(r[a.0 as usize]) && fin(r[b.0 as usize]) => mc(&mut out, &rl.w, x, y, r[a.0 as usize], r[b.0 as usize]),
+            RK::In(sx) => {
+                let rx = match *sx {
+                    Src::Fix(lo, hi) => (lo, hi),
+                    Src::Node(n) => r[n.0 as usize],
+                    Src::Diff(a, b) => (r[a.0 as usize].0 - r[b.0 as usize].1, r[a.0 as usize].1 - r[b.0 as usize].0),
+                    Src::Change(..) => (f64::NEG_INFINITY, f64::INFINITY),
+                };
+                if fin(rx) {
+                    out.push(Bool::and(&[rl.w.ge(num(rx.0)), rl.w.le(num(rx.1))]));
+                }
+            }
+            RK::Prod(x, y, sx, sy) => {
+                let src = |s: &Src| match *s {
+                    Src::Fix(lo, hi) => (lo, hi),
+                    Src::Node(n) => r[n.0 as usize],
+                    Src::Diff(a, b) => (r[a.0 as usize].0 - r[b.0 as usize].1, r[a.0 as usize].1 - r[b.0 as usize].0),
+                    Src::Change(a, b) => {
+                        let ((al, ah), (bl, bh)) = (r[a.0 as usize], r[b.0 as usize]);
+                        let w = (ah - bl) - (al - bh);
+                        (-w, w)
+                    }
+                };
+                let (rx, ry) = (src(sx), src(sy));
+                // (no range for a factor, the step's box not found: the product exact, as z3 takes it)
+                if !(fin(rx) && fin(ry)) {
+                    out.push(rl.w.eq(Real::mul(&[x.clone(), y.clone()])));
+                } else {
+                    // (a factor whose range holds 0 inside it split there, each piece's envelope where its sign
+                    // is: exact at 0 as at the ends, a drive at rest moving nothing)
+                    let (x, y, rx, ry) = if rx.0 < 0.0 && rx.1 > 0.0 { (y, x, ry, rx) } else { (x, y, rx, ry) };
+                    if ry.0 < 0.0 && ry.1 > 0.0 {
+                        for (guard, piece) in [(y.le(num(0.0)), (ry.0, 0.0)), (y.ge(num(0.0)), (0.0, ry.1))] {
+                            let mut part = vec![];
+                            mc(&mut part, &rl.w, x, y, rx, piece);
+                            out.extend(part.iter().map(|e| guard.implies(e)));
+                        }
+                    } else {
+                        mc(&mut out, &rl.w, x, y, rx, ry);
+                    }
+                }
+            }
             // (x = w·y, y away from 0)
             RK::Div(x, y, b) if fin(rw) && fin(r[b.0 as usize]) && (r[b.0 as usize].0 > 0.0 || r[b.0 as usize].1 < 0.0) => {
                 let (yl, yu) = r[b.0 as usize];
@@ -1621,33 +1693,80 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             return Err(format!("induction: {}, a value a step holds, is solved {how}; a step stopped at a switch is not encoded for it yet", m.vars[*v as usize].name));
         }
     }
-    let mut gforms: Vec<(Bin, Vec<(u32, f64)>, f64)> = vec![];
-    let lfh = if sw.is_empty() { vec![] } else { linear_forms_of(m, &fixed, &held) };
+    let solved: Vec<(u32, N)> = tape.steps.iter().filter_map(|st| if let TStep::Assign { var, value, .. } = st { Some((*var, *value)) } else { None }).collect();
+    // (a value that reads only values the step holds, inputs and unknowns defined by such: fixed within a
+    // step, as a drive's target is with its run and its direction held and its speed a constant)
+    let steady = |n: N| -> bool {
+        // (an unknown's definition: its assignment, or the other side of an equation it stands alone on)
+        let mut defs: std::collections::HashMap<u32, N> = solved.iter().copied().collect();
+        for e in &m.eqs {
+            match e {
+                Eqn::Def { var, value } => {
+                    defs.insert(*var, *value);
+                }
+                Eqn::Res { lhs, rhs } => {
+                    for (x, y) in [(lhs, rhs), (rhs, lhs)] {
+                        if let Node::Var(v) = m.node(*x) {
+                            if m.vars[v as usize].kind == Kind::Unknown {
+                                defs.entry(v).or_insert(*y);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let (mut st, mut seen) = (vec![n], vec![false; m.nodes.len()]);
+        while let Some(x) = st.pop() {
+            let mut reads = vec![];
+            m.reads(x, &mut reads, &mut seen);
+            for v in reads {
+                match m.vars[v as usize].kind {
+                    Kind::Input | Kind::Pre => {}
+                    Kind::Unknown if held.contains(&v) => {}
+                    Kind::Unknown => match defs.get(&v) {
+                        Some(d) => st.push(*d),
+                        None => return false,
+                    },
+                    _ => return false,
+                }
+            }
+        }
+        true
+    };
+    // (each switch: its comparison, its sides' nodes, and its difference linear in the states, the time and
+    // values the step holds where it is; one that is not, a vessel's port open or shut by a value of its flow
+    // loop, read from the instants solved at a leg's ends, as the forward proof's step reads it)
+    #[allow(clippy::type_complexity)]
+    let mut gforms: Vec<(Bin, Option<(Vec<(N, f64)>, f64)>, N, N)> = vec![];
+    let lfh = if sw.is_empty() { vec![] } else { linear_forms_of(m, &fixed, &held, &solved) };
     for &r in &sw {
         let refuse = || {
             let (mut reads, mut seen) = (vec![], vec![false; m.nodes.len()]);
             m.reads(r, &mut reads, &mut seen);
             let names = reads.iter().take(4).map(|v| m.vars[*v as usize].name.clone()).collect::<Vec<_>>().join(", ");
-            format!("induction: the states' derivatives switch within a step at a comparison of {names} that is not linear in the states and the time; a step stopped there is not encoded for induction yet (the forward proof, without --induct, steps to it)")
+            format!("induction: the states' derivatives switch within a step at {names}, not a comparison of two numbers; a step stopped there is not encoded for induction yet (the forward proof, without --induct, steps to it)")
         };
         let Node::Bin(op, a, b) = m.node(r) else { return Err(refuse()) };
         if !matches!(op, Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge) {
             return Err(refuse());
         }
-        let mut terms: Vec<(u32, f64)> = vec![];
+        let mut terms: Vec<(N, f64)> = vec![];
+        let mut linear = true;
         for (sgn, l) in [(1.0, &lfh[a.0 as usize]), (-1.0, &lfh[b.0 as usize])] {
             for (atom, c) in &l.0 {
-                let Node::Var(v) = m.node(*atom) else { return Err(refuse()) };
-                if !(matches!(m.vars[v as usize].kind, Kind::State | Kind::Time | Kind::Input | Kind::Pre) || held.contains(&v)) {
-                    return Err(refuse());
-                }
-                match terms.iter_mut().find(|t| t.0 == v) {
+                linear &= match m.node(*atom) {
+                    Node::Var(v) => matches!(m.vars[v as usize].kind, Kind::State | Kind::Time | Kind::Input | Kind::Pre) || held.contains(&v),
+                    // (a value of the values the step holds and the inputs only, fixed within it: a drive's
+                    // target, its direction and its run held)
+                    _ => steady(*atom),
+                };
+                match terms.iter_mut().find(|t| t.0 == *atom) {
                     Some(t) => t.1 += sgn * c,
-                    None => terms.push((v, sgn * c)),
+                    None => terms.push((*atom, sgn * c)),
                 }
             }
         }
-        gforms.push((op, terms, lfh[a.0 as usize].1 - lfh[b.0 as usize].1));
+        gforms.push((op, linear.then(|| (terms, lfh[a.0 as usize].1 - lfh[b.0 as usize].1)), a, b));
     }
     let mut alive: Vec<bool> = vec![true; cands.len()];
     let mut drop: Vec<Option<Drop>> = (0..cands.len()).map(|_| None).collect();
@@ -1733,23 +1852,46 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     // (a step stopped at a switch, as the forward proof takes it, leg by leg: Euler's end e of the share of
     // the step left; each switch that crosses between the leg's ends at its θ, its difference's share there,
     // linear between them; at the first θ those crossing there on their new sides (two of one surface,
-    // door <= 0 and door > 0, together) and those crossed before on theirs, the next leg from there. Four
-    // legs, a drive stopped and the next one starting twice: where the last one crosses a switch too, any
-    // value)
-    const LEGS: usize = 4;
+    // door <= 0 and door > 0, together) and those crossed before on theirs, the next leg from there; where the
+    // last one crosses a switch too, its end swept)
+    // (four legs where the switches are few, a cabin whose door closes, which arrives and whose door opens in one
+    // step; three where many make z3's step more than it decides in its time, a batch plant's dozen)
+    let legs: usize = if sw.len() <= 6 { 4 } else { 3 };
     let zero = || Real::from_rational(0, 1);
+    // (the step's products, θ and a derivative, θ and a switch's change, the shares left, each relaxed over its
+    // factors' ranges as the step's other products are: z3's step linear, exact where a factor is at a bound
+    // of its range, as a drive's rate is; a number times either, as it is)
+    fn prod(x: &Real, y: &Real, sx: Src, sy: Src, relax: &mut Vec<Relax>) -> Real {
+        use z3::ast::Ast;
+        if x.simplify().as_rational().is_some() || y.simplify().as_rational().is_some() {
+            return Real::mul(&[x.clone(), y.clone()]);
+        }
+        let w = Real::fresh_const("prod");
+        relax.push(Relax { n: N(u32::MAX), w: w.clone(), kind: RK::Prod(x.clone(), y.clone(), sx, sy) });
+        w
+    }
+    let var_node: std::collections::HashMap<u32, N> = (0..m.nodes.len() as u32).filter_map(|i| if let Node::Var(v) = m.node(N(i)) { Some((v, N(i))) } else { None }).collect();
+    let f_src: Vec<Src> = m.states.iter().map(|(_, d)| var_node.get(d).map_or(Src::Fix(f64::NEG_INFINITY, f64::INFINITY), |n| Src::Node(*n))).collect();
+    let nonlinear = gforms.iter().any(|g| g.1.is_none());
     let stopped = |p: &Frame, tag: &str, facts: &mut Vec<Bool>, relax: &mut Vec<Relax>| -> Vec<Real> {
         let n = m.states.len();
         let kn = gforms.len();
-        // (a switch's difference at states st and time tm, the values the step holds p's)
-        let g = |k: usize, st: &[Real], tm: &Real| -> Real {
-            let (_, terms, c) = &gforms[k];
+        // (a switch's difference at states st and time tm, the values the step holds p's: its linear form; one
+        // that is not, from the instant `at` solved there)
+        let g = |k: usize, st: &[Real], tm: &Real, at: &[Z]| -> Real {
+            let Some((terms, c)) = &gforms[k].1 else {
+                let (_, _, a, b) = gforms[k];
+                return Real::sub(&[at[a.0 as usize].r(), at[b.0 as usize].r()]);
+            };
             let mut t = vec![num(*c)];
-            for (v, a) in terms {
-                let val = match is_state[*v as usize] {
-                    Some(j) => st[j].clone(),
-                    None if *v == m.time => tm.clone(),
-                    None => p.vars[*v as usize].r(),
+            for (atom, a) in terms {
+                let val = match m.node(*atom) {
+                    Node::Var(v) => match is_state[v as usize] {
+                        Some(j) => st[j].clone(),
+                        None if v == m.time => tm.clone(),
+                        None => p.vars[v as usize].r(),
+                    },
+                    _ => p.nv[atom.0 as usize].r(),
                 };
                 t.push(Real::mul(&[num(*a), val]));
             }
@@ -1763,45 +1905,9 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                 _ => d.ge(zero()),
             }
         };
-        let te = Real::add(&[p.vars[m.time as usize].r(), hh.clone()]);
-        let mut x: Vec<Real> = m.states.iter().map(|(s, _)| p.vars[*s as usize].r()).collect();
-        let mut f: Vec<Real> = m.states.iter().map(|(_, d)| p.vars[*d as usize].r()).collect();
-        let mut tm = p.vars[m.time as usize].r();
-        let mut left = num(1.0);
-        let mut sides: Vec<Bool> = (0..kn).map(|k| side(k, &g(k, &x, &tm))).collect();
-        let mut crossed: Vec<Bool> = vec![Bool::from_bool(false); kn];
-        let mut ends: Vec<(Bool, Vec<Real>)> = vec![];
-        for leg in 0..LEGS {
-            let kl = Real::mul(&[left.clone(), hh.clone()]);
-            let e: Vec<Real> = (0..n).map(|j| Real::add(&[x[j].clone(), Real::mul(&[kl.clone(), f[j].clone()])])).collect();
-            let gk: Vec<Real> = (0..kn).map(|k| g(k, &x, &tm)).collect();
-            let ge: Vec<Real> = (0..kn).map(|k| g(k, &e, &te)).collect();
-            let new: Vec<Bool> = (0..kn).map(|k| side(k, &ge[k])).collect();
-            // (one whose difference the leg does not change keeps its side: a drive resting at its end stop,
-            // on the surface, the switch on the side it was left)
-            let cross: Vec<Bool> = (0..kn).map(|k| Bool::and(&[sides[k].xor(&new[k]), gk[k].eq(ge[k].clone()).not()])).collect();
-            let none = all(&cross.iter().map(|c| c.not()).collect::<Vec<_>>());
-            ends.push((none.clone(), e));
-            if leg + 1 == LEGS {
-                break;
-            }
-            let thetas: Vec<Real> = (0..kn).map(|k| Real::new_const(format!("theta{k}.{leg}@{tag}"))).collect();
-            let theta = Real::new_const(format!("theta.{leg}@{tag}"));
-            facts.push(Bool::and(&[theta.ge(zero()), theta.le(num(1.0))]));
-            for k in 0..kn {
-                facts.push(cross[k].implies(Bool::and(&[Real::mul(&[thetas[k].clone(), Real::sub(&[gk[k].clone(), ge[k].clone()])]).eq(gk[k].clone()), theta.le(thetas[k].clone())])));
-            }
-            let first: Vec<Bool> = (0..kn).map(|k| Bool::and(&[cross[k].clone(), thetas[k].eq(theta.clone())])).collect();
-            facts.push(none.not().implies(any(&first)));
-            let dt = Real::mul(&[theta.clone(), kl.clone()]);
-            let xs: Vec<Real> = (0..n).map(|j| Real::add(&[x[j].clone(), Real::mul(&[dt.clone(), f[j].clone()])])).collect();
-            let ts = Real::add(&[tm.clone(), dt.clone()]);
-            // (on their sides there: those crossing first their new ones, those crossed before as they were
-            // left, the rest as they are)
-            let was: Vec<Bool> = sides.clone();
-            sides = (0..kn).map(|k| first[k].ite(&new[k], &crossed[k].ite(&was[k], &side(k, &g(k, &xs, &ts))))).collect();
-            crossed = (0..kn).map(|k| Bool::or(&[crossed[k].clone(), first[k].clone()])).collect();
-            let force: Vec<(N, Bool)> = sw.iter().copied().zip(sides.iter().cloned()).collect();
+        // (an instant within the step at states xs, time ts: the values the step holds p's, the switches in
+        // `force` on the sides given)
+        let instant = |xs: &[Real], ts: &Real, name: String, force: &[(N, Bool)], facts: &mut Vec<Bool>, relax: &mut Vec<Relax>| -> Frame {
             let fixed_s = |i: usize| -> Option<Z> {
                 if let Some(j) = is_state[i] {
                     return Some(Z::R(xs[j].clone()));
@@ -1812,13 +1918,106 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                 let v = &m.vars[i];
                 (v.kind == Kind::Input || v.kind == Kind::Pre || held.contains(&(i as u32))).then(|| p.vars[i].clone())
             };
-            let fs = frame_with(m, &format!("s{leg}{tag}"), &fixed_s, facts, Some(&mut *relax), &lf, &force, Some(&held));
+            frame_with(m, &name, &fixed_s, facts, Some(relax), &lf, force, Some(&held))
+        };
+        let te = Real::add(&[p.vars[m.time as usize].r(), hh.clone()]);
+        let mut x: Vec<Real> = m.states.iter().map(|(s, _)| p.vars[*s as usize].r()).collect();
+        let mut f: Vec<Real> = m.states.iter().map(|(_, d)| p.vars[*d as usize].r()).collect();
+        let mut at_x: Vec<Z> = p.nv.clone();
+        let mut tm = p.vars[m.time as usize].r();
+        // (the time from the step's start to the leg's: the legs by their durations, each product a duration and a
+        // derivative, exact where the derivative is at a bound of its range, as a drive's rate is)
+        let mut tau = num(0.0);
+        let mut sides: Vec<Bool> = (0..kn).map(|k| side(k, &g(k, &x, &tm, &at_x))).collect();
+        let mut crossed: Vec<Bool> = vec![Bool::from_bool(false); kn];
+        let mut ends: Vec<(Bool, Vec<Real>)> = vec![];
+        let mut swept: Vec<Real> = vec![];
+        for leg in 0..legs {
+            let rem = Real::sub(&[hh.clone(), tau.clone()]);
+            let e: Vec<Real> = (0..n).map(|j| Real::add(&[x[j].clone(), prod(&rem, &f[j], Src::Fix(0.0, h), f_src[j], relax)])).collect();
+            // (the instant at the leg's end, where a switch is read from one)
+            let at_e: Vec<Z> = if nonlinear { instant(&e, &te, format!("e{leg}{tag}"), &[], facts, relax).nv } else { vec![] };
+            let gk: Vec<Real> = (0..kn).map(|k| g(k, &x, &tm, &at_x)).collect();
+            let ge: Vec<Real> = (0..kn).map(|k| g(k, &e, &te, &at_e)).collect();
+            let new: Vec<Bool> = (0..kn).map(|k| side(k, &ge[k])).collect();
+            // (one whose difference the leg does not change keeps its side: a drive resting at its end stop,
+            // on the surface, the switch on the side it was left)
+            let cross: Vec<Bool> = (0..kn).map(|k| Bool::and(&[sides[k].xor(&new[k]), gk[k].eq(ge[k].clone()).not()])).collect();
+            let none = all(&cross.iter().map(|c| c.not()).collect::<Vec<_>>());
+            ends.push((none.clone(), e));
+            if leg + 1 == legs {
+                // (crossing one in the last leg too: its end within the move the step's derivatives allow
+                // over the time left, as the forward proof's sweep)
+                swept = (0..n)
+                    .map(|j| {
+                        let ft = Real::fresh_const("swept");
+                        relax.push(Relax { n: N(u32::MAX), w: ft.clone(), kind: RK::In(f_src[j]) });
+                        Real::add(&[x[j].clone(), prod(&rem, &ft, Src::Fix(0.0, h), f_src[j], relax)])
+                    })
+                    .collect();
+                break;
+            }
+            // (each crossing's time into the leg, δk, where its difference meets 0 on the line between the leg's
+            // ends; the leg stops at the first, δ)
+            let deltas: Vec<Real> = (0..kn).map(|k| Real::new_const(format!("delta{k}.{leg}@{tag}"))).collect();
+            let delta = Real::new_const(format!("delta.{leg}@{tag}"));
+            facts.push(Bool::and(&[delta.ge(zero()), delta.le(rem.clone())]));
+            for k in 0..kn {
+                let (_, _, a, b) = gforms[k];
+                let meets = match &gforms[k].1 {
+                    // (gk + Σ c·δk·f + c_t·δk = 0)
+                    Some((terms, _)) => {
+                        let mut t = vec![gk[k].clone()];
+                        for (atom, c) in terms {
+                            if let Node::Var(v) = m.node(*atom) {
+                                if let Some(j) = is_state[v as usize] {
+                                    t.push(Real::mul(&[num(*c), prod(&deltas[k], &f[j], Src::Fix(0.0, h), f_src[j], relax)]));
+                                } else if v == m.time {
+                                    t.push(Real::mul(&[num(*c), deltas[k].clone()]));
+                                }
+                            }
+                        }
+                        add_all(&t).eq(zero())
+                    }
+                    // (δk·(gk − ge) = gk·(h − τ): its share of the leg, the difference linear between the ends)
+                    None => prod(&deltas[k], &Real::sub(&[gk[k].clone(), ge[k].clone()]), Src::Fix(0.0, h), Src::Change(a, b), relax).eq(prod(&gk[k], &rem, Src::Diff(a, b), Src::Fix(0.0, h), relax)),
+                };
+                facts.push(cross[k].implies(Bool::and(&[meets, deltas[k].ge(zero()), deltas[k].le(rem.clone()), delta.le(deltas[k].clone())])));
+            }
+            let first: Vec<Bool> = (0..kn).map(|k| Bool::and(&[cross[k].clone(), deltas[k].eq(delta.clone())])).collect();
+            facts.push(none.not().implies(any(&first)));
+            let xs: Vec<Real> = (0..n).map(|j| Real::add(&[x[j].clone(), prod(&delta, &f[j], Src::Fix(0.0, h), f_src[j], relax)])).collect();
+            let ts = Real::add(&[tm.clone(), delta.clone()]);
+            // (on their sides there: those crossing first their new ones, those crossed before as they were
+            // left, the rest as they are, one read from an instant as the instant there has it)
+            let was: Vec<Bool> = sides.clone();
+            let free: Vec<Option<Bool>> = (0..kn).map(|k| gforms[k].1.is_none().then(|| Bool::fresh_const("side"))).collect();
+            sides = (0..kn)
+                .map(|k| {
+                    let rest = match &free[k] {
+                        Some(c) => c.clone(),
+                        None => side(k, &g(k, &xs, &ts, &[])),
+                    };
+                    first[k].ite(&new[k], &crossed[k].ite(&was[k], &rest))
+                })
+                .collect();
+            let force: Vec<(N, Bool)> = sw.iter().copied().zip(sides.iter().cloned()).collect();
+            let fs = instant(&xs, &ts, format!("s{leg}{tag}"), &force, facts, relax);
+            for k in 0..kn {
+                if let Some(c) = &free[k] {
+                    let (_, _, a, b) = gforms[k];
+                    let d = Real::sub(&[fs.nv[a.0 as usize].r(), fs.nv[b.0 as usize].r()]);
+                    facts.push(Bool::or(&[first[k].clone(), crossed[k].clone()]).not().implies(c.iff(&side(k, &d))));
+                }
+            }
+            crossed = (0..kn).map(|k| Bool::or(&[crossed[k].clone(), first[k].clone()])).collect();
             f = m.states.iter().map(|(_, d)| fs.vars[*d as usize].r()).collect();
-            left = Real::mul(&[left.clone(), Real::sub(&[num(1.0), theta.clone()])]);
+            at_x = fs.nv;
+            tau = Real::add(&[tau.clone(), delta.clone()]);
             x = xs;
             tm = ts;
         }
-        (0..n).map(|j| ends.iter().rev().fold(Real::fresh_const("switches"), |acc, (none, e)| none.ite(&e[j], &acc))).collect()
+        (0..n).map(|j| ends.iter().rev().fold(swept[j].clone(), |acc, (none, e)| none.ite(&e[j], &acc))).collect()
     };
     // (a state after the step from frame p: the flow's x + Γ f(x) in the mode p holds, or Euler's)
     let advance = |p: &Frame, k: usize| -> Real {
@@ -1844,6 +2043,8 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         }
         out
     };
+    // (no node's range known: the located step's products exact)
+    let no_range: Vec<(f64, f64)> = vec![(f64::NEG_INFINITY, f64::INFINITY); m.nodes.len()];
     let mut relax_s1 = vec![];
     let nx1: Option<Vec<Real>> = (!sw.is_empty()).then(|| stopped(&f0, "1", &mut facts, &mut relax_s1));
     let fixed1 = |i: usize| -> Option<Z> {
@@ -2010,14 +2211,15 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         solver.push();
         // (the products' and quotients' envelopes over the box the bounds still kept allow)
         let rr = ranges(m, tape, start, inp, &bx(&alive), t0, h);
-        if let Some((r0, r1, rb)) = &rr {
+        if let Some((r0, r1, _)) = &rr {
             let b = bx(&alive);
             for e in envelopes(m, &relax0, r0, Some(&b)).iter().chain(&envelopes(m, &relax1, r1, None)) {
                 solver.assert(e);
             }
-            for e in rb.as_ref().map(|rb| envelopes(m, &relax_s1, rb, None)).unwrap_or_default() {
-                solver.assert(&e);
-            }
+        }
+        // (the located step's products over the step's box; none found, exact)
+        for e in envelopes(m, &relax_s1, rr.as_ref().and_then(|r| r.2.as_deref()).unwrap_or(&no_range), None) {
+            solver.assert(&e);
         }
         for &k in &open {
             solver.assert(&at0[k]);
@@ -2025,7 +2227,17 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         if !each {
             solver.push();
             solver.assert(any(&open.iter().map(|&k| at1[k].not()).collect::<Vec<_>>()));
+            let asked = std::time::Instant::now();
             let res = solver.check();
+            let took = asked.elapsed().as_secs_f64();
+            super::prove::progress(&format!(
+                "induction: z3's round {rounds}: {} ({took:.1} s)",
+                match res {
+                    SatResult::Unsat => "every one kept",
+                    SatResult::Sat => "some broken by a step",
+                    SatResult::Unknown => "undecided, each on its own",
+                }
+            ));
             match res {
                 SatResult::Unsat => {
                     solver.pop(2);
@@ -2057,7 +2269,10 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         // sum of more than two states (z3's harder questions, the ones that matter) asked again longer
         let weighty = |k: usize| matches!(&cands[k], Cand::Req(_)) || matches!(&cands[k], Cand::Le { terms, .. } if terms.len() > 2);
         let mut dropped = 0;
-        for &k in &open {
+        for (i, &k) in open.iter().enumerate() {
+            if i % 100 == 0 {
+                super::prove::progress(&format!("induction: z3's round {rounds}, each on its own: {i} of {}, {dropped} dropped", open.len()));
+            }
             let mut res = SatResult::Unknown;
             for ms in if weighty(k) { &[5_000u32, 60_000][..] } else { &[5_000u32][..] } {
                 solver.set_params(&timeout(*ms));
@@ -2099,13 +2314,14 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         solver.pop(1);
         solver.push();
         let b = bx(&alive);
-        if let Some((r0, r1, rb)) = &ranges(m, tape, start, inp, &b, t0, h) {
+        let rr = ranges(m, tape, start, inp, &b, t0, h);
+        if let Some((r0, r1, _)) = &rr {
             for e in envelopes(m, &relax0, r0, Some(&b)).iter().chain(&envelopes(m, &relax1, r1, None)) {
                 solver.assert(e);
             }
-            for e in rb.as_ref().map(|rb| envelopes(m, &relax_s1, rb, None)).unwrap_or_default() {
-                solver.assert(&e);
-            }
+        }
+        for e in envelopes(m, &relax_s1, rr.as_ref().and_then(|r| r.2.as_deref()).unwrap_or(&no_range), None) {
+            solver.assert(&e);
         }
         let marks: Vec<Bool> = kept.iter().map(|k| Bool::new_const(format!("need{k}"))).collect();
         for (mk, &k) in marks.iter().zip(&kept) {
@@ -2259,9 +2475,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                 Some(p) => {
                     let mut relax_s = vec![];
                     let nx = (!sw.is_empty()).then(|| stopped(p, &t, facts, &mut relax_s));
-                    if let Some(rb) = &rb_all {
-                        facts.extend(envelopes(m, &relax_s, rb, None));
-                    }
+                    facts.extend(envelopes(m, &relax_s, rb_all.as_deref().unwrap_or(&no_range), None));
                     let fixed = |i: usize| -> Option<Z> {
                         if let Some(k) = is_state[i] {
                             return Some(Z::R(match &nx {

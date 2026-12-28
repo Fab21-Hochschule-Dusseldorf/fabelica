@@ -107,3 +107,11 @@ Measured after the prover read a function's bounded while loops (its passes endi
 ```
 all: 7 not proven, 4 proven, 1 violated
 ```
+
+## 2026-12-29, the located step linear for z3; switches read from instants
+
+Measured after the induction's step stopped at a switch was encoded anew: its legs by their durations, each product a duration times a derivative enclosed over its ranges (split at 0) instead of z3's nonlinear arithmetic; a switch whose difference is not linear in the states read from the instants solved at the legs' ends (a Modelica.Fluid port's mode); a value the step holds in a switch's linear form (a drive's target); the tape's assignments and numbers solved as such in it (a vessel's level from its mass); three legs where a model has more than six switches, the last one's end swept. No verdict changed. ThreeTanks is taken past its drive's ramp now and stops at the start: z3 gives no answer to the base case in its time. ThirdOrderLoop 9 s (was 21 s); Lift 1440 s (was 1133 s), the same four not proven, z3's states other ones.
+
+```
+all: 7 not proven, 4 proven, 1 violated
+```

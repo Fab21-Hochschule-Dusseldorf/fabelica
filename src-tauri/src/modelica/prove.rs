@@ -37,7 +37,8 @@ pub struct ProveAsk {
 pub static TELL: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn progress(what: &str) {
-    if TELL.load(Ordering::Relaxed) {
+    // (the window's child process, or a command line with FABELICA_PROGRESS set)
+    if TELL.load(Ordering::Relaxed) || std::env::var_os("FABELICA_PROGRESS").is_some() {
         eprintln!("progress: {what}");
     }
 }
