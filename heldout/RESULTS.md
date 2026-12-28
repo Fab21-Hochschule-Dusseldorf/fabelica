@@ -83,3 +83,11 @@ Lift (1155 s): its four requirements still not proven, now each by the induction
 ```
 all: 7 not proven, 4 proven, 1 violated
 ```
+
+## 2026-12-28, fabelica's own Lyapunov function's change by its identity; needs name a certificate's bounds
+
+Measured after 7203c36d: V's change over a box as Σ Δz·(2z₀ + Δz), boxes halved along what V depends on; each certificate's bounds under a mark z3's core may name. No verdict changed. ThirdOrderLoop (21 s): still no level of the function kept, a step from states where its controller is at a limit leads out of each level tried. Lift (885 s, was 1155 s): openAtFloor's state is now one the plant's exact step breaks too (z = 1, the doors shut), where z3's step was too coarse before; the other three as before.
+
+```
+all: 7 not proven, 4 proven, 1 violated
+```
