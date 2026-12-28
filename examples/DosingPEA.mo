@@ -36,6 +36,11 @@ model DosingPEA "A dosing tank as a process equipment assembly (PEA) after VDI/V
   Modelica.Blocks.Logical.Not notFill "1 while Fill does not run: V101 closes" annotation(Placement(transformation(origin = {-14, -56}, extent = {{-5, -5}, {5, 5}})));
   Modelica.Blocks.Logical.Not notDrain "1 while Drain does not run: V102 closes, P101 stops" annotation(Placement(transformation(origin = {95, -100}, extent = {{-4, -4}, {4, 4}})));
   Fabelica.Automation.MTP.LockView4 IS101(Use1 = true, Invert1 = true) "Overfill protection: V101 interlocked while LSHH101 is on (its input inverted)" annotation(Placement(transformation(origin = {65, 30}, extent = {{-5, -5}, {5, 5}})));
+  Fabelica.Automation.Requirements.InRange noOverfill(U = lt101.PV, Max = 1.85) "The level never up to its high alarm, 1.85 m" annotation(Placement(transformation(origin = {250, 30}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.InRange notDry(U = lt101.PV, Min = 0.1) "The tank never drained below its low alarm, 0.1 m: the pump never runs dry" annotation(Placement(transformation(origin = {250, -5}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.Always fillOrDrain(Condition = v101_ACT.Value < 1 or not v102_ACT.Open) "Filling and draining never at once: the feed valve and the outlet valve never open together" annotation(Placement(transformation(origin = {250, -40}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.Always pumpWithOutlet(Condition = not pump_ACT.Run or v102_ACT.Open) "The pump runs only with the outlet valve open: never against a shut valve" annotation(Placement(transformation(origin = {250, -75}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.Within fillsInTime(Trigger = v101_ACT.Value > 0, Response = v101_ACT.Value < 1, Time = 180) "A fill ends within 3 minutes: the feed valve shut again within 3 minutes of opening" annotation(Placement(transformation(origin = {250, -110}, extent = {{-20, -20}, {20, 20}})));
 equation
   connect(feed.A, v101.A) annotation(Line(points = {{-90, 30}, {-80, 30}}, color = {168, 123, 0}, thickness = 1));
   connect(v101.B, tank.N[1]) annotation(Line(points = {{-60, 30}, {-48.125, 30}, {-48.125, 33}, {-36.25, 33}}, color = {168, 123, 0}, thickness = 1));

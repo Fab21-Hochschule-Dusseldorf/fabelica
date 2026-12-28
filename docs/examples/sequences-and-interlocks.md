@@ -58,9 +58,13 @@ Plants with their protection and their sequence built in: a pump that must not r
 
 **What it shows.** A [sequence](../how-to/interlocks-and-sequences.md) as a step chain: transitions from switches and timers, actions from the active steps, and a hold that is timed only while the temperature is there.
 
+**Its requirements.** Five [requirements](../how-to/requirements.md) at the right, what the PLC's sequence is to keep: fillOrDrain, *the fill valve and the drain pump never open and running at once* (`v721_ACT.Y < 1 or p722_ACT.Y < 1`); heatOnlyFull, *the heater on only with the tank full*; heatWithStirrer, *the heater on only with the stirrer running*; notTooHot, *never above 65 °C*; drainedInTime, *drained (LSL720) within 3 minutes of the drain step's start*. They read the commands at the actuators, not the steps, so a step's action wired wrong breaks them. The run holds them all, and the proof over the run (the Requirements tab, *the run as given*; `fabelica --mo-prove BatchSequence.mo`) proves them in some 40 s, the tank and its heater enclosed in sets along the whole run, the switches of the fluid net included.
+
 **Try it.** Plot B720_STEP, `ti720.PV` and `lsh720.PV` (the level) together: each step's end is where its switch acts. Set hold720's T to 300 s in the design: the hold lasts 5 minutes.
 
 **What you should see.** Step 1 from 11 s: the fill valve opens, the level rises 2.78 mm a second and passes 0.5 m at about 177 s. Step 2: the heater warms the tank's 512 kg by 45 K in some 640 s (512 kg × 4.184 kJ/(kg·K) × 45 K over 150 kW), and after the switch the water coasts on to 60.5 °C. Step 3 lasts exactly 120 s. Step 4: the pump drains to 0.1 m, the chain is done and the step back at 0, and the stirrer stops 60 s later. With a heat loss of 1 kW per K added, the heater keeps 59.5 to 60.5 °C through the hold, which still takes its 2 minutes once.
+
+![BatchSequence in the Requirements tab after its proof over the run as given: its five requirements proven](../img/examples/BatchSequence-proof.png)
 
 [Download BatchSequence.mo](BatchSequence.mo){ download="BatchSequence.mo" }
 
@@ -86,9 +90,13 @@ Plants with their protection and their sequence built in: a pump that must not r
 
 **What it shows.** A superstate aborted as a whole. The emergency stop fires from whichever of Production's steps are active, here Heat and Dwell together, and goes before every transition inside it. In that cycle all of them are left: the heater, the valve and the pump are off at once, without a transition of their own to Stopped. Started again, Production begins at its first step.
 
-**Try it.** Open BatchProduction (its context menu, Open class): its steps each have Reset = Abort. Remove it from Heat and Check: the Check names Heat, which the stop would no longer leave. Set stop730 to `time >= 100 and time < 101`: the stop comes during the fill, and the valve shuts. Opening the example again writes its files afresh, BatchProduction's too: to keep a change, save the diagram and its class in a folder of your own.
+**Its requirements.** Five requirements at the right, the batch's interlocks and its stop, read at the actuators (`v731_ACT.Open`, `q730.u`, `p732_ACT.Run`): fillOrDrain, *never filling and draining at once*; heatOnlyFull, *the heater on only with the tank full (LSH730)*; stopSafe, *stopped: the fill valve shut, the heater off, the drain pump off*, its condition drawn as two gates (anyOn, any of the three on; stopOff, not stopped with one of them on); stopAnswered, *the emergency stop in force within 0.5 s*; notTooHot, *never above 65 °C*. The proof over the run proves them in some 40 s; its Interval is the PLC's cycle, 0.1 s, which a proof of a sequence that runs every 0.1 s steps by (with a coarser Interval the proof says so and asks for it).
+
+**Try it.** Open BatchProduction (its context menu, Open class): its steps each have Reset = Abort. Remove it from Heat and Check: the Check names Heat, which the stop would no longer leave. Set stop730 to `time >= 100 and time < 101`: the stop comes during the fill, and the valve shuts; prove it again, all five still hold. Remove Reset = Abort from Heat in BatchProduction and prove: stopSafe is violated, the heater still on in Stopped. Opening the example again writes its files afresh, BatchProduction's too: to keep a change, save the diagram and its class in a folder of your own.
 
 **What you should see.** Fill from 10.1 s, Heat and Dwell from 176.6 s, as in BatchBranches. The stop at 400 s: Stopped from 400.1 s, heater, valve and pump off, the tank at 0.51 m and part warmed. The acknowledgement at 500 s: back to Idle. The start at 520 s: Production again, Fill passed at once (the tank is still full), Heat and Dwell, the drain from 940.1 s, Idle from 1037.6 s with the tank at 0.1 m.
+
+![BatchAbort in the Requirements tab after its proof over the run as given: its five requirements proven](../img/examples/BatchAbort-proof.png)
 
 [Download BatchAbort.mo](BatchAbort.mo){ download="BatchAbort.mo" } and its superstate, beside it: [Download BatchProduction.mo](BatchProduction.mo){ download="BatchProduction.mo" }
 

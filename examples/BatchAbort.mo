@@ -25,6 +25,13 @@ model BatchAbort "Batch with a superstate (Fabelica.Automation.Sequence.SuperSte
   Fabelica.Process.Measurements.LevelIndicator lsh730(UseUpperLimit = true, UpperLimit = 0.5) "Level switch LSH730: full above 0.5 m" annotation(Placement(transformation(origin = {75, -6}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Process.Measurements.TemperatureIndicator ti730(UseUpperLimit = true, UpperLimit = 60) "Its temperature in degC; TSH730: Above over 60 degC" annotation(Placement(transformation(origin = {100, -6}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Process.Measurements.LevelIndicator lsl730(UseLowerLimit = true, LowerLimit = 0.1) "Level switch LSL730: drained below 0.1 m" annotation(Placement(transformation(origin = {125, -6}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Logic.Or anyOn(N = 3, U1 = v731_ACT.Open, U2 = q730.u, U3 = p732_ACT.Run) "Observer: the fill valve open, the heater on or the drain pump running" annotation(Placement(transformation(origin = {180, 60}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Logic.And stopOff(NotY = true, U2 = stopped.Active) "Observer: not stopped with something still on" annotation(Placement(transformation(origin = {220, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Requirements.Always fillOrDrain(Condition = not (v731_ACT.Open and p732_ACT.Run)) "Never filling and draining at once" annotation(Placement(transformation(origin = {265, 100}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.Always heatOnlyFull(Condition = not q730.u or lsh730.Above) "The heater on only with the tank full (LSH730): never heating a tank not filled" annotation(Placement(transformation(origin = {265, 65}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.Always stopSafe "Stopped: the fill valve shut, the heater off, the drain pump off" annotation(Placement(transformation(origin = {265, 30}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.Within stopAnswered(Trigger = stop730.y, Response = stopped.Active, Time = 0.5) "The emergency stop in force within 0.5 s" annotation(Placement(transformation(origin = {265, -5}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.InRange notTooHot(U = ti730.PV, Max = 65) "The batch never above 65 degC" annotation(Placement(transformation(origin = {265, -40}, extent = {{-20, -20}, {20, 20}})));
 equation
   connect(idle.outPort[1], t1.inPort[1]) annotation(Line(points = {{-140, 109}, {-140, 109}}, color = {63, 63, 70}));
   connect(t1.outPort[1], production.inPort[1]) annotation(Line(points = {{-140, 87}, {-140, 78}}, color = {63, 63, 70}));
@@ -55,5 +62,7 @@ equation
   connect(stopped.outPort[1], ack.inPort[1]) annotation(Line(points = {{-100, -13}, {-100, -13}}, color = {63, 63, 70}));
   connect(ack730.y, ack.Condition) annotation(Line(points = {{-84.6, -24}, {-94, -24}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   connect(ack.outPort[1], idle.inPort[2]) annotation(Line(points = {{-100, -35}, {-100, -45}, {-205, -45}, {-205, 140}, {-138, 140}, {-138, 131}}, color = {63, 63, 70}));
-  annotation(experiment(StopTime = 1500, Interval = 0.5));
+  connect(anyOn.Y, stopOff.U1) annotation(Line(points = {{191, 66}, {207.25, 66}, {207.25, 36}, {209, 36}}));
+  connect(stopOff.Y, stopSafe.Condition) annotation(Line(points = {{231, 36}, {243, 36}}));
+  annotation(experiment(StopTime = 1500, Interval = 0.1));
 end BatchAbort;

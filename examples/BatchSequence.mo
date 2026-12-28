@@ -27,6 +27,11 @@ model BatchSequence "Batch by a step chain: fill tank T720 to 0.5 m (LSH720), he
   Fabelica.Automation.Logic.OnDelay hold720(T = 120) "Hold: 2 min in step 3 at 60 degC" annotation(Placement(transformation(origin = {190, -2}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Process.Measurements.LevelIndicator lsl720(UseLowerLimit = true, LowerLimit = 0.1) "Level switch LSL720: drained below 0.1 m" annotation(Placement(transformation(origin = {230, -6}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Interfaces.IntegerOutput B720_STEP "PLC: the step (0: idle)" annotation(Placement(transformation(origin = {-100, 76}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Automation.Requirements.Always fillOrDrain(Condition = v721_ACT.Y < 1 or p722_ACT.Y < 1) "The fill valve and the drain pump never open and running at once" annotation(Placement(transformation(origin = {355, 76}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.Always heatOnlyFull(Condition = not q720.u or lsh720.Above) "The heater on only with the tank full (LSH720): never heating a tank not filled" annotation(Placement(transformation(origin = {355, 41}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.Always heatWithStirrer(Condition = not q720.u or st720.Y) "The heater on only with the stirrer running" annotation(Placement(transformation(origin = {355, 6}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.InRange notTooHot(U = ti720.PV, Max = 65) "The batch never above 65 degC" annotation(Placement(transformation(origin = {355, -29}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.Within drainedInTime(Trigger = sc720.Active[4], Response = lsl720.Below, Time = 180) "Drained (LSL720) within 3 minutes of the drain step's start" annotation(Placement(transformation(origin = {355, -64}, extent = {{-20, -20}, {20, 20}})));
 equation
   connect(feed.A, v721.A) annotation(Line(points = {{-20, 18}, {-5, 18}}, color = {168, 123, 0}, thickness = 1));
   connect(water.A, v721.A) annotation(Line(points = {{-10, 24}, {-10, 18}, {-5, 18}}, color = {168, 123, 0}, thickness = 1));

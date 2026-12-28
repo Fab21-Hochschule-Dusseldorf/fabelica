@@ -6,6 +6,9 @@
 // inputs not named as given)
 const PROOFS = {
   LevelControlRequirements: { scope: "run" },
+  BatchSequence: { scope: "run" },
+  BatchAbort: { scope: "run" },
+  DosingPEA: { scope: "run" },
   PumpDryRunProtection: { scope: "run" },
   DutyStandbyPumps: { scope: "run" },
   HeaterTrip2oo3: { scope: "free", free: ["H715_ON", "H715_ACK"] },

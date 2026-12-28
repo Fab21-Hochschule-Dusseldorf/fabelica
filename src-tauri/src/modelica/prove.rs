@@ -1051,6 +1051,32 @@ mod tests {
         assert_eq!(ht[1..], all(&["heatsUp", "tripsInTime", "noSingleTrip"])[..]);
     }
 
+    /// Requirements of plants in a fluid net, proven over their runs: BatchAbort's interlocks and its
+    /// emergency stop (its Interval the PLC's cycle), DosingPEA's levels and services, BatchSequence's
+    /// heater and drain. DosingPEA asked to fill to 1.9 m: its parameter holds it at 1.8 m, the fill then
+    /// too slow for its 3 minutes.
+    #[test]
+    fn requirements_in_a_fluid_net_are_proven_over_the_run() {
+        let s = |x: &str| x.to_string();
+        let all = |names: &[&str]| names.iter().map(|n| (s(n), s("proven"), None)).collect::<Vec<_>>();
+        // (BatchAbort's superstate a class of its folder: both written there)
+        let dir = std::env::temp_dir().join(format!("fabelica-batch-abort-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (_, file, body) in EXAMPLE_FILES.iter().filter(|(e, ..)| *e == "BatchAbort") {
+            std::fs::write(dir.join(file), body).unwrap();
+        }
+        let (v, _) = prove_json(&load(EXAMPLES.iter().find(|e| e.0 == "BatchAbort").unwrap().1), Some(&dir), &[], &ProveAsk::default()).unwrap_or_else(|e| panic!("{e}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let got: Vec<(String, String, Option<f64>)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap().to_string(), r["verdict"].as_str().unwrap().to_string(), r["at"].as_f64())).collect();
+        assert_eq!(got, all(&["fillOrDrain", "heatOnlyFull", "stopSafe", "stopAnswered", "notTooHot"]));
+        assert_eq!(proved("DosingPEA", &ProveAsk::default()), all(&["noOverfill", "notDry", "fillOrDrain", "pumpWithOutlet", "fillsInTime"]));
+        assert_eq!(proved("BatchSequence", &ProveAsk::default()), all(&["fillOrDrain", "heatOnlyFull", "heatWithStirrer", "notTooHot", "drainedInTime"]));
+        let high = EXAMPLES.iter().find(|e| e.0 == "DosingPEA").unwrap().1.replace("VExt = 1.2, ApplyExt", "VExt = 1.9, ApplyExt");
+        let (v, _) = prove_json(&load(&high), None, &[], &ProveAsk::default()).unwrap_or_else(|e| panic!("{e}"));
+        let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
+        assert_eq!(got, [("noOverfill", "proven"), ("notDry", "proven"), ("fillOrDrain", "proven"), ("pumpWithOutlet", "proven"), ("fillsInTime", "violated")]);
+    }
+
     /// CarPark: as given proven over its run; both car inputs free, all six for all time (the arm
     /// linear in each of its drive's modes: the exact flow; a car before the arm and the arm going up
     /// imply the PLC's latch for it, an implication of two). Its PLC without the check for a place:
