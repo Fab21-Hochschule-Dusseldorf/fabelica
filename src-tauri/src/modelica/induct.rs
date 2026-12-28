@@ -2441,7 +2441,13 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                             Ok(Err(why)) => Verdict { name, proven: false, detail: format!("a Settles: {why} ({forward}); {quiet}"), cex: vec![], cti: None, between: None, needs: None },
                             Err(why) => {
                                 // (by a Lyapunov function's fall: fabelica's own, or one given)
-                                let nl: Vec<(String, &super::lyap::NlCert)> = lyapunov.as_ref().and_then(|l| l.as_ref().ok()).map(|c| ("the Lyapunov function".to_string(), c)).into_iter().chain(lyap_given.iter().filter_map(|g| g.1.as_ref().ok().map(|c| (format!("{}'s V", g.0), c)))).collect();
+                                let own = lyapunov.as_ref().and_then(|l| l.as_ref().ok());
+                                let nl: Vec<(String, &super::lyap::NlCert)> = own
+                                    .map(|c| ("the Lyapunov function".to_string(), c))
+                                    .into_iter()
+                                    .chain(own.and_then(|c| c.fall.as_deref()).map(|c| ("the Lyapunov function fitted to its fall".to_string(), c)))
+                                    .chain(lyap_given.iter().filter_map(|g| g.1.as_ref().ok().map(|c| (format!("{}'s V", g.0), c))))
+                                    .collect();
                                 match nl.iter().find_map(|(who, c)| c.settled.get(j).and_then(|s| s.as_ref().ok()).map(|s| (who, c.level, *s))) {
                                     Some((who, level, (steps, inner))) => Verdict { name, proven: true, detail: String::new(), cex: vec![], cti: None, between: None, needs: Some(vec![format!("{who}: V falls from {} to {} within {steps} steps ({} s), its set holding U − Reference within ±{}", short(level), short(inner), short(steps as f64 * h), short(tol))]) },
                                     None => {

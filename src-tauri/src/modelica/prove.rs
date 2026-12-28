@@ -904,7 +904,9 @@ mod tests {
         assert!(r["verdict"] == "proven" && r["needs"][0].as_str().unwrap_or_default().starts_with("lyap's V: V falls from 30 to 3.75 within 3600 steps"), "{r}");
         // (a Settles by V's fall: the level within 2 cm of its set point an hour after any instant, the
         // function's levels halved down to one whose set holds it, each band left within a share of the
-        // hour; not within 10 minutes, V not falling that fast everywhere in its level set)
+        // hour; within 10 minutes not by it, V not falling that fast everywhere in its level set, but by a
+        // second function of the step scaled by 1/r, falling at least by r² a step about the rest; within
+        // 5 minutes by neither, each halving of that one some 45 steps)
         let settles = |time: &str| text.replace("  Fabelica.Automation.Requirements.InRange inBand", &format!("  Fabelica.Automation.Requirements.Settles settled(U = level.y, Reference = SP, Tolerance = 0.02, Time = {time}) annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));\n  Fabelica.Automation.Requirements.InRange inBand"));
         let plain = ProveAsk { induct: true, ..ProveAsk::default() };
         let (v, _) = prove_json(&load(&settles("3600")), None, &[], &plain).unwrap_or_else(|e| panic!("{e}"));
@@ -912,7 +914,10 @@ mod tests {
         assert!(r["verdict"] == "proven" && r["needs"][0].as_str().unwrap_or_default().starts_with("the Lyapunov function: V falls from"), "{r}");
         let (v, _) = prove_json(&load(&settles("600")), None, &[], &plain).unwrap_or_else(|e| panic!("{e}"));
         let r = &v["requirements"][0];
-        assert!(r["verdict"] == "not proven" && r["detail"].as_str().unwrap_or_default().contains("by the Lyapunov function: V does not fall from"), "{r}");
+        assert!(r["verdict"] == "proven" && r["needs"][0].as_str().unwrap_or_default().starts_with("the Lyapunov function fitted to its fall: V falls from"), "{r}");
+        let (v, _) = prove_json(&load(&settles("300")), None, &[], &plain).unwrap_or_else(|e| panic!("{e}"));
+        let d = v["requirements"][0]["detail"].as_str().unwrap_or_default();
+        assert!(d.contains("by the Lyapunov function: V does not fall from") && d.contains("by the Lyapunov function fitted to its fall: V does not fall from"), "{d}");
     }
 
     /// A drive running to its end stop, by induction: the step stops at the switch as the forward proof's

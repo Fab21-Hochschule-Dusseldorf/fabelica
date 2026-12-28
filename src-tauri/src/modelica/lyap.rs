@@ -24,6 +24,10 @@ pub struct NlCert {
     /// each Settles asked for: the steps V takes from the level down to one whose set holds U − Reference
     /// within its Tolerance, and that level; or why not
     pub settled: Vec<Result<(usize, f64), String>>,
+    /// where a Settles is not shown by V's fall: a second function about the rest, of the step scaled by
+    /// 1/r (r between its spectral radius and 1), that falls at least by r² a step there, and each Settles
+    /// by its fall
+    pub fall: Option<Box<NlCert>>,
 }
 
 /// A Settles: its U, its Reference, its Time and its Tolerance.
@@ -673,7 +677,7 @@ pub fn given(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], h: f64, v: u32
             settle(&st, &blo, &bhi, level, tol, (time / h - 1e-9).ceil().max(0.0) as usize, total)
         })
         .collect();
-    Ok(NlCert { level, boxes: count, bounds, settled })
+    Ok(NlCert { level, boxes: count, bounds, settled, fall: None })
 }
 
 /// The rest the varied inputs' middles set, Newton's from the start, and the derivatives' slopes there
@@ -755,9 +759,24 @@ fn rest(m: &Model, tape: &Tape, held: &std::collections::HashSet<u32>, start: &[
 }
 
 /// The certificate, or why there is none: a discrete value the dynamics read that changes, the time read,
-/// a loop of equations, no rest, the step not stable there, no level its boxes show kept.
+/// a loop of equations, no rest, the step not stable there, no level its boxes show kept. A Settles its
+/// function's fall does not show: by a second's, fitted to falling fast.
 #[allow(clippy::too_many_arguments)]
 pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: f64, outs: &[u32], settles: &[Settle]) -> Result<NlCert, String> {
+    let mut c = certify_at(m, tape, inp, start, t0, h, outs, settles, false)?;
+    if c.settled.iter().any(|s| s.is_err()) {
+        c.fall = Some(Box::new(certify_at(m, tape, inp, start, t0, h, &[], settles, true).unwrap_or_else(|why| {
+            let why = why.split(" (V at the start").next().unwrap_or(&why).to_string();
+            NlCert { level: 0.0, boxes: 0, bounds: vec![], settled: settles.iter().map(|_| Err(why.clone())).collect(), fall: None }
+        })));
+    }
+    Ok(c)
+}
+
+/// The certificate of V from the step at the rest (`fast`: the step scaled by 1/r, V falling at least by r²
+/// a step there).
+#[allow(clippy::too_many_arguments)]
+fn certify_at(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: f64, outs: &[u32], settles: &[Settle], fast: bool) -> Result<NlCert, String> {
     let n = m.states.len();
     if n == 0 {
         return Err("no states".into());
@@ -800,8 +819,30 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
     let mul = |x: &[Vec<f64>], y: &[Vec<f64>]| -> Vec<Vec<f64>> { (0..n).map(|i| (0..n).map(|j| (0..n).map(|l| x[i][l] * y[l][j]).sum()).collect()).collect() };
     let tr = |x: &[Vec<f64>]| -> Vec<Vec<f64>> { (0..n).map(|i| (0..n).map(|j| x[j][i]).collect()).collect() };
     let mut p: Vec<Vec<f64>> = (0..n).map(|i| (0..n).map(|j| if i == j { 1.0 / (sc[i] * sc[i]) } else { 0.0 }).collect()).collect();
-    let mut a = phi.clone();
     let norm = |x: &[Vec<f64>]| x.iter().map(|r| r.iter().map(|v| v.abs()).sum::<f64>()).fold(0.0, f64::max);
+    // (for V's fall: Φ/r, r halfway between Φ's spectral radius ρ and 1 in its square, ρ from ‖Φᵏ‖^(1/k) up
+    // to k = 2048, an upper bound; then ΦᵀPΦ = r²(P − Q), V after a step at most r² V about the rest, not
+    // falling by Q alone)
+    let r = if fast {
+        let (mut b, mut k, mut est) = (phi.clone(), 1.0, None);
+        for _ in 0..12 {
+            let nb = norm(&b);
+            if !(nb.is_finite() && nb > 1e-250) {
+                break;
+            }
+            est = Some(nb.ln() / k);
+            b = mul(&b, &b);
+            k *= 2.0;
+        }
+        let rho = est.map_or(1.0, f64::exp);
+        if rho >= 1.0 {
+            return Err("Euler's step at the rest is not stable (no Lyapunov function of it)".into());
+        }
+        (rho * rho + 0.5 * (1.0 - rho * rho)).sqrt()
+    } else {
+        1.0
+    };
+    let mut a: Vec<Vec<f64>> = phi.iter().map(|row| row.iter().map(|x| x / r).collect()).collect();
     let mut converged = false;
     for _ in 0..64 {
         let next = mul(&mul(&tr(&a), &p), &a);
@@ -1017,5 +1058,5 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
         })
         .collect();
     let _ = t0;
-    Ok(NlCert { level, boxes: count, bounds, settled })
+    Ok(NlCert { level, boxes: count, bounds, settled, fall: None })
 }
