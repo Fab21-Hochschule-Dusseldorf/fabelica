@@ -257,3 +257,29 @@ The function fabelica looks for is about one rest, the set point's middle, 0.5 m
 ![DrainingTankAnySetPoint in the Requirements tab after its proof, its set point constant anywhere from 0.3 to 0.7 m, for all time: each requirement's verdict, its blocks marked in the diagram above](../img/examples/DrainingTankAnySetPoint-proof.png)
 
 [Download DrainingTankAnySetPoint.mo](DrainingTankAnySetPoint.mo){ download="DrainingTankAnySetPoint.mo" }
+
+## Level of a draining tank, a learned correction proven within its bound {#learneddrainingtank}
+
+![The LearnedDrainingTank diagram: the block diagram of DrainingTank, the learned controller learned between the PI controller lic and the pump, the PI's output into its Baseline, what it sees written at its input X, the level's distance from the set point and the PI's output; at the right the requirement inBand at the level](../img/examples/LearnedDrainingTank.png)
+
+**The plant.** The draining tank of [DrainingTank](#drainingtank), its PI controller's output corrected by a [learned controller](../how-to/learn-a-controller.md), learned: a network of two hidden layers of four neurons that sees the level's distance from its set point and the PI's output, and adds at most 3 % to the pump's command either way (ResidualMax), once a second. One requirement, inBand: *the level between 0.3 and 0.7 m*.
+
+Its weights were trained in the Learn tab on this diagram (its task is in the examples' fabelica.json; opened from the start page, the Learn tab shows it): its cost the level's distance from 0.5 m, a level outside the band costing much more; its scenarios the level starting from 0.35 to 0.65 m and the outlet's gain ±20 %; 60 generations in 8 scenarios of 300 s from weights of 0, some 6700 runs in 6 s. The cost fell from 0.071 to 0.053; in 8 scenarios of its own the learned correction costs 0.044 to 0.059, the PI alone 0.064 to 0.099.
+
+**What it shows.** A loop with a trained network in it proven for all time:
+
+```sh
+fabelica --mo-prove LearnedDrainingTank.mo --induct --range QD=-0.002..0.002
+```
+
+inBand is proven in some 6 s, the second inflow anywhere between −0.002 and 0.002 m³/s at every step. The proof does not follow the network through its 37 weights. It reads the network's arithmetic once, through all values free, and finds that whatever the network sees, its correction stays within −3 … 3 %. It then takes the correction as any value within that bound at every step, a disturbance like the second inflow, and finds a [Lyapunov function](../how-to/requirements.md#a-loop-that-is-not-linear-a-lyapunov-function) that every step keeps; the needs say so. The block brings its own bound as two invariants, Residual within ±ResidualMax, which the proof keeps.
+
+So the proof holds for these weights, and for any others whose correction stays within the same bound: train it again, prove it again. The limit is what makes it provable: with ResidualMax at 4 % the Lyapunov function's set no longer fits the band, and inBand is not proven. What depends on what the network computes, not on its bound, is not proven this way either: the pump's command kept between 1 and 99 % (a correction of −3 % where the PI's output is low would take it below 1 %), or a Settles (a correction anywhere within ±3 % at every step keeps V from falling far enough).
+
+**Try it.** Run it beside [DrainingTank](#drainingtank): the same start, 0.4 m. Set learned's ResidualMax to 0: the PI alone again. Raise it to 4 and prove: not proven, and the proof says why.
+
+**What you should see.** The correction adds its full 3 % while the level rises: the level is at 0.4995 m after 20 s without overshooting (the PI alone: past 0.5 m at 30 s, up to 0.5095 m at 50 s, within 1 mm from 200 s). Then the correction turns to −2.4 % and stays there; the PI's integral part takes that over, its output settling at 37.7 % instead of 35.4 %, and the pump's command at 35.36 % as before.
+
+![LearnedDrainingTank in the Requirements tab after its proof, its second inflow free between −0.002 and 0.002 m³/s, for all time: inBand proven, its needs naming the learned correction's bound](../img/examples/LearnedDrainingTank-proof.png)
+
+[Download LearnedDrainingTank.mo](LearnedDrainingTank.mo){ download="LearnedDrainingTank.mo" }

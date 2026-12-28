@@ -169,8 +169,10 @@ fn parse_cand(m: &Model, line: &str) -> Option<Cand> {
     if guard2.is_some() {
         return None;
     }
-    // (the bound a number, or a parameter's name, its value the model's: a Press's `Position <= Stroke`)
-    let c: f64 = rhs.trim().parse().ok().or_else(|| m.params.get(rhs.trim()).copied())?;
+    // (the bound a number, or a parameter's name, its value the model's: a Press's `Position <= Stroke`,
+    // negated too, `Residual >= -ResidualMax`)
+    let rhs = rhs.trim();
+    let c: f64 = rhs.parse().ok().or_else(|| m.params.get(rhs).copied()).or_else(|| m.params.get(rhs.strip_prefix('-')?.trim()).map(|v| -v))?;
     // (terms: a sign, a number, `*`, a name; the names read as they are written, brackets and all)
     let spaced = lhs.replace('*', " ").replace('+', " + ");
     let mut terms: Vec<(u32, f64)> = vec![];
@@ -1472,11 +1474,11 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     #[allow(clippy::type_complexity)]
     let sources: Vec<(String, &Vec<(u32, f64, f64)>)> = match (cert, lyapunov) {
         (Ok(c), _) => Some(("the linear loop's bounds".to_string(), &c.bounds)),
-        (_, Some(Ok(l))) => Some(("the Lyapunov function's bounds".to_string(), &l.bounds)),
+        (_, Some(Ok(l))) => Some((format!("the Lyapunov function's bounds{}", l.taking(m)), &l.bounds)),
         _ => None,
     }
     .into_iter()
-    .chain(lyap_given.iter().filter_map(|g| g.1.as_ref().ok().map(|c| (format!("{}'s bounds, V at most {}", g.0, short(c.level)), &c.bounds))))
+    .chain(lyap_given.iter().filter_map(|g| g.1.as_ref().ok().map(|c| (format!("{}'s bounds, V at most {}{}", g.0, short(c.level), c.taking(m)), &c.bounds))))
     .collect();
     let bounds: Vec<(u32, f64, f64)> = sources.iter().flat_map(|s| s.1.iter().copied()).collect();
     // (a rate's input between two frames one step apart: its change at most the rate times the step)
@@ -2443,10 +2445,10 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                                 // (by a Lyapunov function's fall: fabelica's own, or one given)
                                 let own = lyapunov.as_ref().and_then(|l| l.as_ref().ok());
                                 let nl: Vec<(String, &super::lyap::NlCert)> = own
-                                    .map(|c| ("the Lyapunov function".to_string(), c))
+                                    .map(|c| (format!("the Lyapunov function{}", c.taking(m)), c))
                                     .into_iter()
-                                    .chain(own.and_then(|c| c.fall.as_deref()).map(|c| ("the Lyapunov function fitted to its fall".to_string(), c)))
-                                    .chain(lyap_given.iter().filter_map(|g| g.1.as_ref().ok().map(|c| (format!("{}'s V", g.0), c))))
+                                    .chain(own.and_then(|c| c.fall.as_deref()).map(|c| (format!("the Lyapunov function fitted to its fall{}", c.taking(m)), c)))
+                                    .chain(lyap_given.iter().filter_map(|g| g.1.as_ref().ok().map(|c| (format!("{}'s V{}", g.0, c.taking(m)), c))))
                                     .collect();
                                 match nl.iter().find_map(|(who, c)| c.settled.get(j).and_then(|s| s.as_ref().ok()).map(|s| (who, c.level, *s))) {
                                     Some((who, level, (steps, inner))) => Verdict { name, proven: true, detail: String::new(), cex: vec![], cti: None, between: None, needs: Some(vec![format!("{who}: V falls from {} to {} within {steps} steps ({} s), its set holding U − Reference within ±{}", short(level), short(inner), short(steps as f64 * h), short(tol))]) },

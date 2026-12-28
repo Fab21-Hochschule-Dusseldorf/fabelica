@@ -2750,7 +2750,7 @@ MLP_TRAINING = block("MLPTraining", "MLPController with its weights as inputs: w
     mlp_decls(re.sub(r'parameter Real (\S+(?: \S+)?) = [^"]+ "', r'input Real \1 "', MLP_WEIGHTS)), MLP_EQS.replace("Internal.", ""), MLP_ICON, protected=MLP_X)
 parts["Learned"] = ('"Controllers learned on the plant: a small neural network that corrects another controller\'s output, its weights trained by fabelica on the diagram (Learn). Sampled: it runs as a PLC task, and exports as C and Structured Text"', [
     LEARNED_FUNCTIONS % "".join("  " + l if l.strip() else l for l in MLP_TRAINING.splitlines(True)),
-    block("MLPController", MLP_DESC, mlp_decls(MLP_WEIGHTS), MLP_EQS, MLP_ICON, protected=MLP_X),
+    block("MLPController", MLP_DESC, mlp_decls(MLP_WEIGHTS), MLP_EQS, invariants(MLP_ICON, "Residual <= ResidualMax", "Residual >= -ResidualMax"), protected=MLP_X),
 ])
 
 # MTP ----------------------------------------------------------------------------------------------

@@ -95,6 +95,10 @@ The result is run in the validation's scenarios, which the training never saw, a
 }
 ```
 
+## Prove it
+
+A learned controller in a loop can be proven like any other ([Requirements](requirements.md#a-loop-that-is-not-linear-a-lyapunov-function)): `--mo-prove --induct` reads the network's arithmetic, finds the bound its correction stays within whatever it sees, and takes the correction as any value within that bound at every step, a disturbance. What is proven so holds for the weights it has and for any others whose correction stays within the same bound; what depends on what the network computes is not proven this way. The smaller ResidualMax, the likelier the proof: [LearnedDrainingTank](../examples/tanks-and-levels.md#learneddrainingtank) keeps its level band with a correction of 3 %, not with 4 %.
+
 ## Try it
 
 The example [Inverted pendulum on a cart](../examples/mechanics.md#invertedpendulum) has a learned correction of its swing-up, trained this way. Opened from the start page it brings its task along: the Learn tab shows it, and Train trains it again (from its weights; remove them, W1 .. B3, in the block's Properties to start from the swing-up as designed).

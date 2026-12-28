@@ -91,3 +91,11 @@ Measured after 7203c36d: V's change over a box as Σ Δz·(2z₀ + Δz), boxes h
 ```
 all: 7 not proven, 4 proven, 1 violated
 ```
+
+## 2026-12-28, for loops in functions; a discrete value bounded by its own update taken as a disturbance
+
+Measured after the prover read functions with for loops (unrolled over their ranges, an element assigned in place), a Lyapunov certificate took a discrete value the dynamics read that changes as any value within the bound its own update gives it (where finite), and an invariant's bound could be a negated parameter. No verdict changed. ThreeTanks still not taken (its friction function's assignment group, not a loop). ThirdOrderLoop (21 s) as before. Lift (1114 s, the machine busier) as before.
+
+```
+all: 7 not proven, 4 proven, 1 violated
+```

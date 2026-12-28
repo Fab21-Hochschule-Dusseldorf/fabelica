@@ -920,6 +920,27 @@ mod tests {
         assert!(d.contains("by the Lyapunov function: V does not fall from") && d.contains("by the Lyapunov function fitted to its fall: V does not fall from"), "{d}");
     }
 
+    /// A learned correction in the loop (LearnedDrainingTank, an MLPController through its for loops): its
+    /// network read, the bound its correction stays within whatever it sees found by its own update, and
+    /// the correction taken as any value within it at every step, a disturbance: the band proven with the
+    /// needs naming it, the block's own invariants kept (one bound by a negated parameter). A limit of 4 %:
+    /// not proven.
+    #[test]
+    fn a_learned_correction_is_proven_within_its_bound() {
+        let text = EXAMPLES.iter().find(|e| e.0 == "LearnedDrainingTank").unwrap().1;
+        let ask = ProveAsk { ranges: vec![("QD".to_string(), -0.002, 0.002)], induct: true, ..ProveAsk::default() };
+        let (v, all) = prove_json(&load(text), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        let r = &v["requirements"][0];
+        assert!(all && r["verdict"] == "proven", "{r} {}", v["lyapunov"]);
+        let needs: Vec<&str> = r["needs"].as_array().unwrap().iter().filter_map(|n| n.as_str()).collect();
+        assert!(needs.iter().any(|n| n.starts_with("the Lyapunov function's bounds, learned.Residual any value within -3 … 3 (its update's own bound)")), "{needs:?}");
+        let fates: Vec<(&str, &str)> = v["library_invariants"].as_array().unwrap().iter().map(|l| (l["invariant"].as_str().unwrap(), l["fate"].as_str().unwrap_or(""))).collect();
+        assert_eq!(fates, [("learned.Residual <= learned.ResidualMax", "kept"), ("learned.Residual >= -learned.ResidualMax", "kept")]);
+        let wide = text.replace("ResidualMax = 3,", "ResidualMax = 4,");
+        let (v, all) = prove_json(&load(&wide), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        assert!(!all && v["requirements"][0]["verdict"] == "not proven", "{}", v["requirements"]);
+    }
+
     /// A drive running to its end stop, by induction: the step stops at the switch as the forward proof's
     /// does (where a switch crosses between a step's ends, located linearly, the next leg from there on its
     /// new side; two of one surface together; one the leg does not move keeps its side); a door ramp, a

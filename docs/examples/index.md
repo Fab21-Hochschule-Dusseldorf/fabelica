@@ -28,6 +28,7 @@ Tanks filled, pumped and drained, their levels switched and controlled.
 - [**Flow control, level override**](tanks-and-levels.md#flowcontrolwithoverride) (`FlowControlWithOverride`): a level controller takes the valve over from a flow controller at the lowest level.
 - [**Level of a draining tank, proven by a Lyapunov function**](tanks-and-levels.md#drainingtank) (`DrainingTank`): a tank draining through its outlet by the square root of its level, a PI controller on its pump; its level band proven for all time though the loop is not linear.
 - [**Level of a draining tank at any set point, a Lyapunov function given**](tanks-and-levels.md#drainingtankanysetpoint) (`DrainingTankAnySetPoint`): the same tank with its set point anywhere from 0.3 to 0.7 m; a Lyapunov function given as a block, about the rest the set point sets, kept by every step where the one fabelica looks for is not.
+- [**Level of a draining tank, a learned correction proven within its bound**](tanks-and-levels.md#learneddrainingtank) (`LearnedDrainingTank`): the same tank with a learned correction of its PI controller, trained in the Learn tab; its level band proven for all time with the weights it has, the correction a disturbance within its own bound.
 
 ## Flow and pressure
 

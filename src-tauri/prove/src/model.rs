@@ -834,6 +834,11 @@ impl<'a> Tr<'a> {
                 let subs: Vec<Value> = arr(&o["subscripts"]).to_vec();
                 self.index(b, &subs, env)?
             }
+            "array_update" => {
+                let b = self.tr(int(&o["base"]) as usize, env)?;
+                let v = self.tr(int(&o["value"]) as usize, env)?;
+                self.update(b, arr(&o["subscripts"]), v, env)?
+            }
             "range" => {
                 let st = int(&o["start"]["value"]);
                 let sp = int(&o["stop"]["value"]);
@@ -1205,9 +1210,6 @@ impl<'a> Tr<'a> {
         if !f["external"].is_null() {
             return Err(format!("{fname}: an external function, not yet"));
         }
-        if !arr(&f["folds"]).is_empty() {
-            return Err(format!("{fname}: a function with a loop, not yet"));
-        }
         let mut env = Env { params: args, ..Env::default() };
         let mut cur: HashMap<i64, V> = HashMap::new();
         let stmts = arr(&f["statements"]).to_vec();
@@ -1262,10 +1264,53 @@ impl<'a> Tr<'a> {
                         cur.insert(t, v);
                     }
                 }
+                Some("for") => {
+                    // (a for loop: its carried values seeded before it, set at each pass's start, taken from
+                    // the pass's end, and read after it; unrolled over its range)
+                    let funcs = self.funcs;
+                    let fd = &funcs[fid]["folds"][int(&s["fold"]) as usize];
+                    if !fd["continuation"].is_null() {
+                        return Err("a while loop: not yet".into());
+                    }
+                    let did = int(&fd["domain"]) as usize;
+                    let ids = |k: &str| arr(&fd[k]).iter().map(int).collect::<Vec<i64>>();
+                    let (targets, pdefs, udefs, odefs) = (ids("targets"), ids("parameter_definitions"), ids("update_definitions"), ids("output_definitions"));
+                    let read = |env: &Env, ds: &[i64]| ds.iter().map(|d| env.defs.get(d).cloned().ok_or("a loop's value read before it is assigned")).collect::<Result<Vec<V>, _>>();
+                    let mut vals = read(env, &ids("initial_definitions"))?;
+                    for tup in self.tuples(did) {
+                        for (i, v) in tup.iter().enumerate() {
+                            env.binders.insert((did as i64, i as i64), *v);
+                        }
+                        for ((p, t), v) in pdefs.iter().zip(&targets).zip(&vals) {
+                            env.defs.insert(*p, v.clone());
+                            cur.insert(*t, v.clone());
+                        }
+                        self.run(fid, arr(&s["statements"]), env, cur)?;
+                        vals = read(env, &udefs)?;
+                    }
+                    for ((o, t), v) in odefs.iter().zip(&targets).zip(vals) {
+                        env.defs.insert(*o, v.clone());
+                        cur.insert(*t, v);
+                    }
+                }
                 k => return Err(format!("statement {k:?}: not yet")),
             }
         }
         Ok(())
+    }
+
+    /// `b` with its element at `subs` set to `v` (an assignment to an array's element in a function).
+    fn update(&mut self, b: V, subs: &[Value], v: V, env: &Env) -> Result<V, String> {
+        let Some(s) = subs.first() else { return Ok(v) };
+        if s["kind"].as_str() != Some("index") {
+            return Err(format!("an assignment to a subscript {:?}: not yet", s["kind"]));
+        }
+        let iv = self.tr(int(&s["expression"]) as usize, env)?;
+        let i = self.concrete(&iv).map_err(|_| "an assignment to an element the run decides: not yet")? - 1;
+        let mut items = b.items()?.clone();
+        let x = items.get(i as usize).cloned().ok_or("an assignment outside its array")?;
+        items[i as usize] = self.update(x, &subs[1..], v, env)?;
+        Ok(V::A(items))
     }
 
     fn cond(&mut self, cid: i64) -> Result<N, String> {

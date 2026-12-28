@@ -16,6 +16,7 @@ const PROOFS = {
   RoomTemperatureControl: { scope: "always", constant: { SP: [20, 22], TOUT: [-10, -3] }, range: { GAINS: [0, 0.5] } },
   DrainingTank: { scope: "always", range: { QD: [-0.002, 0.002] } },
   DrainingTankAnySetPoint: { scope: "always", constant: { SP: [0.3, 0.7] } },
+  LearnedDrainingTank: { scope: "always", range: { QD: [-0.002, 0.002] } },
 };
 
 export default async function (app) {

@@ -28,6 +28,16 @@ pub struct NlCert {
     /// 1/r (r between its spectral radius and 1), that falls at least by r² a step there, and each Settles
     /// by its fall
     pub fall: Option<Box<NlCert>>,
+    /// the discrete values the loop reads that change, each taken as any value within its own update's
+    /// bound (a learned correction's tanh, a sampled output's limits): the value read, its bound
+    pub moved: Vec<(u32, f64, f64)>,
+}
+
+impl NlCert {
+    /// What it took the discrete values that change as, for a proof's needs: "" where none.
+    pub fn taking(&self, m: &Model) -> String {
+        self.moved.iter().map(|(v, lo, hi)| format!(", {} any value within {} … {} (its update's own bound)", m.vars[*v as usize].name, super::induct::show(*lo), super::induct::show(*hi))).collect()
+    }
 }
 
 /// A Settles: its U, its Reference, its Time and its Tolerance.
@@ -326,7 +336,7 @@ fn reads_ok(m: &Model, inp: &Inputs, held: &std::collections::HashSet<u32>, src:
 /// continuous variable, no discrete value that changes; no loop of equations. The values held through a
 /// step, each unknown's assignment, every node's value at the start and every variable's.
 #[allow(clippy::type_complexity)]
-fn steady(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64]) -> Result<(std::collections::HashSet<u32>, std::collections::HashMap<u32, N>, Vec<f64>, Vec<f64>), String> {
+fn steady(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64]) -> Result<(std::collections::HashSet<u32>, std::collections::HashMap<u32, N>, Vec<f64>, Vec<f64>, Vec<(u32, f64, f64)>), String> {
     let varied: Vec<(u32, f64, f64)> = inp.constant.iter().chain(&inp.ranges).copied().collect();
     let held: std::collections::HashSet<u32> = m.pre.iter().map(|p| p.1).collect();
     let mut src: std::collections::HashMap<u32, N> = Default::default();
@@ -354,6 +364,7 @@ fn steady(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64]) -> Result<(std::c
     let varied_input = |v: u32| inp.free.contains(&v) || varied.iter().any(|w| w.0 == v) || m.free_values.iter().any(|f| f.0 == v);
     let mut memo = Default::default();
     let mut seen = std::collections::HashSet::new();
+    let mut moved: Vec<(u32, f64, f64)> = vec![];
     let mut stack: Vec<N> = m.states.iter().filter_map(|(_, d)| src.get(d).copied()).collect();
     while let Some(x) = stack.pop() {
         if !seen.insert(x) {
@@ -373,8 +384,13 @@ fn steady(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64]) -> Result<(std::c
                 }
                 if var.kind == Kind::Pre || held.contains(&v) {
                     let now = if var.kind == Kind::Pre { m.pre.iter().find(|p| p.0 == v).map_or(v, |p| p.1) } else { v };
-                    if !stays(m, &src, now, &varied_input, &decided, &mut memo) {
-                        return Err(format!("{}: a discrete value the dynamics read that changes (a mode)", m.vars[now as usize].name));
+                    if !stays(m, &src, now, &varied_input, &decided, &mut memo) && !moved.iter().any(|w| w.0 == v) {
+                        // (a number its own update bounds whatever the loop's values: a disturbance within
+                        // that bound, not a mode)
+                        match (!var.boolean && src.contains_key(&now)).then(|| own_bound(m, tape, now, start)).flatten() {
+                            Some((lo, hi)) => moved.push((v, lo, hi)),
+                            None => return Err(format!("{}: a discrete value the dynamics read that changes (a mode)", m.vars[now as usize].name)),
+                        }
                     }
                 } else if var.kind == Kind::Unknown {
                     if let Some(&s) = src.get(&v) {
@@ -388,7 +404,54 @@ fn steady(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64]) -> Result<(std::c
             Node::Num(_) | Node::Bool(_) => {}
         }
     }
-    Ok((held, src, pn, pt))
+    Ok((held, src, pn, pt, moved))
+}
+
+/// A discrete value's bound by its own update, whatever every other value (each "any" as the rest of
+/// the proof takes it, ±1e12; a Boolean either): its own value from the start's on, widened until its
+/// update stays within; none where not finite.
+fn own_bound(m: &Model, tape: &Tape, now: u32, start: &[f64]) -> Option<(f64, f64)> {
+    let big = 1e12;
+    let pre: Vec<u32> = m.pre.iter().filter(|p| p.1 == now).map(|p| p.0).chain([now]).collect();
+    let mut b = (start[now as usize], start[now as usize]);
+    for _ in 0..8 {
+        let mut k = 0u32;
+        let mut sym = |lo: f64, hi: f64| {
+            k += 1;
+            Val::A(Aff::sym(0.5 * (lo + hi), k, 0.5 * (hi - lo)))
+        };
+        let mut vals: Vec<Val> = m.vars.iter().map(|v| if v.boolean { Val::B(Tri::U) } else { sym(-big, big) }).collect();
+        for &w in &pre {
+            vals[w as usize] = sym(b.0, b.1);
+        }
+        let mut nv = vec![Val::A(Aff::konst(0.0)); m.nodes.len()];
+        let mut r = None;
+        for st in &tape.steps {
+            if let TStep::Assign { seg, var, value } = st {
+                fabelica_prove::tape::run(m, seg, &mut nv, &vals);
+                if *var == now {
+                    r = Some(nv[value.0 as usize].clone());
+                    break;
+                }
+                if !pre.contains(var) {
+                    vals[*var as usize] = nv[value.0 as usize].clone();
+                }
+            }
+        }
+        let Some(Val::A(r)) = r else { return None };
+        let (lo, hi) = (r.lo(), r.hi());
+        if !(lo.is_finite() && hi.is_finite() && lo.abs() < 1e11 && hi.abs() < 1e11) {
+            return None;
+        }
+        // (within it but for the engine's outward rounding of the value held, which keeps it exactly: it,
+        // that rounding's width wider)
+        let w = 1e-9 * lo.abs().max(hi.abs()).max(1.0);
+        if lo >= b.0 - w && hi <= b.1 + w {
+            return Some((b.0 - w, b.1 + w));
+        }
+        b = (b.0.min(lo) - w, b.1.max(hi) + w);
+    }
+    None
 }
 
 /// Whether a Lyapunov function can stand for the loop at all (no time read, no mode, no loop of equations),
@@ -412,9 +475,9 @@ pub fn given(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], h: f64, v: u32
     if n > 30 {
         return Err(format!("{n} states, more than 30: not by a Lyapunov function's boxes"));
     }
-    let varied: Vec<(u32, f64, f64, bool)> = inp.constant.iter().map(|r| (r.0, r.1, r.2, true)).chain(inp.ranges.iter().map(|r| (r.0, r.1, r.2, false))).collect();
+    let (held, src, pn, _, moved) = steady(m, tape, inp, start)?;
+    let varied: Vec<(u32, f64, f64, bool)> = inp.constant.iter().map(|r| (r.0, r.1, r.2, true)).chain(inp.ranges.iter().chain(&moved).map(|r| (r.0, r.1, r.2, false))).collect();
     let nl = varied.len();
-    let (held, src, pn, _) = steady(m, tape, inp, start)?;
     // (V of the loop's values only: one that reads the time, a free Boolean or a value that changes beside
     // the loop would be judged by the boxes at its start value)
     if !reads_ok(m, inp, &held, &src, &pn, v) {
@@ -677,7 +740,7 @@ pub fn given(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], h: f64, v: u32
             settle(&st, &blo, &bhi, level, tol, (time / h - 1e-9).ceil().max(0.0) as usize, total)
         })
         .collect();
-    Ok(NlCert { level, boxes: count, bounds, settled, fall: None })
+    Ok(NlCert { level, boxes: count, bounds, settled, fall: None, moved })
 }
 
 /// The rest the varied inputs' middles set, Newton's from the start, and the derivatives' slopes there
@@ -712,7 +775,10 @@ fn rest(m: &Model, tape: &Tape, held: &std::collections::HashSet<u32>, start: &[
                 if held.contains(var) && !m.vars[*var as usize].boolean {
                     d = Dv::konst_i(d.value());
                 }
-                vals[*var as usize] = d;
+                // (a discrete value taken as varied: as given)
+                if !varied.iter().any(|w| w.0 == *var) {
+                    vals[*var as usize] = d;
+                }
             }
         }
         let mut f = vec![0.0; n];
@@ -767,7 +833,7 @@ pub fn certify(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: 
     if c.settled.iter().any(|s| s.is_err()) {
         c.fall = Some(Box::new(certify_at(m, tape, inp, start, t0, h, &[], settles, true).unwrap_or_else(|why| {
             let why = why.split(" (V at the start").next().unwrap_or(&why).to_string();
-            NlCert { level: 0.0, boxes: 0, bounds: vec![], settled: settles.iter().map(|_| Err(why.clone())).collect(), fall: None }
+            NlCert { level: 0.0, boxes: 0, bounds: vec![], settled: settles.iter().map(|_| Err(why.clone())).collect(), fall: None, moved: vec![] }
         })));
     }
     Ok(c)
@@ -785,9 +851,9 @@ fn certify_at(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: f
     if n > 30 {
         return Err(format!("{n} states, more than 30: not by a Lyapunov function's boxes"));
     }
-    let varied: Vec<(u32, f64, f64)> = inp.constant.iter().chain(&inp.ranges).copied().collect();
+    let (held, src, pn, _, moved) = steady(m, tape, inp, start)?;
+    let varied: Vec<(u32, f64, f64)> = inp.constant.iter().chain(&inp.ranges).chain(&moved).copied().collect();
     let nl = varied.len();
-    let (held, src, pn, _) = steady(m, tape, inp, start)?;
     let (xs, ja) = rest(m, tape, &held, start, &varied)?;
     let x0: Vec<f64> = m.states.iter().map(|(s, _)| start[*s as usize]).collect();
     // (Euler's step linearized there: Φ = I + hA; P from ΦᵀPΦ − P = −Q, Q scaled by how far each state goes
@@ -1058,5 +1124,5 @@ fn certify_at(m: &Model, tape: &Tape, inp: &Inputs, start: &[f64], t0: f64, h: f
         })
         .collect();
     let _ = t0;
-    Ok(NlCert { level, boxes: count, bounds, settled, fall: None })
+    Ok(NlCert { level, boxes: count, bounds, settled, fall: None, moved })
 }

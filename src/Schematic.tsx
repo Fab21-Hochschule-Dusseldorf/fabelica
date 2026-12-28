@@ -400,7 +400,21 @@ function BoundInputs({ it, def }: { it: Extract<Item, { t: "sym" }>; def: Symbol
   const named = instPins(it, def), at = pins(it, def);
   if (named.length === 1 && !named[0].name) return null; // (the diagram's own connector: nothing bound at it)
   const mods = modifiers(it.attrs.Modifiers ?? "");
-  const bound = (n: string) => mods.find((m) => m.startsWith(n) && /^\s*=/.test(m.slice(n.length)))?.replace(/^[^=]*=/, "").trim();
+  const whole = (n: string) => mods.find((m) => m.startsWith(n) && /^\s*=/.test(m.slice(n.length)))?.replace(/^[^=]*=/, "").trim();
+  // (an array input's pin X[k]: element k of a binding X = {a, b}, split at its top-level commas)
+  const bound = (n: string) => {
+    const a = /^(.+)\[(\d+)\]$/.exec(n), e = a ? whole(a[1]) : whole(n);
+    if (!a || !e?.startsWith("{") || !e.endsWith("}")) return a ? undefined : e;
+    const parts: string[] = [];
+    let depth = 0, from = 1;
+    for (let i = 1; i < e.length - 1; i++) {
+      if ("({[".includes(e[i])) depth++;
+      else if (")}]".includes(e[i])) depth--;
+      else if (e[i] === "," && depth === 0) parts.push(e.slice(from, i).trim()), (from = i + 1);
+    }
+    parts.push(e.slice(from, -1).trim());
+    return parts[+a[2] - 1];
+  };
   const [x0, y0, x1, y1] = symBox(it, def);
   return (
     <g className="fill-[var(--text)] font-mono" stroke="none">
