@@ -387,13 +387,15 @@ fn end_of(m: &Model, p: &Problem, pieces: &[Piece], t: f64) -> End {
     // (one piece's own state, its middle: a state of the run's set, not the middles of them all, which may be none)
     let mut point = pieces.first().map_or_else(|| p.start.clone(), |pc| pc.guess.clone());
     if let Some(pc) = pieces.first() {
+        // (its middle within its bounds: a form's centre may lie outside what its bounds keep)
+        let mid = |a: &Aff| a.c.clamp(a.lo(), a.hi());
         for (j, (x, _)) in m.states.iter().enumerate() {
-            point[*x as usize] = pc.x[j].c;
+            point[*x as usize] = mid(&pc.x[j]);
         }
         for (j, (pv, _)) in m.pre.iter().enumerate() {
             point[*pv as usize] = match &pc.pre[j] {
                 Val::B(b) => (*b == Tri::T) as u8 as f64,
-                Val::A(a) => a.c,
+                Val::A(a) => mid(a),
             };
         }
     }
@@ -1491,6 +1493,14 @@ fn join_pieces(a: &Piece, b: &Piece, syms: &mut Syms) -> Piece {
 
 /// Keeps a piece's `keep` heaviest symbols, the rest into each form's own error; each form's error a
 /// symbol of its own (so the next steps carry it along with the state it belongs to).
+/// A form's symbols in their order again after a fresh one was put at its end: a function's named ones (2³¹ and up,
+/// [`crate::affine::Arith::named`]) stand above it, and the forms' merges take them as ordered.
+fn sorted(a: &mut Aff) {
+    if a.t.len() > 1 && a.t[a.t.len() - 2].0 > a.t[a.t.len() - 1].0 {
+        a.t.sort_by_key(|p| p.0);
+    }
+}
+
 fn condense(pc: &mut Piece, keep: usize, syms: &mut Syms) {
     let mut weight: HashMap<u32, f64> = HashMap::new();
     for a in pc.forms() {
@@ -1546,6 +1556,7 @@ fn condense(pc: &mut Piece, keep: usize, syms: &mut Syms) {
         if a.e > 0.0 {
             a.t.push((syms.fresh(), a.e));
             a.e = 0.0;
+            sorted(a);
         }
     };
     for a in pc.x.iter_mut().chain(pc.fixed.iter_mut()) {
@@ -1568,6 +1579,7 @@ fn condense(pc: &mut Piece, keep: usize, syms: &mut Syms) {
             let r: f64 = a.t.iter().filter(|p| uses[&p.0] == 1).map(|p| p.1.abs()).sum();
             a.t.retain(|p| uses[&p.0] != 1);
             a.t.push((syms.fresh(), r * (1.0 + 1e-12) + f64::MIN_POSITIVE));
+            sorted(a);
         }
     };
     for a in pc.x.iter_mut().chain(pc.fixed.iter_mut()) {

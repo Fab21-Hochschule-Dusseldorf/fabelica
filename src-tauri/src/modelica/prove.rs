@@ -256,7 +256,12 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             .filter(|q| q.kind == ReqKind::Invariant)
             .filter_map(|q| Some((q.inst.clone(), m.find(&format!("{}.V", q.inst), Kind::Unknown).or_else(|| m.find(&format!("{}.V", q.inst), Kind::Input))?, *m.params.get(&format!("{}.Level", q.inst))?)))
             .collect();
-        let certs = super::induct::certificates(&m, &tape, &inputs, &s_from, &reqs, t_from, h, &given, steps);
+        let mut certs = super::induct::certificates(&m, &tape, &inputs, &s_from, &reqs, t_from, h, &given, steps);
+        // (from a set, no certificate: the plant's own flow only, not a linear loop's flow of the region its
+        // certificate keeps, which no bound keeps there)
+        if closed.is_some() && certs.flowed.is_ok() {
+            certs.flowed = super::induct::flow(&m, &tape, &inputs, &s_from, t_from, h);
+        }
         if h < interval && !m.states.is_empty() {
             if let Err(why) = &certs.flowed {
                 return Err(refined(why));
