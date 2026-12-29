@@ -1,6 +1,7 @@
 // The bottom panel's Requirements tab: each requirement block of the diagram, its verdict in the last
 // run beside its proof's (fabelica --mo-prove): over the run as given, its inputs free over the run, or
-// its inputs free for all time (by induction); the inputs' setup kept in the folder's fabelica.json. A
+// its inputs free for all time (by induction), or the run and then for all time (the run enclosed to its end, the time
+// after it by induction from where the run is there: a plant come to rest); the inputs' setup kept in the folder's fabelica.json. A
 // violation's counterexample shown in the plot, replayed in Real time or added to the test file; why
 // one is not proven (z3's state beside what the runs reached); the invariants a step needs for one
 // proven by induction. Its proof a process of its own (mo_prove): Cancel kills it. By induction it may
@@ -18,7 +19,7 @@ import { closeDialog, Field, Modal } from "./ui/dialog";
 import type { Item, Shape } from "./types";
 import { cn, MAC } from "@/lib/utils";
 
-type Scope = "run" | "free" | "always";
+type Scope = "run" | "free" | "always" | "after";
 type Mode = "given" | "free" | "range" | "const";
 type InputSetup = { mode: Mode; lo?: number; hi?: number; rate?: number };
 type Setup = { scope: Scope; inputs: Record<string, InputSetup> };
@@ -26,12 +27,14 @@ type Cex = { changes: { at: number; input: string; value: boolean | number }[]; 
 type Cti = { from: Record<string, number | boolean>; next: Record<string, number>; exact_step: string; unreached: { name: string; value: number; runs_min: number; runs_max: number }[] };
 type ProofReq = { inst: string; text: string; kind?: string; verdict: "proven" | "violated" | "not proven" | "not supported" | "assumed"; at?: number | null; detail?: string; between_samples?: boolean; needs?: string[]; counterexample?: Cex; step_counterexample?: Cti };
 type Llm = { spec: string; rounds: number; proposed: { invariant: string; fate: string }[]; kept: { invariant: string; modelica: string | null }[]; error: string | null; lyapunov?: { V: string; Level: number | null; fate: string }[]; lyapunov_error?: string };
-type Proof = { requirements: ProofReq[]; note?: string | null; llm?: Llm | null; library_invariants?: { inst: string; invariant: string; fate: string | null }[]; by?: "induction"; from: number; until?: number; step: number; invariants?: string[]; flow?: { enclosed?: boolean; exact?: boolean; at?: number; why?: string }; linear?: { horizon?: number; contraction?: number; bounds?: Record<string, [number, number]>; why?: string }; lyapunov?: { level?: number; boxes?: number; bounds?: Record<string, [number, number]>; why?: string } | null; stopped?: { at: number; why: string } | null; seconds: number; proven: boolean };
+type Proof = { requirements: ProofReq[]; note?: string | null; llm?: Llm | null; library_invariants?: { inst: string; invariant: string; fate: string | null }[]; by?: "induction"; from: number; until?: number; closed?: { from: number; until: number } | null; step: number; invariants?: string[]; flow?: { enclosed?: boolean; exact?: boolean; at?: number; why?: string }; linear?: { horizon?: number; contraction?: number; bounds?: Record<string, [number, number]>; why?: string }; lyapunov?: { level?: number; boxes?: number; bounds?: Record<string, [number, number]>; why?: string } | null; stopped?: { at: number; why: string } | null; seconds: number; proven: boolean };
 /** The language model set (llm_state): its spec, none off; whether a key is known for an API's. */
 type Lm = { spec: string | null; key: "typed" | "environment" | "none" | null };
 type RunVerdict = { inst: string; text: string; verdict: "holds" | "violated" | "not tested" | "not met"; at?: number; detail?: string };
 
-const SCOPES: [Scope, string][] = [["run", "over the run as given"], ["free", "inputs free, over the run"], ["always", "inputs free, for all time"]];
+const SCOPES: [Scope, string][] = [["run", "over the run as given"], ["free", "inputs free, over the run"], ["always", "inputs free, for all time"], ["after", "the run, then for all time"]];
+/** A proof's time: over its run, for all time, or its run and then for all time. */
+const spanOf = (p: Proof) => (p.closed ? `over ${num(p.closed.from)}–${num(p.closed.until)} s, then for all time` : p.by ? "for all time" : `over ${num(p.from)}–${num(p.until)} s`);
 const KINDS = /(^|\.)Requirements\.(Always|InRange|Within|Settles|Invariant|Assumption|LyapunovFunction)$/;
 /** What each kind of requirement reads, plotted with its counterexample. */
 const READS: Record<string, string[]> = { Always: ["Condition"], InRange: ["U"], Within: ["Trigger", "Response"], Settles: ["U", "Reference"], Invariant: ["Condition"], Assumption: ["Condition"], LyapunovFunction: ["V"] };
@@ -102,7 +105,7 @@ function inputsOf(items: Item[]): [string, boolean][] {
 
 /** What the backend is asked (ProveAsk); Err: a range not given. */
 function askOf(setup: Setup, inputs: [string, boolean][]) {
-  const ask = { ranges: [] as [string, number, number][], constant: [] as [string, number, number][], free: [] as string[], rates: [] as [string, number][], induct: setup.scope === "always" };
+  const ask = { ranges: [] as [string, number, number][], constant: [] as [string, number, number][], free: [] as string[], rates: [] as [string, number][], induct: setup.scope === "always" || setup.scope === "after", close: setup.scope === "after" };
   if (setup.scope === "run") return ask;
   for (const [n, boolean] of inputs) {
     const i = setup.inputs[n], mode = modeOf(i, boolean);
@@ -297,7 +300,7 @@ export function useProofMarks() {
     for (const r of proof?.requirements ?? []) {
       const k = partOf(r.inst), m = out.get(k) ?? { verdict: r.verdict, lines: [], stale: proved !== items, reqs: [] };
       if (rank[r.verdict] > rank[m.verdict]) m.verdict = r.verdict;
-      m.lines.push(`${r.inst}: ${r.verdict}${r.verdict === "proven" ? (proof!.by ? " for all time" : ` over ${num(proof!.from)}–${num(proof!.until)} s`) : r.at != null ? ` at ${num(r.at)} s` : ""}`);
+      m.lines.push(`${r.inst}: ${r.verdict}${r.verdict === "proven" ? ` ${spanOf(proof!)}` : r.at != null ? ` at ${num(r.at)} s` : ""}`);
       m.reqs.push(r);
       out.set(k, m);
     }
@@ -333,7 +336,7 @@ export function RequirementsPanel() {
     return names.map((inst) => ({ inst, p: proof?.requirements.find((r) => r.inst === inst), r: run?.verdicts.find((v) => v.inst === inst) }));
   }, [proof, run, blocks]);
   const count = (v: ProofReq["verdict"]) => proof?.requirements.filter((r) => r.verdict === v).length ?? 0;
-  const scope = proof?.by ? "for all time" : proof ? `over ${num(proof.from)}–${num(proof.until)} s` : "";
+  const scope = proof ? spanOf(proof) : "";
 
   return (
     <div className="flex h-full min-h-0 gap-3 font-sans text-xs">
@@ -348,7 +351,7 @@ export function RequirementsPanel() {
             {busy && <button type="button" className={BTN} onClick={cancel}>Cancel</button>}
           </div>
           {busy && <div className="mt-1 flex items-center gap-1.5 text-2xs text-text-secondary"><Spinner className="text-status-info" />{step || "starting"} · {Math.round((Date.now() - since) / 1000)} s</div>}
-          {setup.scope === "always" && (lm?.spec
+          {(setup.scope === "always" || setup.scope === "after") && (lm?.spec
             ? <label className="mt-1 flex items-center gap-1.5 text-2xs text-text-secondary" title={lm.spec}><input type="checkbox" checked={askLm} disabled={busy} onChange={(e) => useProve.setState({ askLm: e.target.checked })} />Ask the language model for invariants and a Lyapunov function <button type="button" className="underline" onClick={() => useS.setState({ dialog: { k: "language-model" } })}>Change…</button></label>
             : <div className="mt-1 text-2xs text-text-tertiary">No language model to ask for invariants: <button type="button" className="underline" onClick={() => useS.setState({ dialog: { k: "language-model" } })}>Language Model…</button></div>)}
         </div>
@@ -404,7 +407,7 @@ export function RequirementsPanel() {
                 <ul className="ml-4 list-disc font-mono">{proof.requirements.filter((r) => proof.lyapunov!.bounds![`${r.inst}.U`]).map((r) => <li key={r.inst}>{r.inst}: {num(proof.lyapunov!.bounds![`${r.inst}.U`][0], 4)} … {num(proof.lyapunov!.bounds![`${r.inst}.U`][1], 4)}</li>)}</ul>
               </div>
             )}
-            {proof.linear?.why && proof.linear.why !== "no states" && !proof.lyapunov?.bounds && <div className="mt-1 text-text-tertiary">No linear loop's certificate: {proof.linear.why}</div>}
+            {proof.linear?.why && proof.linear.why !== "no states" && !proof.lyapunov?.bounds && !proof.closed && <div className="mt-1 text-text-tertiary">No linear loop's certificate: {proof.linear.why}</div>}
             {proof.lyapunov?.why && <div className="mt-1 text-text-tertiary">No Lyapunov function's certificate: {proof.lyapunov.why}</div>}
             {proof.note && <div className="mt-1 text-status-warning">{proof.note}</div>}
             {!!proof.library_invariants?.length && (
@@ -465,7 +468,7 @@ function Row({ inst, p, r, kind, ranStale, open, proof, canAdd }: { inst: string
             {r && r.detail && <div>This run: {r.detail}</div>}
             {p?.verdict === "proven" && (
               <div>
-                {proof?.by ? "Proven for all time: it holds at the start, and a step from any state the invariants allow keeps it." : `Proven over ${num(proof?.from)}–${num(proof?.until)} s: no state the run can reach leaves it.`}
+                {proof?.closed ? `Proven over ${num(proof.closed.from)}–${num(proof.closed.until)} s, no state the run can reach leaving it, and for all time after: from where the run is at ${num(proof.closed.until)} s, a step from any state the invariants allow keeps it.` : proof?.by ? "Proven for all time: it holds at the start, and a step from any state the invariants allow keeps it." : `Proven over ${num(proof?.from)}–${num(proof?.until)} s: no state the run can reach leaves it.`}
                 {p.between_samples === true && " It holds between the samples too."}
                 {p.between_samples === false && " Between the samples not proven."}
                 {p.needs && (p.needs.length ? <><div className="mt-1">A step keeps it, given:</div><ul className="ml-4 list-disc font-mono">{p.needs.map((n) => <li key={n}>{n}</li>)}</ul></> : <div>A step keeps it on its own.</div>)}

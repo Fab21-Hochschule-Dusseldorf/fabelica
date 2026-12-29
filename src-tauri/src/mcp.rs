@@ -94,7 +94,8 @@ fn tools() -> Value {
                 ("ranges", json!({ "type": "object", "additionalProperties": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "description": "an input any value in [lo, hi] at every step" })),
                 ("constants", json!({ "type": "object", "additionalProperties": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "description": "an input any value in [lo, hi], held through a run" })),
                 ("rates", json!({ "type": "object", "additionalProperties": { "type": "number" }, "description": "a ranged input's largest change per second" })),
-                ("until", json!({ "type": "number", "description": "the forward proof's end, in s (default: the experiment's StopTime)" })),
+                ("until", json!({ "type": "number", "description": "the forward proof's end, in s (default: the experiment's StopTime); with induct, the run to it proven first, the time after it by induction from where the run is there" })),
+                ("close", json!({ "type": "boolean", "description": "with induct: the run to until (default: the experiment's StopTime) proven first, the time after it by induction from where the run is there (a plant that comes to rest)" })),
                 ("parameters", json!({ "type": "object", "additionalProperties": { "type": "number" } })),
             ]) }
         },
@@ -398,6 +399,7 @@ fn call(base: &Path, name: &str, args: &Value) -> Result<Value, String> {
                 params: numbers(&args["parameters"]),
                 until: args["until"].as_f64(),
                 induct: args["induct"].as_bool().unwrap_or(false),
+                close: args["close"].as_bool().unwrap_or(false),
                 ..Default::default()
             };
             let (mut v, all) = modelica::prove_json(&modelica::load(&text), dir.as_deref(), &libs, &ask)?;

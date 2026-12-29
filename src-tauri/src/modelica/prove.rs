@@ -28,6 +28,10 @@ pub struct ProveAsk {
     pub until: Option<f64>,
     /// by induction: for all time, from the start and one step (super::induct)
     pub induct: bool,
+    /// by induction after the run: the run to `until` (its StopTime by default) enclosed first, the time after it by
+    /// induction from where the run is there (`--induct --until T` on the command line; the Requirements tab's "the
+    /// run, then for all time")
+    pub close: bool,
     /// a language model asked for invariants where the induction leaves one not proven (super::llm)
     pub llm: Option<String>,
 }
@@ -208,7 +212,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     // (by induction after a run, `--induct --until T`: the run to T enclosed first, the induction from where it is
     // at T, a plant come to rest after its batch; one not proven over the run, or a Within's deadline after it,
     // the run's verdicts, said)
-    let closing = if ask.induct && ask.until.is_some() {
+    let closing = if ask.induct && (ask.until.is_some() || ask.close) {
         if free.len() > 12 {
             return Err(too_many());
         }
@@ -1010,11 +1014,11 @@ mod tests {
     fn a_run_closed_at_its_end_is_proven_for_all_time() {
         const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
         let fill = |after: &str| format!("model Fill\n  Real x(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = x, Min = 0, Max = 6){PL};\nequation\n  der(x) = if time < 5 then 1 else {after};\n  annotation(experiment(StopTime = 10, Interval = 0.5));\nend Fill;\n");
-        let ask = ProveAsk { induct: true, until: Some(10.0), ..ProveAsk::default() };
-        let (v, _) = prove_json(&load(&fill("0")), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        // (closed at its StopTime, as the Requirements tab asks; at a time given, as the command line's --until)
+        let (v, _) = prove_json(&load(&fill("0")), None, &[], &ProveAsk { induct: true, close: true, ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(v["requirements"][0]["verdict"], "proven", "{v}");
         assert!(v["from"] == 10.0 && v["closed"]["until"] == 10.0, "{v}");
-        let (v, _) = prove_json(&load(&fill("0.01")), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        let (v, _) = prove_json(&load(&fill("0.01")), None, &[], &ProveAsk { induct: true, until: Some(10.0), ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
         assert!(v["requirements"][0]["verdict"] == "violated" && v["requirements"][0]["at"] == 105.5, "{v}");
     }
 

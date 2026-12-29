@@ -199,6 +199,8 @@ A batch plant does its batch and then stands: its sequence done, its drives off,
 fabelica --mo-prove BatchSequence.mo --induct --until 1200
 ```
 
+In the Requirements tab it is *the run, then for all time*, closed at the experiment's StopTime.
+
 From that set the invariants guessed are its own bounds: each state's and pre value's range at T, and a little beyond, and each discrete value as the set decides it. They hold there by intervals; z3 asks of each of them, up to 65 s each, whether a step keeps it. A requirement not proven over the run, or a Within still waiting for its Response at T, leaves the run's verdicts as they are, said in the note. The JSON gets `closed`: the run's start, its end, its steps and its states' ranges at the end.
 
 The plant has to rest exactly, and a fluid net rests only where nothing leaks. [BatchSequence](../examples/sequences-and-interlocks.md#batchsequence)'s fill valve shuts tight (Kv0 0), a check valve behind its pump keeps the product header out of the tank, and the tank is filled at its bottom: a tight valve into a port above the level leaves that port's pressure undetermined in Modelica.Fluid's vessel. Its pump runs up and down in 10 s, so that the proof's solution of the pump, the check valve and the tank follows from one instant to the next. Three of its five requirements are proven so for all time; for the other two z3 does not decide in its time that a step keeps the drives' positions and the tank's mass and energy, each question carrying the whole fluid net.
@@ -244,10 +246,11 @@ The **Requirements** tab of the bottom panel lists the diagram's requirement blo
 
 ![CarPark in the Requirements tab, its two car inputs free, proven for all time: each requirement block marked ◆, countRight opened with the invariants a step needs for it](../img/requirements/prove.png)
 
-- **Prove** proves them over one of three scopes:
+- **Prove** proves them over one of four scopes:
   - *over the run as given*: the inputs as the diagram gives them, as `--mo-prove` alone;
   - *inputs free, over the run*: the inputs set below free, through the experiment's time;
-  - *inputs free, for all time*: by induction, as `--induct`.
+  - *inputs free, for all time*: by induction, as `--induct`;
+  - *the run, then for all time*: the run to the experiment's StopTime first, then the time after it by induction from where the run is there, as `--induct --until` with the StopTime: [a plant that comes to rest](#a-plant-that-comes-to-rest-the-run-then-all-time).
 - **Inputs** sets each input of the diagram: as given, or free. A Boolean is then true or false at every step. A Real is *free in* a range (a new value at every step; with *at most … per s*, by at most that change a second) or *constant in* one. The setup is kept in the folder's `fabelica.json` under the diagram's file name.
 
 While it proves, the tab says what it is doing (the run to the start, z3's rounds, a Within's window, a counterexample's run) and how long it has taken. **Cancel** stops it. The proof runs in a process of its own, so the window can be used meanwhile. By induction it can ask a language model for invariants and a Lyapunov function, where one is set and **Ask the language model for invariants and a Lyapunov function** is ticked ([below](#let-a-language-model-propose-invariants)); otherwise nothing of the diagram leaves the computer.

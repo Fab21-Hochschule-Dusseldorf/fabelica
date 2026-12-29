@@ -23,7 +23,7 @@ With Modelica diagrams. Each tool takes a diagram as a file (`path`), as text (`
 | `write_schematic` | writes a diagram's text to a `.mo` file, where it parses (an existing file only when asked to overwrite it) |
 | `modelica_check` | the check the window makes: errors and warnings, equations and variables; or the structure: states, BLT blocks, algebraic loops |
 | `modelica_simulate` | runs a diagram to its end: the signals asked for at evenly spread instants or at given times, with parameters and inputs (expressions of time) set; its log, its solver's statistics, what stopped it, and each [requirement](requirements.md)'s verdict |
-| `modelica_prove` | proves its requirements for every run asked, as `--mo-prove` does: inputs free, in ranges, constant or with a rate, over the experiment's time or for all time (`induct`) |
+| `modelica_prove` | proves its requirements for every run asked, as `--mo-prove` does: inputs free, in ranges, constant or with a rate, over the experiment's time, for all time (`induct`), or the run and then for all time from where it is at its end (`induct` with `close` or `until`) |
 | `modelica_linearize` | transfer functions, poles and zeros, margins and step response figures from its inputs to its outputs, at its start, where its run ends, or at its rest |
 | `modelica_test` | runs a [test file](../reference/command-line.md#a-test-file): each case passed or not |
 
