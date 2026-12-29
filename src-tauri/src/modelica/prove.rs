@@ -1027,6 +1027,17 @@ mod tests {
         assert!(back.len() == 1 && back[0].1 == "not proven", "{back:?}");
     }
 
+    /// A discrete value that rises a little each sample bounds nothing: its update's own bound found only where the
+    /// update keeps the interval it is asked over, not a rounding wider (y rising 5e-10 a sample was taken for one
+    /// within 1e-9 of 1, and x <= 1.1, which y's rise breaks after 1e8 s, proven).
+    #[test]
+    fn a_drifting_discrete_value_bounds_nothing() {
+        const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+        let text = format!("model Drift\n  Real x(start = 1, fixed = true);\n  discrete Real y(start = 1, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = x, Min = 0, Max = 1.1){PL};\nequation\n  when sample(0, 0.5) then\n    y = pre(y) + 5e-10;\n  end when;\n  der(x) = -x^3 + y;\n  annotation(experiment(StopTime = 10, Interval = 0.5));\nend Drift;\n");
+        let (v, _) = prove_json(&load(&text), None, &[], &ProveAsk { induct: true, ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
+        assert!(v["requirements"][0]["verdict"] != "proven", "{v}");
+    }
+
     /// A function's for loop counting down (`for i in 3:-1:1`) followed as it runs, not taken as no passes (its
     /// output then its start, 0, and the requirement on it violated for a value the plant never has).
     #[test]

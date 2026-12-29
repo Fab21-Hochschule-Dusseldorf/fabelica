@@ -421,8 +421,11 @@ fn own_bound(m: &Model, tape: &Tape, now: u32, start: &[f64]) -> Option<(f64, f6
             Val::A(Aff::sym(0.5 * (lo + hi), k, 0.5 * (hi - lo)))
         };
         let mut vals: Vec<Val> = m.vars.iter().map(|v| if v.boolean { Val::B(Tri::U) } else { sym(-big, big) }).collect();
+        // (the value held exactly in [b.0, b.1]: its form clipped there, its range those two numbers, not a rounding
+        // wider, so that an update that keeps it is seen to)
         for &w in &pre {
-            vals[w as usize] = sym(b.0, b.1);
+            k += 1;
+            vals[w as usize] = Val::A(Aff::sym(0.5 * (b.0 + b.1), k, (0.5 * (b.1 - b.0)).max(0.0) * (1.0 + 1e-12) + f64::MIN_POSITIVE).bound(b));
         }
         let mut nv = vec![Val::A(Aff::konst(0.0)); m.nodes.len()];
         let mut r = None;
@@ -443,12 +446,12 @@ fn own_bound(m: &Model, tape: &Tape, now: u32, start: &[f64]) -> Option<(f64, f6
         if !(lo.is_finite() && hi.is_finite() && lo.abs() < 1e11 && hi.abs() < 1e11) {
             return None;
         }
-        // (within it but for the engine's outward rounding of the value held, which keeps it exactly: it,
-        // that rounding's width wider)
-        let w = 1e-9 * lo.abs().max(hi.abs()).max(1.0);
-        if lo >= b.0 - w && hi <= b.1 + w {
-            return Some((b.0 - w, b.1 + w));
+        // (within it: kept; else the hull, a little wider, asked again: a drift found as such, not taken for the
+        // engine's rounding)
+        if lo >= b.0 && hi <= b.1 {
+            return Some(b);
         }
+        let w = 1e-9 * lo.abs().max(hi.abs()).max(1.0);
         b = (b.0.min(lo) - w, b.1.max(hi) + w);
     }
     None
