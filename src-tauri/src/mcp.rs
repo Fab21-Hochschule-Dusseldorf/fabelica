@@ -43,8 +43,9 @@ fn tools() -> Value {
         {
             "name": "write_schematic",
             "description": "Write .asc text to a file (Latin-1 like LTspice), or a Modelica diagram's text to a .mo file (refused where it does not parse). Refuses to replace an existing file unless overwrite is true.",
-            "inputSchema": { "type": "object", "required": ["path", "asc"], "properties": {
-                "path": path, "asc": asc, "overwrite": { "type": "boolean" }
+            // (one of asc and text, said in their descriptions: a schema's anyOf at its top some clients refuse)
+            "inputSchema": { "type": "object", "required": ["path"], "properties": {
+                "path": path, "asc": asc, "text": { "type": "string", "description": "A Modelica diagram's text, for a .mo file, in asc's place (one of the two)" }, "overwrite": { "type": "boolean" }
             } }
         },
         {

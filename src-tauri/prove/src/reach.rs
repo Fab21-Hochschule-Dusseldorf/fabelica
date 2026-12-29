@@ -80,7 +80,7 @@ pub struct End {
     pub ranges: Vec<(u32, f64, f64)>,
     /// every variable's value in one piece (the instant's guess, its states and pre values its own middles)
     pub point: Vec<f64>,
-    /// a Within's Trigger risen and not answered yet there: its deadline after the run
+    /// a Within's Trigger risen and not answered yet there, or a Settles' not settled yet: its deadline after the run
     pub waits: bool,
 }
 
@@ -398,7 +398,12 @@ fn end_of(m: &Model, p: &Problem, pieces: &[Piece], t: f64) -> End {
         }
     }
     point[m.time as usize] = t;
-    let waits = pieces.iter().any(|pc| p.reqs.iter().zip(&pc.mon).any(|(r, mo)| matches!(r, Req::Within { .. }) && mo.1.is_some()));
+    // (a Settles risen and not settled yet too: its time to settle runs past the end)
+    let waits = pieces.iter().any(|pc| p.reqs.iter().zip(&pc.mon).any(|(r, mo)| match r {
+        Req::Within { .. } => mo.1.is_some(),
+        Req::Settles { .. } => mo.1.is_some_and(|k| k != SETTLED),
+        _ => false,
+    }));
     End { ranges, point, waits }
 }
 

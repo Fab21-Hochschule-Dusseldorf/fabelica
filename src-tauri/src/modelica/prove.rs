@@ -229,7 +229,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     let not_closed = closing.as_ref().and_then(|r| match (r.verdicts.iter().find(|v| !v.proven), &r.end) {
         (Some(v), _) => Some(format!("{} not proven over the run", v.name)),
         (None, None) => Some("the enclosure stopped".to_string()),
-        (None, Some(e)) if e.waits => Some(format!("a Within waits for its Response at {} s, its deadline after it: close the run later", num(t1))),
+        (None, Some(e)) if e.waits => Some(format!("a Within waits for its Response at {} s, or a Settles to settle, its deadline after it: close the run later", num(t1))),
         _ => None,
     });
     let closed = closing.as_ref().filter(|_| not_closed.is_none()).and_then(|r| r.end.as_ref());
