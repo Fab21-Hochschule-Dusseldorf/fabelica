@@ -2067,14 +2067,10 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                 })
                 .collect();
             let force: Vec<(N, Bool)> = sw.iter().copied().zip(sides.iter().cloned()).collect();
+            // (a switch read from the instant, not crossed here: either side, the instant solved on it; not tied to
+            // the side the instant's difference then has, which a port opened or shut by its own flow may have on
+            // neither, leaving the state no step at all and every invariant kept from it)
             let fs = instant(&xs, &ts, format!("s{leg}{tag}"), &force, facts, relax);
-            for k in 0..kn {
-                if let Some(c) = &free[k] {
-                    let (_, _, a, b) = gforms[k];
-                    let d = Real::sub(&[fs.nv[a.0 as usize].r(), fs.nv[b.0 as usize].r()]);
-                    facts.push(Bool::or(&[first[k].clone(), crossed[k].clone()]).not().implies(c.iff(&side(k, &d))));
-                }
-            }
             crossed = (0..kn).map(|k| Bool::or(&[crossed[k].clone(), first[k].clone()])).collect();
             f = m.states.iter().map(|(_, d)| fs.vars[*d as usize].r()).collect();
             at_x = fs.nv;
