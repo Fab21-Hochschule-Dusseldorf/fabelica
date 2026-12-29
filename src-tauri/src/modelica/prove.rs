@@ -217,7 +217,12 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             return Err(too_many());
         }
         progress(&format!("enclosing every state the run can reach up to {} s, to close it there", num(t1)));
-        Some(reach::prove(&reach::Problem { m: &m, tape: &tape, start: start.clone(), ranges: ranges.clone(), constant: constant.clone(), free: free.clone(), reqs: reqs.clone(), assume: assume.clone() }, &opt))
+        let r = reach::prove(&reach::Problem { m: &m, tape: &tape, start: start.clone(), ranges: ranges.clone(), constant: constant.clone(), free: free.clone(), reqs: reqs.clone(), assume: assume.clone() }, &opt);
+        // (Euler's step of a PLC's cycle shorter than the Interval: not the run's, refused as over the run)
+        if let (true, Some((_, why))) = (h < interval && !m.states.is_empty(), &r.flow) {
+            return Err(refined(why));
+        }
+        Some(r)
     } else {
         None
     };
@@ -388,7 +393,8 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             if let Some(n) = &v.needs {
                 o["needs"] = n.clone().into();
             }
-            if let Some((c, confirmed)) = confirm(items, dir, libs, ask, &m, &start, &v.cex, &v.name, &model, t0, h, stop, &assumptions) {
+            // (its input changes counted from where the induction starts: after the run where it is closed)
+            if let Some((c, confirmed)) = confirm(items, dir, libs, ask, &m, &start, &v.cex, &v.name, &model, t_from, h, stop, &assumptions) {
                 o["at"] = c["at"].clone();
                 if confirmed {
                     o["verdict"] = "violated".into();

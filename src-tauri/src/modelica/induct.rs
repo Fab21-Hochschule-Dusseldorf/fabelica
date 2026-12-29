@@ -1758,23 +1758,28 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                 }
             }
         }
-        let (mut st, mut seen) = (vec![n], vec![false; m.nodes.len()]);
-        while let Some(x) = st.pop() {
-            let mut reads = vec![];
-            m.reads(x, &mut reads, &mut seen);
-            for v in reads {
-                match m.vars[v as usize].kind {
-                    Kind::Input | Kind::Pre => {}
-                    Kind::Unknown if held.contains(&v) => {}
-                    Kind::Unknown => match defs.get(&v) {
-                        Some(d) => st.push(*d),
-                        None => return false,
-                    },
-                    _ => return false,
-                }
-            }
+        // (each unknown once: steady, or not; one reached again while its definition is still being read, a cycle of
+        // equations, x = y and y = x, grounds nothing: not steady)
+        fn grounded(m: &Model, n: N, defs: &std::collections::HashMap<u32, N>, held: &std::collections::HashSet<u32>, known: &mut std::collections::HashMap<u32, bool>) -> bool {
+            let (mut reads, mut seen) = (vec![], vec![false; m.nodes.len()]);
+            m.reads(n, &mut reads, &mut seen);
+            reads.into_iter().all(|v| match m.vars[v as usize].kind {
+                Kind::Input | Kind::Pre => true,
+                Kind::Unknown if held.contains(&v) => true,
+                Kind::Unknown => match (known.get(&v), defs.get(&v)) {
+                    (Some(&k), _) => k,
+                    (None, None) => false,
+                    (None, Some(&d)) => {
+                        known.insert(v, false);
+                        let k = grounded(m, d, defs, held, known);
+                        known.insert(v, k);
+                        k
+                    }
+                },
+                _ => false,
+            })
         }
-        true
+        grounded(m, n, &defs, &held, &mut Default::default())
     };
     // (each switch: its comparison, its sides' nodes, and its difference linear in the states, the time and
     // values the step holds where it is; one that is not, a vessel's port open or shut by a value of its flow

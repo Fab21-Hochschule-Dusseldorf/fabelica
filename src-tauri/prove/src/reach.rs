@@ -78,7 +78,7 @@ pub struct Report {
 pub struct End {
     /// each state's and pre value's range over the pieces, by its variable (a Boolean 0..1 where undecided)
     pub ranges: Vec<(u32, f64, f64)>,
-    /// every variable's value in one piece (the instant's guess, its states and pre values the ranges' middles)
+    /// every variable's value in one piece (the instant's guess, its states and pre values its own middles)
     pub point: Vec<f64>,
     /// a Within's Trigger risen and not answered yet there: its deadline after the run
     pub waits: bool,
@@ -384,9 +384,18 @@ fn end_of(m: &Model, p: &Problem, pieces: &[Piece], t: f64) -> End {
         });
         (*pv, r.0, r.1)
     }));
+    // (one piece's own state, its middle: a state of the run's set, not the middles of them all, which may be none)
     let mut point = pieces.first().map_or_else(|| p.start.clone(), |pc| pc.guess.clone());
-    for &(v, lo, hi) in &ranges {
-        point[v as usize] = if m.vars[v as usize].boolean { if lo > 0.5 { 1.0 } else { 0.0 } } else { 0.5 * (lo + hi) };
+    if let Some(pc) = pieces.first() {
+        for (j, (x, _)) in m.states.iter().enumerate() {
+            point[*x as usize] = pc.x[j].c;
+        }
+        for (j, (pv, _)) in m.pre.iter().enumerate() {
+            point[*pv as usize] = match &pc.pre[j] {
+                Val::B(b) => (*b == Tri::T) as u8 as f64,
+                Val::A(a) => a.c,
+            };
+        }
     }
     point[m.time as usize] = t;
     let waits = pieces.iter().any(|pc| p.reqs.iter().zip(&pc.mon).any(|(r, mo)| matches!(r, Req::Within { .. }) && mo.1.is_some()));
