@@ -82,6 +82,8 @@ pub struct End {
     pub point: Vec<f64>,
     /// a Within's Trigger risen and not answered yet there, or a Settles' not settled yet: its deadline after the run
     pub waits: bool,
+    /// by requirement: a Within's Trigger high at the instant before, in every piece (it cannot rise at the end)
+    pub high: Vec<bool>,
 }
 
 #[derive(Clone)]
@@ -406,7 +408,8 @@ fn end_of(m: &Model, p: &Problem, pieces: &[Piece], t: f64) -> End {
         Req::Settles { .. } => mo.1.is_some_and(|k| k != SETTLED),
         _ => false,
     }));
-    End { ranges, point, waits }
+    let high = p.reqs.iter().enumerate().map(|(i, r)| matches!(r, Req::Within { .. }) && pieces.iter().all(|pc| pc.mon.get(i).is_some_and(|mo| mo.0))).collect();
+    End { ranges, point, waits, high }
 }
 
 enum Outcome {

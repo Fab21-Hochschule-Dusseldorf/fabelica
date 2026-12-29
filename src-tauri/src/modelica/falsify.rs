@@ -65,6 +65,10 @@ impl<'a> Watch<'a> {
     pub fn new(r: &'a Req) -> Self {
         Watch { r, was: false, since: None }
     }
+    /// One that starts after a run (`--induct --until`): its Trigger as it was at the instant before, high or not.
+    pub fn after(r: &'a Req, was: bool) -> Self {
+        Watch { r, was, since: None }
+    }
 
     /// The values `x` at time `t`: where it is violated, when and why.
     pub fn see(&mut self, t: f64, x: &[f64]) -> Option<(f64, String)> {
@@ -284,13 +288,17 @@ pub fn runs(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, t0: f64, h: f64
 /// still do first (the fewest, then the earliest), then as they were (a change moved early can violate
 /// it in the step's Euler only, not in the simulator's run); none where no run violates it.
 #[allow(clippy::too_many_arguments)]
-pub fn falsify(m: &Model, tape: &Tape, start: &[f64], runs: &[Run], reqs: &[Req], t0: f64, h: f64, steps: usize, flow: Option<&Flow>, assume: &[u32], rated: &[u32]) -> Vec<Vec<Cex>> {
+/// `high`: by requirement, a Within's Trigger high at the instant before t0 (after a run: no rise at its start).
+#[allow(clippy::too_many_arguments)]
+pub fn falsify(m: &Model, tape: &Tape, start: &[f64], runs: &[Run], reqs: &[Req], t0: f64, h: f64, steps: usize, flow: Option<&Flow>, assume: &[u32], rated: &[u32], high: &[bool]) -> Vec<Vec<Cex>> {
     reqs.iter()
-        .map(|r| {
+        .enumerate()
+        .map(|(i, r)| {
+            let was = high.get(i).copied().unwrap_or(false);
             let mut found: Vec<(usize, usize, &Run)> = runs
                 .iter()
                 .filter_map(|run| {
-                    let mut w = Watch::new(r);
+                    let mut w = Watch::after(r, was);
                     // (a violation within the claim: before the step an assumption broke at, however late told)
                     let before = |at: f64| run.cut.is_none_or(|c| at < t0 + c as f64 * h - 1e-9 * h);
                     let k = run.vals.iter().enumerate().position(|(k, x)| w.see(t0 + k as f64 * h, x).is_some_and(|(at, _)| before(at)))?;
@@ -298,7 +306,7 @@ pub fn falsify(m: &Model, tape: &Tape, start: &[f64], runs: &[Run], reqs: &[Req]
                 })
                 .collect();
             found.sort_by_key(|f| (f.0, f.1));
-            let mut pairs: Vec<(Cex, Cex)> = found.iter().take(5).map(|(_, k, run)| shrink(m, tape, start, r, run.changes.iter().filter(|c| c.k <= *k).copied().collect(), t0, h, steps, flow, assume, rated)).collect();
+            let mut pairs: Vec<(Cex, Cex)> = found.iter().take(5).map(|(_, k, run)| shrink(m, tape, start, r, run.changes.iter().filter(|c| c.k <= *k).copied().collect(), t0, h, steps, flow, assume, rated, was)).collect();
             pairs.sort_by(|a, b| (a.1.changes.len(), a.1.at).partial_cmp(&(b.1.changes.len(), b.1.at)).unwrap_or(std::cmp::Ordering::Equal));
             let mut out: Vec<Cex> = vec![];
             for (cut, early) in pairs {
@@ -328,7 +336,7 @@ pub fn run_steps(m: &Model, steps: usize) -> usize {
 /// violated, the parts halved where none can be); and those moved as early as they still violate it.
 // ponytail: at most 400 runs; a counterexample of hundreds of changes stays longer than it must
 #[allow(clippy::too_many_arguments)]
-fn shrink(m: &Model, tape: &Tape, start: &[f64], r: &Req, all: Vec<Change>, t0: f64, h: f64, steps: usize, flow: Option<&Flow>, assume: &[u32], rated: &[u32]) -> (Cex, Cex) {
+fn shrink(m: &Model, tape: &Tape, start: &[f64], r: &Req, all: Vec<Change>, t0: f64, h: f64, steps: usize, flow: Option<&Flow>, assume: &[u32], rated: &[u32], was: bool) -> (Cex, Cex) {
     // (a Real input's value at the start kept: without it the input keeps its value from before the run,
     // maybe outside the range or the constant asked)
     // (a rate's input walking: each of its steps kept, one left out would jump past its rate)
@@ -343,7 +351,7 @@ fn shrink(m: &Model, tape: &Tape, start: &[f64], r: &Req, all: Vec<Change>, t0: 
     let tries = std::cell::Cell::new(0);
     let test_in = |c: &[Change], fine: usize| -> Option<(usize, f64, String)> {
         tries.set(tries.get() + 1);
-        let mut w = Watch::new(r);
+        let mut w = Watch::after(r, was);
         // (a flow exact already: no finer steps; one that breaks an assumption first no violation)
         // (a clock at every step ticks at every instant its time has passed: no substeps where one is)
         let (vals, found) = simulate(m, tape, start, &with(c), t0, h, steps, if flow.is_some() || !m.clocks.is_empty() { 1 } else { fine }, Some(&mut w), flow);

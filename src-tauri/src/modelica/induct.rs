@@ -1537,9 +1537,10 @@ fn live_switches(m: &Model, tape: &Tape, inp: &Inputs) -> Vec<N> {
 }
 
 /// `from`: where it starts, each state's and pre value's range (a run's enclosure at its end, `--induct --until`),
-/// not the point `start`; `start` then only a point among them, the runs' and the constant inputs'.
+/// not the point `start`; `start` then only a point among them, the runs' and the constant inputs'. `high`: by
+/// requirement, a Within's Trigger high at the instant before that end in every state of it (no rise at its start).
 #[allow(clippy::too_many_arguments)]
-pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], t0: f64, h: f64, steps: usize, extra: &[String], certs: &Certs, from: Option<&[(u32, f64, f64)]>) -> Result<Report, String> {
+pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], t0: f64, h: f64, steps: usize, extra: &[String], certs: &Certs, from: Option<&[(u32, f64, f64)]>, high: &[bool]) -> Result<Report, String> {
     // (a linear loop's certificate where the dynamics are linear in the region their switches keep from
     // the start: its bounds facts at every sample, of every frame; its region's flow where the flow is not
     // linear everywhere, a controller's output limited)
@@ -2505,7 +2506,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         }
     }
     // (the runs' counterexamples first: a Within one of them violates needs no window)
-    let cexs = falsify::falsify(m, tape, start, &runs, reqs, t0, h, steps, fl, &inp.assume, &inp.rates.iter().map(|r| r.0).collect::<Vec<_>>());
+    let cexs = falsify::falsify(m, tape, start, &runs, reqs, t0, h, steps, fl, &inp.assume, &inp.rates.iter().map(|r| r.0).collect::<Vec<_>>(), high);
     // Within, by its window: from any state the invariants allow where its Trigger rises, z3 looks for
     // steps within its Time without its Response, every state on the way one the invariants allow
     // (proven: each state a run reaches is), linked by the step; and from the start for the first steps.
@@ -2594,8 +2595,10 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     let windows: Vec<Option<Win>> = reqs
         .iter()
         .zip(&cexs)
-        .map(|(r, cex)| {
+        .enumerate()
+        .map(|(ri, (r, cex))| {
             let Req::Within { trigger, response, time, .. } = r else { return None };
+            let high_here = high.get(ri).copied().unwrap_or(false);
             if !cex.is_empty() {
                 return Some(Win::Undecided);
             }
@@ -2607,6 +2610,11 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             for back in [1usize, 10] {
                 // (k rises, no Response from it through its deadline's sample)
                 let late = |fs: &[Frame], k: usize, first: bool| -> Bool {
+                    // (from a run's end its Trigger high the instant before: no rise at its first frame, answered in
+                    // the run before)
+                    if first && high_here {
+                        return Bool::from_bool(false);
+                    }
                     let mut c = vec![fs[k].vars[*trigger as usize].b()];
                     if !first {
                         c.push(fs[k - 1].vars[*trigger as usize].b().not());

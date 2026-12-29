@@ -60,6 +60,8 @@ pub fn parse_range(s: &str) -> Result<(String, f64, f64), String> {
 
 pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], ask: &ProveAsk) -> Result<(serde_json::Value, bool), String> {
     let clock = std::time::Instant::now();
+    // (its named symbols its own, from the first: not used up by the proofs before it in a long session's process)
+    fabelica_prove::affine::reset_names();
     let text = write(items)?;
     let (t0, stop, h) = experiment3(&text);
     let t1 = ask.until.unwrap_or(stop);
@@ -238,6 +240,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         // (its time the enclosure's own last instant, t0 + steps·h, as its states are that instant's)
         let (t_from, s_from) = closed.map_or((t0, start.clone()), |e| (e.point[m.time as usize], e.point.clone()));
         let from = closed.map(|e| &e.ranges[..]);
+        let high = closed.map_or(&[][..], |e| &e.high[..]);
         let inputs = super::induct::Inputs { free: free.clone(), ranges: ranges.clone(), constant: constant.clone(), assume: assume.clone(), rates: rates.clone() };
         let steps = super::falsify::run_steps(&m, (((stop - t0) / h).round() as usize).max(100) * 4);
         // (the library's parts' own invariants, each instance's: candidates beside the guessed ones)
@@ -268,14 +271,14 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                 return Err(refined(why));
             }
         }
-        let mut r = match super::induct::prove(&m, &tape, &s_from, &inputs, &reqs, t_from, h, steps, &extra, &certs, from) {
+        let mut r = match super::induct::prove(&m, &tape, &s_from, &inputs, &reqs, t_from, h, steps, &extra, &certs, from, high) {
             Ok(r) => r,
             // (z3 undecided with the blocks' own Conditions beside the guesses: proven without them, as
             // before they were candidates, the library's kept; said)
             Err(e) if !own.is_empty() && e.contains("z3") => {
                 extra = invariants.iter().map(|(_, l)| l.clone()).collect();
                 left_out = Some(format!("proven again without the Invariant blocks' Conditions among the guesses, after: {e}"));
-                super::induct::prove(&m, &tape, &s_from, &inputs, &reqs, t_from, h, steps, &extra, &certs, from)?
+                super::induct::prove(&m, &tape, &s_from, &inputs, &reqs, t_from, h, steps, &extra, &certs, from, high)?
             }
             Err(e) => return Err(e),
         };
@@ -310,7 +313,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                 }
                 extra.extend(new);
                 // (a round that fails, z3 undecided with the model's guesses: the round before kept, said)
-                match super::induct::prove(&m, &tape, &s_from, &inputs, &reqs, t_from, h, steps, &extra, &certs, from) {
+                match super::induct::prove(&m, &tape, &s_from, &inputs, &reqs, t_from, h, steps, &extra, &certs, from, high) {
                     Ok(next) => r = next,
                     Err(e) => {
                         error = Some(format!("with its invariants: {e}"));
@@ -494,7 +497,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         // (to the last instant the enclosure checks too: its steps' instants, the start's among them)
         let steps = super::falsify::run_steps(&m, steps + 1);
         let runs = super::falsify::runs(&m, &tape, &start_kept, &inputs, t0, h, steps, None);
-        (super::falsify::falsify(&m, &tape, &start_kept, &runs, &reqs_kept, t0, h, steps, None, &assume, &rates.iter().map(|r| r.0).collect::<Vec<_>>()), runs.len())
+        (super::falsify::falsify(&m, &tape, &start_kept, &runs, &reqs_kept, t0, h, steps, None, &assume, &rates.iter().map(|r| r.0).collect::<Vec<_>>(), &[]), runs.len())
     } else {
         (vec![vec![]; reqs_kept.len()], 0)
     };
@@ -1066,6 +1069,10 @@ mod tests {
         let wait = format!("model Wait\n  Fabelica.Automation.Requirements.Within w(Trigger = time > 9.2, Response = time > 12, Time = 5){PL};\n  annotation(experiment(StopTime = 10, Interval = 0.5));\nend Wait;\n");
         let (v, all) = prove_json(&load(&wait), None, &[], &ProveAsk { induct: true, close: true, ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
         assert!(!all && v["note"].as_str().is_some_and(|n| n.contains("not closed")), "{v}");
+        // (one answered in the run, its Trigger high still at its end: no rise there, proven for all time)
+        let answered = wait.replace("Trigger = time > 9.2, Response = time > 12", "Trigger = time > 2, Response = time > 4 and time < 6");
+        let (v, all) = prove_json(&load(&answered), None, &[], &ProveAsk { induct: true, close: true, ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
+        assert!(all && v["requirements"][0]["verdict"] == "proven" && v["closed"]["until"] == 10.0, "{v}");
     }
 
     /// A PLC's code as a PLC programmer writes it: an algorithm in `when sample()`, a clock every second

@@ -518,8 +518,16 @@ fn sign_of(lo: f64, hi: f64, strict_lo: bool, strict_hi: bool) -> Tri {
     }
 }
 
-/// Symbols an error term becomes ([`Arith::named`]): above any a proof's own, each once; 2³¹ of them in a process.
-static NAMED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1 << 31);
+// Symbols an error term becomes ([`Arith::named`]): above any a proof's own, each once; 2³¹ of them a proof, each
+// proof's own (its thread's, from the start again at [`reset_names`]: a proof runs on one thread).
+thread_local! {
+    static NAMED: std::cell::Cell<u32> = const { std::cell::Cell::new(1 << 31) };
+}
+
+/// A proof's named symbols from their first again (the proof's start: no form of another proof's is held).
+pub fn reset_names() {
+    NAMED.with(|n| n.set(1 << 31));
+}
 
 impl Arith for Val {
     const NAMES: bool = true;
@@ -529,8 +537,7 @@ impl Arith for Val {
                 // (the symbols ascend in a form: a fresh one is above all it holds, unless another thread's)
                 // (the upper half of the ids, each once: used up, none named any more, the error kept anonymous, wider
                 // but sound; never one of a proof's own symbols, numbered from 0, nor a named one again)
-                use std::sync::atomic::Ordering::Relaxed;
-                let Ok(id) = NAMED.fetch_update(Relaxed, Relaxed, |n| n.checked_add(1)) else { return Val::A(a) };
+                let Some(id) = NAMED.with(|n| n.get().checked_add(1).map(|next| n.replace(next))) else { return Val::A(a) };
                 a.t.push((id, a.e));
                 if a.t.len() > 1 && a.t[a.t.len() - 2].0 > a.t[a.t.len() - 1].0 {
                     a.t.sort_by_key(|p| p.0);
