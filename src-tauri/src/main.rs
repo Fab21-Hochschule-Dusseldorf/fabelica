@@ -3551,11 +3551,14 @@ pub(crate) fn mo_run_values(items: &[Item], dir: Option<&std::path::Path>, libs:
     let (time, _) = modelica::trace("0", id, None).ok_or("no run")??; // (a constant: its times)
     let (begin, end) = (time.first().copied().unwrap_or(0.0), time.last().copied().unwrap_or(0.0));
     let times: Vec<f64> = match (samples, every) {
+        // (the times the solver was given, where it was: those it reached, not others over a run cut short)
+        (Some(_), _) if !given.times.is_empty() => given.times.iter().copied().filter(|t| *t <= end + 1e-9).collect(),
         // (the middles of N parts of the run: off the round instants its events fall on)
         (Some(n), _) => (0..n).map(|k| begin + (k as f64 + 0.5) * (end - begin) / n as f64).collect(),
         (_, Some(d)) => (0..).map(|k| k as f64 * d).take_while(|t| *t <= end + 1e-9).collect(),
         _ if at.is_empty() => vec![end],
-        _ => at,
+        // (a time asked that a run stopped before never reached: not said with the last value's)
+        _ => at.into_iter().filter(|t| *t <= end + 1e-9).collect(),
     };
     // (--signals: the model's own variables, what its diagram shows at its boundary; a model
     // without any, its first 30 by name)
