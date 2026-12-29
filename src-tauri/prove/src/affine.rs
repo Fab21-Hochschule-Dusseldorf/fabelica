@@ -518,7 +518,7 @@ fn sign_of(lo: f64, hi: f64, strict_lo: bool, strict_hi: bool) -> Tri {
     }
 }
 
-/// Symbols an error term becomes ([`Arith::named`]): above any a proof's own, each once (in 2³¹ of them).
+/// Symbols an error term becomes ([`Arith::named`]): above any a proof's own, each once; 2³¹ of them in a process.
 static NAMED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1 << 31);
 
 impl Arith for Val {
@@ -527,9 +527,11 @@ impl Arith for Val {
         match self {
             Val::A(mut a) if a.e > 1e-12 * (a.c.abs() + a.t.iter().map(|p| p.1.abs()).sum::<f64>()) && a.e.is_finite() => {
                 // (the symbols ascend in a form: a fresh one is above all it holds, unless another thread's)
-                // (the upper half of the ids only, wrapping within it: never one of a proof's own symbols, numbered
-                // from 0)
-                a.t.push(((1 << 31) | (NAMED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) & 0x7fff_ffff), a.e));
+                // (the upper half of the ids, each once: used up, none named any more, the error kept anonymous, wider
+                // but sound; never one of a proof's own symbols, numbered from 0, nor a named one again)
+                use std::sync::atomic::Ordering::Relaxed;
+                let Ok(id) = NAMED.fetch_update(Relaxed, Relaxed, |n| n.checked_add(1)) else { return Val::A(a) };
+                a.t.push((id, a.e));
                 if a.t.len() > 1 && a.t[a.t.len() - 2].0 > a.t[a.t.len() - 1].0 {
                     a.t.sort_by_key(|p| p.0);
                 }

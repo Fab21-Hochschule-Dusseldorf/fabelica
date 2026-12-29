@@ -2481,12 +2481,17 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                 all(&t)
             };
             // (at the start, by the runs' first instant; and kept by a step)
-            let at_start = samples.first().is_some_and(|s0| s0[*u as usize] <= max - margin && s0[*u as usize] >= min + margin);
+            // (at the start: a run's first instant; from a set, the set is more than its one point, not claimed)
+            let at_start = from.is_none() && samples.first().is_some_and(|s0| s0[*u as usize] <= max - margin && s0[*u as usize] >= min + margin);
             solver.push();
             if let Some((r0, r1, _)) = &rr {
                 for e in envelopes(m, &relax0, r0, Some(&b)).iter().chain(&envelopes(m, &relax1, r1, None)) {
                     solver.assert(e);
                 }
+            }
+            // (the located step's products, as in the rounds)
+            for e in envelopes(m, &relax_s1, rr.as_ref().and_then(|r| r.2.as_deref()).unwrap_or(&no_range), None) {
+                solver.assert(&e);
             }
             for (k, a) in alive.iter().enumerate() {
                 if *a {
