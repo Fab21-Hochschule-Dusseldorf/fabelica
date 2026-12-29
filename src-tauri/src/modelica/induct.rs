@@ -2620,6 +2620,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                     for f in &facts {
                         s.assert(f);
                     }
+                    s.push();
                     match only {
                         Some(k) => s.assert(late(&fs, k, k == 0)),
                         None if from_start => s.assert(any(&(0..back).map(|k| late(&fs, k, k == 0)).collect::<Vec<_>>())),
@@ -2638,6 +2639,14 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                         };
                         (values(&md, &fs[k]), (k..=k + n).map(|j| values(&md, &fs[j])).collect())
                     });
+                    // (none late: and some run of the chain at all? none, a fault of its encoding: nothing proven by it,
+                    // undecided)
+                    if res == SatResult::Unsat {
+                        s.pop(1);
+                        if s.check() == SatResult::Unsat {
+                            return (SatResult::Unknown, None);
+                        }
+                    }
                     (res, model)
                 };
                 let ask = |from_start: bool| -> (SatResult, Option<(Vec<f64>, Vec<Vec<f64>>)>) {

@@ -393,8 +393,15 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             if let Some(n) = &v.needs {
                 o["needs"] = n.clone().into();
             }
-            // (its input changes counted from where the induction starts: after the run where it is closed)
-            if let Some((c, confirmed)) = confirm(items, dir, libs, ask, &m, &start, &v.cex, &v.name, &model, t_from, h, stop, &assumptions) {
+            // (its input changes counted from where the induction starts: after the run where it is closed; there, with
+            // inputs free over the run, not replayed: the simulator's run would hold them as given up to its end, another
+            // state than the one the run from the end set started from)
+            let replayable = closed.is_none() || (free.is_empty() && ranges.is_empty() && constant.is_empty());
+            if !replayable && !v.cex.is_empty() {
+                all = false;
+                o["detail"] = format!("{}; a run from where the run is at {} s violates it, not replayed in the simulator (the inputs before then any)", o["detail"].as_str().unwrap_or(&v.detail), num(t1)).into();
+            }
+            if let Some((c, confirmed)) = confirm(items, dir, libs, ask, &m, &start, if replayable { &v.cex } else { &[] }, &v.name, &model, t_from, h, stop, &assumptions) {
                 o["at"] = c["at"].clone();
                 if confirmed {
                     o["verdict"] = "violated".into();
@@ -1013,6 +1020,16 @@ mod tests {
         let back = format!("model Back\n  Real pos(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = pos, Min = -0.001, Max = 1.001){PL};\nequation\n  der(pos) = if pos < 1 then 0.3 else -0.5;\n  annotation(experiment(StopTime = 20, Interval = 1));\nend Back;\n");
         let back = verdicts(&back, &[]);
         assert!(back.len() == 1 && back[0].1 == "not proven", "{back:?}");
+    }
+
+    /// A function's for loop counting down (`for i in 3:-1:1`) followed as it runs, not taken as no passes (its
+    /// output then its start, 0, and the requirement on it violated for a value the plant never has).
+    #[test]
+    fn a_loop_counting_down_is_followed() {
+        const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+        let text = format!("model Rev\n  function back\n    input Real x[3];\n    output Real y;\n  algorithm\n    y := 0;\n    for i in 3:-1:1 loop\n      y := 10*y + x[i];\n    end for;\n  end back;\n  Real z(start = 1, fixed = true);\n  Real v = back({{1, 2, 3}}*z);\n  Fabelica.Automation.Requirements.InRange r(U = v, Min = 320.5, Max = 321.5){PL};\nequation\n  der(z) = 0;\n  annotation(experiment(StopTime = 2, Interval = 0.5));\nend Rev;\n");
+        let (v, _) = prove_json(&load(&text), None, &[], &ProveAsk::default()).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(v["requirements"][0]["verdict"], "proven", "{v}");
     }
 
     /// A plant at rest after its run (`--induct --until`): the run to its end proven by its enclosure, the time after it

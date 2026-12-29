@@ -469,7 +469,7 @@ pub fn build_with(ctx: &Value, overrides: &HashMap<String, f64>) -> Result<Model
         } else {
             let did = int(&ow["domain"]) as usize;
             for body in arr(&ow["bodies"]) {
-                for tup in t.tuples(did) {
+                for tup in t.tuples(did)? {
                     let mut e2 = env.clone();
                     for (i, v) in tup.iter().enumerate() {
                         e2.binders.insert((did as i64, i as i64), *v);
@@ -504,7 +504,7 @@ pub fn build_with(ctx: &Value, overrides: &HashMap<String, f64>) -> Result<Model
             let v = if !bd.is_null() && arr(&t.ex[ve]["value_type"]["dimensions"]).is_empty() && now.len() > 1 {
                 let did = int(bd) as usize;
                 let mut out = vec![];
-                for tup in t.tuples(did) {
+                for tup in t.tuples(did)? {
                     let mut e2 = env.clone();
                     for (i, x) in tup.iter().enumerate() {
                         e2.binders.insert((did as i64, i as i64), *x);
@@ -584,15 +584,24 @@ impl<'a> Tr<'a> {
         }
     }
 
-    fn tuples(&self, did: usize) -> Vec<Vec<i64>> {
+    /// A for loop's index tuples, each binder from its lower to its upper bound by its step (down where the step is
+    /// negative, n:-1:1); a bound or a step that is not a whole number refused, not taken as an empty range.
+    fn tuples(&self, did: usize) -> Result<Vec<Vec<i64>>, String> {
         let d = &self.domains[did];
         let mut out = vec![vec![]];
         for b in arr(&d["domain"]["binders"]) {
-            let (lo, hi, st) = (int(&b["lower"]), int(&b["upper"]), int(&b["step"]).max(1));
-            let vals: Vec<i64> = (lo..=hi).step_by(st as usize).collect();
+            let (Some(lo), Some(hi)) = (b["lower"].as_i64(), b["upper"].as_i64()) else {
+                return Err("a for loop's range not whole numbers known at translation".into());
+            };
+            let st = if b["step"].is_null() { 1 } else { b["step"].as_i64().ok_or("a for loop's step not a whole number known at translation")? };
+            let vals: Vec<i64> = match st {
+                0 => return Err("a for loop's step 0".into()),
+                st if st > 0 => (lo..=hi).step_by(st as usize).collect(),
+                st => (hi..=lo).rev().step_by(st.unsigned_abs() as usize).collect(),
+            };
             out = out.iter().flat_map(|t| vals.iter().map(move |v| [t.clone(), vec![*v]].concat())).collect();
         }
-        out
+        Ok(out)
     }
 
     fn pairs(&mut self, eid: usize, env: &Env, project: Option<&[i64]>) -> Result<Vec<(N, N)>, String> {
@@ -859,7 +868,7 @@ impl<'a> Tr<'a> {
                 let did = int(&o["domain"]) as usize;
                 let body = int(&o["body"]) as usize;
                 let mut xs = vec![];
-                for tup in self.tuples(did) {
+                for tup in self.tuples(did)? {
                     let mut e2 = env.clone();
                     for (i, v) in tup.iter().enumerate() {
                         e2.binders.insert((did as i64, i as i64), *v);
@@ -1286,7 +1295,7 @@ impl<'a> Tr<'a> {
                     let (targets, pdefs, udefs, odefs) = (ids("targets"), ids("parameter_definitions"), ids("update_definitions"), ids("output_definitions"));
                     let read = |env: &Env, ds: &[i64]| ds.iter().map(|d| env.defs.get(d).cloned().ok_or("a loop's value read before it is assigned")).collect::<Result<Vec<V>, _>>();
                     let mut vals = read(env, &ids("initial_definitions"))?;
-                    for tup in self.tuples(did) {
+                    for tup in self.tuples(did)? {
                         for (i, v) in tup.iter().enumerate() {
                             env.binders.insert((did as i64, i as i64), *v);
                         }
