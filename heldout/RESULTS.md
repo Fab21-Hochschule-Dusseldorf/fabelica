@@ -125,3 +125,13 @@ No verdict changed. Lift took 1982 s alone, past the script's 1800 s in the full
 ```
 all: 3 not proven, 4 proven, 1 violated   (Lift's four not proven: no answer within 1800 s)
 ```
+
+## 2026-12-29, after eleven review rounds of the work since 0e8c9493
+
+Measured after the review rounds' fixes to the prover: a value steady within a step only where its definitions ground it (a cycle x = y, y = x does not); a function's for loop counting down followed, a range not known at translation refused; a Within's window checked for some run of its chain at all; a switch read from an instant either side at a stop (not tied to the side the instant then has, which could leave a state no step); the Lyapunov certificate's bound of a discrete value only where its update keeps exactly that interval; forms kept in order after a fresh symbol beside a function's named ones; named symbols each proof's own.
+
+No verdict changed. Lift took 167 s (1982 s before on a busier machine), its four requirements not proven for the same reasons; ThreeTanks still stops at the base case, BatchMixer still refuses its PLC cycle.
+
+```
+all: 7 not proven, 4 proven, 1 violated
+```
