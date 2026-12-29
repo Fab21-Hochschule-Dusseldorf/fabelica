@@ -611,7 +611,7 @@ See the examples [Tempered water station](../examples/heat-and-temperature.md#te
 
 `Fabelica.Process.Valves.CheckValve`: Check valve with a spring: lets flow from A to B only, once the pressure difference A to B passes OpeningPressure; above it, it opens in proportion over OpeningBand to its Kvs, and below it and against the flow it is closed (Kv0). Its opening follows the pressure difference smoothly, without events, so it does not chatter. Behind a pump, an OpeningPressure above the static head holds what gravity would push through the pump while it stands. IsOpen: its disc lifted (on above 5 %, off below 1 %).
 
-See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Three pumps, two on duty](../examples/sequences-and-interlocks.md#dutystandbypumps), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation).
+See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Three pumps, two on duty](../examples/sequences-and-interlocks.md#dutystandbypumps), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation).
 
 Preview (`Fabelica.Previews.CheckValve`): Flow over the pressure difference A to B, for the opening pressures 0.05 and 0.2 bar: closed against the flow and up to it, opening over its band of 0.05 bar, then by its Kvs.
 

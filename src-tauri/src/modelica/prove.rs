@@ -512,6 +512,8 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         });
     }
     all &= out_reqs.is_empty();
+    // (for all time asked, after the run, and not closed: the run's verdicts said, nothing proven after it)
+    all &= not_closed.is_none();
     listed.extend(out_reqs);
     listed.extend(assumed);
     kinds(&mut listed, &p.reqs);
@@ -1026,6 +1028,10 @@ mod tests {
         assert!(v["from"] == 10.0 && v["closed"]["until"] == 10.0, "{v}");
         let (v, _) = prove_json(&load(&fill("0.01")), None, &[], &ProveAsk { induct: true, until: Some(10.0), ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
         assert!(v["requirements"][0]["verdict"] == "violated" && v["requirements"][0]["at"] == 105.5, "{v}");
+        // (a Within waiting at the run's end, its deadline after it: not closed, the run's verdicts said, not a success)
+        let wait = format!("model Wait\n  Fabelica.Automation.Requirements.Within w(Trigger = time > 9.2, Response = time > 12, Time = 5){PL};\n  annotation(experiment(StopTime = 10, Interval = 0.5));\nend Wait;\n");
+        let (v, all) = prove_json(&load(&wait), None, &[], &ProveAsk { induct: true, close: true, ..ProveAsk::default() }).unwrap_or_else(|e| panic!("{e}"));
+        assert!(!all && v["note"].as_str().is_some_and(|n| n.contains("not closed")), "{v}");
     }
 
     /// A PLC's code as a PLC programmer writes it: an algorithm in `when sample()`, a clock every second

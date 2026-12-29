@@ -10566,3 +10566,11 @@ end RelTwice;
     let (t, v) = trace("source.Release", id, None).unwrap().unwrap();
     assert!(t.iter().zip(&v).all(|(t, v)| (*v > 0.5) == (*t >= 0.5 - 1e-9)), "{:?}", t.iter().zip(&v).filter(|(t, _)| **t > 0.4 && **t < 0.7).collect::<Vec<_>>());
 }
+
+/// Logic.And and Logic.Or with fewer than four inputs: a negation set for an input they do not have changes
+/// nothing (an absent input is its gate's neutral value, true for &, false for >=1).
+#[test]
+fn a_gate_s_absent_input_is_not_negated() {
+    let at = run_at("model Gates\n  Fabelica.Automation.Logic.And a(U1 = true, U2 = true, NotU3 = true, NotU4 = true);\n  Fabelica.Automation.Logic.Or o(U1 = false, U2 = false, NotU3 = true);\n  Fabelica.Automation.Logic.And a3(N = 3, U1 = true, U2 = true, U3 = false, NotU3 = true);\n  annotation(experiment(StopTime = 1, Interval = 0.5));\nend Gates;\n");
+    assert!(at("a.Y", 0.5) == 1.0 && at("o.Y", 0.5) == 0.0 && at("a3.Y", 0.5) == 1.0, "and {} or {} and3 {}", at("a.Y", 0.5), at("o.Y", 0.5), at("a3.Y", 0.5));
+}

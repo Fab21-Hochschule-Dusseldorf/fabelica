@@ -1275,7 +1275,8 @@ def gate(cls, sym, neutral, desc):
         decls += decl
     decls += rout("Y", pin_r(60), "", "Output", boolean=True)
     op = " and " if sym == "&" else " or "
-    terms = op.join("(if Not%s then not %s else %s)" % (n, v, v) for n, v in [("U1", "U1"), ("U2", "U2"), ("U3", "u3"), ("U4", "u4")])
+    # (an input the gate does not have, N below it: its neutral value as it is, a negation set for it no matter)
+    terms = op.join("(if Not%s%s then not %s else %s)" % (n, c, v, v) for n, v, c in [("U1", "U1", ""), ("U2", "U2", ""), ("U3", "u3", " and N >= 3"), ("U4", "u4", " and N >= 4")])
     eqs = ("      connect(U3, u3);\n      connect(U4, u4);\n"
            "      if N < 3 then\n        u3 = %s;\n      end if;\n      if N < 4 then\n        u4 = %s;\n      end if;\n" % (neutral, neutral)
            + "      Y = if NotY then not (%s) else %s;\n" % (terms, terms))
