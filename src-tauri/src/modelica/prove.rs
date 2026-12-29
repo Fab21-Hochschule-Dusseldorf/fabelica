@@ -235,7 +235,8 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     let closed = closing.as_ref().filter(|_| not_closed.is_none()).and_then(|r| r.end.as_ref());
     if ask.induct && not_closed.is_none() {
         // (from the run's end where it is closed: the induction's start there, its point the runs')
-        let (t_from, s_from) = closed.map_or((t0, start.clone()), |e| (t1, e.point.clone()));
+        // (its time the enclosure's own last instant, t0 + steps·h, as its states are that instant's)
+        let (t_from, s_from) = closed.map_or((t0, start.clone()), |e| (e.point[m.time as usize], e.point.clone()));
         let from = closed.map(|e| &e.ranges[..]);
         let inputs = super::induct::Inputs { free: free.clone(), ranges: ranges.clone(), constant: constant.clone(), assume: assume.clone(), rates: rates.clone() };
         let steps = super::falsify::run_steps(&m, (((stop - t0) / h).round() as usize).max(100) * 4);
