@@ -202,7 +202,32 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     if reqs.is_empty() && out_reqs.is_empty() {
         return Err("the diagram has no requirement blocks (Fabelica.Automation.Requirements) to prove".into());
     }
-    if ask.induct {
+    // (each combination of the free Booleans at every step: a dozen at most; z3, by induction, takes any number)
+    let too_many = || format!("{} Boolean inputs free: the proof over the run tries each of their combinations at every step, 12 inputs at most (by induction, --induct, \"for all time\", any number)", free.len());
+    let opt = reach::Options { t0, t1, h, max_split: 6, symbols: 24, max_pieces: 256, trace: false };
+    // (by induction after a run, `--induct --until T`: the run to T enclosed first, the induction from where it is
+    // at T, a plant come to rest after its batch; one not proven over the run, or a Within's deadline after it,
+    // the run's verdicts, said)
+    let closing = if ask.induct && ask.until.is_some() {
+        if free.len() > 12 {
+            return Err(too_many());
+        }
+        progress(&format!("enclosing every state the run can reach up to {} s, to close it there", num(t1)));
+        Some(reach::prove(&reach::Problem { m: &m, tape: &tape, start: start.clone(), ranges: ranges.clone(), constant: constant.clone(), free: free.clone(), reqs: reqs.clone(), assume: assume.clone() }, &opt))
+    } else {
+        None
+    };
+    let not_closed = closing.as_ref().and_then(|r| match (r.verdicts.iter().find(|v| !v.proven), &r.end) {
+        (Some(v), _) => Some(format!("{} not proven over the run", v.name)),
+        (None, None) => Some("the enclosure stopped".to_string()),
+        (None, Some(e)) if e.waits => Some(format!("a Within waits for its Response at {} s, its deadline after it: close the run later", num(t1))),
+        _ => None,
+    });
+    let closed = closing.as_ref().filter(|_| not_closed.is_none()).and_then(|r| r.end.as_ref());
+    if ask.induct && not_closed.is_none() {
+        // (from the run's end where it is closed: the induction's start there, its point the runs')
+        let (t_from, s_from) = closed.map_or((t0, start.clone()), |e| (t1, e.point.clone()));
+        let from = closed.map(|e| &e.ranges[..]);
         let inputs = super::induct::Inputs { free: free.clone(), ranges: ranges.clone(), constant: constant.clone(), assume: assume.clone(), rates: rates.clone() };
         let steps = super::falsify::run_steps(&m, (((stop - t0) / h).round() as usize).max(100) * 4);
         // (the library's parts' own invariants, each instance's: candidates beside the guessed ones)
@@ -222,20 +247,20 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             .filter(|q| q.kind == ReqKind::Invariant)
             .filter_map(|q| Some((q.inst.clone(), m.find(&format!("{}.V", q.inst), Kind::Unknown).or_else(|| m.find(&format!("{}.V", q.inst), Kind::Input))?, *m.params.get(&format!("{}.Level", q.inst))?)))
             .collect();
-        let certs = super::induct::certificates(&m, &tape, &inputs, &start, &reqs, t0, h, &given, steps);
+        let certs = super::induct::certificates(&m, &tape, &inputs, &s_from, &reqs, t_from, h, &given, steps);
         if h < interval && !m.states.is_empty() {
             if let Err(why) = &certs.flowed {
                 return Err(refined(why));
             }
         }
-        let mut r = match super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra, &certs) {
+        let mut r = match super::induct::prove(&m, &tape, &s_from, &inputs, &reqs, t_from, h, steps, &extra, &certs, from) {
             Ok(r) => r,
             // (z3 undecided with the blocks' own Conditions beside the guesses: proven without them, as
             // before they were candidates, the library's kept; said)
             Err(e) if !own.is_empty() && e.contains("z3") => {
                 extra = invariants.iter().map(|(_, l)| l.clone()).collect();
                 left_out = Some(format!("proven again without the Invariant blocks' Conditions among the guesses, after: {e}"));
-                super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra, &certs)?
+                super::induct::prove(&m, &tape, &s_from, &inputs, &reqs, t_from, h, steps, &extra, &certs, from)?
             }
             Err(e) => return Err(e),
         };
@@ -270,7 +295,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                 }
                 extra.extend(new);
                 // (a round that fails, z3 undecided with the model's guesses: the round before kept, said)
-                match super::induct::prove(&m, &tape, &start, &inputs, &reqs, t0, h, steps, &extra, &certs) {
+                match super::induct::prove(&m, &tape, &s_from, &inputs, &reqs, t_from, h, steps, &extra, &certs, from) {
                     Ok(next) => r = next,
                     Err(e) => {
                         error = Some(format!("with its invariants: {e}"));
@@ -350,7 +375,8 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             all &= v.proven;
             let mut o = serde_json::json!({ "inst": v.name, "text": text, "verdict": if v.proven { "proven" } else { "not proven" } });
             if !v.proven {
-                o["detail"] = v.detail.clone().into();
+                // (after a run closed: proven over the run, the time after it not)
+                o["detail"] = if closed.is_some() { format!("proven over the run to {} s; after it {}", num(t1), v.detail) } else { v.detail.clone() }.into();
             }
             if let Some(b) = v.between {
                 o["between_samples"] = b.into();
@@ -390,7 +416,9 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             serde_json::json!({
                 "requirements": listed,
                 "by": "induction",
-                "from": t0,
+                "from": t_from,
+                // (the run before it: proven by its enclosure, every requirement; the induction from its end)
+                "closed": closing.as_ref().filter(|_| closed.is_some()).map(|c| serde_json::json!({ "from": t0, "until": t1, "steps": c.steps, "pieces": c.most_pieces, "states": c.states.iter().map(|(n, lo, hi)| serde_json::json!({ "name": n, "min": lo, "max": hi })).collect::<Vec<_>>() })),
                 "step": h,
                 "invariants": r.invariants,
                 "candidates": r.candidates,
@@ -418,16 +446,19 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             all,
         ));
     }
-    // (each combination of the free Booleans at every step: a dozen at most; z3, by induction, takes any number)
     if free.len() > 12 {
-        return Err(format!("{} Boolean inputs free: the proof over the run tries each of their combinations at every step, 12 inputs at most (by induction, --induct, \"for all time\", any number)", free.len()));
+        return Err(too_many());
     }
-    let opt = reach::Options { t0, t1, h, max_split: 6, symbols: 24, max_pieces: 256, trace: false };
     let inputs = super::induct::Inputs { free: free.clone(), ranges: ranges.clone(), constant: constant.clone(), assume: assume.clone(), rates: rates.clone() };
     let reqs_kept = reqs.clone();
     let start_kept = start.clone();
-    progress("enclosing every state the run can reach");
-    let r = reach::prove(&reach::Problem { m: &m, tape: &tape, start, ranges, constant, free, reqs, assume: assume.clone() }, &opt);
+    let r = match closing {
+        Some(r) => r,
+        None => {
+            progress("enclosing every state the run can reach");
+            reach::prove(&reach::Problem { m: &m, tape: &tape, start, ranges, constant, free, reqs, assume: assume.clone() }, &opt)
+        }
+    };
     if let (true, Some((_, why))) = (h < interval && !m.states.is_empty(), &r.flow) {
         return Err(refined(why));
     }
@@ -486,6 +517,7 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             "stopped": r.stopped.as_ref().map(|(t, why)| serde_json::json!({ "at": t, "why": why })),
             "flow": match &r.flow { None => serde_json::json!({ "enclosed": true }), Some((t, why)) => serde_json::json!({ "enclosed": false, "at": t, "why": why }) },
             "states": states,
+            "note": not_closed.map(|w| format!("not closed at {} s for all time by induction: {w}", num(t1))),
             "seconds": clock.elapsed().as_secs_f64(),
         }),
         all,
@@ -969,6 +1001,21 @@ mod tests {
         let back = format!("model Back\n  Real pos(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = pos, Min = -0.001, Max = 1.001){PL};\nequation\n  der(pos) = if pos < 1 then 0.3 else -0.5;\n  annotation(experiment(StopTime = 20, Interval = 1));\nend Back;\n");
         let back = verdicts(&back, &[]);
         assert!(back.len() == 1 && back[0].1 == "not proven", "{back:?}");
+    }
+
+    /// A plant at rest after its run (`--induct --until`): the run to its end proven by its enclosure, the time after it
+    /// by induction from where the run is there; one that rises on after it, slowly, violated where it leaves its range,
+    /// the runs from there finding it, the simulator's confirming it.
+    #[test]
+    fn a_run_closed_at_its_end_is_proven_for_all_time() {
+        const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+        let fill = |after: &str| format!("model Fill\n  Real x(start = 0, fixed = true);\n  Fabelica.Automation.Requirements.InRange r(U = x, Min = 0, Max = 6){PL};\nequation\n  der(x) = if time < 5 then 1 else {after};\n  annotation(experiment(StopTime = 10, Interval = 0.5));\nend Fill;\n");
+        let ask = ProveAsk { induct: true, until: Some(10.0), ..ProveAsk::default() };
+        let (v, _) = prove_json(&load(&fill("0")), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(v["requirements"][0]["verdict"], "proven", "{v}");
+        assert!(v["from"] == 10.0 && v["closed"]["until"] == 10.0, "{v}");
+        let (v, _) = prove_json(&load(&fill("0.01")), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+        assert!(v["requirements"][0]["verdict"] == "violated" && v["requirements"][0]["at"] == 105.5, "{v}");
     }
 
     /// A PLC's code as a PLC programmer writes it: an algorithm in `when sample()`, a clock every second

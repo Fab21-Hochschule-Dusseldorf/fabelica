@@ -7801,10 +7801,11 @@ fn heater_trip_2oo3_trips_its_heater_two_out_of_three() {
 }
 
 /// BatchSequence, the batch. Started at 10 s, the fill valve opens within 10 s (losing 5 s of its full
-/// flow) and passes Kv 10 at 1 bar into the tank's top: 10/3600*sqrt(995.586*1e5/100) = 2.772
-/// kg/s, 2.784 mm a second, so 0.45 m more take 161.7 s: full (0.5 m) at 176.7 s. Heating: every
+/// flow) and passes Kv 10 at 1 bar less the head into the tank's bottom: at half the fill, 0.275 m,
+/// 10/3600*sqrt(995.586*97315/100) = 2.734 kg/s, so 0.45 m more take 163.9 s: full (0.5 m) at some
+/// 179 s. Heating: every
 /// drop at 15 degC, so 150 kW warm the M kg in the tank by 45 K in M*4.184*45/150 s. Held 120 s,
-/// then drained by the pump to 0.1 m and done. The stirrer from heating on, and 60 s after the
+/// then drained by the pump (10 s up to speed, a check valve behind it) to 0.1 m and done. The stirrer from heating on, and 60 s after the
 /// drain; the pulse drives open and close, start and stop at their steps' edges. In step 3 the
 /// heater goes on to 60.5 degC (0.5 K more, some 7 s). With a heat loss of 1 kW a K over 20 degC
 /// (40 kW at 60 degC, a K in some 50 s) the heater keeps the temperature within 59.5 and 60.5
@@ -7817,11 +7818,14 @@ fn batch_sequence_runs_its_batch_through_its_steps() {
     let from = |k: f64| *ts.iter().find(|t| at("sc720.Step", **t) == k).unwrap_or_else(|| panic!("step {k}"));
     let (t1, t2, t3) = (from(2.0), from(3.0), from(4.0));
     let t4 = *ts.iter().find(|t| **t > t3 && at("sc720.Done", **t) == 1.0).unwrap();
-    assert!(at("sc720.Step", 9.5) == 0.0 && at("sc720.Step", 11.0) == 1.0 && at("B720_STEP", 11.0) == 1.0 && (t1 - (10.0 + 5.0 + 0.45 / (2.77162 / 995.586))).abs() < 1.0, "full at {t1} s");
+    // (filled at its bottom: the valve's flow at 2 bar against the head of half the fill, 0.275 m)
+    let q = 10.0 / 3600.0 * (995.586 * (1e5 - 995.586 * 9.80665 * 0.275) / 100.0f64).sqrt();
+    assert!(at("sc720.Step", 9.5) == 0.0 && at("sc720.Step", 11.0) == 1.0 && at("B720_STEP", 11.0) == 1.0 && (t1 - (10.0 + 5.0 + 0.45 / (q / 995.586))).abs() < 1.0, "full at {t1} s");
     assert!((at("lsh720.PV", t1) - 0.5).abs() < 0.002 && (at("v721_ACT.Y", 100.0) - 100.0).abs() < 1e-3 && at("v721_ACT.Y", t1 + 11.0).abs() < 1e-6, "the fill valve open, closed after {t1} s");
     let m = at("lsh720.PV", t2) * 995.586;
     assert!(((t2 - t1) / (m * 4.184 * 45.0 / 150.0) - 1.0).abs() < 0.005 && (at("ti720.PV", t2) - 60.0).abs() < 0.05 && at("e720.Q", t2 + 1.0) == 150.0 && at("e720.Q", t2 + 10.0) == 0.0 && (at("ti720.PV", t2 + 20.0) - 60.5).abs() < 0.01, "{m} kg heated from {t1} s to {t2} s");
-    assert!((t3 - t2 - 120.0).abs() <= 0.5 && at("p722_ACT.IsRunning", t3 - 1.0) == 0.0 && at("p722_ACT.IsRunning", t3 + 2.0) == 1.0 && at("p722.m_flow", t3 + 10.0) > 3.0, "held from {t2} s to {t3} s");
+    // (its pump 10 s up to full speed, the check valve behind it shut against the header's 2 bar until about halfway)
+    assert!((t3 - t2 - 120.0).abs() <= 0.5 && at("p722_ACT.IsRunning", t3 - 1.0) == 0.0 && at("p722_ACT.IsRunning", t3 + 12.0) == 1.0 && at("c722.m_flow", t3 + 3.0) == 0.0 && at("p722.m_flow", t3 + 12.0) > 3.0, "held from {t2} s to {t3} s");
     assert!((at("lsh720.PV", t4) - 0.1).abs() < 0.03 && at("sc720.Step", t4) == 0.0 && at("p722_ACT.IsRunning", t4 + 2.0) == 0.0 && at("p722.m_flow", t4 + 10.0).abs() < 1e-3, "drained at {t4} s: {} m", at("lsh720.PV", t4));
     for (t, n) in [(t1 - 1.0, 0.0), (t1 + 1.0, 60.0), (t4 + 59.0, 60.0), (t4 + 61.0, 0.0)] {
         assert_eq!(at("a720.Speed", t), n, "the stirrer at {t} s");

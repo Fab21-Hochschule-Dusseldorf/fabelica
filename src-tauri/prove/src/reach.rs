@@ -69,6 +69,19 @@ pub struct Report {
     pub stopped: Option<(f64, String)>,
     /// each state's range at the end (or where it stopped)
     pub states: Vec<(String, f64, f64)>,
+    /// where the run is at its last instant, before it is judged (none where it stopped before)
+    pub end: Option<End>,
+}
+
+/// The run's last instant: an induction from there takes the time after it (`--induct --until`).
+#[derive(Clone, Debug)]
+pub struct End {
+    /// each state's and pre value's range over the pieces, by its variable (a Boolean 0..1 where undecided)
+    pub ranges: Vec<(u32, f64, f64)>,
+    /// every variable's value in one piece (the instant's guess, its states and pre values the ranges' middles)
+    pub point: Vec<f64>,
+    /// a Within's Trigger risen and not answered yet there: its deadline after the run
+    pub waits: bool,
 }
 
 #[derive(Clone)]
@@ -260,8 +273,12 @@ fn prove_by(p: &Problem, opt: &Options, by_flow: bool) -> Report {
     let sw = switching(m, p.tape);
     let mut fl = (None, 4);
     let mut cx = Ctx { by_flow, fl: &mut fl, p, opt, defs: &defs, sw: &sw, syms: &mut syms, w: &mut w, status: &mut status, doubt: false };
+    let mut end = None;
     'run: for k in 0..=steps {
         let t = opt.t0 + k as f64 * opt.h;
+        if k == steps && !pieces.is_empty() {
+            end = Some(end_of(m, p, &pieces, t));
+        }
         // a varying input's value at this instant: one symbol for every piece
         let inputs: Vec<Aff> = p.ranges.iter().map(|(_, lo, hi)| Aff::sym(0.5 * (lo + hi), cx.syms.fresh(), 0.5 * (hi - lo))).collect();
         let mut next: Vec<Piece> = vec![];
@@ -351,7 +368,29 @@ fn prove_by(p: &Problem, opt: &Options, by_flow: bool) -> Report {
             (m.vars[*x as usize].name.clone(), lo, hi)
         })
         .collect();
-    Report { verdicts, flow: None, steps: done_steps, most_pieces: most, stopped, states }
+    let end = end.filter(|_| stopped.is_none());
+    Report { verdicts, flow: None, steps: done_steps, most_pieces: most, stopped, states, end }
+}
+
+fn end_of(m: &Model, p: &Problem, pieces: &[Piece], t: f64) -> End {
+    let range = |f: &dyn Fn(&Piece) -> (f64, f64)| pieces.iter().map(f).fold((f64::INFINITY, f64::NEG_INFINITY), |a, b| (a.0.min(b.0), a.1.max(b.1)));
+    let mut ranges: Vec<(u32, f64, f64)> = m.states.iter().enumerate().map(|(j, (x, _))| (*x, range(&|pc| (pc.x[j].lo(), pc.x[j].hi())))).map(|(x, r)| (x, r.0, r.1)).collect();
+    ranges.extend(m.pre.iter().enumerate().map(|(j, (pv, _))| {
+        let r = range(&|pc| match &pc.pre[j] {
+            Val::B(Tri::T) => (1.0, 1.0),
+            Val::B(Tri::F) => (0.0, 0.0),
+            Val::B(Tri::U) => (0.0, 1.0),
+            Val::A(a) => (a.lo(), a.hi()),
+        });
+        (*pv, r.0, r.1)
+    }));
+    let mut point = pieces.first().map_or_else(|| p.start.clone(), |pc| pc.guess.clone());
+    for &(v, lo, hi) in &ranges {
+        point[v as usize] = if m.vars[v as usize].boolean { if lo > 0.5 { 1.0 } else { 0.0 } } else { 0.5 * (lo + hi) };
+    }
+    point[m.time as usize] = t;
+    let waits = pieces.iter().any(|pc| p.reqs.iter().zip(&pc.mon).any(|(r, mo)| matches!(r, Req::Within { .. }) && mo.1.is_some()));
+    End { ranges, point, waits }
 }
 
 enum Outcome {

@@ -115,3 +115,13 @@ Measured after the induction's step stopped at a switch was encoded anew: its le
 ```
 all: 7 not proven, 4 proven, 1 violated
 ```
+
+## 2026-12-29, McCormick corners exact; a step that allows no state refused; a Newton homotopy
+
+Measured after three changes, found while closing BatchSequence's run (`--induct --until`, which the held-out set does not use): the McCormick envelopes' corner products formed exactly by z3 instead of rounded in floating point (on a box all but a point, a plant at rest, the rounded constants left the envelope's sliver empty, a vacuous step that kept every invariant); a check after the rounds that the step's facts with the invariants kept allow some state at all, the proof refused where they do not; where Newton fails on a loop, a homotopy from its guess (the residuals' share at the guess taken away in 8 steps, else 64).
+
+No verdict changed. Lift took 1982 s alone, past the script's 1800 s in the full run (1440 s before): the machine was busier (other applications at some 70 % of a core), and with each of the three changes switched off in turn it took the same time (some 2930 s each, the three at once). ThreeTanks still stops at the base case (z3 timeout), BatchMixer still refuses its PLC cycle.
+
+```
+all: 3 not proven, 4 proven, 1 violated   (Lift's four not proven: no answer within 1800 s)
+```

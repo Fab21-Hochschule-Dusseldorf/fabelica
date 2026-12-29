@@ -1100,8 +1100,9 @@ fn envelopes(m: &Model, relax: &[Relax], r: &[(f64, f64)], bx: Option<&[(f64, f6
     let r = &r[..];
     let mut out = vec![];
     // w = x·y over x in [xl, xu], y in [yl, yu]: McCormick
+    // (its corners' products exact, z3's rationals: rounded, a box all but a point leaves its sliver empty)
     let mc = |out: &mut Vec<Bool>, w: &Real, x: &Real, y: &Real, (xl, xu): (f64, f64), (yl, yu): (f64, f64)| {
-        let t = |a: f64, b: f64| Real::add(&[Real::mul(&[num(a), y.clone()]), Real::mul(&[num(b), x.clone()]), num(-a * b)]);
+        let t = |a: f64, b: f64| Real::add(&[Real::mul(&[num(a), y.clone()]), Real::mul(&[num(b), x.clone()]), Real::mul(&[num(-a), num(b)])]);
         out.push(w.ge(t(xl, yl)));
         out.push(w.ge(t(xu, yu)));
         out.push(w.le(t(xu, yl)));
@@ -1159,7 +1160,7 @@ fn envelopes(m: &Model, relax: &[Relax], r: &[(f64, f64)], bx: Option<&[(f64, f6
             RK::Div(x, y, b) if fin(rw) && fin(r[b.0 as usize]) && (r[b.0 as usize].0 > 0.0 || r[b.0 as usize].1 < 0.0) => {
                 let (yl, yu) = r[b.0 as usize];
                 let (wl, wu) = rw;
-                let t = |a: f64, c: f64| Real::add(&[Real::mul(&[num(a), y.clone()]), Real::mul(&[num(c), rl.w.clone()]), num(-a * c)]);
+                let t = |a: f64, c: f64| Real::add(&[Real::mul(&[num(a), y.clone()]), Real::mul(&[num(c), rl.w.clone()]), Real::mul(&[num(-a), num(c)])]);
                 out.push(x.ge(t(wl, yl)));
                 out.push(x.ge(t(wu, yu)));
                 out.push(x.le(t(wu, yl)));
@@ -1535,12 +1536,32 @@ fn live_switches(m: &Model, tape: &Tape, inp: &Inputs) -> Vec<N> {
     fabelica_prove::reach::switches(m, tape).into_iter().filter(|r| !constant(*r)).collect()
 }
 
+/// `from`: where it starts, each state's and pre value's range (a run's enclosure at its end, `--induct --until`),
+/// not the point `start`; `start` then only a point among them, the runs' and the constant inputs'.
 #[allow(clippy::too_many_arguments)]
-pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], t0: f64, h: f64, steps: usize, extra: &[String], certs: &Certs) -> Result<Report, String> {
+pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], t0: f64, h: f64, steps: usize, extra: &[String], certs: &Certs, from: Option<&[(u32, f64, f64)]>) -> Result<Report, String> {
     // (a linear loop's certificate where the dynamics are linear in the region their switches keep from
     // the start: its bounds facts at every sample, of every frame; its region's flow where the flow is not
     // linear everywhere, a controller's output limited)
+    // (from a set: none, each stands on the runs from a point)
+    let unset: Result<super::lti::Cert, String> = Err("from a run's enclosure: no certificate, each stands on a run from a point".into());
+    let (unl, ung) = (None, vec![]);
     let Certs { cert, flowed, lyapunov, given: lyap_given } = certs;
+    let (cert, lyapunov, lyap_given) = if from.is_some() { (&unset, &unl, &ung) } else { (cert, lyapunov, lyap_given) };
+    // (each state and pre value where it starts: its start's value, or in its range)
+    let mut at_from: Vec<Option<(f64, f64)>> = vec![None; m.vars.len()];
+    for &(v, lo, hi) in from.unwrap_or(&[]) {
+        at_from[v as usize] = Some((lo, hi));
+    }
+    let starts = |i: usize, z: &Z| -> Bool {
+        match (z, at_from[i]) {
+            (Z::B(b), Some((lo, hi))) => if lo > 0.5 { b.clone() } else if hi < 0.5 { b.not() } else { Bool::from_bool(true) },
+            (Z::R(r), Some((lo, hi))) => Bool::and(&[r.ge(num(lo)), r.le(num(hi))]),
+            (Z::B(b), None) => if start[i] != 0.0 { b.clone() } else { b.not() },
+            (Z::R(r), None) => r.eq(num(start[i])),
+        }
+    };
+    let held_at_start = |i: usize| matches!(m.vars[i].kind, Kind::State | Kind::Pre);
     // (each certificate's bounds, what a step that stands on them names; a Lyapunov function given and kept:
     // its boxes' bounds facts too)
     #[allow(clippy::type_complexity)]
@@ -1575,7 +1596,29 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     if samples.is_empty() && inp.assume.is_empty() {
         return Err("induction: no point run from the start".into());
     }
-    let mut cands = guesses(m, tape, &samples);
+    // (from a set, a plant at rest after its run: the set's own bounds as the guesses, each state's and real pre value's
+    // and a little beyond, each discrete value it decides as it is; not the runs' sums and implications, sitting at one
+    // value, thousands z3 would ask after one another)
+    let mut cands = match from {
+        None => guesses(m, tape, &samples),
+        Some(fr) => {
+            let mut c = vec![];
+            for &(v, lo, hi) in fr {
+                if m.vars[v as usize].boolean {
+                    if lo > 0.5 || hi < 0.5 {
+                        c.push(Cand::Imp { p: (v, hi < 0.5), p2: None, q: (v, lo > 0.5) });
+                    }
+                    continue;
+                }
+                let span = (hi - lo).max(1e-9 * hi.abs().max(lo.abs()).max(1.0));
+                for k in [0.0, 1e-3, 1e-2] {
+                    c.push(Cand::Le { guard: None, terms: vec![(v, 1.0)], c: hi + k * span });
+                    c.push(Cand::Le { guard: None, terms: vec![(v, -1.0)], c: -(lo - k * span) });
+                }
+            }
+            c
+        }
+    };
     let ncands = cands.len();
     let mut fate: Vec<(String, &'static str, Option<usize>)> = vec![];
     for l in extra {
@@ -1772,7 +1815,23 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
     let mut drop: Vec<Option<Drop>> = (0..cands.len()).map(|_| None).collect();
     let mut rounds = 0;
     // the base: the start (its states and discrete values), its inputs free
-    {
+    // (from a set: each guess over its ranges, by intervals, the guesses read states and pre values only; the
+    // requirements there proven by the run's enclosure, its last instant among its own; z3 not asked, the instant's
+    // equations over a set more than it decides in its time)
+    if from.is_some() {
+        let lit = |(x, v): (u32, bool)| -> Option<bool> { at_from[x as usize].and_then(|(lo, hi)| if lo > 0.5 { Some(v) } else if hi < 0.5 { Some(!v) } else { None }) };
+        for (k, c) in cands.iter().enumerate() {
+            let holds = match c {
+                Cand::Le { guard, terms, c } => {
+                    let sup = terms.iter().map(|&(v, a)| at_from[v as usize].map_or(f64::INFINITY, |(lo, hi)| (a * lo).max(a * hi))).sum::<f64>();
+                    guard.is_some_and(|g| lit(g) == Some(false)) || sup <= *c
+                }
+                Cand::Imp { p, p2, q } => lit(*q) == Some(true) || lit(*p) == Some(false) || p2.is_some_and(|p2| lit(p2) == Some(false)),
+                Cand::Req(_) => true,
+            };
+            alive[k] &= holds;
+        }
+    } else {
         let mut bf = vec![];
         let fixed = |i: usize| -> Option<Z> {
             let v = &m.vars[i];
@@ -2120,13 +2179,9 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                 (p, q) => p.r().eq(q.r()),
             });
         }
-        let value = |i: usize, z: &Z| match z {
-            Z::B(b) => if start[i] != 0.0 { b.clone() } else { b.not() },
-            Z::R(r) => r.eq(num(start[i])),
-        };
         let mut first = vec![t_0.eq(num(t0))];
-        first.extend(m.pre.iter().map(|(p, _)| value(*p as usize, &f0.vars[*p as usize])));
-        first.extend(m.states.iter().map(|(x, _)| value(*x as usize, &f0.vars[*x as usize])));
+        first.extend(m.pre.iter().map(|(p, _)| starts(*p as usize, &f0.vars[*p as usize])));
+        first.extend(m.states.iter().map(|(x, _)| starts(*x as usize, &f0.vars[*x as usize])));
         facts.push(Bool::or(&[all(&first), all(&pv)]));
     }
     let at0: Vec<Bool> = cands.iter().map(|c| item(c, &f0, &t_0)).collect();
@@ -2267,7 +2322,8 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         }
         // each on its own, a short time each; one it cannot tell in it dropped, but a requirement or a
         // sum of more than two states (z3's harder questions, the ones that matter) asked again longer
-        let weighty = |k: usize| matches!(&cands[k], Cand::Req(_)) || matches!(&cands[k], Cand::Le { terms, .. } if terms.len() > 2);
+        // (from a set, its own bounds few: every one asked again longer)
+        let weighty = |k: usize| from.is_some() || matches!(&cands[k], Cand::Req(_)) || matches!(&cands[k], Cand::Le { terms, .. } if terms.len() > 2);
         let mut dropped = 0;
         for (i, &k) in open.iter().enumerate() {
             if i % 100 == 0 {
@@ -2326,6 +2382,11 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
         let marks: Vec<Bool> = kept.iter().map(|k| Bool::new_const(format!("need{k}"))).collect();
         for (mk, &k) in marks.iter().zip(&kept) {
             solver.assert(mk.implies(&at0[k]));
+        }
+        // (some state at all that the invariants kept and the step's facts allow: none, a fault of the step's
+        // encoding, which would keep every invariant; refused, said)
+        if solver.check_assumptions(&marks.iter().chain(&cert_marks).cloned().collect::<Vec<_>>()) == SatResult::Unsat {
+            return Err("induction: the step's facts and the invariants kept allow no state at all (z3): a fault of the step's encoding, nothing proven by it".into());
         }
         let mut p = timeout(5_000);
         p.set_bool("core.minimize", true);
@@ -2465,12 +2526,16 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                     let fixed = |i: usize| -> Option<Z> {
                         let v = &m.vars[i];
                         match v.kind {
-                            Kind::State | Kind::Pre if from_start => Some(if v.boolean { Z::B(Bool::from_bool(start[i] != 0.0)) } else { Z::R(num(start[i])) }),
+                            Kind::State | Kind::Pre if from_start && from.is_none() => Some(if v.boolean { Z::B(Bool::from_bool(start[i] != 0.0)) } else { Z::R(num(start[i])) }),
                             Kind::Time if from_start => Some(Z::R(num(t0))),
                             _ => input(i, &t, &mut vec![]),
                         }
                     };
-                    frame(m, &t, &fixed, facts, Some(&mut relax), &lf)
+                    let f = frame(m, &t, &fixed, facts, Some(&mut relax), &lf);
+                    if from_start && from.is_some() {
+                        facts.extend((0..m.vars.len()).filter(|&i| held_at_start(i)).map(|i| starts(i, &f.vars[i])));
+                    }
+                    f
                 }
                 Some(p) => {
                     let mut relax_s = vec![];

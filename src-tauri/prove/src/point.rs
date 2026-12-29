@@ -141,7 +141,10 @@ pub(crate) fn solve_loop(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64]
 fn solve_loop_keeping(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64], force: &[(N, bool)], keep: &[u32]) -> Result<(), String> {
     let name = |v: &u32| m.vars[*v as usize].name.clone();
     for _round in 0..20 {
-        newton(m, lp, nv, vals, force, keep).map_err(|e| format!("{e}: loop of {}", lp.tears.iter().map(name).collect::<Vec<_>>().join(", ")))?;
+        let guess: Vec<f64> = lp.tears.iter().map(|t| vals[*t as usize]).collect();
+        newton(m, lp, nv, vals, force, keep, None)
+            .or_else(|e| homotopy(m, lp, nv, vals, force, keep, &guess).map_err(|_| e))
+            .map_err(|e| format!("{e}: loop of {}", lp.tears.iter().map(name).collect::<Vec<_>>().join(", ")))?;
         // the discrete unknowns: as their definitions give them now
         run_forced(m, &lp.checks.0, nv, vals, force);
         let mut changed = false;
@@ -162,8 +165,39 @@ fn solve_loop_keeping(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64], f
     Err(format!("the discrete unknowns {} do not settle", lp.modes.iter().map(name).collect::<Vec<_>>().join(", ")))
 }
 
-fn newton(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64], force: &[(N, bool)], keep: &[u32]) -> Result<(), String> {
+/// Where Newton from the guess fails (its first step past a kink, a check valve's closing, onto the far side): the
+/// residuals' share at the guess taken away in steps, F(x) = (1 - τ)·F(guess) for τ up to 1, each from the last
+/// one's solution; in 8 steps, else 64.
+#[allow(clippy::too_many_arguments)]
+fn homotopy(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64], force: &[(N, bool)], keep: &[u32], guess: &[f64]) -> Result<(), String> {
+    let mut last = Err(String::new());
+    for k in [8, 64] {
+        for (t, x) in lp.tears.iter().zip(guess) {
+            vals[*t as usize] = *x;
+        }
+        let r0 = residuals_keeping(m, lp, nv, vals, force, keep);
+        last = (1..=k).try_for_each(|j| {
+            let off: Vec<f64> = r0.iter().map(|r| (1.0 - j as f64 / k as f64) * r).collect();
+            newton(m, lp, nv, vals, force, keep, Some(&off))
+        });
+        if last.is_ok() {
+            return last;
+        }
+    }
+    last
+}
+
+/// `off`: the residuals' target, not zero (the homotopy's steps)
+#[allow(clippy::too_many_arguments)]
+fn newton(m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64], force: &[(N, bool)], keep: &[u32], off: Option<&[f64]>) -> Result<(), String> {
     let n = lp.tears.len();
+    let residuals_keeping = |m: &Model, lp: &TLoop, nv: &mut [f64], vals: &mut [f64], force: &[(N, bool)], keep: &[u32]| -> Vec<f64> {
+        let r = residuals_keeping(m, lp, nv, vals, force, keep);
+        match off {
+            Some(o) => r.iter().zip(o).map(|(r, o)| r - o).collect(),
+            None => r,
+        }
+    };
     let mut r = residuals_keeping(m, lp, nv, vals, force, keep);
     if n == 0 {
         return Ok(());
