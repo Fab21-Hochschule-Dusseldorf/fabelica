@@ -137,31 +137,62 @@ fn with(base: &Value, extra: &[(&str, Value)]) -> Value {
     o
 }
 
+/// A folder of a request's own, made new (none there before it, only its user's on Unix) and removed with it.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(stem: &str) -> Result<Scratch, String> {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let mut b = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+        for _ in 0..100 {
+            let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!("{stem}-{}-{nanos:x}-{n}", std::process::id()));
+            match b.create(&dir) {
+                Ok(()) => return Ok(Scratch(dir)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(format!("{}: {e}", dir.display())),
+            }
+        }
+        Err("no folder of its own made in the temporary folder".into())
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// A Modelica diagram of a request: its text and its folder; a file's `path`, the `text` given, or an
-/// `example` by name (one that brings files, its resources: written with them into a folder of its own).
-fn diagram_of(base: &Path, args: &Value) -> Result<(String, Option<PathBuf>), String> {
+/// `example` by name (one that brings files, its resources: written with them into a folder of its own, made
+/// new for the call and removed after it, the third).
+fn diagram_of(base: &Path, args: &Value) -> Result<(String, Option<PathBuf>, Option<Scratch>), String> {
     if let Some(t) = args["text"].as_str() {
-        return Ok((t.to_string(), None));
+        return Ok((t.to_string(), None, None));
     }
     if let Some(p) = args["path"].as_str() {
         let path = resolve(base, p);
         let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        return Ok((modelica::decode(&bytes), path.parent().map(Path::to_path_buf)));
+        return Ok((modelica::decode(&bytes), path.parent().map(Path::to_path_buf), None));
     }
     let name = args["example"].as_str().ok_or("give `path`, `text` or `example`")?.trim_end_matches(".mo");
     let text = modelica::EXAMPLES.iter().find(|e| e.0 == name).map(|e| e.1).ok_or(format!("no example {name}: modelica_examples lists them"))?;
     let files: Vec<(&str, &[u8])> = modelica::EXAMPLE_FILES.iter().filter(|f| f.0 == name).map(|f| (f.1, f.2.as_bytes())).chain(modelica::EXAMPLE_BLOBS.iter().filter(|f| f.0 == name).map(|f| (f.1, f.2))).collect();
     if files.is_empty() {
-        return Ok((text.to_string(), None));
+        return Ok((text.to_string(), None, None));
     }
-    let dir = std::env::temp_dir().join(format!("fabelica-mcp-{name}-{}", std::process::id()));
+    let scratch = Scratch::new(&format!("fabelica-mcp-{name}"))?;
+    let dir = scratch.0.clone();
     for (rel, bytes) in files {
         let f = dir.join(rel);
         std::fs::create_dir_all(f.parent().unwrap_or(&dir)).map_err(|e| e.to_string())?;
         std::fs::write(&f, bytes).map_err(|e| format!("{}: {e}", f.display()))?;
     }
     std::fs::write(dir.join(format!("{name}.mo")), text).map_err(|e| e.to_string())?;
-    Ok((text.to_string(), Some(dir)))
+    Ok((text.to_string(), Some(dir), Some(scratch)))
 }
 
 /// The library folders of a request: those it names (a folder, relative to the server's working
@@ -362,7 +393,7 @@ fn call(base: &Path, name: &str, args: &Value) -> Result<Value, String> {
             }
         },
         "modelica_check" => {
-            let (text, dir) = diagram_of(base, args)?;
+            let (text, dir, _scratch) = diagram_of(base, args)?;
             let libs = libs_of(base, args);
             if args["structure"].as_bool().unwrap_or(false) {
                 return modelica::structure_json(&text, dir.as_deref(), &libs);
@@ -370,7 +401,7 @@ fn call(base: &Path, name: &str, args: &Value) -> Result<Value, String> {
             Ok(modelica::check_json(&text, dir.as_deref(), &libs))
         }
         "modelica_simulate" => {
-            let (text, dir) = diagram_of(base, args)?;
+            let (text, dir, _scratch) = diagram_of(base, args)?;
             let libs = libs_of(base, args);
             let items = modelica::load(&text);
             let mut given = modelica::Given { params: numbers(&args["parameters"]), limit: Some(300.0), ..Default::default() };
@@ -390,7 +421,7 @@ fn call(base: &Path, name: &str, args: &Value) -> Result<Value, String> {
             crate::mo_run_values(&items, dir.as_deref(), &libs, &given, points, None, at, &signals, signals.is_empty(), false)
         }
         "modelica_prove" => {
-            let (text, dir) = diagram_of(base, args)?;
+            let (text, dir, _scratch) = diagram_of(base, args)?;
             let libs = libs_of(base, args);
             let ask = modelica::ProveAsk {
                 free: args["free"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect(),
@@ -408,7 +439,7 @@ fn call(base: &Path, name: &str, args: &Value) -> Result<Value, String> {
             Ok(v)
         }
         "modelica_linearize" => {
-            let (text, dir) = diagram_of(base, args)?;
+            let (text, dir, _scratch) = diagram_of(base, args)?;
             let libs = libs_of(base, args);
             let items = modelica::load(&text);
             let names = |k: &str| args[k].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect::<Vec<_>>();
@@ -528,6 +559,10 @@ mod tests {
         assert!(ex["text"].as_str().unwrap().contains("model DrainingTank") && ex["manual"].as_str().unwrap().ends_with("#drainingtank"), "{ex}");
         let chk = call(&base, "modelica_check", &json!({ "example": "DrainingTank" })).unwrap();
         assert_eq!(chk["errors"], 0, "{chk}");
+        // (an example that brings files: written into a folder of the call's own, gone after it)
+        let mine = || std::fs::read_dir(std::env::temp_dir()).unwrap().filter_map(Result::ok).filter(|e| e.file_name().to_string_lossy().starts_with(&format!("fabelica-mcp-PipeTemperature-{}-", std::process::id()))).count();
+        let chk = call(&base, "modelica_check", &json!({ "example": "PipeTemperature" })).unwrap();
+        assert!(chk["errors"] == 0 && mine() == 0, "{chk}");
         let run = call(&base, "modelica_simulate", &json!({ "example": "DrainingTank", "signals": ["level.y"], "points": 5, "inputs": { "SP": "0.45" } })).unwrap();
         let level: Vec<f64> = run["values"]["level.y"].as_array().unwrap().iter().filter_map(Value::as_f64).collect();
         assert!(level.len() == 5 && (level[4] - 0.45).abs() < 0.01, "{run}");
