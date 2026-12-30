@@ -33,6 +33,8 @@ struct Block {
     superstep: bool,
     /// a superstate's abortPort[1..n_abort], 1 or 0
     n_abort: usize,
+    /// a step's Reset bound to a signal (an InitialStep's: the sequence's reset to its initial position)
+    reset: Option<String>,
 }
 
 /// Whether `fs` may hold together (z3; undecided in 0.5 s: as if they may).
@@ -154,7 +156,7 @@ fn analyze(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf
         if inside_super && get("Ts").as_deref() != Some("Ts") {
             own_cycle.push(inst.clone());
         }
-        blocks.push(Block { inst, step: cls.ends_with("Step"), initial: cls == "InitialStep", n_in, n_out, ts: get("Ts").or_else(|| of_class("Ts")).unwrap_or_else(|| "0.1".into()), cond: get("Condition"), signal: cls == "TransitionWithSignal", wait, superstep: cls == "SuperStep", n_abort });
+        blocks.push(Block { inst, step: cls.ends_with("Step"), initial: cls == "InitialStep", n_in, n_out, ts: get("Ts").or_else(|| of_class("Ts")).unwrap_or_else(|| "0.1".into()), cond: get("Condition"), signal: cls == "TransitionWithSignal", wait, superstep: cls == "SuperStep", n_abort, reset: get("Reset").filter(|r| r != "false") });
     }
     if blocks.is_empty() {
         return vec![];
@@ -375,6 +377,14 @@ fn analyze(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf
             out.push(at(&blocks[first].inst, format!("the sequence of {} has no InitialStep: none of its steps is ever active", blocks[first].inst)));
             continue;
         }
+        // (the sequence reset from outside: its InitialStep's Reset, each of its steps' the same signal, or
+        // that one stays active beside the initial step after it)
+        let chain_reset = if sub { None } else { steps.iter().find_map(|&i| if blocks[i].initial { blocks[i].reset.clone() } else { None }) };
+        if let Some(r) = &chain_reset {
+            for &i in steps.iter().filter(|&&i| blocks[i].reset.as_ref() != Some(r)) {
+                out.push(at(&blocks[i].inst, format!("{} is not left when the sequence is reset to its initial position (its InitialStep's Reset = {r}): set its Reset = {r} too", blocks[i].inst)));
+            }
+        }
         // (the markings from the initial steps', each step a bit; a transition whose steps are all
         // active may fire where its condition may hold, the steps it reads as the marking has them)
         let bit: HashMap<usize, usize> = steps.iter().enumerate().map(|(k, &i)| (i, k)).collect();
@@ -473,7 +483,9 @@ fn analyze(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf
             continue;
         }
         // (back to its start: from each marking, the initial one or an end step's reached)
-        let mut back: Vec<bool> = marks.iter().enumerate().map(|(i, m)| i == 0 || m.iter().enumerate().any(|(k, on)| *on && end(steps[k]))).collect();
+        // (or, its steps all reset with the sequence, by its reset)
+        let reset = |m: &[bool]| chain_reset.is_some() && m.iter().enumerate().all(|(k, on)| !*on || blocks[steps[k]].reset == chain_reset);
+        let mut back: Vec<bool> = marks.iter().enumerate().map(|(i, m)| i == 0 || m.iter().enumerate().any(|(k, on)| *on && end(steps[k])) || reset(m)).collect();
         let mut before: Vec<Vec<usize>> = vec![vec![]; marks.len()];
         edges.iter().for_each(|&(a, b, _)| before[b].push(a));
         let mut todo: Vec<usize> = (0..marks.len()).filter(|&i| back[i]).collect();
@@ -540,5 +552,25 @@ mod tests {
         // (A2 and B2, each needing both resources, never active together: mutual exclusion)
         assert!(!markings.iter().any(|m| m.as_array().unwrap().contains(&"A2".into()) && m.as_array().unwrap().contains(&"B2".into())), "{g:?}");
         assert!(problems(&two, None, &[]).iter().any(|p| p.message.contains("can come to a stop with A1, B1 active")), "{:?}", problems(&two, None, &[]).iter().map(|p| &p.message).collect::<Vec<_>>());
+    }
+    /// A sequence reset from outside (fabelica#44): its InitialStep's Reset, each step's the same signal; a
+    /// loop that never gets back to the initial step by its transitions gets back by the reset, and a
+    /// step whose Reset is another signal would stay active beside the initial step after it.
+    #[test]
+    fn a_sequence_reset_to_its_initial_position() {
+        let msgs = |resets: [&str; 3]| {
+            let n = net(
+                &[&format!("InitialStep a1(nIn = 0, Reset = {})", resets[0]), "Transition t1", &format!("Step a2(nIn = 2, Reset = {})", resets[1]), "Transition t2", &format!("Step a3(Reset = {})", resets[2]), "Transition t3"],
+                &["a1.outPort[1], t1.inPort[1]", "t1.outPort[1], a2.inPort[1]", "a2.outPort[1], t2.inPort[1]", "t2.outPort[1], a3.inPort[1]", "a3.outPort[1], t3.inPort[1]", "t3.outPort[1], a2.inPort[2]"],
+            );
+            problems(&n, None, &[]).into_iter().map(|p| p.message).collect::<Vec<_>>()
+        };
+        let none = msgs(["false", "false", "false"]);
+        assert!(none.iter().any(|m| m.contains("never gets back to a1")), "{none:?}");
+        let all = msgs(["stop", "stop", "stop"]);
+        assert!(all.is_empty(), "{all:?}");
+        let one = msgs(["stop", "stop", "false"]);
+        assert!(one.iter().any(|m| m.contains("a3 is not left when the sequence is reset") && m.contains("Reset = stop too")), "{one:?}");
+        assert_eq!(one.len(), 1, "a3 gets back through a2, which is reset: {one:?}");
     }
 }

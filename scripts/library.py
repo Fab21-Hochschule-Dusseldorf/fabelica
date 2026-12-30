@@ -1630,11 +1630,14 @@ SEQ_TS = par("Real", "Ts", "0.1", "s", "Cycle time: the period of the PLC task i
 # (a step in a superstate (SuperStep) is left when it is aborted: its Reset = Abort there. Its
 # transitions are then not let fire, so that the abort goes before all of them; a transition into
 # it in that cycle enters it all the same, as a superstate aborted into itself does)
-SEQ_RESET = '      input Boolean Reset = false "Left at once, none of its transitions let fire: in a SuperStep, Reset = Abort, its abort" annotation(Dialog(group = "Superstate"));\n'
+SEQ_RESET = '      input Boolean Reset = false "Left at once, none of its transitions let fire: in a SuperStep, Reset = Abort, its abort; the InitialStep\'s Reset signal: the whole sequence back to its initial position" annotation(Dialog(group = "Reset"));\n'
+# (an InitialStep's Reset: the sequence's initial position, entered and held; every step's Reset bound to
+# the same signal resets the whole sequence from outside, as a PLC's SFC init does)
+SEQ_HOME = '      input Boolean Reset = false "Initial position: while it holds, this step is entered and held, none of its transitions let fire; every step of the sequence with Reset bound to the same signal resets the whole sequence" annotation(Dialog(group = "Reset"));\n'
 def seq_bar(x, n): return "Line(points = %s, color = %s, visible = DynamicSelect(false, %s > 1))" % (pts([(x, 40), (x, -40)]), SEQ, n)
 def seq_bars(x, n): return [seq_bar(x, n), seq_bar(x + (6 if x < 0 else -6), n)]
 def seq_step(cls, initial, service=False):
-    desc = ("The first step of a sequence: active at the start" if initial else "A recipe's step: while active, it calls the procedure of a PEA its Service is connected to (a Procedure's Call[i]) in the POL's place, its Values (TargetLevel = 1.2) the procedure's parameters' by their names, written and applied as it is entered; Done once the service has completed (the service is reset once it is left). Further a step of a sequence" if service else "A step of a sequence") + (
+    desc = ("The first step of a sequence: active at the start, and its initial position: Reset enters it and holds it there" if initial else "A recipe's step: while active, it calls the procedure of a PEA its Service is connected to (a Procedure's Call[i]) in the POL's place, its Values (TargetLevel = 1.2) the procedure's parameters' by their names, written and applied as it is entered; Done once the service has completed (the service is reset once it is left). Further a step of a sequence" if service else "A step of a sequence") + (
         ": entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut]) does, the first port the one of most priority. "
         "Active is the step as each cycle starts: from the cycle after the transition that enters it. nIn = 0: a step that none enters (a sequence's first); nOut = 0: an end step, left by none")
     svc = ('      parameter String Values = "" "Its procedure\'s parameters\' values, by their names: TargetLevel = 1.2, Slow = 0.8" annotation(Dialog(group = "Recipe"));\n'
@@ -1643,7 +1646,7 @@ def seq_step(cls, initial, service=False):
     return block(cls, desc, svc +
         '      parameter Integer nIn = 1 "Transitions that enter it: inPort[1..nIn]; 0, none (set before a run)" annotation(Evaluate = true);\n'
         '      parameter Integer nOut = 1 "Transitions that leave it: outPort[1..nOut], outPort[1] the one of most priority; 0, none: an end step (set before a run)" annotation(Evaluate = true);\n'
-        + SEQ_TS + SEQ_RESET
+        + SEQ_TS + (SEQ_HOME if initial else SEQ_RESET)
         + '      StepIn inPort[nIn] "From the transitions that enter it" annotation(Placement(transformation(extent = {{-120, 40}, {-100, -40}})));\n'
         + '      StepOut outPort[nOut] "To the transitions that leave it, outPort[1] the one of most priority" annotation(Placement(transformation(extent = {{100, 40}, {120, -40}})));\n'
         + rout("Active", pin_b(0), "", "The step is active, as the cycle starts", boolean=True, rot=-90).replace("BooleanOutput Active ", "BooleanOutput Active(start = %s, fixed = true) " % ("true" if initial else "false")),
@@ -1666,13 +1669,13 @@ def seq_step(cls, initial, service=False):
         else
           entered = false;
         end if;
-        x = Active and not left and not Reset or entered;%s
+        x = %s;%s
       end when;
       for i in 1:nOut loop
         outPort[i].Active = Active;
         outPort[i].Grant = g[i];
       end for;
-%s''' % (("\n        Done = Active and Service.State == Fabelica.Automation.MTP.Types.Completed;", "      Service.Present = true;\n      Service.Request = Active;\n") if service else ("", "")),
+%s''' % (("Active and not left or entered or Reset" if initial else "Active and not left and not Reset or entered",) + (("\n        Done = Active and Service.State == Fabelica.Automation.MTP.Types.Completed;", "      Service.Present = true;\n      Service.Request = Active;\n      Service.Abort = Active and Reset;\n") if service else ("", ""))),
         icon(rect("{{-60, 60}, {60, -60}}", fill=state("Active")),
              *([rect("{{-50, 50}, {50, -50}}", pat="None")] if initial else []),
              *(["Line(points = %s, color = {91, 33, 182})" % pts([(0, 60), (0, 100)]), text("{{-56, 40}, {56, -40}}", "S", "{91, 33, 182}"), vis(text("{{-150, -95}, {150, -125}}", "%Values"), 'visible = DynamicSelect(true, Values <> "")')] if service else []),
@@ -1699,7 +1702,7 @@ def seq_super():
         '      parameter Integer nOut = 1 "Transitions that leave it from its end step: outPort[1..nOut], outPort[1] the one of most priority; 0, none: left only by its abort, set in its class (extends SuperStep(nOut = 0)), whose end step then leads to no leave (set before a run)" annotation(Evaluate = true);\n'
         + '      parameter Integer nAbort = 1 "Transitions that abort it: abortPort[1..nAbort], abortPort[1] the one of most priority; 0, none: aborted only with the superstate it is in (set before a run)" annotation(Evaluate = true);\n'
         + SEQ_TS
-        + '      input Boolean Reset = false "Aborted with the superstate it is in: there, Reset = Abort" annotation(Dialog(group = "Superstate"));\n'
+        + '      input Boolean Reset = false "Aborted with the superstate it is in: there, Reset = Abort; the InitialStep\'s Reset signal: the whole sequence back to its initial position" annotation(Dialog(group = "Reset"));\n'
         + '      StepIn inPort[nIn] "From the transitions that enter it" annotation(Placement(transformation(extent = {{-120, 40}, {-100, -40}})));\n'
         + '      StepOut outPort[nOut] "To the transitions that leave it from its end step, outPort[1] the one of most priority" annotation(Placement(transformation(extent = {{100, 40}, {120, -40}})));\n'
         + '      StepOut abortPort[nAbort] "To the transition that aborts it: it may fire whichever of its steps is active, and goes before every other" annotation(Placement(transformation(extent = {{100, -80}, {120, -60}})));\n'
@@ -2806,6 +2809,7 @@ MTP_CONNECTORS = '''    connector ProcedurePort "A service's port to one of its 
       input Boolean SelfCompleting "The procedure ends by itself (Done)";
       input Boolean Recipe "A recipe's step is connected to the procedure (a ServiceStep): it calls it, not the POL";
       input Boolean Request "A recipe's step calls the procedure now";
+      input Boolean Abort "A recipe's step that calls it is left by a reset (its sequence's): the service aborts the procedure";
       annotation(Icon(graphics = {Rectangle(extent = {{-80, 80}, {80, -80}}, lineColor = {91, 33, 182}, fillColor = {91, 33, 182}, fillPattern = FillPattern.Solid)}));
     end ProcedurePort;
     connector ProcedureSocket "A procedure's link to its service: to the service's Procedures[i], i its ProcedureID"
@@ -2819,6 +2823,7 @@ MTP_CONNECTORS = '''    connector ProcedurePort "A service's port to one of its 
       output Boolean SelfCompleting;
       output Boolean Recipe;
       output Boolean Request;
+      output Boolean Abort;
       annotation(Icon(graphics = {Rectangle(extent = {{-80, 80}, {80, -80}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
     end ProcedureSocket;
     connector ParameterPort "Where parameters and values connect: a procedure's (its procedure parameters, its process values and report values) or a service's Configuration"
@@ -2840,12 +2845,14 @@ MTP_CONNECTORS = '''    connector ProcedurePort "A service's port to one of its 
     connector CallPort "A recipe's step's link to the procedure it calls (a ServiceStep's Service, to a procedure's Call[i])"
       output Boolean Present "The step is there: the recipe calls the procedure, not the POL";
       output Boolean Request "The step calls the procedure: while it is active";
+      output Boolean Abort "The step is left by a reset while it calls: the service aborts the procedure";
       input Integer State "The service's StateCur";
       annotation(Icon(graphics = {Ellipse(extent = {{-80, 80}, {80, -80}}, lineColor = {91, 33, 182}, fillColor = {91, 33, 182}, fillPattern = FillPattern.Solid)}));
     end CallPort;
     connector CallSocket "A procedure's link to a recipe's step that calls it (left open: the POL calls it)"
       input Boolean Present;
       input Boolean Request;
+      input Boolean Abort;
       output Integer State;
       annotation(Icon(graphics = {Ellipse(extent = {{-80, 80}, {80, -80}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
     end CallSocket;
@@ -3147,7 +3154,9 @@ SERVICE = block("Service", "A service of the PEA (ServiceControl, VDI/VDE/NAMUR 
 """ + MODE_EQS + """        // (a recipe's steps in the POL's place where one is connected, the POL's commands first: the
         // procedure a step calls started from Idle, the service reset once no step calls any more)
         called = Internal.called(Procedures.Request);
-        rcmd = if not recipe then 0 elseif called > 0 and pre(StateCur) == Types.Idle then Types.Start elseif called == 0 and (pre(StateCur) == Types.Completed or pre(StateCur) == Types.Stopped or pre(StateCur) == Types.Aborted) then Types.Reset else 0;
+        // (a step left by a reset while it calls the procedure that runs: aborted)
+        aborted = Internal.called(Procedures.Abort);
+        rcmd = if not recipe then 0 elseif aborted > 0 and aborted == pre(ProcedureCur) then Types.Abort elseif called > 0 and pre(StateCur) == Types.Idle then Types.Start elseif called == 0 and (pre(StateCur) == Types.Completed or pre(StateCur) == Types.Stopped or pre(StateCur) == Types.Aborted) then Types.Reset else 0;
         cmd = if m == Types.Operator then CommandOp elseif m == Types.Automatic then (if src == Types.Ext then (if CommandExt <> 0 then CommandExt else rcmd) else CommandInt) else 0;
         req = if m == Types.Operator then ProcedureOp elseif m == Types.Automatic then (if src == Types.Ext then (if ProcedureExt > 0 then ProcedureExt else called) else ProcedureInt) else 0;
         // (the request kept: what runs the PEA acknowledges ProcedureExt as the service starts)
@@ -3186,6 +3195,7 @@ SERVICE = block("Service", "A service of the PEA (ServiceControl, VDI/VDE/NAMUR 
     + '      discrete Boolean steady(start = true, fixed = true) "Not in a transient state: its configuration parameters take their requests";\n'
     + '      discrete Boolean sel[NumberOfProcedures](each start = false, each fixed = true) "Which procedure is ProcedureCur";\n'
     + '      discrete Integer called(start = 0, fixed = true) "The procedure a recipe\'s step calls this cycle (0: none)";\n'
+    + '      discrete Integer aborted(start = 0, fixed = true) "The procedure a recipe\'s step left by a reset called this cycle (0: none)";\n'
     + '      discrete Integer rcmd(start = 0, fixed = true) "The recipe\'s command this cycle";\n'
     + '      Boolean recipe = Internal.anyOf(Procedures.Recipe) "A recipe\'s steps call its procedures, in the POL\'s place";\n'
     + '      Boolean finished = sum(if Procedures[i].Done and Procedures[i].SelfCompleting and ProcedureCur == i then 1 else 0 for i in 1:NumberOfProcedures) > 0 "Its self-completing procedure is through";\n'
@@ -3207,6 +3217,7 @@ PROCEDURE = block("Procedure", "A procedure of a service (ProcedureHealthView): 
       // structural branch: rumoca does not flatten them; a Call left open has no equation in Modelica)
       Service.Recipe = present;
       Service.Request = request;
+      Service.Abort = aborted;
       for i in 1:NumberOfCalls loop
         Call[i].State = Service.State;
       end for;
@@ -3214,10 +3225,12 @@ PROCEDURE = block("Procedure", "A procedure of a service (ProcedureHealthView): 
         when sample(0, Ts) then
           present = Internal.anyOf(Call.Present);
           request = Internal.anyOf(Call.Request);
+          aborted = Internal.anyOf(Call.Abort);
         end when;
       else
         present = false;
         request = false;
+        aborted = false;
       end if;
       when sample(0, Ts) then
         Execute = Service.Selected and Service.State == Types.Execute;
@@ -3233,7 +3246,7 @@ PROCEDURE = block("Procedure", "A procedure of a service (ProcedureHealthView): 
       Parameters.Freeze = Service.Freeze;
 """,
     mtp_ic("PROC", text("{{-94, 22}, {94, -8}}", None, VALUE, 'if Execute then "Execute" elseif Starting then "Starting" else ""')),
-    protected='      discrete Boolean present(start = false, fixed = true) "A recipe\'s step is connected to it: the recipe calls, not the POL";\n      discrete Boolean request(start = false, fixed = true) "A recipe\'s step calls it this cycle";\n')
+    protected='      discrete Boolean present(start = false, fixed = true) "A recipe\'s step is connected to it: the recipe calls, not the POL";\n      discrete Boolean request(start = false, fixed = true) "A recipe\'s step calls it this cycle";\n      discrete Boolean aborted(start = false, fixed = true) "A recipe\'s step that calls it is left by a reset this cycle";\n')
 # Active elements (VDI/VDE/NAMUR 2658-3, 2020-09, 8.4): an on/off valve (BinVlv) and a drive (BinDrv), with
 # Feedback Monitoring their Mon variants; in front of the plant's drive as its operating and control side.
 # Their operation mode (7.10, no source mode), locks (7.12: Permit a switch-on lock, Interlock and Protect

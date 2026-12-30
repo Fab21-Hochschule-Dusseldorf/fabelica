@@ -3181,7 +3181,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 ### InitialStep
 
-`Fabelica.Automation.Sequence.InitialStep`: The first step of a sequence: active at the start: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut]) does, the first port the one of most priority. Active is the step as each cycle starts: from the cycle after the transition that enters it. nIn = 0: a step that none enters (a sequence's first); nOut = 0: an end step, left by none.
+`Fabelica.Automation.Sequence.InitialStep`: The first step of a sequence: active at the start, and its initial position: Reset enters it and holds it there: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut]) does, the first port the one of most priority. Active is the step as each cycle starts: from the cycle after the transition that enters it. nIn = 0: a step that none enters (a sequence's first); nOut = 0: an end step, left by none.
 
 See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [The car park as a sequence](../examples/sequences-and-interlocks.md#carparksequence), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
@@ -3205,7 +3205,7 @@ See the examples [Batch by a sequence with branches](../examples/sequences-and-i
 
 | Variable | Type | Unit | Description |
 |---|---|---|---|
-| `Reset` | Boolean |  | Left at once, none of its transitions let fire: in a SuperStep, Reset = Abort, its abort |
+| `Reset` | Boolean |  | Initial position: while it holds, this step is entered and held, none of its transitions let fire; every step of the sequence with Reset bound to the same signal resets the whole sequence |
 
 <a id="fabelica-automation-sequence-step"></a>
 
@@ -3235,7 +3235,7 @@ See the examples [Batch by a sequence with branches](../examples/sequences-and-i
 
 | Variable | Type | Unit | Description |
 |---|---|---|---|
-| `Reset` | Boolean |  | Left at once, none of its transitions let fire: in a SuperStep, Reset = Abort, its abort |
+| `Reset` | Boolean |  | Left at once, none of its transitions let fire: in a SuperStep, Reset = Abort, its abort; the InitialStep's Reset signal: the whole sequence back to its initial position |
 
 <a id="fabelica-automation-sequence-servicestep"></a>
 
@@ -3268,7 +3268,7 @@ See example [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `Done` | Boolean |  | Its service has completed the procedure (while it is active) |
-| `Reset` | Boolean |  | Left at once, none of its transitions let fire: in a SuperStep, Reset = Abort, its abort |
+| `Reset` | Boolean |  | Left at once, none of its transitions let fire: in a SuperStep, Reset = Abort, its abort; the InitialStep's Reset signal: the whole sequence back to its initial position |
 
 <a id="fabelica-automation-sequence-superstep"></a>
 
@@ -3300,7 +3300,7 @@ See example [Batch with a superstate and an emergency stop](../examples/sequence
 
 | Variable | Type | Unit | Description |
 |---|---|---|---|
-| `Reset` | Boolean |  | Aborted with the superstate it is in: there, Reset = Abort |
+| `Reset` | Boolean |  | Aborted with the superstate it is in: there, Reset = Abort; the InitialStep's Reset signal: the whole sequence back to its initial position |
 | `Abort` | Boolean |  | Aborted this cycle, by its abortPort or with the superstate it is in: each step inside is left (its Reset = Abort) |
 
 <a id="fabelica-automation-sequence-transition"></a>

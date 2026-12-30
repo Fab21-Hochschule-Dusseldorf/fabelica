@@ -6045,6 +6045,56 @@ fn a_sequence_runs_as_a_plc_cycle_does() {
     }
 }
 
+/// A sequence reset from outside (fabelica#44): every step's Reset the same signal, the InitialStep's
+/// the initial position. Through to s5 at 2.3 s; the reset from 2.6 s leaves s5 and enters s1 (active
+/// from 2.7 s), holds it there while it lasts, go true all along; let go, s1's transition fires at once
+/// in the cycle at 3.0 s, s2 and s3 from 3.1 s.
+#[test]
+fn a_sequence_is_reset_to_its_initial_position() {
+    let text = seq_net("time > 100", "  Boolean go = time > 1;\n  Boolean rst = time > 2.55 and time < 2.95;\n");
+    let text = ["s1(nIn = 0", "s2(nOut = 2", "s3", "s4(nOut = 0", "s5(nOut = 0"].iter().fold(text, |t, s| match s.contains('(') {
+        true => t.replace(&format!("{s})"), &format!("{s}, Reset = rst)")),
+        false => t.replace(&format!(".Step {s} "), &format!(".Step {s}(Reset = rst) ")),
+    });
+    assert_eq!(text.matches("Reset = rst").count(), 5, "{text}");
+    // (the Check: no step left out of the reset; s3 stranded beside s4 by t0 said all the same, as without it)
+    let said: Vec<String> = sequence::problems(&text, None, &[]).into_iter().map(|p| p.message).collect();
+    assert!(said.iter().all(|m| !m.contains("reset")) && said.iter().any(|m| m.contains("stop with s3, s4")), "{said:?}");
+    let (id, _, log) = simulate(&load(&text)).unwrap_or_else(|e| panic!("{e}"));
+    let at = |n: &str, t: f64| { let (x, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}: {log:?}")); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] };
+    let steps = |t: f64| ["s1", "s2", "s3", "s4", "s5"].map(|s| at(&format!("{s}.Active"), t));
+    assert_eq!(steps(2.45), [0.0, 0.0, 0.0, 0.0, 1.0], "through to s5");
+    assert_eq!(steps(2.65), [0.0, 0.0, 0.0, 0.0, 1.0], "s5 as the cycle of the reset starts");
+    assert_eq!(steps(2.75), [1.0, 0.0, 0.0, 0.0, 0.0], "reset: s1 alone");
+    assert_eq!(steps(2.95), [1.0, 0.0, 0.0, 0.0, 0.0], "held there, go true all along");
+    assert_eq!(steps(3.05), [1.0, 0.0, 0.0, 0.0, 0.0], "let go: tf fires in this cycle");
+    assert_eq!(steps(3.15), [0.0, 1.0, 1.0, 0.0, 0.0], "both branches again");
+}
+
+/// A recipe reset to its initial position (fabelica#44): each of DosingRecipe's steps Reset = rst, from
+/// 20 s to 25 s, while Fill runs: fillStep left, its service aborted (Aborted), reset to Idle once no
+/// step calls it; Init held; once the reset falls, the recipe from its start again, through to its end.
+#[test]
+fn a_recipe_reset_aborts_the_service_its_step_calls() {
+    let src = EXAMPLES.iter().find(|e| e.0 == "DosingRecipe").unwrap().1;
+    let text = ["Init(", "fillStep(", "drainStep(", "End("].iter().fold(src.replacen("equation\n", "  Boolean rst = time > 20 and time < 25;\nequation\n", 1), |t, s| {
+        assert_eq!(t.matches(&format!(" {s}")).count(), 1, "{s}");
+        t.replace(&format!(" {s}"), &format!(" {s}Reset = rst, "))
+    });
+    let (id, _, log) = simulate(&load(&text)).unwrap_or_else(|e| panic!("{e}"));
+    let tr = |n: &str| trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}"));
+    let (t, filling) = tr("Filling.StateCur");
+    let (init, fill, end, draining) = (tr("Init.Active").1, tr("fillStep.Active").1, tr("End.Active").1, tr("Draining.StateCur").1);
+    let at = |y: &[f64], s: f64| y[t.iter().position(|v| *v >= s - 1e-9).unwrap()];
+    assert_eq!(at(&filling, 19.9), 64.0, "Fill runs");
+    let aborted: Vec<f64> = t.iter().zip(&filling).filter(|(s, v)| **s > 20.0 && **s < 23.0 && **v == 512.0).map(|(s, _)| *s).collect();
+    assert!(!aborted.is_empty(), "aborted by the reset: {:?}", t.iter().zip(&filling).filter(|(s, _)| **s > 19.0 && **s < 24.0).collect::<Vec<_>>());
+    assert_eq!((at(&filling, 24.9), at(&init, 24.9), at(&fill, 24.9)), (16.0, 1.0, 0.0), "Idle again, the recipe held at Init");
+    assert_eq!((at(&filling, 30.0), at(&fill, 30.0)), (64.0, 1.0), "started again");
+    let last = *t.last().unwrap();
+    assert_eq!((at(&end, last), at(&filling, last), at(&draining, last)), (1.0, 16.0, 16.0), "through, both Idle");
+}
+
 /// The Structured Text fabelica exports is IEC 61131-3 as an independent compiler takes it: matiec's
 /// iec2c (scripts/matiec.sh; FABELICA_IEC2C its folder, else the test says so and passes) compiles
 /// what controllers (the MSL's too), logic, a model predictive controller, a sequence and a PEA with
