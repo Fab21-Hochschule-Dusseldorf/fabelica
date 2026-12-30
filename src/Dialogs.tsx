@@ -20,6 +20,7 @@ import { checkForUpdate } from "./updater";
 import { useMoClasses } from "./moClasses";
 import { Palette } from "./CommandPalette";
 import { SettingsDialog, type SettingsPage } from "./SettingsDialog";
+import { ExportDialog } from "./ExportDialog";
 import { MoCatalog } from "./MoCatalog";
 import { prefs } from "./prefs";
 
@@ -1423,6 +1424,7 @@ export const Dialogs = memo(function Dialogs() {
     case "symattrs": return <SymbolAttrs />;
     // (each setting a page of the one Settings window, whoever asks for it)
     case "settings": return settings(dialog.page);
+    case "export": return <ExportDialog target={dialog.target} />;
     case "coupling": return settings("coupling");
     case "mo-libraries": return settings("mo-libraries");
     case "c-compiler": return settings("c-compiler");
