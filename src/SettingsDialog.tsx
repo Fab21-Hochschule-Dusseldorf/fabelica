@@ -52,20 +52,33 @@ function ModelPage() {
   );
 }
 
-/** Where each setting is kept, as the core says (settings_overview); none: not offered by this build. */
+/** Where each setting is kept, as the core says (settings_overview): its scope, its file, its value now
+ *  (the language model's key never: it lives in memory alone). */
+const NAMES: Record<string, string> = { cCompiler: "C compiler", modelicaLibraries: "Modelica libraries (yours)", languageModel: "Language model", spiceLibraries: "SPICE model libraries", coupling: "Coupling", libraries: "Modelica libraries (the project's)", learn: "Learned controllers' training", prove: "Proof setups" };
 function Files() {
-  const [rows, setRows] = useState<{ name: string; scope: string; path: string | null; value?: unknown }[] | null | "none">(null);
-  const dir = useS((s) => s.path);
-  useEffect(() => void invoke<{ name: string; scope: string; path: string | null; value?: unknown }[]>("settings_overview", { dir: dir ?? null }).then(setRows, () => setRows("none")), [dir]);
+  type Row = { key: string; scope: string; file: string | null; value?: unknown };
+  const [rows, setRows] = useState<Row[] | null | "none">(null);
+  const path = useS((s) => s.path), unwritten = useS((s) => s.unwritten);
+  const dir = path && path !== unwritten ? path.replace(/[\\/][^\\/]*$/, "") : null;
+  useEffect(() => void invoke<{ settings: Row[] }>("settings_overview", { dir }).then((r) => setRows(r.settings), () => setRows("none")), [dir]);
+  const shown = (v: unknown) => (v == null ? "–" : typeof v === "string" ? v : JSON.stringify(v));
   return (
     <div className="flex flex-col gap-2 px-4 py-3 text-xs">
       <div className="text-base font-medium text-text-strong">Where it is kept</div>
+      <p className="text-text-tertiary">Each setting with where it applies (this computer, or the document's folder{dir ? "" : ": save the diagram first"}), its file and its value now.</p>
       {rows === null && <div className="text-text-tertiary">Reading …</div>}
-      {rows === "none" && <div className="text-text-tertiary">This build does not list it yet.</div>}
+      {rows === "none" && <div className="text-text-tertiary">This build does not list it.</div>}
       {Array.isArray(rows) && (
         <table className="w-full table-fixed border-collapse">
-          <thead><tr className="text-left text-2xs text-text-tertiary"><th className="w-[30%] py-1 font-normal">setting</th><th className="w-[14%] py-1 font-normal">scope</th><th className="py-1 font-normal">file</th></tr></thead>
-          <tbody>{rows.map((r) => <tr key={r.name} className="border-t border-border-subtle align-top"><td className="py-1">{r.name}</td><td className="py-1 text-text-secondary">{r.scope}</td><td className="py-1 font-mono text-2xs break-all text-text-secondary">{r.path ?? "–"}</td></tr>)}</tbody>
+          <thead><tr className="text-left text-2xs text-text-tertiary"><th className="w-[24%] py-1 font-normal">setting</th><th className="w-[12%] py-1 font-normal">where</th><th className="w-[34%] py-1 font-normal">file</th><th className="py-1 font-normal">now</th></tr></thead>
+          <tbody>{rows.map((r) => (
+            <tr key={r.key} className="border-t border-border-subtle align-top">
+              <td className="py-1">{NAMES[r.key] ?? r.key}</td>
+              <td className="py-1 text-text-secondary">{r.scope === "app" ? "this computer" : "this folder"}</td>
+              <td className="py-1 font-mono text-2xs break-all text-text-secondary">{r.file ?? "–"}</td>
+              <td className="py-1 font-mono text-2xs break-all text-text-secondary">{shown(r.value).slice(0, 160)}</td>
+            </tr>
+          ))}</tbody>
         </table>
       )}
     </div>

@@ -374,14 +374,16 @@ pub(crate) fn build_menu(app: &tauri::AppHandle, kind: &str) -> tauri::Result<ta
     let (diagram, symbol) = (kind == "diagram", kind == "symbol");
     let schematic = !diagram && !symbol;
     let (doc, text) = if diagram { ("Diagram", "Text") } else if symbol { ("Symbol", "Netlist") } else { ("Schematic", "Netlist") };
-    // (⌘, : the libraries of what the window holds)
-    let libraries = || it("libraries", if diagram { "Modelica Libraries…" } else { "Model Libraries…" }, Some("CmdOrCtrl+,"));
+    // (⌘, : Settings, every setting in one window; the libraries of what the window holds its page)
+    let settings = || it("libraries", "Settings…", Some("CmdOrCtrl+,"));
+    let libraries = || if diagram { it("mo-libraries", "Modelica Libraries…", None) } else { it("spice-libraries", "Model Libraries…", None) };
 
     #[cfg(target_os = "macos")]
     let app_menu = sub("fabelica", vec![
         it("about", "About fabelica", None)?,
         it("check-updates", "Check for Updates…", None)?,
         sep()?,
+        settings()?,
         libraries()?,
         it("c-compiler", "C Compiler…", None)?,
         it("language-model", "Language Model…", None)?,
@@ -395,7 +397,7 @@ pub(crate) fn build_menu(app: &tauri::AppHandle, kind: &str) -> tauri::Result<ta
         it("quit", "Quit fabelica", Some("CmdOrCtrl+Q"))?,
     ])?;
 
-    let mut f: Items = vec![it("new", "New Window", Some("CmdOrCtrl+N"))?];
+    let mut f: Items = vec![it("new", "New Window", Some("CmdOrCtrl+N"))?, it("new-schematic", "New SPICE Schematic", None)?];
     if !diagram {
         f.push(it("new-symbol", "New Symbol", None)?);
     }
@@ -403,15 +405,18 @@ pub(crate) fn build_menu(app: &tauri::AppHandle, kind: &str) -> tauri::Result<ta
     if schematic {
         f.extend([it("block-symbol", "Create Block Symbol…", None)?, sep()?]);
     }
-    f.push(it("export-svg", &format!("Export {doc} as SVG…"), None)?);
+    f.extend([it("export", "Export…", None)?, it("export-svg", &format!("Export {doc} as SVG…"), None)?]);
     if !symbol {
-        f.extend([it("export-plot", "Export Plot as SVG…", None)?, it("export-raw", "Export Results as .raw…", None)?]);
+        f.push(it("export-plot", "Export Plot as SVG…", None)?);
+    }
+    if schematic {
+        f.push(it("export-raw", "Export Results as .raw…", None)?);
     }
     if diagram {
         f.extend([sep()?, it("export-c", "Export Code as C…", None)?, it("export-st", "Export Code as Structured Text…", None)?, it("export-plcopen", "Export Code as PLCopen XML…", None)?, it("export-mpy", "Export Code as MicroPython Module…", None)?, it("export-mtp", "Export MTP…", None)?, it("export-batchml", "Export BatchML…", None)?, it("export-fmu2", "Export FMU (FMI 2.0)…", None)?, it("export-fmu3", "Export FMU (FMI 3.0)…", None)?]);
     }
     if !cfg!(target_os = "macos") {
-        f.extend([sep()?, libraries()?, it("c-compiler", "C Compiler…", None)?, it("language-model", "Language Model…", None)?, sep()?, it("quit", "Exit", None)?]);
+        f.extend([sep()?, settings()?, libraries()?, it("c-compiler", "C Compiler…", None)?, it("language-model", "Language Model…", None)?, sep()?, it("quit", "Exit", None)?]);
     }
     let file = sub("File", f)?;
 
@@ -463,22 +468,22 @@ pub(crate) fn build_menu(app: &tauri::AppHandle, kind: &str) -> tauri::Result<ta
     let mut r: Items = vec![it("run", "Run", Some("CmdOrCtrl+Enter"))?, it("halt", "Halt", None)?, sep()?];
     if diagram {
         r.extend([it("check", "Check Model", None)?, sep()?, it("mode-design", "Design", None)?, it("mode-simulate", "Simulate", None)?, it("mode-realtime", "Real Time", None)?, sep()?]);
-        r.extend([it("coupling", "Coupling (OPC UA, PROFINET)…", None)?, it("snapshot", "Take a Snapshot", None)?, sep()?]);
+        r.extend([it("coupling", "Coupling (OPC UA, PROFINET, MQTT)…", None)?, it("snapshot", "Take a Snapshot", None)?, sep()?]);
     } else {
         r.extend([it("sim-command", "Edit Simulation Command…", None)?, it("live", "Live Mode: Re-run on Every Edit", None)?, sep()?]);
     }
     r.push(it("add-trace", "Add Trace…", None)?);
     let simulate = sub("Simulate", r)?;
 
-    let mut v: Items = vec![it("fit", "Fit to Window", None)?, it("zoom-in", "Zoom In", Some("CmdOrCtrl+="))?, it("zoom-out", "Zoom Out", Some("CmdOrCtrl+-"))?, sep()?];
+    let mut v: Items = vec![it("palette", "Search Commands…", Some("CmdOrCtrl+Shift+P"))?, sep()?, it("fit", "Fit to Window", None)?, it("zoom-in", "Zoom In", Some("CmdOrCtrl+="))?, it("zoom-out", "Zoom Out", Some("CmdOrCtrl+-"))?, sep()?];
     v.push(it("view-diagram", doc, None)?);
     if !symbol {
         v.push(it("view-icon", if diagram { "Icon" } else { "Symbol" }, None)?);
     }
     v.extend([it("view-text", text, None)?, sep()?]);
-    v.push(it("panel", if diagram { "Log && Problems" } else { "Log && Netlist" }, Some("CmdOrCtrl+L"))?);
+    v.push(it("panel", "Bottom Panel", Some("CmdOrCtrl+L"))?);
     if diagram {
-        v.extend([it("panel-linear", "Linear Analysis", None)?, it("panel-ident", "Identification", None)?, it("panel-learn", "Learn", None)?, it("panel-apc", "APC", None)?, it("panel-tests", "Tests", None)?]);
+        v.extend([it("panel-problems", "Problems", None)?, it("panel-requirements", "Requirements", None)?, it("panel-tests", "Tests", None)?, it("panel-linear", "Linear Analysis", None)?, it("panel-ident", "Identification", None)?, it("panel-learn", "Learn", None)?, it("panel-apc", "APC", None)?]);
     }
     v.extend([it("history", "Version History", None)?, sep()?, it("theme", "Light or Dark Theme", None)?]);
     if !symbol {

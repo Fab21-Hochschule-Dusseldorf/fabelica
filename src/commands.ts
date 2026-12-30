@@ -93,6 +93,8 @@ export const COMMANDS: readonly Command[] = [
   { id: "export-fmu2", label: "Export FMU (FMI 2.0)…", kinds: ALL, run: () => void exportFmuAsked("2") },
   { id: "export-fmu3", label: "Export FMU (FMI 3.0)…", kinds: ALL, run: () => void exportFmuAsked("3") },
   { id: "libraries", label: "Settings…", keys: { show: "⌘,", match: [mod(",")] }, kinds: ALL, run: () => openLibraries() },
+  { id: "mo-libraries", label: "Modelica Libraries…", kinds: ALL, run: () => useS.setState({ dialog: { k: "settings", page: "mo-libraries" } }) },
+  { id: "spice-libraries", label: "Model Libraries…", kinds: ALL, run: () => useS.setState({ dialog: { k: "settings", page: "spice-libraries" } }) },
   { id: "c-compiler", label: "C Compiler…", kinds: ALL, run: () => useS.setState({ dialog: { k: "c-compiler" } }) },
   { id: "language-model", label: "Language Model…", kinds: ALL, run: () => useS.setState({ dialog: { k: "language-model" } }) },
   { id: "check-updates", label: "Check for Updates…", kinds: ALL, run: () => checkForUpdate(true) },
@@ -157,6 +159,8 @@ export const COMMANDS: readonly Command[] = [
   { id: "panel-learn", label: "Learn", kinds: DIAGRAM, run: () => useS.setState({ panel: "learn" }) },
   { id: "panel-apc", label: "APC", kinds: DIAGRAM, run: () => useS.setState({ panel: "apc" }) },
   { id: "panel-tests", label: "Tests", kinds: DIAGRAM, run: () => useS.setState({ panel: "tests" }) },
+  { id: "panel-problems", label: "Problems", kinds: DIAGRAM, run: () => useS.setState({ panel: "problems" }) },
+  { id: "panel-requirements", label: "Requirements", kinds: DIAGRAM, run: () => useS.setState({ panel: "requirements" }) },
   // (a diagram's views are Design's: as its toolbar offers them)
   { id: "view-diagram", label: "Diagram view", kinds: ALL, run: () => setView("diagram"), enabled: viewsOffered, why: DESIGN_VIEWS },
   { id: "view-text", label: "Text view", kinds: ALL, run: () => setView("text"), enabled: viewsOffered, why: DESIGN_VIEWS },
