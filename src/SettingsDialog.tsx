@@ -93,6 +93,8 @@ export function SettingsDialog({ page: first, render }: { page?: SettingsPage; r
   useEffect(() => ref.current?.showModal(), []);
   // (another page asked for while it is open: that one)
   useEffect(() => void (first && setPage(first)), [first]);
+  // (the focus on the page shown, not on the first of the list, which showModal gives it)
+  useEffect(() => ref.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus(), [page]);
   const kind = isModelicaDoc(path) ? "mo" : "spice";
   const body = page === "general" ? <General /> : page === "model" ? <ModelPage /> : page === "files" ? <Files />
     : page === "mo-libraries" ? <MoLibrariesDialog /> : page === "c-compiler" ? <CCompilerDialog /> : page === "language-model" ? <LanguageModelDialog /> : render(page);
@@ -104,7 +106,7 @@ export function SettingsDialog({ page: first, render }: { page?: SettingsPage; r
           <div key={scope} className="flex flex-col">
             <div className="px-3 pt-2 pb-1 text-2xs font-medium tracking-wide text-text-tertiary uppercase">{scope}</div>
             {pages.map(([k, label, forKind]) => (
-              <button key={k} type="button" autoFocus={page === k} onClick={() => setPage(k)} aria-current={page === k ? "page" : undefined}
+              <button key={k} type="button" onClick={() => setPage(k)} aria-current={page === k ? "page" : undefined}
                 className={cn("px-3 py-1 text-left hover:bg-surface-hover", page === k && "border-l-2 border-selection bg-selection/10 font-medium text-text-strong", forKind !== "both" && forKind !== kind && "text-text-tertiary")}
                 title={forKind !== "both" && forKind !== kind ? (forKind === "mo" ? "For Modelica diagrams" : "For SPICE schematics") : undefined}>{label}</button>
             ))}
