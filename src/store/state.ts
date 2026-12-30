@@ -26,6 +26,8 @@ export type Dialog =
   | { k: "about" }
   /** the quick reference: drawing, simulating, plotting, files */
   | { k: "help" }
+  /** the command palette: every command, panel, setting and example, by typing (Palette.tsx) */
+  | { k: "palette" }
   /** a symbol's attributes (Prefix, Value …) and type */
   | { k: "symattrs" }
   /** a Modelica run's OPC UA coupling */

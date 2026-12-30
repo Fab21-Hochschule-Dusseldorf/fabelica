@@ -69,6 +69,7 @@ export const togglePanel = () => {
 
 export const COMMANDS: readonly Command[] = [
   // File
+  { id: "palette", label: "Search commands…", keys: { show: "⇧⌘P", match: [mod("p", { shift: true })] }, kinds: ALL, run: () => useS.setState({ dialog: { k: "palette" } }) },
   { id: "new", label: "New window", keys: { show: "⌘N", match: [mod("n")] }, kinds: ALL, run: () => newWindow() },
   { id: "new-diagram", label: "New Modelica diagram", kinds: ALL, run: () => newDiagram() },
   { id: "new-schematic", label: "New SPICE schematic", kinds: ALL, run: () => newSchematic() },

@@ -21,6 +21,7 @@ import { MoLibrariesDialog } from "./MoLibraries";
 import { CCompilerDialog } from "./CCompiler";
 import { LanguageModelDialog } from "./RequirementsPanel";
 import { useMoClasses } from "./moClasses";
+import { Palette } from "./CommandPalette";
 import { MoCatalog } from "./MoCatalog";
 import { prefs } from "./prefs";
 
@@ -1418,6 +1419,7 @@ export const Dialogs = memo(function Dialogs() {
     case "fft": return <FftDialog />;
     case "about": return <AboutDialog />;
     case "help": return <HelpDialog />;
+    case "palette": return <Palette />;
     case "symattrs": return <SymbolAttrs />;
     case "coupling": return <CouplingDialog />;
     case "mo-libraries": return <MoLibrariesDialog />;
