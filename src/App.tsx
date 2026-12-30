@@ -7,8 +7,8 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { emitTo } from "@tauri-apps/api/event";
 import { message } from "@tauri-apps/plugin-dialog";
 import {
-  Camera, Code, Component, Copy, FilePlus, FlipHorizontal2, FolderOpen, Moon, MousePointer2, Move, Network, Pause, Play, Redo2, RotateCw, Save,
-  BookOpen, Circle, CircleHelp, Info, Pentagon, Plus, Scissors, X, ScrollText, SlidersHorizontal, Spline, Square, Sun, Tag, Type, Undo2, Zap,
+  Camera, Code, Component, Copy, FilePlus, FlipHorizontal2, FolderOpen, MousePointer2, Move, Network, Pause, Play, Redo2, RotateCw, Save,
+  BookOpen, Circle, CircleHelp, Pentagon, Plus, Scissors, X, ScrollText, SlidersHorizontal, Spline, Square, Search, Settings, Tag, Type, Undo2, Zap,
   PictureInPicture2, Box, MonitorCog,
 } from "lucide-react";
 import { Schematic } from "./Schematic";
@@ -359,11 +359,15 @@ export function App() {
         <ToolbarButton {...bar("erase")} icon={<Scissors />} pressable active={tool.k === "delete"} onClick={() => (s.selCount ? deleteSelection() : useS.setState({ tool: { k: "delete" } }))} />
         </>)}
         <ToolbarSpacer />
+        {/* (one way to everything: the palette; the theme and About in Settings, the menus and the palette) */}
+        <button type="button" aria-label={`Search commands (${keys("⇧⌘P")})`} onClick={() => useS.setState({ dialog: { k: "palette" } })}
+          className="mr-1 flex h-7 w-52 items-center gap-1.5 rounded-control border border-border-control bg-surface-panel px-2 text-xs text-text-tertiary hover:bg-surface-hover">
+          <Search className="size-3.5" />Search …<span className="ml-auto font-mono text-2xs">{keys("⇧⌘P")}</span>
+        </button>
         <ToolbarButton {...bar("panel")} icon={<ScrollText />} pressable active={!!s.panel} onClick={togglePanel} />
-        <ToolbarButton label="Toggle theme" icon={mode === "dark" ? <Sun /> : <Moon />} onClick={() => setMode(updateThemePreference(mode === "dark" ? "light" : "dark").mode)} />
+        <ToolbarButton {...bar("libraries")} icon={<Settings />} onClick={() => useS.setState({ dialog: { k: "settings" } })} />
         <ToolbarButton {...bar("manual")} icon={<BookOpen />} onClick={() => command("manual")} />
         <ToolbarButton {...bar("help")} icon={<CircleHelp />} onClick={() => useS.setState({ dialog: { k: "help" } })} />
-        <ToolbarButton {...bar("about")} icon={<Info />} onClick={() => useS.setState({ dialog: { k: "about" } })} />
       </Toolbar>
 
       <AnalysisTabs />{/* outside mainRef: the splitter measures from the waveform pane's top */}

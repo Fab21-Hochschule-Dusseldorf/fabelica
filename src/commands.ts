@@ -150,7 +150,7 @@ export const COMMANDS: readonly Command[] = [
   // (+: where = needs Shift, a German keyboard)
   { id: "zoom-in", label: "Zoom In", keys: { show: "⌘=", match: [mod("="), mod("+")] }, kinds: ALL, run: () => window.dispatchEvent(new CustomEvent("nomospice:zoom", { detail: 1 })) },
   { id: "zoom-out", label: "Zoom Out", keys: { show: "⌘-", match: [mod("-")] }, kinds: ALL, run: () => window.dispatchEvent(new CustomEvent("nomospice:zoom", { detail: -1 })) },
-  { id: "panel", label: "Log & netlist", keys: { show: "⌘L", match: [mod("l")] }, kinds: ALL, run: () => togglePanel() },
+  { id: "panel", label: "Bottom panel", keys: { show: "⌘L", match: [mod("l")] }, kinds: ALL, run: () => togglePanel() },
   { id: "history", label: "Version History", kinds: ALL, run: () => useS.setState({ panel: "history" }) },
   { id: "panel-linear", label: "Linear Analysis", kinds: DIAGRAM, run: () => useS.setState({ panel: "linear" }) },
   { id: "panel-ident", label: "Identification", kinds: DIAGRAM, run: () => useS.setState({ panel: "ident" }) },
