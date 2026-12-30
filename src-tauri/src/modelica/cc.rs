@@ -45,26 +45,6 @@ fn version(cc: &std::path::Path) -> Option<String> {
     Some(if first.is_empty() { "(answers, no version)".into() } else { first })
 }
 
-fn setting_file() -> std::path::PathBuf {
-    app_data().join("c-compiler.txt")
-}
-
-/// The compiler set in the dialog; none: the first one found.
-pub fn compiler_setting() -> Option<std::path::PathBuf> {
-    let s = std::fs::read_to_string(setting_file()).ok()?;
-    Some(s.trim()).filter(|s| !s.is_empty()).map(std::path::PathBuf::from)
-}
-
-/// The compiler set (none: the first one found).
-pub fn set_compiler(path: Option<&str>) -> Result<(), String> {
-    let f = setting_file();
-    match path.map(str::trim).filter(|p| !p.is_empty()) {
-        Some(p) => std::fs::create_dir_all(app_data()).and_then(|()| std::fs::write(&f, p)),
-        None => std::fs::remove_file(&f).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }),
-    }
-    .map_err(|e| format!("{}: {e}", f.display()))
-}
-
 fn zig_exe() -> std::path::PathBuf {
     app_data().join(format!("zig-{ZIG_VERSION}")).join(if cfg!(windows) { "zig.exe" } else { "zig" })
 }
@@ -141,7 +121,7 @@ pub(super) fn c_compiler(compiler: Option<&std::path::Path>) -> Result<std::path
             false => Ok(c),
         };
     }
-    if let Some(c) = compiler_setting() {
+    if let Some(c) = crate::settings::c_compiler() {
         return match version(&c) {
             Some(_) => Ok(c),
             None => Err(format!("the C compiler set in fabelica's C Compiler dialog, {}, does not answer: choose another there, or Automatic", c.display())),
@@ -153,7 +133,7 @@ pub(super) fn c_compiler(compiler: Option<&std::path::Path>) -> Result<std::path
 /// The compiler a build takes now, as the dialog shows it; or why there is none.
 pub fn compiler_in_use() -> Result<Compiler, String> {
     let cc = c_compiler(None)?;
-    let from = if compiler_setting().is_some() { "set here" } else { candidates().into_iter().find(|c| c.0 == cc).map_or("found", |c| c.1) };
+    let from = if crate::settings::c_compiler().is_some() { "set here" } else { candidates().into_iter().find(|c| c.0 == cc).map_or("found", |c| c.1) };
     Ok(Compiler { path: cc.to_string_lossy().into_owned(), version: version(&cc).unwrap_or_default(), from: from.into() })
 }
 

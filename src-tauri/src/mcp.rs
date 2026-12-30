@@ -365,7 +365,7 @@ fn call(base: &Path, name: &str, args: &Value) -> Result<Value, String> {
                 let items = schematic::parse_asc(asc);
                 (schematic::encode(&schematic::write_asc(&items)), items.len())
             };
-            crate::write_atomic(&path, &data).map_err(|e| e.to_string())?;
+            crate::files::write_atomic(&path, &data).map_err(|e| e.to_string())?;
             Ok(json!({ "written": path, "items": n }))
         }
         "library_search" => {
@@ -418,7 +418,7 @@ fn call(base: &Path, name: &str, args: &Value) -> Result<Value, String> {
                 None => at.clone(),
             };
             let signals: Vec<String> = args["signals"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
-            crate::mo_run_values(&items, dir.as_deref(), &libs, &given, points, None, at, &signals, signals.is_empty(), false)
+            crate::cli::mo_run_values(&items, dir.as_deref(), &libs, &given, points, None, at, &signals, signals.is_empty(), false)
         }
         "modelica_prove" => {
             let (text, dir, _scratch) = diagram_of(base, args)?;
