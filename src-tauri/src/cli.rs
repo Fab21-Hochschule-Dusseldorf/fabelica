@@ -760,7 +760,7 @@ pub(crate) fn dispatch(started_in: &std::path::Path) -> bool {
     if std::env::args().any(|a| a == "--mcp") {
         // MCP server on stdio instead of the GUI (same libraries as the app, its MSL)
         use_bundled_msl();
-        if let Some(list) = crate::config_dir().and_then(|d| std::fs::read(d.join("libraries.json")).ok()).and_then(|b| serde_json::from_slice::<Vec<library::Source>>(&b).ok()) {
+        if let Some(list) = crate::settings::spice_sources(None) {
             library::set_sources(list);
         }
         mcp::serve(started_in.to_path_buf());

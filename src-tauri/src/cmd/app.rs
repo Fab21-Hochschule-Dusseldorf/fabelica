@@ -1,6 +1,7 @@
-//! Commands of the app itself: the manual, the documentation scenes.
+//! Commands of the app itself: the manual, the documentation scenes, where the settings are kept.
 
-use crate::manual;
+use crate::{library, manual, modelica, project, settings};
+use crate::cmd::blocking;
 
 /// The manual (docs/, built by MkDocs) in the browser, offline: a release brings it as
 /// Resources/manual (scripts/macos-release.sh), a dev build reads the source tree's site/.
@@ -112,4 +113,33 @@ pub(crate) fn scene_done(app: tauri::AppHandle, failed: bool) {
     if cfg!(debug_assertions) {
         app.exit(i32::from(failed));
     }
+}
+
+/// Where the settings are kept and what they are now, for a Settings view: `{"settings": [...]}`, each
+/// with its `key`, its `scope` ("app": the user's for every project, settings.rs; "project": the
+/// project in `dir`'s, its fabelica.json, project.rs; none asked without `dir`), its `file` and its
+/// `value`. The language model's API key is never in it (this session's only, in memory): its value
+/// says where one comes from (llm_state).
+#[tauri::command]
+pub(crate) async fn settings_overview(app: tauri::AppHandle, dir: Option<String>) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    let spice = settings::spice_sources_path(&app)?;
+    blocking(move || {
+        let store = modelica::library_store();
+        let mut all = vec![
+            json!({ "key": "cCompiler", "scope": "app", "file": settings::c_compiler_file(), "value": settings::c_compiler() }),
+            json!({ "key": "modelicaLibraries", "scope": "app", "file": settings::user_libraries_file(&store), "value": modelica::user_entries_in(&store) }),
+            json!({ "key": "languageModel", "scope": "app", "file": settings::llm_file(), "value": crate::cmd::verify::llm_state() }),
+            json!({ "key": "spiceLibraries", "scope": "app", "file": spice, "value": library::sources() }),
+        ];
+        // (its parts that are settings; the snapshots, run states kept, are not)
+        if let Some(dir) = dir.as_deref().map(std::path::Path::new) {
+            let (file, p) = (project::file(dir), project::read(dir));
+            for (key, value) in [("coupling", p.coupling), ("libraries", p.libraries.map(Into::into)), ("learn", p.learn), ("prove", p.prove)] {
+                all.push(json!({ "key": key, "scope": "project", "file": file, "value": value }));
+            }
+        }
+        json!({ "settings": all })
+    })
+    .await
 }

@@ -139,7 +139,7 @@ pub fn convert_nomosim_project(dir: &Path) -> Vec<PathBuf> {
 
 /// The libraries listed for every project (`libraries.json` in the store).
 pub fn user_entries_in(store: &Path) -> Vec<String> {
-    std::fs::read(store.join("libraries.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    std::fs::read(crate::settings::user_libraries_file(store)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
 pub fn set_user_entries_in(store: &Path, entries: &[String]) -> Result<(), String> {
@@ -147,7 +147,7 @@ pub fn set_user_entries_in(store: &Path, entries: &[String]) -> Result<(), Strin
     let text = serde_json::to_string_pretty(entries).map_err(|e| e.to_string())? + "\n";
     // (written beside it and moved there: a write that breaks off leaves the list as it was, not
     // one that reads as empty and is then written as that)
-    crate::files::write_atomic(&store.join("libraries.json"), text.as_bytes()).map_err(|e| e.to_string())
+    crate::files::write_atomic(&crate::settings::user_libraries_file(store), text.as_bytes()).map_err(|e| e.to_string())
 }
 
 /// A change of a list of libraries: an entry added at its end (unless it is there), taken out, or

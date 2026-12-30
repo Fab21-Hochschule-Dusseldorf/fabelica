@@ -2,16 +2,8 @@
 
 use crate::{curves, git, library};
 use crate::cmd::child;
-use crate::files::write_atomic;
 
 // ---------------------------------------------------------------- model libraries
-
-pub(crate) fn library_config(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
-    use tauri::Manager;
-    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Ok(dir.join("libraries.json"))
-}
 
 #[tauri::command]
 pub(crate) async fn library_sources() -> Vec<library::Source> {
@@ -20,8 +12,7 @@ pub(crate) async fn library_sources() -> Vec<library::Source> {
 
 #[tauri::command]
 pub(crate) async fn library_set_sources(app: tauri::AppHandle, sources: Vec<library::Source>) -> Result<(), String> {
-    let json = serde_json::to_vec_pretty(&sources).map_err(|e| e.to_string())?;
-    write_atomic(&library_config(&app)?, &json).map_err(|e| e.to_string())?;
+    crate::settings::set_spice_sources(&app, &sources)?;
     library::set_sources(sources);
     use tauri::Emitter;
     let _ = app.emit("libraries-changed", ()); // (every window's parts from them)

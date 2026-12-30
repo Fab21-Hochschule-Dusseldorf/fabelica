@@ -84,7 +84,7 @@ pub(crate) async fn cc_state() -> Result<serde_json::Value, String> {
             Err(e) => serde_json::json!({ "error": e }),
         };
         let offer = modelica::zig_offer().map(|(file, mb)| serde_json::json!({ "file": file, "mb": mb, "version": modelica::ZIG_VERSION }));
-        serde_json::json!({ "setting": modelica::compiler_setting(), "using": using, "found": modelica::compilers_found(), "offer": offer })
+        serde_json::json!({ "setting": crate::settings::c_compiler(), "using": using, "found": modelica::compilers_found(), "offer": offer })
     })
     .await
 }
@@ -92,7 +92,7 @@ pub(crate) async fn cc_state() -> Result<serde_json::Value, String> {
 /// The compiler builds take from now on: a program's path, none: the first found.
 #[tauri::command]
 pub(crate) async fn cc_set(path: Option<String>) -> Result<(), String> {
-    blocking(move || modelica::set_compiler(path.as_deref())).await?
+    blocking(move || crate::settings::set_c_compiler(path.as_deref())).await?
 }
 
 /// Whether the compiler builds take builds an FMU's library: what it built, or why not.

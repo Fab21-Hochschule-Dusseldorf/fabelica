@@ -11,6 +11,7 @@ mod cmd;
 mod files;
 mod project;
 mod recovery;
+mod settings;
 mod windows;
 mod curves;
 mod linear;
@@ -38,19 +39,6 @@ use std::sync::Mutex;
 use windows::{build_menu, forget_window, on_menu, ARGS, LAST_FOCUSED};
 #[cfg(target_os = "macos")]
 use windows::{show_menu, MENU_SHOWN};
-
-/// Tauri's app_config_dir without a running app (for `--mcp`).
-fn config_dir() -> Option<std::path::PathBuf> {
-    let home = std::path::PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?);
-    let base = if cfg!(target_os = "macos") {
-        home.join("Library/Application Support")
-    } else if cfg!(windows) {
-        std::env::var_os("APPDATA").map(Into::into).unwrap_or(home.join("AppData/Roaming"))
-    } else {
-        std::env::var_os("XDG_CONFIG_HOME").map(Into::into).unwrap_or(home.join(".config"))
-    };
-    Some(base.join("de.fabelica.app"))
-}
 
 /// The folders of fabelica's data as nomosim, `de.nomosim.app` (its settings, its libraries, the
 /// webview's storage, its caches), moved to fabelica's, `de.fabelica.app`, where fabelica has none
@@ -96,7 +84,7 @@ fn main() {
     #[cfg(target_os = "macos")]
     rename_nomosim_bundle();
     // a panic fails only its command; no console on Windows, so keep it for bug reports
-    let log = config_dir().map(|d| d.join("panic.log"));
+    let log = settings::config_dir().map(|d| d.join("panic.log"));
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         if let Some(p) = &log {
@@ -146,7 +134,7 @@ fn main() {
             cmd::verify::mo_test, cmd::verify::mo_prove, cmd::verify::mo_prove_stop, cmd::verify::llm_state, cmd::verify::llm_set, cmd::verify::mo_requirements, cmd::verify::tests_add,
             cmd::mcu::open_source, cmd::mcu::mcu_config, cmd::mcu::mcu_set_config, cmd::mcu::mcu_new, cmd::mcu::mcu_setup_vscode,
             cmd::git::git_status, cmd::git::git_log, cmd::git::git_show, cmd::git::git_commit, cmd::git::git_init,
-            cmd::app::scene, cmd::app::scene_shot, cmd::app::scene_log, cmd::app::scene_done, cmd::app::open_manual,
+            cmd::app::scene, cmd::app::scene_shot, cmd::app::scene_log, cmd::app::scene_done, cmd::app::open_manual, cmd::app::settings_overview,
             windows::cli_args, windows::new_window, windows::plot_window, windows::linear_window, windows::window_count, windows::doc_path, windows::doc_window, windows::quit_answer, windows::quit_waiting, windows::unsaved_windows, windows::view3d_window, windows::menu_kind,
             recovery::recovery_save, recovery::recovery_take, recovery::recovery_count, recovery::recovery_resolve, recovery::recovery_clear,
         ])
@@ -178,7 +166,7 @@ fn main() {
                 opcua::set_pki_dir(dir.join("pki"));
             }
             // saved library sources (else: detected ones); warm the index in the background
-            if let Some(list) = cmd::library::library_config(app.handle()).ok().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<Vec<library::Source>>(&b).ok()) {
+            if let Some(list) = settings::spice_sources(Some(app.handle())) {
                 library::set_sources(list);
             }
             std::thread::spawn(|| drop(library::index()));

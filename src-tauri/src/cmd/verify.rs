@@ -1,6 +1,7 @@
 //! Commands: requirements: tests, proofs (in a child process), the language model they may ask.
 
-use crate::modelica;
+use crate::{modelica, settings};
+use crate::settings::{llm_spec, spec_ok};
 use crate::schematic::Item;
 use std::sync::Mutex;
 use crate::cmd::{blocking, lib_dirs};
@@ -54,21 +55,6 @@ pub(crate) fn confirm_command(app: &tauri::AppHandle, s: &str) -> bool {
     ok
 }
 
-pub(crate) fn llm_file() -> std::path::PathBuf {
-    modelica::app_data().join("language-model.txt")
-}
-
-/// The spec set, as the dialog sets one only (`spec_ok`): a file written past it not taken.
-pub(crate) fn llm_spec() -> Option<String> {
-    std::fs::read_to_string(llm_file()).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && spec_ok(s))
-}
-
-/// A spec of printable ASCII, one line, not long: a line below the first, a right-to-left mark, a
-/// character of no width could hide what the question shows.
-pub(crate) fn spec_ok(s: &str) -> bool {
-    s.len() <= 400 && s.chars().all(|c| (' '..='~').contains(&c))
-}
-
 /// The key variable an API spec reads (none: a command's).
 pub(crate) fn llm_key_var(spec: &str) -> Option<&'static str> {
     if spec.starts_with("openrouter:") {
@@ -119,12 +105,7 @@ pub(crate) async fn llm_set(app: tauri::AppHandle, spec: Option<String>, key: Op
             return Err("not set: not confirmed".into());
         }
     }
-    let f = llm_file();
-    match &spec {
-        Some(s) => std::fs::create_dir_all(modelica::app_data()).and_then(|()| std::fs::write(&f, s)),
-        None => std::fs::remove_file(&f).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }),
-    }
-    .map_err(|e| format!("{}: {e}", f.display()))?;
+    settings::set_llm_spec(spec.as_deref())?;
     // (a key for the service set, kept with its variable; none given, the one typed before kept)
     let mut k = LLM_KEY.lock().unwrap_or_else(|e| e.into_inner());
     // (another service, a command, none: the one typed forgotten, not used again unseen on a return)

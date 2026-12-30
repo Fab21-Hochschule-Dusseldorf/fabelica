@@ -262,7 +262,7 @@ pub(crate) async fn mo_preview(class: String, dir: Option<String>, libraries: Op
         // version is (the bundled library and the MSL), the class's own definition and its preview's
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (env!("CARGO_PKG_VERSION"), &spec, lib.definition(&class), lib.definition(&modelica::preview_of(&class))).hash(&mut h);
-        let file = crate::config_dir().map(|d| d.join("previews").join(format!("{:016x}.json", h.finish())));
+        let file = crate::settings::config_dir().map(|d| d.join("previews").join(format!("{:016x}.json", h.finish())));
         if let Some(Ok(kept)) = file.as_ref().and_then(|f| std::fs::read(f).ok()).map(|b| serde_json::from_slice::<Result<modelica::Preview, String>>(&b)) {
             return kept;
         }
