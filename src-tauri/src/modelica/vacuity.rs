@@ -127,6 +127,17 @@ fn split(m: &mut Model, n: N) -> Vec<N> {
     }
 }
 
+/// The point runs: with the inputs free, falsify's; none free, the one run there is (falsify makes its
+/// two dozen all the same, a long fluid plant's run each).
+fn point_runs(m: &Model, tape: &fabelica_prove::tape::Tape, start: &[f64], p: &Pass, free: bool) -> Vec<falsify::Run> {
+    if free {
+        return falsify::runs(m, tape, start, p.inputs, p.t0, p.h, p.steps, None);
+    }
+    let (vals, _) = falsify::simulate(m, tape, start, &[], p.t0, p.h, p.steps, 1, None, None);
+    let cut = vals.iter().position(|x| p.inputs.assume.iter().any(|&c| x[c as usize] < 0.5));
+    vec![falsify::Run { changes: vec![], vals, cut }]
+}
+
 /// The pass: each proven requirement's probes (`vacuity`, by requirement, those never reached first) and
 /// the PLC that does nothing (`do_nothing`).
 pub(super) fn check(p: &Pass) -> Result<serde_json::Value, String> {
@@ -194,7 +205,7 @@ pub(super) fn check(p: &Pass) -> Result<serde_json::Value, String> {
     let mut vacuity: Vec<serde_json::Value> = vec![];
     if !probes.is_empty() {
         super::prove::progress("runs looking for each requirement's premises");
-        let runs = falsify::runs(&m, &tape, &start, p.inputs, p.t0, p.h, p.steps, None);
+        let runs = point_runs(&m, &tape, &start, p, free);
         let found = falsify::falsify(&m, &tape, &start, &runs, &preqs, p.t0, p.h, p.steps, None, &p.inputs.assume, &rated, &[]);
         let open: Vec<usize> = (0..probes.len()).filter(|&i| found[i].is_empty()).collect();
         // (one no run reaches: proven never to come, as the proof was)
@@ -242,7 +253,7 @@ pub(super) fn check(p: &Pass) -> Result<serde_json::Value, String> {
         super::prove::progress("runs with a PLC that does nothing");
         // (the requirements only: an Invariant block is a lemma of the design's, not what it is asked for)
         let asked: Vec<Req> = p.reqs.iter().filter(|r| !p.parts.iter().any(|q| q.inst == r.name() && q.kind == super::requirements::ReqKind::Invariant)).cloned().collect();
-        let runs = falsify::runs(&m, &tape, &nothing, p.inputs, p.t0, p.h, p.steps, None);
+        let runs = point_runs(&m, &tape, &nothing, p, free);
         let found = falsify::falsify(&m, &tape, &nothing, &runs, &asked, p.t0, p.h, p.steps, None, &p.inputs.assume, &rated, &[]);
         let rejected: Vec<serde_json::Value> = asked
             .iter()
@@ -254,26 +265,36 @@ pub(super) fn check(p: &Pass) -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({ "vacuity": vacuity, "do_nothing": do_nothing }))
 }
 
-/// A requirement's row of the proof with what the pass found of it: trivially met, why, and how sure.
+/// A requirement's rows of the proof with what the pass found of it: `trivially`, a premise proven never to
+/// come (how sure: `how`); `unexercised`, one no run reached that the pass could not prove never comes, kept
+/// apart, as it may come in a run not tried.
 pub(super) fn mark(rows: &mut [serde_json::Value], pass: &serde_json::Value, how: &str) {
     for row in rows.iter_mut().filter(|r| r["verdict"] == "proven") {
-        let said: Vec<String> = pass["vacuity"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|v| v["inst"] == row["inst"] && v["verdict"] != "reached")
-            .map(|v| {
-                let sure = match v["runs"].as_u64() {
-                    _ if v["verdict"] == "never" => how.to_string(),
-                    Some(1) => "not in its run; not proven".to_string(),
-                    n => format!("in none of {} runs with the inputs free; not proven", n.unwrap_or(0)),
-                };
-                format!("{} ({sure})", v["says"].as_str().unwrap_or(""))
-            })
+        let of = |verdict: &str| -> Vec<serde_json::Value> { pass["vacuity"].as_array().into_iter().flatten().filter(|v| v["inst"] == row["inst"] && v["verdict"] == verdict).cloned().collect() };
+        let said = |v: &serde_json::Value, sure: String| format!("{} ({sure})", v["says"].as_str().unwrap_or(""));
+        let never: Vec<String> = of("never").iter().map(|v| said(v, how.to_string())).collect();
+        let open: Vec<String> = of("not reached")
+            .iter()
+            .map(|v| said(v, match v["runs"].as_u64() {
+                Some(1) => "not in its run; not proven never to come".to_string(),
+                n => format!("in none of {} runs with the inputs free; not proven never to come", n.unwrap_or(0)),
+            }))
             .collect();
-        if !said.is_empty() {
-            row["trivially"] = said.join("; ").into();
+        if !never.is_empty() {
+            row["trivially"] = never.join("; ").into();
         }
+        if !open.is_empty() {
+            row["unexercised"] = open.join("; ").into();
+        }
+    }
+}
+
+/// The requirements a PLC that does nothing was not judged by (those the proof does not take): said with
+/// its verdict, so that none of them passes for met.
+pub(super) fn unchecked(pass: &mut serde_json::Value, rows: &[serde_json::Value]) {
+    let names: Vec<serde_json::Value> = rows.iter().filter(|r| r["verdict"] == "not supported").map(|r| r["inst"].clone()).collect();
+    if pass["do_nothing"]["held"].as_array().is_some_and(|h| !h.is_empty()) {
+        pass["do_nothing"]["unchecked"] = names.into();
     }
 }
 
@@ -311,6 +332,23 @@ mod tests {
         assert_eq!(stopped, None, "{log:?}");
         let got: Vec<(String, &str, String)> = requirement_verdicts(id).unwrap().into_iter().map(|v| (v.inst, v.verdict, v.trivially)).collect();
         assert_eq!(got, [("far".into(), "holds", "press.Position > 1000 never true, so GO never mattered".into()), ("safe".into(), "holds", "press.Down never true, so FOOT never mattered".into()), ("past".into(), "not tested", String::new())]);
+    }
+
+    /// A premise proven never to come marks a row trivially; one only not reached, apart (unexercised).
+    #[test]
+    fn a_premise_not_reached_is_not_trivial() {
+        let pass = serde_json::json!({ "vacuity": [
+            { "inst": "a", "says": "x never true, so y never mattered", "verdict": "never" },
+            { "inst": "b", "says": "its Trigger never true", "verdict": "not reached", "runs": 32 },
+            { "inst": "c", "says": "its Trigger never true", "verdict": "reached" } ] });
+        let mut rows = vec![serde_json::json!({ "inst": "a", "verdict": "proven" }), serde_json::json!({ "inst": "b", "verdict": "proven" }), serde_json::json!({ "inst": "c", "verdict": "proven" })];
+        super::mark(&mut rows, &pass, "proven never to come");
+        assert_eq!(rows[0]["trivially"], "x never true, so y never mattered (proven never to come)");
+        assert!(rows[0]["unexercised"].is_null() && rows[1]["trivially"].is_null() && rows[2]["trivially"].is_null() && rows[2]["unexercised"].is_null());
+        assert_eq!(rows[1]["unexercised"], "its Trigger never true (in none of 32 runs with the inputs free; not proven never to come)");
+        let mut pass = serde_json::json!({ "do_nothing": { "held": ["press.Down"], "rejected_by": [] } });
+        super::unchecked(&mut pass, &[serde_json::json!({ "inst": "d", "verdict": "not supported" }), serde_json::json!({ "inst": "a", "verdict": "proven" })]);
+        assert_eq!(pass["do_nothing"]["unchecked"], serde_json::json!(["d"]));
     }
 
     /// A Condition's alternatives as written, and why one never mattered.

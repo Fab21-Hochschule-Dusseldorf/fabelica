@@ -25,10 +25,10 @@ type InputSetup = { mode: Mode; lo?: number; hi?: number; rate?: number };
 type Setup = { scope: Scope; inputs: Record<string, InputSetup> };
 type Cex = { changes: { at: number; input: string; value: boolean | number }[]; at: number; why: string; run: { confirmed: boolean; verdict?: string; at?: number; error?: string }; case: Record<string, unknown>; past_stop_time: boolean; replay_stop?: number };
 type Cti = { from: Record<string, number | boolean>; next: Record<string, number>; exact_step: string; unreached: { name: string; value: number; runs_min: number; runs_max: number }[] };
-type ProofReq = { inst: string; text: string; kind?: string; verdict: "proven" | "violated" | "not proven" | "not supported" | "assumed"; at?: number | null; detail?: string; between_samples?: boolean; needs?: string[]; counterexample?: Cex; step_counterexample?: Cti; trivially?: string };
+type ProofReq = { inst: string; text: string; kind?: string; verdict: "proven" | "violated" | "not proven" | "not supported" | "assumed"; at?: number | null; detail?: string; between_samples?: boolean; needs?: string[]; counterexample?: Cex; step_counterexample?: Cti; trivially?: string; unexercised?: string };
 type Change = { at: number; input: string; value: boolean | number };
 /** The requirements judged with every signal from the control's blocks into the plant held at 0. */
-type DoNothing = { held: string[]; runs?: number; until?: number; rejected_by?: { inst: string; at: number; why: string; changes: Change[] }[] };
+type DoNothing = { held: string[]; runs?: number; until?: number; rejected_by?: { inst: string; at: number; why: string; changes: Change[] }[]; unchecked?: string[] };
 type Llm = { spec: string; rounds: number; proposed: { invariant: string; fate: string }[]; kept: { invariant: string; modelica: string | null }[]; error: string | null; lyapunov?: { V: string; Level: number | null; fate: string }[]; lyapunov_error?: string };
 type Proof = { requirements: ProofReq[]; note?: string | null; llm?: Llm | null; library_invariants?: { inst: string; invariant: string; fate: string | null }[]; by?: "induction"; from: number; until?: number; closed?: { from: number; until: number } | null; step: number; invariants?: string[]; flow?: { enclosed?: boolean; exact?: boolean; at?: number; why?: string }; linear?: { horizon?: number; contraction?: number; bounds?: Record<string, [number, number]>; why?: string }; lyapunov?: { level?: number; boxes?: number; bounds?: Record<string, [number, number]>; why?: string } | null; stopped?: { at: number; why: string } | null; do_nothing?: DoNothing | null; vacuity_error?: string | null; seconds: number; proven: boolean };
 /** The language model set (llm_state): its spec, none off; whether a key is known for an API's. */
@@ -399,6 +399,7 @@ export function RequirementsPanel() {
             {proof.by ? ` · by induction, ${proof.invariants?.length ?? 0} invariants` : ""}
             {proof.flow && (proof.flow.enclosed || proof.flow.exact ? " · over the plant's flow" : " · over Euler's step")}
             {stale && <div className="mt-1 text-status-warning">The diagram changed since: Prove again.</div>}
+            {proof.do_nothing && <DoNothingSaid d={proof.do_nothing} />}
             {proof.linear?.bounds && (
               <div className="mt-1">
                 <div>A linear loop, stable: its step contracts by {num(proof.linear.contraction ?? 0, 3)} within {(proof.linear.horizon ?? 0) >= 3600 ? `${num((proof.linear.horizon ?? 0) / 3600, 3)} h` : `${num(proof.linear.horizon ?? 0, 4)} s`}. Its requirements' values for all time:</div>
@@ -414,7 +415,6 @@ export function RequirementsPanel() {
             {proof.linear?.why && proof.linear.why !== "no states" && !proof.lyapunov?.bounds && !proof.closed && <div className="mt-1 text-text-tertiary">No linear loop's certificate: {proof.linear.why}</div>}
             {proof.lyapunov?.why && <div className="mt-1 text-text-tertiary">No Lyapunov function's certificate: {proof.lyapunov.why}</div>}
             {proof.note && <div className="mt-1 text-status-warning">{proof.note}</div>}
-            {proof.do_nothing && <DoNothingSaid d={proof.do_nothing} />}
             {proof.vacuity_error && <div className="mt-1 text-text-tertiary">Not looked at whether they are met trivially: {proof.vacuity_error}</div>}
             {!!proof.library_invariants?.length && (
               <div className="mt-1">
@@ -465,7 +465,7 @@ function Row({ inst, p, r, kind, ranStale, open, proof, canAdd }: { inst: string
       <tr className={cn("cursor-pointer align-top hover:bg-surface-hover", open && "bg-surface-hover")} onClick={() => (useProve.setState({ open: open ? null : inst }), select())}>
         <td className="py-0.5 pr-6 font-mono text-2xs whitespace-nowrap" title={text}>{open ? "▾" : "▸"} {inst}{(kind === "Invariant" || kind === "Assumption") && <span className="ml-1.5 font-sans text-text-tertiary">{kind.toLowerCase()}</span>}</td>
         <td className={cn("py-0.5 pr-6 text-2xs whitespace-nowrap", ranStale && "opacity-50")} title={ranStale ? "the diagram changed since this run" : undefined}>{r ? <><span className={r.trivially ? "text-status-warning" : RUN[r.verdict][1]}>{r.trivially ? "◐" : RUN[r.verdict][0]}</span> {r.verdict}{r.trivially && ", trivially"}{r.at != null && ` at ${num(r.at)} s`}</> : <span className="text-text-tertiary">–</span>}</td>
-        <td className="py-0.5 text-2xs">{p ? <><span style={{ color: p.trivially ? "var(--status-warning)" : color }}>{p.trivially ? "◇" : glyph}</span> {p.verdict}{p.trivially && ", trivially"}{p.verdict === "violated" && p.at != null ? ` at ${num(p.at)} s` : ""}{c ? ` · ${c.changes.length} input change${c.changes.length === 1 ? "" : "s"}${c.run.confirmed ? " · a run confirms" : ""}` : ""}</> : <span className="text-text-tertiary">–</span>}</td>
+        <td className="py-0.5 text-2xs">{p ? <><span style={{ color: p.trivially ? "var(--status-warning)" : color }}>{p.trivially ? "◇" : glyph}</span> {p.verdict}{p.trivially && ", trivially"}{!p.trivially && p.unexercised && <span className="text-status-warning">, not reached in the runs</span>}{p.verdict === "violated" && p.at != null ? ` at ${num(p.at)} s` : ""}{c ? ` · ${c.changes.length} input change${c.changes.length === 1 ? "" : "s"}${c.run.confirmed ? " · a run confirms" : ""}` : ""}</> : <span className="text-text-tertiary">–</span>}</td>
       </tr>
       {open && (
         <tr>
@@ -479,6 +479,7 @@ function Row({ inst, p, r, kind, ranStale, open, proof, canAdd }: { inst: string
                 {p.between_samples === true && " It holds between the samples too."}
                 {p.between_samples === false && " Between the samples not proven."}
                 {p.needs && (p.needs.length ? <><div className="mt-1">A step keeps it, given:</div><ul className="ml-4 list-disc font-mono">{p.needs.map((n) => <li key={n}>{n}</li>)}</ul></> : <div>A step keeps it on its own.</div>)}
+                {p.unexercised && <div className="mt-1 text-status-warning">What it is about came about in none of the runs, and was not proven never to come: {p.unexercised}. Perhaps trivially; try inputs that bring it about.</div>}
                 {p.trivially && <div className="mt-1 text-status-warning">But trivially: {p.trivially}. It holds without ever asking anything there: most likely not what it is meant to say, or the design never gets to where it matters.</div>}
               </div>
             )}
@@ -511,6 +512,8 @@ function DoNothingSaid({ d }: { d: DoNothing }) {
   if (!d.held.length) return <div className="mt-1 text-text-tertiary">No signal from the control's blocks into the plant: no PLC that does nothing tried.</div>;
   const held = d.held.join(", ");
   const by = d.rejected_by ?? [];
+  const unchecked = d.unchecked ?? [];
+  if (!by.length && unchecked.length) return <div className="mt-1 text-status-warning">A PLC that does nothing ({held} held at 0) meets every requirement checked {d.runs === 1 ? "in its run" : `in ${d.runs} runs with the inputs free`}, to {num(d.until)} s; not checked: <span className="font-mono">{unchecked.join(", ")}</span> (the proof does not take them).</div>;
   if (!by.length) return <div className="mt-1 text-status-warning">A PLC that does nothing ({held} held at 0) meets every requirement {d.runs === 1 ? "in its run" : `in ${d.runs} runs with the inputs free`}, to {num(d.until)} s: none asks the plant to do anything. Add one that does, a Within whose Trigger is a command or the plant's state, its Response what is to come of it.</div>;
   return (
     <div className="mt-1" title={by.map((b) => `${b.inst} at ${num(b.at)} s: ${b.why}${b.changes.length ? `, after ${b.changes.map((c) => `${c.input} ${String(c.value)} at ${num(c.at)} s`).join(", ")}` : ""}`).join("\n")}>
