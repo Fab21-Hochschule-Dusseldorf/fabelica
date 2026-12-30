@@ -5,7 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { addTrace, idle, loadDoc, setPlot, simulate, useS } from "./store";
-import { command } from "./App";
+import { command } from "./commands";
 import { checking } from "./problems";
 import type { Item } from "./types";
 

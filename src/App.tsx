@@ -11,7 +11,7 @@ import {
   BookOpen, Circle, CircleHelp, Info, Pentagon, Plus, Scissors, X, ScrollText, SlidersHorizontal, Spline, Square, Sun, Tag, Type, Undo2, Zap,
   PictureInPicture2, Box, MonitorCog,
 } from "lucide-react";
-import { exportSchematic, isShown, Schematic } from "./Schematic";
+import { Schematic } from "./Schematic";
 import { Measurements, Waveform } from "./Waveform";
 import { PoleZero } from "./PoleZero";
 import { ExampleTree } from "./Examples";
@@ -21,7 +21,6 @@ import { Activity, Spinner, useActivity } from "./activity";
 import { StartProgress } from "./StartProgress";
 import { Boundary } from "./Boundary";
 import { analysesOf, closeTab, couplingTargets, currentTab, dirOf, fileName, isModelicaDoc, isSymbolDoc, viewOf, placeSymbol, plotKind, probeMode, redo, refreshGit, selectTab, simulate, undo, useS, useStatus, clock, moHalt, moPause, moRunning, moSet, moSnapshot, moStop, setMoMode, setView, setPace, addTrace, removeTrace, runState, sendPlotState, setTimeA, timeA } from "./store";
-import { saveRaw } from "./svgExport";
 import { History } from "./History";
 import { Faceplates, IconInspector, Manual, MoBrowser, MoInspector } from "./MoPanels";
 import { LinearPanel, useLinearOut } from "./LinearPanel";
@@ -33,18 +32,19 @@ import { RequirementsPanel } from "./RequirementsPanel";
 import { View3D } from "./View3D";
 import { Playback, runTime } from "./Playback";
 import { usePick } from "./lib/usePick";
-import { relay3dMenu, sentEdits, useView3dOut, view3dWindow } from "./View3DWindow";
-import { check, CheckLog, ProblemCount, ProblemsPanel, useProblems } from "./problems";
+import { useView3dOut, view3dWindow } from "./View3DWindow";
+import { CheckLog, ProblemCount, ProblemsPanel, useProblems } from "./problems";
 import { mirror, modelSub, rotate, signalKind } from "./geom";
 import { ANALYSES, si, siFixed, tokens } from "./spice";
-import { editorCommand, MoEditor, NetlistView } from "./MoEditor";
-import { copySelection, deleteSelection, duplicate, installClipboardEvents, newItem, pasteClipboard, placeFlag, swallow, TEXT_FIELD, textField, transform } from "./actions";
+import { MoEditor, NetlistView } from "./MoEditor";
+import { deleteSelection, duplicate, newItem, placeFlag, transform } from "./actions";
 import { ContextMenu, openMenu } from "./Menu";
 import { Toolbar, ToolbarButton, ToolbarSeparator, ToolbarSpacer } from "./ui/toolbar";
 import { StatusBar, StatusSegment } from "./ui/status-bar";
 import { initializeTheme, updateThemePreference, type ThemeMode } from "./lib/theme";
-import { cn, keys, MAC } from "./lib/utils";
-import { blockSymbol, boot, closeDoc, dropAction, dropFiles, exportBatchmlAsked, exportCodeAsked, exportFmuAsked, exportMtpAsked, installDocument, newDiagram, newSymbol, newWindow, openFile, openLibExample, openNamedExample, openSheet, openSymbolOf, saveFile } from "./document";
+import { cn, keys } from "./lib/utils";
+import { blockSymbol, boot, dropAction, dropFiles, newDiagram, newSymbol, newWindow, openFile, openLibExample, openNamedExample, openSheet, openSymbolOf, saveFile } from "./document";
+import { bar, command, moveTool, onKey, togglePanel } from "./commands";
 
 /** Phasor as magnitude ∠ phase in degrees, the way the lecture writes it (230 V ∠ −120.0°). */
 const polar = (re: number, im: number, unit: string) => {
@@ -63,126 +63,6 @@ const G = {
   gnd: glyph("M12 3v9M4 12h16l-8 9z"),
   volt: glyph("M12 2v3M12 19v3M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14M9 12c1-2.5 2-2.5 3 0s2 2.5 3 0"),
 };
-
-/** Typing into a text field, or in a dialog (a focused checkbox or button must not swallow the hotkeys). */
-const typing = (e: KeyboardEvent) => e.target instanceof HTMLElement && e.target.closest(`${TEXT_FIELD},select,dialog`) !== null;
-/** The libraries of what the window holds (app menu, ⌘/Ctrl+,): a diagram's Modelica libraries,
- *  else the model library folders (the component dialog's library view). */
-const openLibraries = () => useS.setState({ dialog: isModelicaDoc(useS.getState().path) ? { k: "mo-libraries" } : { k: "parts", libraries: true } });
-
-/** Installed once, outside React: quitting must keep working even if the UI tree crashed. */
-export function installGuards() {
-  // a mouse click must not leave focus on a button (Windows/Linux webviews focus it): Space/Enter
-  // would then "click" it again instead of reaching the app hotkeys (e.g. Run turned Halt).
-  // Keyboard (Tab) focus is unaffected; dialogs keep normal focus handling.
-  document.addEventListener("mousedown", (e) => {
-    const t = e.target as Element | null;
-    if (t?.closest?.("button, input[type=checkbox], input[type=radio]") && !t.closest("dialog")) e.preventDefault();
-  });
-  // the menu bar's commands, for this window when it is the focused one. The 3D view's window of its own: a
-  // text field's of its properties where one has the keys, else its document's, that field left first (its
-  // edit into the document before the command); here, outside React, which a fault there may take down
-  const me = getCurrentWebviewWindow();
-  if (!me.label.startsWith("view3d-")) {
-    void me.listen<string>("menu", (e) => command(e.payload));
-    // (its 3D view's window's, not of a field there: the document's, not of a field here that kept the keys
-    // while that window was in front, which is left first, taking its edit as leaving a field does)
-    void me.listen<{ id: string; after: number }>("3d:menu", (e) => relay3dMenu(e.payload, (id) => void (textField()?.blur(), command(id))));
-  } else {
-    const forward = (id: string) => void (textField()?.blur(), emitTo(me.label.slice("view3d-".length), "3d:menu", { id, after: sentEdits() }));
-    void me.listen<string>("menu", ({ payload: id }) => {
-      const field = textField();
-      if (field && ["undo", "redo", "cut", "copy", "paste"].includes(id)) return void document.execCommand(id);
-      if (field && id === "select-all") return field.select();
-      if (field && ["duplicate", "delete", "rotate", "mirror"].includes(id)) return;
-      forward(id);
-    });
-    // (the document's keys as App takes them, where no field has them: Delete everywhere; Windows, Linux, which
-    // have no keys of a menu's, Ctrl's too)
-    // (not a key a field takes, a choice, a dialog, nor one while its menu is open, as App's `typing`)
-    window.addEventListener("keydown", (e) => {
-      if (e.repeat || useS.getState().menu || (e.target instanceof Element && e.target.closest(`${TEXT_FIELD},select,dialog`))) return;
-      const k = e.key.toLowerCase();
-      // (Ctrl+W: this window closed, as ⌘W closes it, not its document)
-      if (e.ctrlKey && !MAC && k === "w") return void (e.preventDefault(), getCurrentWindow().close());
-      const id = e.ctrlKey && !MAC ? ({ z: e.shiftKey ? "redo" : "undo", y: "redo", s: e.shiftKey ? "save-as" : "save", d: "duplicate", enter: "run", a: "select-all", r: "rotate", e: "mirror", o: "open", k: "component", l: "panel", ",": "libraries" } as Record<string, string>)[k]
-        : !e.ctrlKey && !e.metaKey && (k === "delete" || k === "backspace") ? "delete" : undefined;
-      if (id) e.preventDefault(), forward(id);
-    });
-  }
-  // Windows: WebView2's own browser keys never act, whatever the page does with the key: Ctrl+R
-  // and F5 would reload the page and lose the schematic, Ctrl+P print, Ctrl+F find, Ctrl+N a window
-  // (by the key's place, as WebView2 takes them: a Cyrillic layout's Ctrl+К is Ctrl+R; Alt+← → would
-  // leave the page). ponytail: a list; WebView2's AreBrowserAcceleratorKeysEnabled(false) on each
-  // window would cover every such key (needs the webview2-com crate on Windows)
-  if (!MAC) window.addEventListener("keydown", (e) => void (((e.ctrlKey && /^Key[RPSONFGJUHT]$/.test(e.code)) || /^(F(3|5|7|11|12)|BrowserRefresh|BrowserBack|BrowserForward)$/.test(e.code) || (e.altKey && /^Arrow(Left|Right)$/.test(e.code))) && e.preventDefault()), true);
-  installClipboardEvents();
-  installDocument();
-}
-const viewsOffered = () => !isModelicaDoc(useS.getState().path) || useS.getState().moMode === "design";
-/** What the menu bar's items do, by id (see build_menu), as the toolbar, hotkeys and context menus. */
-const C: Record<string, () => unknown> = {
-  open: () => openFile(), close: closeDoc, save: () => saveFile(), "save-as": () => saveFile(true),
-  "new-symbol": () => newSymbol(), "block-symbol": blockSymbol,
-  "export-svg": () => exportSchematic(),
-  "export-plot": () => window.dispatchEvent(new Event("nomospice:export-plot")),
-  "export-raw": () => useS.getState().sim?.run && saveRaw(),
-  "export-c": () => exportCodeAsked("c"), "export-st": () => exportCodeAsked("st"), "export-plcopen": () => exportCodeAsked("plcopen"), "export-mpy": () => exportCodeAsked("mpy"), "export-mtp": exportMtpAsked, "export-batchml": () => void exportBatchmlAsked(), "export-fmu2": () => void exportFmuAsked("2"), "export-fmu3": () => void exportFmuAsked("3"),
-  libraries: () => openLibraries(), "c-compiler": () => useS.setState({ dialog: { k: "c-compiler" } }), "language-model": () => useS.setState({ dialog: { k: "language-model" } }), "check-updates": () => checkForUpdate(true),
-  about: () => useS.setState({ dialog: { k: "about" } }), help: () => useS.setState({ dialog: { k: "help" } }),
-  manual: () => invoke("open_manual").catch((e) => message(String(e), { kind: "error" })),
-  undo: () => undo(), redo: () => redo(), cut: () => copySelection(true), copy: () => copySelection(), paste: () => pasteClipboard(),
-  "select-all": () => useS.setState({ sel: useS.getState().items.flatMap((it, i) => (it.t === "raw" || !isShown(it) ? [] : [i])) }),
-  duplicate: () => duplicate(), delete: () => deleteSelection(), rotate: () => transform(rotate), mirror: () => transform(mirror),
-  find: () => useS.setState({ dialog: { k: "find" } }),
-  wire: () => useS.setState({ tool: { k: "wire" }, sel: [] }), ground: () => placeFlag("0"), label: () => newItem({ t: "flag", x: 0, y: 0, name: "" }),
-  res: () => placeSymbol("res"), cap: () => placeSymbol("cap"), ind: () => placeSymbol("ind"), diode: () => placeSymbol("diode"),
-  voltage: () => placeSymbol("voltage"), current: () => placeSymbol("current"), component: () => useS.setState({ dialog: { k: "parts" } }),
-  comment: () => newItem({ t: "text", x: 0, y: 0, text: "", directive: false }), directive: () => newItem({ t: "text", x: 0, y: 0, text: "", directive: true }),
-  select: () => useS.setState({ tool: { k: "select" } }), move: () => moveTool(), "delete-tool": () => useS.setState({ tool: { k: "delete" } }),
-  run: () => simulate(), halt: () => (isModelicaDoc(useS.getState().path) ? moHalt() : useS.getState().running && invoke("halt")), "sim-command": () => useS.setState({ dialog: { k: "sim" } }),
-  live: () => useS.setState({ live: !useS.getState().live }), "add-trace": () => useS.getState().sim?.run && useS.setState({ dialog: { k: "trace" } }),
-  fit: () => window.dispatchEvent(new Event("nomospice:fit")),
-  "zoom-in": () => window.dispatchEvent(new CustomEvent("nomospice:zoom", { detail: 1 })), "zoom-out": () => window.dispatchEvent(new CustomEvent("nomospice:zoom", { detail: -1 })),
-  panel: () => togglePanel(), history: () => useS.setState({ panel: "history" }),
-  "panel-linear": () => useS.setState({ panel: "linear" }), "panel-ident": () => useS.setState({ panel: "ident" }), "panel-learn": () => useS.setState({ panel: "learn" }), "panel-apc": () => useS.setState({ panel: "apc" }), "panel-tests": () => useS.setState({ panel: "tests" }),
-  // (a diagram's views are Design's: as its toolbar offers them)
-  "view-diagram": () => viewsOffered() && setView("diagram"), "view-text": () => viewsOffered() && setView("text"),
-  "view-icon": () => (isModelicaDoc(useS.getState().path) ? viewsOffered() && setView("icon") : !isSymbolDoc(useS.getState().path) && openSymbolOf()),
-  check: () => (useS.setState({ panel: "log" }), check(true)),
-  "mode-design": () => setMoMode("design"), "mode-simulate": () => setMoMode("simulate"), "mode-realtime": () => setMoMode("realtime"),
-  coupling: () => !moRunning(useS.getState()) && useS.setState({ dialog: { k: "coupling" } }), snapshot: () => useS.getState().mo && moSnapshot(),
-  theme: () => window.dispatchEvent(new Event("nomospice:theme")), up: () => window.dispatchEvent(new Event("nomospice:up")),
-};
-/** Commands a Modelica diagram has no use for: LTspice's parts, labels, texts and analyses. */
-const NOT_IN_DIAGRAMS = new Set(["ground", "label", "res", "cap", "ind", "diode", "voltage", "current", "comment", "directive", "sim-command", "live", "block-symbol"]);
-/** Commands of a Modelica diagram alone: its check, modes, couplings, analyses. */
-const ONLY_IN_DIAGRAMS = new Set(["check", "mode-design", "mode-simulate", "mode-realtime", "coupling", "snapshot", "panel-linear", "panel-ident", "panel-learn", "panel-apc", "panel-tests"]);
-/** Commands a symbol has no use for (no parts, directives or analyses; drawn upright). */
-const NOT_IN_SYMBOLS = new Set(["component", "directive", "ground", "res", "cap", "ind", "diode", "voltage", "current", "rotate", "mirror", "run", "sim-command", "live", "add-trace", "export-plot", "export-raw", "block-symbol", "export-c", "export-st", "export-plcopen", "export-mpy"]);
-
-/** A hotkey: the menu bar's command `id`, by the same rules. */
-const go = (id: string) => () => command(id);
-
-/** A menu bar command for this window. Undo, Redo, Select All (Linux: Cut, Copy, Paste) in a text
- *  field are its own. (Its keys reach it only where the page lets them: see the keydown handler.) */
-export function command(id: string) {
-  const field = textField();
-  // (the Text view's editor: its own Undo, Redo, Select All, Find; not over another field's)
-  if ((!field || field.closest(".cm-editor")) && editorCommand(id)) return;
-  if (field && (id === "undo" || id === "redo" || id === "cut" || id === "copy" || id === "paste")) return void document.execCommand(id);
-  if (field && id === "select-all") return field.select();
-  if (field && ["duplicate", "delete", "rotate", "mirror"].includes(id)) return; // (⌃R in a field: no part turns)
-  const s = useS.getState();
-  if (s.menu) useS.setState({ menu: null }); // (clicked in the menu bar)
-  // a dialog open: ⌘W closes it (as Esc); the rest waits (it would replace the dialog and lose its edits)
-  if (s.dialog) return void (id === "close" && useS.setState({ dialog: null }));
-  if (isSymbolDoc(s.path) && NOT_IN_SYMBOLS.has(id)) return;
-  if (!isModelicaDoc(s.path) && ONLY_IN_DIAGRAMS.has(id)) return;
-  if (isModelicaDoc(s.path) && NOT_IN_DIAGRAMS.has(id)) return;
-  if (s.view === "icon" && id === "component") return; // (an icon is drawn: no component placed there)
-  void C[id]?.();
-}
 
 let booted = false;
 
@@ -342,61 +222,6 @@ export function App() {
   }, [s.live, s.hasItems, s.stale, s.running]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const st = useS.getState();
-      if (typing(e) || st.dialog || st.menu) return void (swallow(e, !!st.menu) && e.preventDefault());
-      const modKey = e.metaKey || e.ctrlKey;
-      // plain Space/Enter on a focused button or checkbox operate that control (⌘↵ still runs)
-      if (!modKey && (e.key === " " || e.key === "Enter") && e.target instanceof HTMLElement && e.target.closest("button,input,a")) return;
-      // with text selected in the log/netlist panel, ⌘A selects that panel's text and Delete is the text's
-      const sel = window.getSelection();
-      const anchor = sel?.anchorNode;
-      const panelText = sel && !sel.isCollapsed ? (anchor instanceof Element ? anchor : anchor?.parentElement)?.closest("[data-selectable]") : null;
-      if (panelText && modKey && e.key.toLowerCase() === "a") return e.preventDefault(), sel!.selectAllChildren(panelText);
-      if (panelText && (e.key === "Delete" || e.key === "Backspace")) return;
-      const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
-      if (e.repeat && mod && "sonwv".includes(k)) return e.preventDefault(); // held ⌘S/⌘O/⌘N/⌘V: once
-      // deferred: a dialog opened by this key must not receive the same keystroke
-      const run = (f: () => unknown) => (e.preventDefault(), setTimeout(f));
-      if (mod) {
-        if (k === "z") return run(go(e.shiftKey ? "redo" : "undo"));
-        if (k === "y") return run(go("redo"));
-        if (k === "r") return run(go("rotate"));
-        if (k === "e") return run(go("mirror"));
-        if (k === "a") return run(go("select-all"));
-        if (k === "d") return run(go("duplicate"));
-        // copy, cut, paste of items, by key (WebKit sends no copy event without a text selection);
-        // selected text anywhere (the log, the netlist): its own copy
-        const text = !!sel?.toString();
-        if ((k === "c" || k === "x") && !text) return void (copySelection(k === "x") && e.preventDefault());
-        if (k === "v") return e.preventDefault(), pasteClipboard(); // (a selection does not matter: typing does, see above)
-        if (k === "s") return run(go(e.shiftKey ? "save-as" : "save"));
-        if (k === "o") return run(go("open"));
-        if (k === "n") return run(newWindow);
-        if (k === "k") return run(go("component"));
-        if (k === "f" && !e.shiftKey && !e.altKey) return run(go("find"));
-        if (k === ",") return run(go("libraries"));
-        if (k === "w" && !MAC) return run(go("close")); // Ctrl+W closes the window (macOS: File → Close takes ⌘W)
-        if (k === "l") return run(go("panel"));
-        if (k === "=" || k === "+") return run(go("zoom-in")); // (+: where = needs Shift, a German keyboard)
-        if (k === "-") return run(go("zoom-out"));
-        if (k === "enter") return run(go("run"));
-        return;
-      }
-      const map: Record<string, () => unknown> = {
-        escape: () => (window.dispatchEvent(new Event("nomospice:cancel")), useS.setState({ sel: [] })),
-        r: go("res"), c: go("cap"), l: go("ind"), d: go("diode"), v: go("voltage"), i: go("current"), g: go("ground"),
-        w: go("wire"), f3: go("wire"), n: go("label"), f4: go("label"), s: go("directive"), t: go("comment"), p: go("component"), f2: go("component"),
-        delete: deleteSelection, backspace: deleteSelection,
-        f5: () => (useS.getState().sel.length ? deleteSelection() : useS.setState({ tool: { k: "delete" } })),
-        f6: duplicate, f9: e.shiftKey ? redo : undo,
-        // (F7/F8 as LTspice has them; on a Mac they are media keys unless fn is held: M too)
-        // (F1 the manual, as help is elsewhere; ? the quick reference)
-        f1: go("manual"), "?": go("help"), f7: moveTool, m: moveTool, f8: go("select"), " ": go("fit"),
-      };
-      // (a symbol holds no parts, directives or analyses)
-      if (map[k]) run(map[k]);
-    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
@@ -432,12 +257,12 @@ export function App() {
     <div className="flex h-full flex-col">
       <Toolbar className="gap-1 px-2">
         <span className="mr-3 font-mono text-sm font-medium tracking-tight text-text-strong">fab<span className="text-selection">elica</span></span>
-        <ToolbarButton label="New window" hotkey="⌘N" icon={<FilePlus />} onClick={() => newWindow()} />
-        <ToolbarButton label="Open" hotkey="⌘O" icon={<FolderOpen />} onClick={() => openFile()} />
-        <ToolbarButton label="Save" hotkey="⌘S" icon={<Save />} onClick={() => saveFile()} />
+        <ToolbarButton {...bar("new")} icon={<FilePlus />} onClick={() => newWindow()} />
+        <ToolbarButton {...bar("open")} icon={<FolderOpen />} onClick={() => openFile()} />
+        <ToolbarButton {...bar("save")} icon={<Save />} onClick={() => saveFile()} />
         <ToolbarSeparator />
-        <ToolbarButton label="Undo" hotkey="⌘Z" icon={<Undo2 />} disabled={!s.canUndo} onClick={undo} />
-        <ToolbarButton label="Redo" hotkey="⇧⌘Z" icon={<Redo2 />} disabled={!s.canRedo} onClick={redo} />
+        <ToolbarButton {...bar("undo")} icon={<Undo2 />} disabled={!s.canUndo} onClick={undo} />
+        <ToolbarButton {...bar("redo")} icon={<Redo2 />} disabled={!s.canRedo} onClick={redo} />
         <ToolbarSeparator />
         {moDoc && (<>
           <div role="group" aria-label="Mode" className="flex rounded-control bg-surface-hover p-0.5">
@@ -465,7 +290,7 @@ export function App() {
         </>) : s.running ? (
           <ToolbarButton label="Halt" icon={<Square />} onClick={() => (isModelicaDoc(s.path) ? moHalt() : invoke("halt"))} className="text-status-danger">Halt</ToolbarButton>
         ) : (
-          <ToolbarButton label="Run" hotkey="⌘↵" icon={<Play />} disabled={symbolDoc} onClick={simulate} className="text-status-success">Run</ToolbarButton>
+          <ToolbarButton {...bar("run")} icon={<Play />} disabled={symbolDoc} onClick={simulate} className="text-status-success">Run</ToolbarButton>
         )}
         {/* (a diagram's run being started: what the start is doing, and how far it is) */}
         <StartProgress />
@@ -499,45 +324,45 @@ export function App() {
           )}
           <MoClock />
         </>) : (<>
-          <ToolbarButton label="Edit simulation command" disabled={symbolDoc} icon={<SlidersHorizontal />} onClick={() => useS.setState({ dialog: { k: "sim" } })} />
-          <ToolbarButton label="Live: re-run on every edit" icon={<Zap />} pressable active={s.live} onClick={() => useS.setState({ live: !s.live })} />
+          <ToolbarButton {...bar("sim-command")} disabled={symbolDoc} icon={<SlidersHorizontal />} onClick={() => useS.setState({ dialog: { k: "sim" } })} />
+          <ToolbarButton {...bar("live")} icon={<Zap />} pressable active={s.live} onClick={() => useS.setState({ live: !s.live })} />
         </>)}
         {(!moDoc || drawing) && (<>
         <ToolbarSeparator />
-        <ToolbarButton label="Select (drag: wires follow)" hotkey="Esc / F8" icon={<MousePointer2 />} pressable active={tool.k === "select"} onClick={() => useS.setState({ tool: { k: "select" } })} />
-        <ToolbarButton label="Move (wires stay)" hotkey="M / F7" icon={<Move />} pressable active={tool.k === "move"} onClick={moveTool} />
-        <ToolbarButton label={moDoc && s.view === "icon" ? "Line" : moDoc ? "Connection: from a connector over corners to a connector" : "Wire"} hotkey="W / F3" icon={<Spline />} pressable active={tool.k === "wire"} onClick={() => useS.setState({ tool: { k: "wire" } })} />
+        <ToolbarButton {...bar("select")} icon={<MousePointer2 />} pressable active={tool.k === "select"} onClick={() => useS.setState({ tool: { k: "select" } })} />
+        <ToolbarButton {...bar("move")} icon={<Move />} pressable active={tool.k === "move"} onClick={moveTool} />
+        <ToolbarButton label={moDoc && s.view === "icon" ? "Line" : moDoc ? "Connection: from a connector over corners to a connector" : "Wire"} hotkey={bar("wire").hotkey} icon={<Spline />} pressable active={tool.k === "wire"} onClick={() => useS.setState({ tool: { k: "wire" } })} />
         {/* (an icon: its graphics drawn, their points dragged, their colors in the Properties) */}
         {moDoc && s.view === "icon" && ([["RECTANGLE", "Rectangle: drag from corner to corner", <Square key="r" />], ["CIRCLE", "Ellipse: drag from corner to corner", <Circle key="c" />], ["POLYGON", "Polygon: click its points, double-click when done", <Pentagon key="p" />], ["TEXT", "Text: drag its box", <Type key="t" />]] as const).map(([kind, label, icon]) => (
           <ToolbarButton key={kind} label={label} icon={icon} pressable active={tool.k === "shape" && tool.kind === kind} onClick={() => useS.setState({ tool: { k: "shape", kind }, sel: [] })} />
         ))}
         {!moDoc && (<>
-        <ToolbarButton label="Ground" disabled={symbolDoc} hotkey="G" icon={G.gnd} pressable active={tool.k === "place" && tool.item.t === "flag" && tool.item.name === "0"} onClick={() => placeFlag("0")} />
-        <ToolbarButton label="Net label" hotkey="N / F4" icon={<Tag />} onClick={() => newItem({ t: "flag", x: 0, y: 0, name: "" })} />
-        <ToolbarButton label="Resistor" disabled={symbolDoc} hotkey="R" icon={G.res} pressable active={placing("res")} onClick={() => placeSymbol("res")} />
-        <ToolbarButton label="Capacitor" disabled={symbolDoc} hotkey="C" icon={G.cap} pressable active={placing("cap")} onClick={() => placeSymbol("cap")} />
-        <ToolbarButton label="Inductor" disabled={symbolDoc} hotkey="L" icon={G.ind} pressable active={placing("ind")} onClick={() => placeSymbol("ind")} />
-        <ToolbarButton label="Diode" disabled={symbolDoc} hotkey="D" icon={G.diode} pressable active={placing("diode")} onClick={() => placeSymbol("diode")} />
-        <ToolbarButton label="Voltage source" disabled={symbolDoc} hotkey="V" icon={G.volt} pressable active={placing("voltage")} onClick={() => placeSymbol("voltage")} />
+        <ToolbarButton {...bar("ground")} disabled={symbolDoc} icon={G.gnd} pressable active={tool.k === "place" && tool.item.t === "flag" && tool.item.name === "0"} onClick={() => placeFlag("0")} />
+        <ToolbarButton {...bar("label")} icon={<Tag />} onClick={() => newItem({ t: "flag", x: 0, y: 0, name: "" })} />
+        <ToolbarButton {...bar("res")} disabled={symbolDoc} icon={G.res} pressable active={placing("res")} onClick={() => placeSymbol("res")} />
+        <ToolbarButton {...bar("cap")} disabled={symbolDoc} icon={G.cap} pressable active={placing("cap")} onClick={() => placeSymbol("cap")} />
+        <ToolbarButton {...bar("ind")} disabled={symbolDoc} icon={G.ind} pressable active={placing("ind")} onClick={() => placeSymbol("ind")} />
+        <ToolbarButton {...bar("diode")} disabled={symbolDoc} icon={G.diode} pressable active={placing("diode")} onClick={() => placeSymbol("diode")} />
+        <ToolbarButton {...bar("voltage")} disabled={symbolDoc} icon={G.volt} pressable active={placing("voltage")} onClick={() => placeSymbol("voltage")} />
         </>)}
-        <ToolbarButton label="Component" disabled={symbolDoc} hotkey="P / F2 / ⌘K" icon={<Component />} onClick={() => useS.setState({ dialog: { k: "parts" } })} />
+        <ToolbarButton {...bar("component")} disabled={symbolDoc} icon={<Component />} onClick={() => useS.setState({ dialog: { k: "parts" } })} />
         {!moDoc && (<>
         <ToolbarSeparator />
-        <ToolbarButton label="Comment" hotkey="T" icon={<Type />} onClick={() => newItem({ t: "text", x: 0, y: 0, text: "", directive: false })} />
-        <ToolbarButton label="SPICE directive" hotkey="S" disabled={symbolDoc} icon={<Code />} onClick={() => newItem({ t: "text", x: 0, y: 0, text: "", directive: true })} />
+        <ToolbarButton {...bar("comment")} icon={<Type />} onClick={() => newItem({ t: "text", x: 0, y: 0, text: "", directive: false })} />
+        <ToolbarButton {...bar("directive")} disabled={symbolDoc} icon={<Code />} onClick={() => newItem({ t: "text", x: 0, y: 0, text: "", directive: true })} />
         </>)}
         <ToolbarSeparator />
-        <ToolbarButton label="Rotate" hotkey="⌃R" icon={<RotateCw />} disabled={symbolDoc} onClick={() => transform(rotate)} />
-        <ToolbarButton label="Mirror" hotkey="⌃E" icon={<FlipHorizontal2 />} disabled={symbolDoc} onClick={() => transform(mirror)} />
-        <ToolbarButton label="Duplicate" hotkey="⌘D / F6" icon={<Copy />} disabled={s.selCount !== 1} onClick={duplicate} />
-        <ToolbarButton label="Delete" hotkey="Del / F5" icon={<Scissors />} pressable active={tool.k === "delete"} onClick={() => (s.selCount ? deleteSelection() : useS.setState({ tool: { k: "delete" } }))} />
+        <ToolbarButton {...bar("rotate")} icon={<RotateCw />} disabled={symbolDoc} onClick={() => transform(rotate)} />
+        <ToolbarButton {...bar("mirror")} icon={<FlipHorizontal2 />} disabled={symbolDoc} onClick={() => transform(mirror)} />
+        <ToolbarButton {...bar("duplicate")} icon={<Copy />} disabled={s.selCount !== 1} onClick={duplicate} />
+        <ToolbarButton {...bar("erase")} icon={<Scissors />} pressable active={tool.k === "delete"} onClick={() => (s.selCount ? deleteSelection() : useS.setState({ tool: { k: "delete" } }))} />
         </>)}
         <ToolbarSpacer />
-        <ToolbarButton label="Log & netlist" hotkey="⌘L" icon={<ScrollText />} pressable active={!!s.panel} onClick={togglePanel} />
+        <ToolbarButton {...bar("panel")} icon={<ScrollText />} pressable active={!!s.panel} onClick={togglePanel} />
         <ToolbarButton label="Toggle theme" icon={mode === "dark" ? <Sun /> : <Moon />} onClick={() => setMode(updateThemePreference(mode === "dark" ? "light" : "dark").mode)} />
-        <ToolbarButton label="Manual: tutorials, how-to guides, the library's reference" hotkey="F1" icon={<BookOpen />} onClick={go("manual")} />
-        <ToolbarButton label="Quick reference" hotkey="?" icon={<CircleHelp />} onClick={() => useS.setState({ dialog: { k: "help" } })} />
-        <ToolbarButton label="About & licenses" icon={<Info />} onClick={() => useS.setState({ dialog: { k: "about" } })} />
+        <ToolbarButton {...bar("manual")} icon={<BookOpen />} onClick={() => command("manual")} />
+        <ToolbarButton {...bar("help")} icon={<CircleHelp />} onClick={() => useS.setState({ dialog: { k: "help" } })} />
+        <ToolbarButton {...bar("about")} icon={<Info />} onClick={() => useS.setState({ dialog: { k: "about" } })} />
       </Toolbar>
 
       <AnalysisTabs />{/* outside mainRef: the splitter measures from the waveform pane's top */}
@@ -573,7 +398,7 @@ export function App() {
                   <button onClick={() => openFile()} className="rounded-control border border-dashed border-border-control px-2 py-1.5 text-left text-xs text-text-secondary hover:bg-surface-hover">Open .asc…</button>
                   {/* (the manual, offline: where to begin, and all of it) */}
                   <button onClick={() => void invoke("open_manual", { page: "tutorial/index.html" }).catch((e) => message(String(e), { kind: "error" }))} className="rounded-control border border-border-control px-2 py-1.5 text-left text-xs text-text hover:bg-surface-hover"><BookOpen className="mr-1 inline size-3.5 align-[-2px]" />First steps: the tutorials</button>
-                  <button onClick={go("manual")} className="rounded-control border border-border-control px-2 py-1.5 text-left text-xs text-text hover:bg-surface-hover"><BookOpen className="mr-1 inline size-3.5 align-[-2px]" />The manual (F1)</button>
+                  <button onClick={() => command("manual")} className="rounded-control border border-border-control px-2 py-1.5 text-left text-xs text-text hover:bg-surface-hover"><BookOpen className="mr-1 inline size-3.5 align-[-2px]" />The manual (F1)</button>
                 </div>
                 <ExampleTree builtIn={examples} openBuiltIn={(name) => void openNamedExample(name)} openClass={(name) => void openLibExample(name)} openPath={(path) => void openFile(path)} />
 
@@ -701,17 +526,6 @@ function CursorStatus() {
     </>
   );
 }
-
-const moveTool = () => useS.setState({ tool: { k: "move" } });
-
-/** ⌘L: the bottom panel closed, or open again on the tab last shown (a run's results only while
- *  there are any). */
-let lastPanel: Exclude<ReturnType<typeof useS.getState>["panel"], null> = "netlist";
-useS.subscribe((s) => void (s.panel && (lastPanel = s.panel)));
-const togglePanel = () => {
-  const s = useS.getState();
-  useS.setState({ panel: s.panel ? null : lastPanel === "op" && !s.sim?.run?.op.length ? "log" : lastPanel });
-};
 
 /** A drag on a splitter handle (left button): `move` gets the pointer (captured by the handle, so
  *  none once it is unmounted) until the button is up or the gesture cancelled; then `done`. */
