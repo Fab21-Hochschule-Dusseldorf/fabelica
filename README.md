@@ -72,6 +72,11 @@ models come from. It ships no files of other simulation or automation products.
   its set point). Each run gives each one its verdict: on the diagram as it goes, in Problems, and
   on the command line (`--mo-run --verify`, its exit code), for a check in CI or for grading a
   submission.
+  They are proven too (`--mo-prove`, or the Requirements tab): over the run for every input in a
+  range, or for all time by induction, with invariants z3 checks (cvc5 beside it where installed);
+  a violation comes as a counterexample the simulator confirms, a requirement not proven with the
+  reason. A linear loop gets a stability certificate, a nonlinear one a Lyapunov function; invariants
+  and assumptions are blocks of their own, and a language model may propose invariants.
 - **Machines in 3D**: Modelica's MultiBody parts and the library's Handling assemblies (conveyors,
   cylinders, swivels, grippers, linear axes, rotary tables) drawn in a 3D view as the run moves
   them, in looks of OpenSCAD (bundled; fabelica evaluates the files itself and exports a part as an
@@ -159,6 +164,11 @@ fabelica is young, and so is its Modelica engine. Know this before you depend on
   model's step (a servo takes each pulse's width; the logic analyzer has each edge to 10 ns). A C
   firmware's output over USB is not shown yet. The first run downloads Node.js (some 60 MB, where
   the computer has none) and MicroPython, once: it needs the Internet then.
+- **A proof covers the model, and not always.** What `--mo-prove` proves holds for the model as
+  fabelica reads it, not for the plant it stands for. Many requirements end "not proven", z3 not
+  deciding in its time; plants with fluid nets are proven over their run, for all time only in part
+  (one batch plant after it comes to rest). A run's verdict is no proof at all: it holds for the runs
+  made.
 - **The first compile after a start** reads the libraries and takes some seconds; the toolbar says
   what the start is doing.
 - **Material flow is young.** Workpieces are boxes or standing cylinders to the physics (any look),
