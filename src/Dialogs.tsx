@@ -1190,7 +1190,8 @@ function FftDialog() {
 }
 
 /** The quick reference (?): what the keys, clicks and menus do, by task. ⌘ is Ctrl off a Mac. */
-const HELP: [string, [string, string][]][] = [
+/** The quick reference: sections, each with its rows and the kind of document it is for. */
+const HELP: [string, [string, string][], "diagram" | "schematic" | "both"][] = [
   ["Drawing", [
     ["R C L D V I", "place a resistor, capacitor, inductor, diode, voltage or current source"],
     ["P, F2, ⌘K", "any part: the component library (symbols, models, subcircuits)"],
@@ -1203,7 +1204,7 @@ const HELP: [string, [string, string][]][] = [
     ["Del, ⌫ · F5", "delete the selection · the delete tool (click what goes)"],
     ["⌘F · Space", "find parts, labels, texts · fit the view"],
     ["double-click · right-click", "edit a part (value, model, its L/W/area) · its menu"],
-  ]],
+  ], "schematic"],
   ["Simulating", [
     ["⌘↵", "run (the toolbar's lightning: Live, a run after every edit)"],
     ["the toolbar's sliders", "Edit simulation command: the analysis in a form (.tran, .ac, .dc, .op, .noise, .tf, .pz, .sens), each its own result tab"],
@@ -1211,7 +1212,7 @@ const HELP: [string, [string, string][]][] = [
     [".step param R list 1k 2k", "a family of curves, .meas per step; {mc(1k,0.05)} with .step param run 1 100 1: Monte Carlo"],
     ["E1 … Laplace=1/(1+s*tau)", "a transfer function as a source"],
     ["⌘O a .cir, .net, .sp", "a netlist, run as it is (its first save asks where: an .asc, never over it)"],
-  ]],
+  ], "schematic"],
   ["Plotting", [
     ["click a wire · a part", "its voltage · its current (near a pin: that pin's, Ib(Q1))"],
     ["drag from wire to wire", "the voltage between them, V(a,b)"],
@@ -1222,7 +1223,7 @@ const HELP: [string, [string, string][]][] = [
     ["drag · wheel · dbl-click", "zoom · zoom and pan · reset"],
     ["right-click a trace's row", "(in the table beside the plot) right axis, another unit's pane, group delay, remove"],
     ["right-click the plot", "FFT, Nyquist, Nichols, log or fixed y axis, CSV, SVG, .raw"],
-  ]],
+  ], "schematic"],
   ["Files", [
     ["⌘S · ⌘O", "save · open (.asc, netlists): here while this window is empty, else in a window of its own"],
     ["⌘N · ⌘W", "new window · close it (the last one: emptied)"],
@@ -1230,7 +1231,7 @@ const HELP: [string, [string, string][]][] = [
     ["⌘,", "the libraries: a schematic's model libraries (Micro-Cap 12, your folders); a diagram's Modelica libraries (folders, libraries from GitHub, their versions)"],
     ["drop a .lib/.sub on it", "an .include directive for it"],
     ["right-click the canvas", "export the schematic as SVG"],
-  ]],
+  ], "both"],
   ["Modelica text (the Text view)", [
     ["F8 · ⇧F8", "to the next problem, the one before (the model is checked by itself after each edit; Check: now)"],
     ["typing · ⌃Space", "complete: keywords, the libraries' classes, a component's members (tank.)"],
@@ -1239,7 +1240,7 @@ const HELP: [string, [string, string][]][] = [
     ["⌘/ · ⇧⌥F", "comment out · format the text (rumoca's formatter)"],
     ["⌥⌘[ · ⌥⌘] · ⇧⌘M", "fold · unfold (the toolbar: every annotation) · the problems as a list"],
     ["⌘D · ⌥-drag", "the next occurrence too · a rectangle: cursors on several lines"],
-  ]],
+  ], "diagram"],
   ["Process diagrams (the Fabelica library)", [
     ["Fabelica", "the bundled library: process parts on Modelica.Fluid (Process: tanks, valves, pumps, pipes, drum, heat exchanger), heat (Thermal), drives, controllers, interlocks, transmitters (Automation); they connect to the MSL's"],
     ["Fabelica", "its parameters and signals in plant units (bar, °C, %, m³/h, mm, kW); its drives (ValveDrive, ValveDriveOpenClose, ValveDrivePulse, ValvePositioner; PumpDrive, PumpDrivePulse) take the PLC's commands, their Y to a valve's Position, a pump's Speed"],
@@ -1275,21 +1276,22 @@ const HELP: [string, [string, string][]][] = [
     ["Tank ports", "a tank's NumberOfPorts and PortHeights (m over its bottom, one each) in its properties: its ports on its wall at their heights; above the level a port only takes in. Fewer ports: the connections of those gone go"],
     ["Live symbols", "Real time: the symbols show their state, as the icons' DynamicSelect says: a valve's opening, a pump running (a light grey, and Run as a word: ISA-101), a tank's level as a fill and in %, a transmitter's value; the circles of the fluid, heat and measuring ports left out, a signal's arrow stays"],
     ["⧉ plot window", "Real time: the plot in a window of its own, the diagram gets the room; closed, it is back"],
-  ]],
+  ], "diagram"],
   ["Hierarchy", [
     ["a label's Port", "in, out, bidirectional: a pin of this schematic's block"],
     ["right-click the canvas", "Create block symbol: name.asy beside it, ports as pins; place it in a schematic of that folder"],
     ["right-click a block", "Open its schematic; the status bar's ↑ leads back up"],
     ["a block's Value", "parameters for its schematic: R=10k (its .param R=1k the default)"],
     ["⌘O an .asy · right-click a part", "edit a symbol: W lines, N pins, the canvas menu's Symbol attributes · Edit its symbol"],
-  ]],
+  ], "schematic"],
 ];
 
 function HelpDialog() {
-  return (
-    <Modal title="Quick reference" wide="xl" ok="Close" cancel={false} onSubmit={close}>
-      <div className="grid max-h-[70vh] grid-cols-2 gap-x-6 gap-y-3 overflow-auto pr-1 text-xs">
-        {HELP.map(([section, rows]) => (
+  // (the open document's kind first, the other's after a heading of its own)
+  const kind = isModelicaDoc(useS.getState().path) ? "diagram" : "schematic";
+  const mine = HELP.filter((h) => h[2] !== (kind === "diagram" ? "schematic" : "diagram"));
+  const other = HELP.filter((h) => h[2] === (kind === "diagram" ? "schematic" : "diagram"));
+  const sections = (list: typeof HELP) => list.map(([section, rows]) => (
           <section key={section}>
             <h3 className="mb-1 font-medium text-text-strong">{section}</h3>
             <table className="w-full table-fixed">
@@ -1303,7 +1305,13 @@ function HelpDialog() {
               </tbody>
             </table>
           </section>
-        ))}
+        ));
+  return (
+    <Modal title="Quick reference" wide="xl" ok="Close" cancel={false} onSubmit={close}>
+      <div className="grid max-h-[70vh] grid-cols-2 gap-x-6 gap-y-3 overflow-auto pr-1 text-xs">
+        {sections(mine)}
+        <h3 className="col-span-2 mt-2 border-t border-border pt-2 text-2xs font-medium tracking-wide text-text-tertiary uppercase">{kind === "diagram" ? "For SPICE schematics" : "For Modelica diagrams"}</h3>
+        {sections(other)}
         <p className="col-span-2 text-2xs text-text-tertiary">
           Tutorials, how-to guides and the reference are in the{" "}
           <button type="button" className="underline hover:text-text-strong" onClick={() => void invoke("open_manual").catch((e) => message(String(e), { kind: "error" }))}>fabelica manual</button> (F1, the book in the toolbar, the Help menu).

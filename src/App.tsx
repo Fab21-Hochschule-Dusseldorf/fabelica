@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -43,7 +43,7 @@ import { Toolbar, ToolbarButton, ToolbarSeparator, ToolbarSpacer } from "./ui/to
 import { StatusBar, StatusSegment } from "./ui/status-bar";
 import { initializeTheme, updateThemePreference, type ThemeMode } from "./lib/theme";
 import { cn, keys } from "./lib/utils";
-import { blockSymbol, boot, dropAction, dropFiles, newDiagram, newSymbol, newWindow, openFile, openLibExample, openNamedExample, openSheet, openSymbolOf, saveFile } from "./document";
+import { blockSymbol, boot, dropAction, dropFiles, newDiagram, newSchematic, newSymbol, newWindow, openFile, openLibExample, openNamedExample, openSheet, openSymbolOf, saveFile } from "./document";
 import { bar, command, moveTool, onKey, togglePanel } from "./commands";
 import { prefs } from "./prefs";
 
@@ -390,13 +390,27 @@ export function App() {
           {!s.hasItems && s.view === "diagram" && (tool.k === "select" || tool.k === "move") && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div className="pointer-events-auto max-h-full w-[520px] overflow-auto rounded-float border border-border bg-surface-panel p-4 shadow-float">
-                <div className="text-sm font-medium text-text-strong">Start a schematic</div>
-                <p className="mt-1 text-xs text-text-secondary">
-                  Place parts with <kbd>R</kbd> <kbd>C</kbd> <kbd>L</kbd> <kbd>D</kbd> <kbd>V</kbd> <kbd>G</kbd>, draw wires with <kbd>W</kbd>, add <kbd>S</kbd> a directive like <code>.tran 1m</code>, then run with {keys("⌘↵")}. Or start a diagram, or open an example:
-                </p>
+                {moDoc ? (
+                  <>
+                    <div className="text-sm font-medium text-text-strong">Start a diagram</div>
+                    <p className="mt-1 text-xs text-text-secondary">
+                      Drag parts from the Library on the left, connect their ports, set their values in Properties, then run with {keys("⌘↵")}. New here? Open a small plant that works and run it:
+                    </p>
+                    <button onClick={() => void openNamedExample("TankWithPlc.mo")} className="mt-2 w-full rounded-control bg-selection px-2 py-1.5 text-left text-xs font-medium text-white hover:opacity-90">Start here: a tank with pump and heater (TankWithPlc), then {keys("⌘↵")}</button>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-sm font-medium text-text-strong">Start a schematic</div>
+                    <p className="mt-1 text-xs text-text-secondary">
+                      Place parts with <kbd>R</kbd> <kbd>C</kbd> <kbd>L</kbd> <kbd>D</kbd> <kbd>V</kbd> <kbd>G</kbd>, draw wires with <kbd>W</kbd>, add <kbd>S</kbd> a directive like <code>.tran 1m</code>, then run with {keys("⌘↵")}.
+                    </p>
+                  </>
+                )}
                 <div className="mt-3 grid grid-cols-2 gap-1.5">
-                  <button onClick={() => newDiagram()} className="rounded-control border border-dashed border-border-control px-2 py-1.5 text-left text-xs text-text-secondary hover:bg-surface-hover">New Modelica diagram</button>
-                  <button onClick={() => openFile()} className="rounded-control border border-dashed border-border-control px-2 py-1.5 text-left text-xs text-text-secondary hover:bg-surface-hover">Open .asc…</button>
+                  <button onClick={() => openFile()} className="rounded-control border border-dashed border-border-control px-2 py-1.5 text-left text-xs text-text-secondary hover:bg-surface-hover">Open…</button>
+                  {moDoc
+                    ? <button onClick={() => void newSchematic()} className="rounded-control border border-dashed border-border-control px-2 py-1.5 text-left text-xs text-text-secondary hover:bg-surface-hover">New SPICE schematic</button>
+                    : <button onClick={() => newDiagram()} className="rounded-control border border-dashed border-border-control px-2 py-1.5 text-left text-xs text-text-secondary hover:bg-surface-hover">New Modelica diagram</button>}
                   {/* (the manual, offline: where to begin, and all of it) */}
                   <button onClick={() => void invoke("open_manual", { page: "tutorial/index.html" }).catch((e) => message(String(e), { kind: "error" }))} className="rounded-control border border-border-control px-2 py-1.5 text-left text-xs text-text hover:bg-surface-hover"><BookOpen className="mr-1 inline size-3.5 align-[-2px]" />First steps: the tutorials</button>
                   <button onClick={() => command("manual")} className="rounded-control border border-border-control px-2 py-1.5 text-left text-xs text-text hover:bg-surface-hover"><BookOpen className="mr-1 inline size-3.5 align-[-2px]" />The manual (F1)</button>
@@ -447,7 +461,7 @@ export function App() {
         <Activity />
         {!s.running && (
           <StatusSegment className={cn((errors || run?.aborted) && "text-status-danger")} onClick={() => useS.setState({ panel: "log" })}>
-            {errors ? "simulation failed" : run ? `${run.plot}${run.aborted ? " (aborted, partial)" : ""}${s.stale ? " (stale)" : ""}` : symbolDoc ? "symbol" : moDoc ? "rumoca ready" : "ngspice ready"}
+            {errors ? "simulation failed" : run ? `${moDoc ? "results" : run.plot}${run.aborted ? " (aborted, partial)" : ""}${s.stale ? " (stale)" : ""}` : symbolDoc ? "symbol" : "ready"}
           </StatusSegment>
         )}
       </StatusBar>
@@ -740,7 +754,18 @@ function BottomPanel() {
   const problems = useProblems().length;
   // (the tabs whose work runs: a ring on their label)
   const working = useActivity((a) => a.tasks), busyTabs = Object.values(working).map((t) => t.panel);
-  const tabs: [typeof panel, string][] = [["log", "Log"], ...(isModelicaDoc(useS.getState().path) ? [["problems", problems ? `Problems ${problems}` : "Problems"] as [typeof panel, string]] : []), ...(sim?.signals?.length ? [["signals", "Signals"] as [typeof panel, string]] : []), ...(sim?.run && isModelicaDoc(useS.getState().path) ? [["variables", "Variables"] as [typeof panel, string]] : []), ...(isModelicaDoc(useS.getState().path) ? [["linear", "Linear analysis"] as [typeof panel, string], ["ident", "Identification"] as [typeof panel, string], ["learn", "Learn"] as [typeof panel, string], ["apc", "APC"] as [typeof panel, string], ["tests", "Tests"] as [typeof panel, string], ["requirements", "Requirements"] as [typeof panel, string]] : []), ["netlist", "Netlist"], ...(sim?.run?.op.length ? [["op", isOpPlot ? "Operating point" : phasors ? "Phasors" : "Results"] as [typeof panel, string]] : []), ["history", "History"]];
+  // (in groups: output; a run's values; verification; analyses; the SPICE netlist and results; history;
+  // each only where the document and the run can use it)
+  const mo = isModelicaDoc(useS.getState().path);
+  type Tab = [typeof panel, string];
+  const groups: Tab[][] = [
+    [["log", "Log"] as Tab, ...(mo ? [["problems", problems ? `Problems ${problems}` : "Problems"] as Tab] : [])],
+    [...(sim?.run && mo ? [["variables", "Variables"] as Tab] : []), ...(sim?.signals?.length ? [["signals", "Signals"] as Tab] : [])],
+    mo ? [["requirements", "Requirements"], ["tests", "Tests"]] as Tab[] : [],
+    mo ? [["linear", "Linear analysis"], ["ident", "Identification"], ["learn", "Learn"], ["apc", "APC"]] as Tab[] : [],
+    mo ? [] : [["netlist", "Netlist"] as Tab, ...(sim?.run?.op.length ? [["op", isOpPlot ? "Operating point" : phasors ? "Phasors" : "Results"] as Tab] : [])],
+    [["history", "History"]] as Tab[],
+  ].filter((g) => g.length);
   // its share of the area (it scales with the window, like the plot's split): dragged at the top
   // edge, kept across sessions
   const [share, setShare] = useState(() => {
@@ -760,12 +785,17 @@ function BottomPanel() {
       <div onPointerDown={resize} onDoubleClick={() => (setShare(PANEL_SHARE), prefs.panelShare.clear())} title="Drag to resize · double-click: default height"
         className="relative z-10 -mt-[3px] h-[5px] shrink-0 cursor-row-resize touch-none select-none hover:bg-selection/40" />
       <div className="flex h-[26px] shrink-0 items-center border-b border-border bg-surface-panel-head px-1">
-        {tabs.map(([k, label]) => (
-          <button key={k} onClick={() => useS.setState({ panel: k })}
-            className={cn("flex h-full items-center gap-1.5 border-b-2 px-3 text-xs", panel === k ? "border-selection text-text-strong" : "border-transparent text-text-secondary hover:text-text-strong")}>
-            {label}
-            {busyTabs.includes(k!) && <Spinner className="text-status-info" />}
-          </button>
+        {groups.map((g, gi) => (
+          <Fragment key={gi}>
+            {gi > 0 && <span aria-hidden="true" className="mx-1 h-3.5 w-px bg-border" />}
+            {g.map(([k, label]) => (
+              <button key={k} onClick={() => useS.setState({ panel: k })}
+                className={cn("flex h-full items-center gap-1.5 border-b-2 px-3 text-xs", panel === k ? "border-selection text-text-strong" : "border-transparent text-text-secondary hover:text-text-strong")}>
+                {label}
+                {busyTabs.includes(k!) && <Spinner className="text-status-info" />}
+              </button>
+            ))}
+          </Fragment>
         ))}
         <button type="button" aria-label="Close the panel" title={`Close (${keys("⌘L")} opens it again)`} onClick={togglePanel}
           className="ml-auto flex h-5 w-5 items-center justify-center rounded-control text-text-tertiary hover:bg-surface-hover hover:text-text-strong">

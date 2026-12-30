@@ -14,7 +14,7 @@ import { adoptProject, applyView, commit, dirOf, docId, exportBatchml, exportFmu
 /** Netlists the app opens (as schematics of them); the core's is_netlist decides, this list offers. */
 const NETLIST_EXT = ["cir", "net", "sp", "spi", "ckt"];
 const NETLIST = new RegExp(`\\.(${NETLIST_EXT.join("|")})$`, "i");
-const OPEN_FILTERS = [{ name: "Schematic, diagram, netlist or symbol", extensions: ["asc", "mo", ...NETLIST_EXT, "asy"] }, { name: "LTspice schematic", extensions: ["asc"] }, { name: "Modelica diagram", extensions: ["mo"] }, { name: "SPICE netlist", extensions: NETLIST_EXT }, { name: "Symbol", extensions: ["asy"] }];
+const OPEN_FILTERS = [{ name: "Diagram, schematic, netlist or symbol", extensions: ["mo", "asc", ...NETLIST_EXT, "asy"] }, { name: "Modelica diagram", extensions: ["mo"] }, { name: "LTspice schematic", extensions: ["asc"] }, { name: "SPICE netlist", extensions: NETLIST_EXT }, { name: "Symbol", extensions: ["asy"] }];
 /** What a document saves as: a symbol as a symbol, else a schematic. */
 const saveAs = (symbol: boolean, mo = false) => (symbol ? { ext: "asy", filters: [{ name: "Symbol", extensions: ["asy"] }] } : mo ? { ext: "mo", filters: [{ name: "Modelica diagram", extensions: ["mo"] }] } : { ext: "asc", filters: [{ name: "LTspice schematic", extensions: ["asc"] }] });
 
@@ -115,8 +115,12 @@ const docWindow = (path: string, focus = true, claim = false) => invoke<string |
 const elsewhere = async (path: string, focus = true) => ((at) => !!at && at !== getCurrentWindow().label)(await docWindow(path, focus));
 /** The file this window has open, told again (a claim that came to nothing). */
 const resyncDoc = () => ((s) => void invoke("doc_path", { path: s.path && s.path !== s.unwritten ? s.path : null }).catch(() => {}))(useS.getState());
-/** This window holds nothing yet (untitled, untouched): what is opened goes here, not into a new one. */
-const untouched = () => ((s) => !s.items.length && !s.dirty && !s.path)(useS.getState());
+/** The empty diagram a new window starts with, while it is untouched: its path (none: another document). */
+let fresh: string | null = null;
+useS.subscribe((s) => void (fresh && (s.path !== fresh || s.dirty) && (fresh = null)));
+/** This window holds nothing yet (untitled, untouched, or the empty diagram it started with): what is
+ *  opened goes here, not into a new one. */
+export const untouched = () => ((s) => !s.dirty && (!s.items.length && !s.path || !!fresh && s.path === fresh))(useS.getState());
 
 /** Open a schematic: `path`, or one picked in the file dialog. Open already: its window comes
  *  forward; else here if this window holds nothing yet, otherwise in a window of its own. */
@@ -309,6 +313,8 @@ export const openLibExample = async (name: string) => {
 };
 /** An empty Modelica diagram: a model to place components in. */
 export const newDiagram = () => openExample([{ t: "raw", line: "model Untitled\nend Untitled;\n" }], "Untitled.mo");
+/** An empty SPICE schematic: here if this window holds nothing yet, else in a window of its own. */
+export const newSchematic = async () => (untouched() ? loadDoc([], null) : newWindow(["--schematic"]));
 /** A new symbol to draw: its first save asks where (beside the schematics that place it, `dir`:
  *  of this window's). This window holds something: in a window of its own. */
 export async function newSymbol(dir = dirOf(useS.getState().path)) {
@@ -436,6 +442,11 @@ export async function boot(examples: (themes: [string, [string, string][]][]) =>
   if (file && ((at) => at && at !== getCurrentWindow().label)(await docWindow(file, true, true))) return void (!main && getCurrentWindow().destroy());
   try {
     if (file) await openPath(file);
+    // (nothing to open: an empty Modelica diagram, fabelica's own kind; `--schematic`, an empty schematic)
+    else if (!args.includes("--schematic")) {
+      await newDiagram();
+      fresh = useS.getState().path;
+    }
     if (args.includes("--run")) await simulate();
     // (Open instance: a component's class, with the values inside it of another window's run)
     if (file && args.includes("--watch")) watchRun(JSON.parse(args[args.indexOf("--watch") + 1]));

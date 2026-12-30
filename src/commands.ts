@@ -13,7 +13,7 @@ import { copySelection, deleteSelection, duplicate, installClipboardEvents, newI
 import { relay3dMenu, sentEdits } from "./View3DWindow";
 import { MAC } from "./lib/utils";
 import { isModelicaDoc, isSymbolDoc, moHalt, moRunning, moSnapshot, placeSymbol, redo, setMoMode, setView, simulate, undo, useS, type State } from "./store";
-import { blockSymbol, closeDoc, exportBatchmlAsked, exportCodeAsked, exportFmuAsked, exportMtpAsked, installDocument, newSymbol, newWindow, openFile, openSymbolOf, saveFile } from "./document";
+import { blockSymbol, closeDoc, exportBatchmlAsked, exportCodeAsked, exportFmuAsked, exportMtpAsked, installDocument, newDiagram, newSchematic, newSymbol, newWindow, openFile, openSymbolOf, saveFile } from "./document";
 
 // The commands: of the menu bar (by its ids, see build_menu), the toolbar, the keys, in one table.
 
@@ -60,7 +60,7 @@ export const moveTool = () => useS.setState({ tool: { k: "move" } });
 
 /** ⌘L: the bottom panel closed, or open again on the tab last shown (a run's results only while
  *  there are any). */
-let lastPanel: Exclude<ReturnType<typeof useS.getState>["panel"], null> = "netlist";
+let lastPanel: Exclude<ReturnType<typeof useS.getState>["panel"], null> = "log";
 useS.subscribe((s) => void (s.panel && (lastPanel = s.panel)));
 export const togglePanel = () => {
   const s = useS.getState();
@@ -70,6 +70,8 @@ export const togglePanel = () => {
 export const COMMANDS: readonly Command[] = [
   // File
   { id: "new", label: "New window", keys: { show: "⌘N", match: [mod("n")] }, kinds: ALL, run: () => newWindow() },
+  { id: "new-diagram", label: "New Modelica diagram", kinds: ALL, run: () => newDiagram() },
+  { id: "new-schematic", label: "New SPICE schematic", kinds: ALL, run: () => newSchematic() },
   { id: "open", label: "Open", keys: { show: "⌘O", match: [mod("o")] }, kinds: ALL, run: () => openFile() },
   // (macOS: File → Close takes ⌘W)
   { id: "close", label: "Close", keys: { show: "⌘W", match: [mod("w", { pc: true })] }, kinds: ALL, run: () => closeDoc() },
