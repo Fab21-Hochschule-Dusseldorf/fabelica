@@ -32,11 +32,12 @@ A run under way goes on when the mode changes, at its own pace; the next run is 
 | plot window | (Real time) the plot in a window of its own; closed, it is back above the diagram |
 | Start a run from | (Simulate, Real time, when there are snapshots) *from the start*, or a snapshot |
 | clock | the run's simulated time, h:mm:ss.s; a `!` after it: steps took longer than their paced time (hover: how many) |
-| Select, Move, Connection, Component, Rotate, Mirror, Duplicate, Delete | (Design) the drawing tools; in the Icon view Line, Rectangle, Ellipse, Polygon, Text instead of Connection and Component |
+| Select, Move, Connection, Component | (Design) the drawing tools; in the Icon view Line, Rectangle, Ellipse, Polygon, Text instead of Connection and Component |
+| Rotate, Mirror, Duplicate, Delete | (Design) while something is selected or a part is being placed; their keys and the Edit menu always |
 | Search (++shift+cmd+p++) | the command palette: [every command, panel, setting and example](#search-settings-and-export) |
 | Bottom panel (++cmd+l++) | the bottom panel |
 | Settings (++cmd+comma++) | [Settings](#search-settings-and-export), every setting in one window |
-| Manual (++f1++), Quick reference (++question++) | this manual; a short list of the keys, the open document's kind first |
+| Manual (++f1++) | this manual; ++question++ shows the quick reference, a short list of the keys, the open document's kind first |
 
 ### Design
 

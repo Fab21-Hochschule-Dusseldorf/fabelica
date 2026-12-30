@@ -5,7 +5,7 @@ import { tickDecimals, tickDigits, wide, xTickSpace, yRange as yRangeOf } from "
 import { create } from "zustand";
 import { Plus, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
-import { addTrace, ngspiceExpr, removeTrace, setPlot, setTracePane, setTraceRight, setYAxis, showFft, useS } from "./store";
+import { addTrace, isModelicaDoc, ngspiceExpr, removeTrace, setPlot, setTracePane, setTraceRight, setYAxis, showFft, useS } from "./store";
 import { openMenu } from "./Menu";
 import { at, exprUnit, FFT_DEFAULT, FFT_WINDOWS, fftFreqs, fftSize, integrate, si, spectrum, unitTimes, xUnitOf, type FftWindow } from "./spice";
 import { cn, keys } from "./lib/utils";
@@ -586,7 +586,7 @@ export const Waveform = memo(function Waveform() {
             <button className="underline hover:text-text-strong" onClick={() => showFft(null)}>back to the transient</button>
           </div>
         )}
-        <Readout traces={listed} panes={panes} xs={xs} xUnit={xUnit} plot={spec ? "FFT" : run?.plot ?? ""} fixed={spec || polarOn} steps={run?.steps ?? NO_STEPS} />
+        <Readout traces={listed} panes={panes} xs={xs} xUnit={xUnit} plot={spec ? "FFT" : isModelicaDoc(useS.getState().path) ? "run" : run?.plot ?? ""} fixed={spec || polarOn} steps={run?.steps ?? NO_STEPS} />
         <Measurements xUnit={xUnitOf(run?.scale ?? "")} />
         <button
           className="m-2 inline-flex h-[22px] items-center justify-center gap-1 rounded-control border border-border-control text-text-secondary hover:bg-surface-hover hover:text-text-strong disabled:opacity-40"

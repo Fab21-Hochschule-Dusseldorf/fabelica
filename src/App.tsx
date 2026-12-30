@@ -8,7 +8,7 @@ import { emitTo } from "@tauri-apps/api/event";
 import { message } from "@tauri-apps/plugin-dialog";
 import {
   Camera, Code, Component, Copy, FilePlus, FlipHorizontal2, FolderOpen, MousePointer2, Move, Network, Pause, Play, Redo2, RotateCw, Save,
-  BookOpen, Circle, CircleHelp, Pentagon, Plus, Scissors, X, ScrollText, SlidersHorizontal, Spline, Square, Search, Settings, Tag, Type, Undo2, Zap,
+  BookOpen, Circle, Pentagon, Plus, Scissors, X, ScrollText, SlidersHorizontal, Spline, Square, Search, Settings, Tag, Type, Undo2, Zap,
   PictureInPicture2, Box, MonitorCog,
 } from "lucide-react";
 import { Schematic } from "./Schematic";
@@ -74,7 +74,8 @@ const fallback = (run: { op_fallback?: string | null } | null | undefined) => (r
 export function App() {
   // (the run's state, not its ticks: those re-draw its clock only)
   const s = useS(useShallow((x) => ({
-    hasItems: x.items.length > 0, sim: x.sim, tool: x.tool, selCount: x.sel.length, canUndo: x.past.length > 0, canRedo: x.future.length > 0,
+    // (an empty model's own lines, `model X` and `end X;`, are no content: its start card shows)
+    hasItems: x.items.some((it) => it.t !== "raw" || it.line.split("\n").some((l) => l.trim() && !/^(model|end)\s+[\w.]+\s*;?$/.test(l.trim()))), sim: x.sim, tool: x.tool, selCount: x.sel.length, canUndo: x.past.length > 0, canRedo: x.future.length > 0,
     running: x.running, live: x.live, stale: x.stale, panel: x.panel, moOn: !!x.mo, moLive: moRunning(x), moPaused: !!x.mo?.paused, pace: x.pace, endless: x.endless, coupling: x.coupling, snapshots: x.snapshots, from: x.from, moMode: x.moMode, view: x.view, path: x.path, dirty: x.dirty, warnings: x.nets?.warnings, git: x.git, parents: x.parents, show3d: x.show3d, picture: x.picture, only3d: x.only3d, watch: x.watch,
   })));
   const [mode, setMode] = useState<ThemeMode>(() => initializeTheme().mode);
@@ -352,22 +353,25 @@ export function App() {
         <ToolbarButton {...bar("comment")} icon={<Type />} onClick={() => newItem({ t: "text", x: 0, y: 0, text: "", directive: false })} />
         <ToolbarButton {...bar("directive")} disabled={symbolDoc} icon={<Code />} onClick={() => newItem({ t: "text", x: 0, y: 0, text: "", directive: true })} />
         </>)}
+        {/* (a diagram: what acts on a selection, or on the part being placed, only then; their keys and the
+            Edit menu always) */}
+        {(!moDoc || s.selCount > 0 || tool.k === "place" || tool.k === "delete") && (<>
         <ToolbarSeparator />
         <ToolbarButton {...bar("rotate")} icon={<RotateCw />} disabled={symbolDoc} onClick={() => transform(rotate)} />
         <ToolbarButton {...bar("mirror")} icon={<FlipHorizontal2 />} disabled={symbolDoc} onClick={() => transform(mirror)} />
         <ToolbarButton {...bar("duplicate")} icon={<Copy />} disabled={s.selCount !== 1} onClick={duplicate} />
         <ToolbarButton {...bar("erase")} icon={<Scissors />} pressable active={tool.k === "delete"} onClick={() => (s.selCount ? deleteSelection() : useS.setState({ tool: { k: "delete" } }))} />
         </>)}
+        </>)}
         <ToolbarSpacer />
         {/* (one way to everything: the palette; the theme and About in Settings, the menus and the palette) */}
-        <button type="button" aria-label={`Search commands (${keys("⇧⌘P")})`} onClick={() => useS.setState({ dialog: { k: "palette" } })}
-          className="mr-1 flex h-7 w-52 items-center gap-1.5 rounded-control border border-border-control bg-surface-panel px-2 text-xs text-text-tertiary hover:bg-surface-hover">
-          <Search className="size-3.5" />Search …<span className="ml-auto font-mono text-2xs">{keys("⇧⌘P")}</span>
+        <button type="button" aria-label={`Search commands (${keys("⇧⌘P")})`} title="Search: every command, panel, setting and example" onClick={() => useS.setState({ dialog: { k: "palette" } })}
+          className="mr-1 flex h-7 items-center gap-1.5 rounded-control border border-border-control bg-surface-panel px-2 text-xs text-text-tertiary hover:bg-surface-hover">
+          <Search className="size-3.5" /><span className="font-mono text-2xs">{keys("⇧⌘P")}</span>
         </button>
         <ToolbarButton {...bar("panel")} icon={<ScrollText />} pressable active={!!s.panel} onClick={togglePanel} />
         <ToolbarButton {...bar("libraries")} icon={<Settings />} onClick={() => useS.setState({ dialog: { k: "settings" } })} />
         <ToolbarButton {...bar("manual")} icon={<BookOpen />} onClick={() => command("manual")} />
-        <ToolbarButton {...bar("help")} icon={<CircleHelp />} onClick={() => useS.setState({ dialog: { k: "help" } })} />
       </Toolbar>
 
       <AnalysisTabs />{/* outside mainRef: the splitter measures from the waveform pane's top */}
