@@ -4141,6 +4141,8 @@ of the modeller. Increase nPorts to add an additional port.
 
       type ValueOnFault = enumeration(Hold "Its last good value", Low "RangeLow", High "RangeHigh") "What a transmitter's Y is while its current is faulty";
 
+      type LinkLevel = enumeration(Function "L0, the function: the value as it is", Signal "L1, the signal: 4-20 mA, held within NE 43's 3.8 and 20.5 mA, a wire break and a short", Loop "L2, the current loop: the card's voltage against the cable's and the positioner's resistance") "How deep a signal link is simulated (fabelica#43)";
+
       model SensorLag "Sensor lag: Y follows U through one lag of T1 (Order First) or through two in series, T1 and T2 (Second: a sensor in a thermowell, the well's lag and the sensor's own); a step of U is 63 % through after T1 (First). At rest at the start: Y starts at U"
         parameter LagOrder Order = LagOrder.First "First: one lag, T1; Second: two in series, T1 and T2 (set before a run)";
         parameter Real T1(unit = "s") = 10.0 "Time constant of the first lag (in a thermowell, the well's), above 0";
@@ -4190,6 +4192,34 @@ of the modeller. Increase nPorts to add an additional port.
         Y = if not Fault then min(max(RangeLow + (Current - 4)/16*(RangeHigh - RangeLow), RangeLow), RangeHigh) elseif FaultValue == ValueOnFault.Low then RangeLow elseif FaultValue == ValueOnFault.High then RangeHigh else held;
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 56}, {90, 30}}, textString = "4-20 mA"), Text(extent = {{-90, 22}, {-18.7, -6}}, textString = DynamicSelect("", String(Current, format = ".1f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{-15.3, 22}, {56, -6}}, textString = DynamicSelect("", "mA"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Rectangle(extent = {{-85, -30}, {45, -48}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-85, -30}, {-14, -48}}, {{-85, -30}, {-85 + 130*min(max(Current, 0), 22)/22, -48}}), lineColor = {71, 92, 167}, fillColor = {71, 92, 167}, fillPattern = FillPattern.Solid), Line(points = {{-61.4, -26}, {-61.4, -52}}, color = {63, 63, 70}), Line(points = {{33.2, -26}, {33.2, -52}}, color = {63, 63, 70}), Rectangle(extent = {{62, -30}, {88, -50}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Fault then {236, 134, 41} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{62, -30}, {88, -50}}, textString = "!"), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end Transmitter;
+
+      model OutputLoop "Analog output 4-20 mA, from the PLC's output card to an actuator's positioner, simulated as deep as its Level says (fabelica#43). Function: Y is U. Signal: U as a current, 4 mA at RangeLow, 20 mA at RangeHigh, held within 3.8 and 20.5 mA (NE 43); a wire break or a short at the positioner leaves it no current (0 mA), and it goes to its rest, Y at RangeLow. Loop: besides, the card drives at most CardVoltage: the loop's resistance, the cable's two cores (CableLength, CrossSection, copper) and the positioner's Burden, caps the current at CardVoltage over it; Limited while the current asked for is more. Y: what the positioner works out from its current, within RangeLow and RangeHigh. Fault below 3.6 mA or above 21 mA (NE 43)"
+        parameter LinkLevel Level = LinkLevel.Signal "Function, Signal or Loop: how deep the link is simulated (set before a run)";
+        parameter Real RangeLow = 0.0 "U at 4 mA, in its unit (a valve's position: 0 %)";
+        parameter Real RangeHigh = 100.0 "U at 20 mA, in its unit, above RangeLow";
+        parameter Real CardVoltage(unit = "V") = 21.0 "Loop: the highest voltage the output channel drives (its compliance)";
+        parameter Real Burden(unit = "Ohm") = 500.0 "Loop: the positioner's input resistance (500 Ohm: 10 V at 20 mA)";
+        parameter Real CableLength(unit = "m") = 100.0 "Loop: the cable's length, its two cores in the loop";
+        parameter Real CrossSection(unit = "mm2") = 0.75 "Loop: a core's cross-section (copper, 0.0175 Ohm mm2/m)";
+        Interfaces.RealInput U "The controller's value, in its unit" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.BooleanInput WireBreak(start = false) "1: the loop's wire broken, no current" annotation(Placement(transformation(origin = {-40, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.BooleanInput ShortCircuit(start = false) "1: the positioner shorted, no current through it" annotation(Placement(transformation(origin = {40, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealOutput Current(unit = "mA") "The current through the positioner, in mA" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Interfaces.RealOutput Y "What the positioner works out, in the unit of U, within RangeLow and RangeHigh" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Interfaces.BooleanOutput Fault "1 while the current is below 3.6 mA or above 21 mA (NE 43)" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+        output Boolean Limited "Loop: the loop cannot carry the current asked for, the card's voltage too low for its resistance";
+        output Real LoopResistance(unit = "Ohm") = 2*CableLength*0.0175/max(CrossSection, 1e-6) + Burden "The loop's resistance: the cable's two cores and the positioner";
+      protected
+        Real Asked(unit = "mA") "The current the card is asked for: U scaled, held within 3.8 and 20.5 mA";
+      equation
+        assert(RangeHigh > RangeLow, "OutputLoop: its RangeHigh must be above its RangeLow");
+        Asked = min(max(4 + 16*(U - RangeLow)/(RangeHigh - RangeLow), 3.8), 20.5);
+        Limited = Level == LinkLevel.Loop and Asked > 1000*CardVoltage/LoopResistance;
+        Current = if Level == LinkLevel.Function then 4 + 16*(U - RangeLow)/(RangeHigh - RangeLow) elseif WireBreak or ShortCircuit then 0 elseif Level == LinkLevel.Loop then min(Asked, 1000*CardVoltage/LoopResistance) else Asked;
+        Fault = Level <> LinkLevel.Function and (Current < 3.6 or Current > 21);
+        Y = if Level == LinkLevel.Function then U elseif Fault then RangeLow else min(max(RangeLow + (Current - 4)/16*(RangeHigh - RangeLow), RangeLow), RangeHigh);
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 56}, {90, 30}}, textString = "AO 4-20 mA"), Text(extent = {{-90, 22}, {56, -6}}, textString = DynamicSelect("", if Level == LinkLevel.Function then "L0" else String(Current, format = ".1f") + " mA"), textColor = {71, 92, 167}), Text(extent = {{-90, -26}, {50, -50}}, textString = DynamicSelect("", if Level == LinkLevel.Function then "function" elseif Level == LinkLevel.Signal then "signal" else "loop"), textColor = {63, 63, 70}), Rectangle(extent = {{62, -30}, {88, -50}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Fault or Limited then {236, 134, 41} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{62, -30}, {88, -50}}, textString = "!"), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end OutputLoop;
 
       model Noise "Noise: U plus random noise of standard deviation Sigma and correlation time Tc, band-limited: white noise through a lag of Tc, its band up to 1/(2 pi Tc). Its mean 0; it starts at 0 (Y at U) and has its full Sigma after a few Tc. The same Seed, the same noise in every run; another Seed, another noise: give each Noise its own. A new random number every Ts, an event each"
         parameter Real Sigma = 1.0 "Standard deviation of the noise, in the unit of U";
