@@ -9967,7 +9967,7 @@ fn a_project_of_nomosim_s_days_is_converted() {
     std::fs::write(dir.join("Clean.mo"), "model Clean\nend Clean;\n").unwrap();
     std::fs::write(lib.join("L/package.mo"), "package L\n  model V annotation(__nomosim(shape3d(file = \"V.scad\")));\n  end V;\nend L;\n").unwrap();
     std::fs::write(dir.join("nomosim.json"), "{\"libraries\": [\"../mylib\", \"github:a/b@v1\"]}\n").unwrap();
-    assert_eq!(project_file(&dir), dir.join("nomosim.json"));
+    assert_eq!(crate::project::file(&dir), dir.join("nomosim.json"));
     let canon = |v: Vec<std::path::PathBuf>| { let mut v: Vec<_> = v.into_iter().map(|p| std::fs::canonicalize(p).unwrap()).collect(); v.sort(); v };
     let changed = canon(convert_nomosim_project(&dir));
     let want = canon(vec![dir.join("fabelica.json"), dir.join("Plant.mo"), dir.join("Pkg/Unit.mo"), lib.join("L/package.mo")]);
@@ -9975,7 +9975,7 @@ fn a_project_of_nomosim_s_days_is_converted() {
     assert!(std::fs::read_to_string(dir.join("Plant.mo")).unwrap().contains("Fabelica.Process.Pumps.Pump p;"));
     assert!(std::fs::read_to_string(lib.join("L/package.mo")).unwrap().contains("__fabelica(shape3d"));
     assert!(std::fs::read_to_string(dir.join(".nomosim-backup/Plant.mo")).unwrap().contains("Nomosim.Process"));
-    assert!(dir.join(".nomosim-backup/nomosim.json").is_file() && !dir.join("nomosim.json").exists() && project_file(&dir) == dir.join("fabelica.json"));
+    assert!(dir.join(".nomosim-backup/nomosim.json").is_file() && !dir.join("nomosim.json").exists() && crate::project::file(&dir) == dir.join("fabelica.json"));
     assert!(!dir.join(".nomosim-backup/Clean.mo").exists());
     assert!(convert_nomosim_project(&dir).is_empty(), "a second time: nothing");
     let _ = std::fs::remove_dir_all(&root);
