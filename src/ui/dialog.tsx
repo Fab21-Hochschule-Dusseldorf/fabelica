@@ -1,6 +1,6 @@
 // Dialog building blocks shared by the editors: modal frame, labelled fields, SPICE number fields,
 // and suggestion lists (nets, sources) from the open schematic.
-import { useEffect, useMemo, useRef } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef } from "react";
 import { currentNets, useS } from "../store";
 import { defOf, prefixOf, type Lib } from "../geom";
 import type { Item, Netlist } from "../types";
@@ -10,11 +10,15 @@ import { FIELD_BASE, FIELD_FOCUS } from "./focus";
 import { cn } from "@/lib/utils";
 
 export const closeDialog = () => useS.setState({ dialog: null });
+/** A Modal inside another window (a Settings page): drawn in place, not as a dialog of its own. */
+export const InlineModal = createContext(false);
 export const FIELD = cn(FIELD_BASE, FIELD_FOCUS, "h-[26px] w-full px-2 font-mono");
 
 export function Modal({ title, children, onSubmit, wide, ok = "OK", cancel = true }: { title: string; children: React.ReactNode; onSubmit: () => void; wide?: boolean | "xl"; ok?: string; cancel?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const inline = useContext(InlineModal);
   useEffect(() => {
+    if (inline) return;
     const d = ref.current!;
     d.showModal();
     // React runs autoFocus while the dialog is still closed (no effect), and showModal() then
@@ -23,6 +27,16 @@ export function Modal({ title, children, onSubmit, wide, ok = "OK", cancel = tru
     f?.focus();
     if (f instanceof HTMLInputElement) f.select();
   }, []);
+  if (inline) return (
+    <form onSubmit={(e) => { e.preventDefault(); onSubmit(); }} className="flex min-h-0 flex-1 flex-col">
+      <header className="px-4 pt-3 pb-1 text-base font-medium text-text-strong">{title}</header>
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-4 py-2">{children}</div>
+      <footer className="flex justify-end gap-2 border-t border-border px-4 py-2">
+        {cancel && <Button type="button" variant="ghost" onClick={closeDialog}>Cancel</Button>}
+        <Button type="submit" variant="primary">{ok}</Button>
+      </footer>
+    </form>
+  );
   return (
     <dialog
       ref={ref}

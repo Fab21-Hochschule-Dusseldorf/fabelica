@@ -51,7 +51,7 @@ const mod = (k: string, more: Omit<Key, "key" | "mod"> = {}): Key => ({ key: k, 
 
 /** The libraries of what the window holds (app menu, ⌘/Ctrl+,): a diagram's Modelica libraries,
  *  else the model library folders (the component dialog's library view). */
-const openLibraries = () => useS.setState({ dialog: isModelicaDoc(useS.getState().path) ? { k: "mo-libraries" } : { k: "parts", libraries: true } });
+const openLibraries = () => useS.setState({ dialog: { k: "settings" } });
 const viewsOffered = (s: State) => !isModelicaDoc(s.path) || s.moMode === "design";
 const DESIGN_VIEWS = () => "A diagram's views are Design's: in Simulate and Real time it shows the diagram";
 const NO_RESULTS = () => "No results yet: run it first";
@@ -91,7 +91,7 @@ export const COMMANDS: readonly Command[] = [
   { id: "export-batchml", label: "Export BatchML…", kinds: ALL, run: () => void exportBatchmlAsked() },
   { id: "export-fmu2", label: "Export FMU (FMI 2.0)…", kinds: ALL, run: () => void exportFmuAsked("2") },
   { id: "export-fmu3", label: "Export FMU (FMI 3.0)…", kinds: ALL, run: () => void exportFmuAsked("3") },
-  { id: "libraries", label: "Libraries…", keys: { show: "⌘,", match: [mod(",")] }, kinds: ALL, run: () => openLibraries() },
+  { id: "libraries", label: "Settings…", keys: { show: "⌘,", match: [mod(",")] }, kinds: ALL, run: () => openLibraries() },
   { id: "c-compiler", label: "C Compiler…", kinds: ALL, run: () => useS.setState({ dialog: { k: "c-compiler" } }) },
   { id: "language-model", label: "Language Model…", kinds: ALL, run: () => useS.setState({ dialog: { k: "language-model" } }) },
   { id: "check-updates", label: "Check for Updates…", kinds: ALL, run: () => checkForUpdate(true) },

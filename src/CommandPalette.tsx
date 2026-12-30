@@ -18,8 +18,9 @@ const PANELS: [State["panel"], string, boolean][] = [
   ["learn", "Learn", true], ["apc", "APC", true], ["netlist", "Netlist", false], ["history", "History", false],
 ];
 const SETTINGS: [State["dialog"], string, boolean][] = [
-  [{ k: "mo-libraries" }, "Modelica libraries", true], [{ k: "parts", libraries: true }, "SPICE model libraries", false],
-  [{ k: "c-compiler" }, "C compiler", true], [{ k: "language-model" }, "Language model", true], [{ k: "coupling" }, "Coupling: OPC UA, PROFINET, MQTT", true],
+  [{ k: "settings", page: "general" }, "General (theme)", true], [{ k: "settings", page: "mo-libraries" }, "Modelica libraries", true], [{ k: "settings", page: "spice-libraries" }, "SPICE model libraries", false],
+  [{ k: "settings", page: "c-compiler" }, "C compiler", true], [{ k: "settings", page: "language-model" }, "Language model", true], [{ k: "settings", page: "coupling" }, "Coupling: OPC UA, PROFINET, MQTT", true],
+  [{ k: "settings", page: "files" }, "Where settings are kept", true],
 ];
 
 export function Palette() {
@@ -35,7 +36,7 @@ export function Palette() {
     const s = useS.getState(), mo = isModelicaDoc(s.path);
     const out: Entry[] = commandsFor(s).map(({ command: c, enabled, why }) => ({ label: c.label.replace(/…$/, ""), group: "Command", keys: c.keys?.show, enabled, why, run: c.run }));
     for (const [k, label, forMo] of PANELS) if (forMo === mo || !forMo && (k !== "netlist" || !mo)) out.push({ label: `Panel: ${label}`, group: "Panel", enabled: true, run: () => useS.setState({ panel: k }) });
-    for (const [d, label, forMo] of SETTINGS) if (forMo === mo || label.startsWith("C compiler") || label.startsWith("Language")) out.push({ label: `Settings: ${label}`, group: "Settings", enabled: true, run: () => useS.setState({ dialog: d }) });
+    for (const [d, label, forMo] of SETTINGS) if (forMo === mo || !label.includes("libraries") && !label.startsWith("Coupling")) out.push({ label: `Settings: ${label}`, group: "Settings", enabled: true, run: () => useS.setState({ dialog: d }) });
     out.push({ label: "Quick reference", group: "Help", keys: "F1", enabled: true, run: () => useS.setState({ dialog: { k: "help" } }) });
     for (const [theme, name, title] of examples) out.push({ label: `Example: ${title} (${name.replace(/\.mo$/, "")})`, group: theme, enabled: true, run: () => openNamedExample(name) });
     return out;

@@ -26,8 +26,10 @@ export type Dialog =
   | { k: "about" }
   /** the quick reference: drawing, simulating, plotting, files */
   | { k: "help" }
-  /** the command palette: every command, panel, setting and example, by typing (Palette.tsx) */
+  /** the command palette: every command, panel, setting and example, by typing (CommandPalette.tsx) */
   | { k: "palette" }
+  /** settings in one place, on a page (SettingsDialog.tsx; none: the document's default) */
+  | { k: "settings"; page?: import("../SettingsDialog").SettingsPage }
   /** a symbol's attributes (Prefix, Value …) and type */
   | { k: "symattrs" }
   /** a Modelica run's OPC UA coupling */

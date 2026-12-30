@@ -17,11 +17,9 @@ import { analysisEditable, analysisEditableAt, analysisLine, analysisLineIndex, 
 import { cn, keys as shortcut } from "@/lib/utils";
 import thirdParty from "./third-party.json";
 import { checkForUpdate } from "./updater";
-import { MoLibrariesDialog } from "./MoLibraries";
-import { CCompilerDialog } from "./CCompiler";
-import { LanguageModelDialog } from "./RequirementsPanel";
 import { useMoClasses } from "./moClasses";
 import { Palette } from "./CommandPalette";
+import { SettingsDialog, type SettingsPage } from "./SettingsDialog";
 import { MoCatalog } from "./MoCatalog";
 import { prefs } from "./prefs";
 
@@ -1386,6 +1384,7 @@ export const Dialogs = memo(function Dialogs() {
     if (!raw && line && analysisEditable(it.text)) return <SimDialog key={index} index={index} />;
     return <DirectiveDialog key={`${index}${raw || line ? "raw" : ""}`} item={draft === undefined ? it : { ...it, text: draft }} title="SPICE Directive" raw={raw || !!line} onDone={commitAt(index)} />;
   };
+  const settings = (page?: SettingsPage) => <SettingsDialog page={page} render={(p) => (p === "coupling" ? <CouplingDialog /> : p === "spice-libraries" ? <PartsDialog libraries /> : null)} />;
   switch (dialog.k) {
     case "edit": {
       const it = items[dialog.index];
@@ -1411,6 +1410,7 @@ export const Dialogs = memo(function Dialogs() {
       return <SimDialog key={i} index={i >= 0 ? i : undefined} of={tab} />;
     }
     case "parts": if (isModelicaDoc(useS.getState().path)) return <MoCatalog />;
+      if (dialog.libraries) return settings("spice-libraries");
       return <PartsDialog replace={dialog.replace} kind0={dialog.kind} libraries={dialog.libraries} />;
     case "trace": return <TraceDialog />;
     case "find": return <FindDialog />;
@@ -1421,10 +1421,12 @@ export const Dialogs = memo(function Dialogs() {
     case "help": return <HelpDialog />;
     case "palette": return <Palette />;
     case "symattrs": return <SymbolAttrs />;
-    case "coupling": return <CouplingDialog />;
-    case "mo-libraries": return <MoLibrariesDialog />;
-    case "c-compiler": return <CCompilerDialog />;
-    case "language-model": return <LanguageModelDialog />;
+    // (each setting a page of the one Settings window, whoever asks for it)
+    case "settings": return settings(dialog.page);
+    case "coupling": return settings("coupling");
+    case "mo-libraries": return settings("mo-libraries");
+    case "c-compiler": return settings("c-compiler");
+    case "language-model": return settings("language-model");
     case "subsystem": return <SubsystemDialog insts={dialog.insts} superstate={dialog.superstate} />;
     case "new-mcu": return <NewMcuDialog />;
     case "export-code": return <ExportCodeDialog target={dialog.target} />;
