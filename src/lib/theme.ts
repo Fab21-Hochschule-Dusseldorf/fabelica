@@ -1,8 +1,7 @@
 // Copied from OpenPCB (AGPL-3.0-or-later), https://github.com/OpenPCB-app/OpenPCB
+import { prefs } from "../prefs";
 export type ThemeMode = "light" | "dark";
 export type ThemePreference = "system" | ThemeMode;
-
-const STORAGE_KEY = "theme";
 
 type Unsubscribe = () => void;
 
@@ -23,25 +22,12 @@ function getSystemMode(): ThemeMode {
 }
 
 function getStoredPreference(): ThemePreference | null {
-  if (!isBrowser()) return null;
-  try {
-    const value = localStorage.getItem(STORAGE_KEY);
-    if (value === "system" || value === "light" || value === "dark") {
-      return value;
-    }
-  } catch {
-    return null;
-  }
-  return null;
+  return isBrowser() ? prefs.theme.get() : null;
 }
 
 function storePreference(preference: ThemePreference): void {
   if (!isBrowser()) return;
-  try {
-    localStorage.setItem(STORAGE_KEY, preference);
-  } catch {
-    // ignore
-  }
+  prefs.theme.set(preference);
 }
 
 export function applyThemeClass(mode: ThemeMode): void {

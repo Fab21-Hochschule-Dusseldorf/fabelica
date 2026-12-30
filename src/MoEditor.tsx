@@ -22,6 +22,7 @@ import { check as checkModel, type Problem } from "./problems";
 import { moScopeOf } from "./geom";
 import { ToolbarButton, ToolbarSeparator } from "./ui/toolbar";
 import { cn } from "@/lib/utils";
+import { prefs } from "./prefs";
 
 // ------------------------------------------------------------------------------- the language
 
@@ -569,8 +570,6 @@ export function editorCommand(id: string) {
 /** The editor in view (the scenes drive it). */
 export const activeEditor = () => active;
 
-const ANNOTATIONS = "fabelica.editor.annotations";
-const pref = () => { try { return localStorage.getItem(ANNOTATIONS) !== "shown"; } catch { return true; } };
 
 /** A note of the editor's own (the formatter's), until the next edit. */
 type Note = string | null;
@@ -582,7 +581,7 @@ export function MoEditor() {
   const names = useNames();
   const [note, setNote] = useState<Note>(null);
   const [cursor, setCursor] = useState<[number, number]>([1, 1]);
-  const [folded, setFolded] = useState(pref);
+  const [folded, setFolded] = useState(prefs.annotationsFolded.get);
   const chk = useS((s) => s.check), text = useS((s) => s.text), problems = useS((s) => s.problems.check);
 
   const format = async () => {
@@ -599,7 +598,7 @@ export function MoEditor() {
     const v = view.current, next = !folded;
     if (v) foldAnnotations(v, next);
     setFolded(next);
-    try { localStorage.setItem(ANNOTATIONS, next ? "folded" : "shown"); } catch { /* (a private window: not kept) */ }
+    prefs.annotationsFolded.set(next);
   };
   const actions = useRef({ format });
   actions.current = { format };
@@ -653,7 +652,7 @@ export function MoEditor() {
     ];
     const v = new EditorView({ parent: host.current!, state: EditorState.create({ doc: useS.getState().text ?? "", extensions }) });
     view.current = active = v;
-    if (pref()) foldAnnotations(v, true);
+    if (prefs.annotationsFolded.get()) foldAnnotations(v, true);
     v.focus();
     const off = useS.subscribe((s, was) => {
       // (the text set from elsewhere: a save naming the model anew, a scene)

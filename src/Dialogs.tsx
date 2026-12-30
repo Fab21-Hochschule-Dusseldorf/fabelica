@@ -22,6 +22,7 @@ import { CCompilerDialog } from "./CCompiler";
 import { LanguageModelDialog } from "./RequirementsPanel";
 import { useMoClasses } from "./moClasses";
 import { MoCatalog } from "./MoCatalog";
+import { prefs } from "./prefs";
 
 
 /** The attributes the part form shows as fields (the rest: "Other attributes"), and the other
@@ -221,15 +222,7 @@ function SymbolAttrs() {
 }
 
 /** The parts placed last (the tree's first group), kept per user. */
-const RECENT = "nomospice.recentParts";
-const readRecent = (): LibEntry[] => {
-  try {
-    const r = JSON.parse(localStorage.getItem(RECENT) ?? "[]");
-    return Array.isArray(r) ? r : [];
-  } catch {
-    return [];
-  }
-};
+const readRecent = (): LibEntry[] => prefs.recentParts.get();
 
 /** A row of the library's tree: a group (open or not, how many in it) or a part. */
 interface TreeRow { key: string; depth: number; label: string; count?: number; open?: boolean; entry?: LibEntry; loading?: boolean }
@@ -364,9 +357,7 @@ function PartsDialog({ replace, kind0, libraries }: { replace?: number; kind0?: 
     if (!e) return row && toggle(row); // (a group: Enter opens or closes it)
     if (!e.symbol) return; // a model type without a symbol (switch, core ...): stay open
     if (isSymbolDoc(useS.getState().path) && replace == null) return void message("A symbol holds no parts: open a schematic to place one.", { title: "fabelica" });
-    try {
-      localStorage.setItem(RECENT, JSON.stringify(remember(readRecent(), e))); // (those not shown now kept: a library switched on again)
-    } catch { /* (no storage: no list) */ }
+    prefs.recentParts.set(remember(readRecent(), e)); // (those not shown now kept: a library switched on again)
     close();
     const { items } = useS.getState();
     const target = replace != null ? items[replace] : undefined;
@@ -1091,10 +1082,10 @@ function NewMcuDialog() {
 
 /** Export code: the cycle time it runs at (a PLC task's, a microcontroller's timer), then its folder. */
 function ExportCodeDialog({ target }: { target: "c" | "st" | "plcopen" | "mpy" }) {
-  const [cycle, setCycle] = useState(() => { try { return localStorage.getItem("fabelica:export-cycle") ?? "0.1"; } catch { return "0.1"; } });
+  const [cycle, setCycle] = useState(prefs.exportCycle.get);
   const [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   // (a MicroPython module's Arm compiler, remembered: empty, one found on the PATH or the Pico extension's)
-  const [cc, setCc] = useState(() => { try { return localStorage.getItem("fabelica:arm-compiler") ?? ""; } catch { return ""; } });
+  const [cc, setCc] = useState(prefs.armCompiler.get);
   const ts = spiceNum(cycle), bad = ts == null || !(ts > 0) ? "a time above 0, in s" : null;
   const what = target === "c" ? "C (C99: a state struct, its startup and dostep; floats, no malloc)" : target === "st" ? "IEC 61131-3 Structured Text (a FUNCTION_BLOCK; LREAL)"
     : target === "mpy" ? "a native MicroPython module for a Raspberry Pi Pico 2 (the C, a wrapper and its test harness, the .mpy built where this computer has an Arm compiler)"
@@ -1105,7 +1096,8 @@ function ExportCodeDialog({ target }: { target: "c" | "st" | "plcopen" | "mpy" }
     const path = useS.getState().path;
     const out = await open({ directory: true, defaultPath: (path && dirOf(path)) || undefined, title: "Export the code into" });
     if (typeof out !== "string") return setBusy(false);
-    try { localStorage.setItem("fabelica:export-cycle", cycle); if (target === "mpy") localStorage.setItem("fabelica:arm-compiler", cc.trim()); } catch { /* (a convenience) */ }
+    prefs.exportCycle.set(cycle);
+    if (target === "mpy") prefs.armCompiler.set(cc.trim());
     exportCode(target, ts!, out, target === "mpy" ? cc.trim() : undefined).then(([files, note]) => {
       close();
       void message(`${files.map(fileName).join(", ")}: written into ${out}.${note ? `\n\n${note}` : ""}`, { title: "Code exported" });

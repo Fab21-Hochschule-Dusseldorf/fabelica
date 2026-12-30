@@ -12,6 +12,7 @@ import { cn, keys } from "./lib/utils";
 import type { Trace } from "./types";
 import { saveRaw, saveSvg, withLightTheme, xmlEscape } from "./svgExport";
 import { Polar, type Curve } from "./Nyquist";
+import { prefs } from "./prefs";
 
 /** A plotted curve: of trace `t`, curve `k` of its `n` in the pane (a .step or nested .dc family);
  *  its values in `u`, `r`: wanted on the right axis (moved there, or moved into a pane of
@@ -294,12 +295,8 @@ export const Waveform = memo(function Waveform() {
   // (the readout beside the plot: as wide as it was dragged, kept across sessions; a long
   // trace's name gets its room)
   const [side, setSide] = useState(() => {
-    try {
-      const v = Number(localStorage.getItem("fabelica.readoutWidth"));
-      return v >= READOUT_MIN ? v : 340;
-    } catch {
-      return 340;
-    }
+    const v = prefs.readoutWidth.get();
+    return v >= READOUT_MIN ? v : 340;
   });
   const sideDrag = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
@@ -309,7 +306,7 @@ export const Waveform = memo(function Waveform() {
     const move = (ev: PointerEvent) => setSide((w = Math.round(Math.max(READOUT_MIN, Math.min(room - PLOT_MIN, right - ev.clientX)))));
     const up = () => {
       el.removeEventListener("pointermove", move), el.removeEventListener("pointerup", up), el.removeEventListener("pointercancel", up);
-      try { localStorage.setItem("fabelica.readoutWidth", String(w)); } catch { /* (a convenience) */ }
+      prefs.readoutWidth.set(w);
     };
     el.addEventListener("pointermove", move), el.addEventListener("pointerup", up), el.addEventListener("pointercancel", up);
   };
@@ -579,7 +576,7 @@ export const Waveform = memo(function Waveform() {
         )}
       </div>
       {/* (drag: the readout wider or narrower; double-click: as it was) */}
-      <div onPointerDown={sideDrag} onDoubleClick={() => (setSide(340), (() => { try { localStorage.removeItem("fabelica.readoutWidth"); } catch { /* (a convenience) */ } })())}
+      <div onPointerDown={sideDrag} onDoubleClick={() => (setSide(340), prefs.readoutWidth.clear())}
         title="Drag to resize · double-click: default width" role="separator" aria-orientation="vertical"
         className="w-[5px] shrink-0 cursor-col-resize touch-none select-none border-l border-border hover:bg-selection/40" />
       <div style={{ width: side }} className="flex shrink-0 flex-col bg-surface-panel text-xs">

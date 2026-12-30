@@ -5,6 +5,7 @@ import { autoPlace, autoRoute, spread, modelicaItems, moScope, defOf, pinLine, s
 import { mountOf, placedAt, TRANSLATION } from "../place3d";
 import { rememberName } from "../catalog";
 import type { Check, Problem } from "../problems";
+import { prefs } from "../prefs";
 import { readProject } from "./project";
 import { NO_PLOT, track, useS, type State } from "./state";
 
@@ -372,21 +373,11 @@ export async function placeMo(name: string) {
   set({ tool: { k: "place", item }, sel: [], dialog: null });
 }
 
-const RECENT_MO = "fabelica.recentMo";
 /** The Modelica classes placed last, newest first (the component library's and the quick search's). */
-export function recentMo(): string[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(RECENT_MO) ?? "[]");
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return []; // (no storage: no list)
-  }
-}
+export const recentMo = (): string[] => prefs.recentMo.get();
 /** Class `name` placed: first among those placed last. */
 export function usedMo(name: string) {
-  try {
-    localStorage.setItem(RECENT_MO, JSON.stringify(rememberName(recentMo(), name)));
-  } catch { /* (no storage: no list) */ }
+  prefs.recentMo.set(rememberName(recentMo(), name));
 }
 
 /** Place a part from the library browser (a generated subckt symbol is fetched first). */

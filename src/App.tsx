@@ -45,6 +45,7 @@ import { initializeTheme, updateThemePreference, type ThemeMode } from "./lib/th
 import { cn, keys } from "./lib/utils";
 import { blockSymbol, boot, dropAction, dropFiles, newDiagram, newSymbol, newWindow, openFile, openLibExample, openNamedExample, openSheet, openSymbolOf, saveFile } from "./document";
 import { bar, command, moveTool, onKey, togglePanel } from "./commands";
+import { prefs } from "./prefs";
 
 /** Phasor as magnitude ∠ phase in degrees, the way the lecture writes it (230 V ∠ −120.0°). */
 const polar = (re: number, im: number, unit: string) => {
@@ -189,7 +190,7 @@ export function App() {
   useEffect(() => {
     // (the menu's; another window's switch reaches this one as a storage event)
     const toggle = () => setMode((m) => updateThemePreference(m === "dark" ? "light" : "dark").mode);
-    const synced = (e: StorageEvent) => void (e.key === "theme" && setMode(initializeTheme().mode));
+    const synced = (e: StorageEvent) => void (e.key === prefs.theme.key && setMode(initializeTheme().mode));
     window.addEventListener("nomospice:theme", toggle);
     window.addEventListener("storage", synced);
     return () => (window.removeEventListener("nomospice:theme", toggle), window.removeEventListener("storage", synced));
@@ -743,7 +744,7 @@ function BottomPanel() {
   // its share of the area (it scales with the window, like the plot's split): dragged at the top
   // edge, kept across sessions
   const [share, setShare] = useState(() => {
-    const v = Number(localStorage.getItem("nomospice.panelShare"));
+    const v = prefs.panelShare.get();
     return v > 0 && v < 1 ? v : PANEL_SHARE; // (more than fits: the panel gives way)
   });
   const ref = useRef<HTMLDivElement>(null);
@@ -752,11 +753,11 @@ function BottomPanel() {
     const grab = e.clientY - (bottom - el.offsetHeight); // (where in the handle: no jump)
     let f = 0;
     drag(e, (ev) => setShare((f = Math.max(PANEL_MIN, Math.min(max, bottom - ev.clientY + grab)) / room)),
-      () => f && localStorage.setItem("nomospice.panelShare", String(f)));
+      () => f && prefs.panelShare.set(f));
   };
   return (
     <div ref={ref} data-panel style={{ height: `${(realtime && panel !== "linear" && panel !== "ident" && panel !== "learn" && panel !== "apc" && panel !== "tests" && panel !== "requirements" ? Math.min(share, 0.2) : share) * 100}%`, minHeight: PANEL_MIN }} className="flex shrink-[1000] flex-col border-t border-border bg-surface-panel">
-      <div onPointerDown={resize} onDoubleClick={() => (setShare(PANEL_SHARE), localStorage.removeItem("nomospice.panelShare"))} title="Drag to resize · double-click: default height"
+      <div onPointerDown={resize} onDoubleClick={() => (setShare(PANEL_SHARE), prefs.panelShare.clear())} title="Drag to resize · double-click: default height"
         className="relative z-10 -mt-[3px] h-[5px] shrink-0 cursor-row-resize touch-none select-none hover:bg-selection/40" />
       <div className="flex h-[26px] shrink-0 items-center border-b border-border bg-surface-panel-head px-1">
         {tabs.map(([k, label]) => (

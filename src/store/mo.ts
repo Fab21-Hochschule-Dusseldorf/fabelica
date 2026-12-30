@@ -4,6 +4,7 @@ import { emit, emitTo } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import type { Trace, TraceData } from "../types";
 import { moScope } from "../geom";
+import { prefs } from "../prefs";
 import { classDir, dirOf, isModelicaDoc, originOf, setView } from "./doc";
 import { saveProject } from "./project";
 import { fetchTrace } from "./sim";
@@ -48,12 +49,7 @@ export const useStart = create(() => ({ phase: null as string | null, since: 0, 
 export const PHASES = ["read", "compile", "build", "spice", "mcu", "fmu", "couple"];
 /** What the phases of this diagram's start before took, in ms (none: started for the first time). */
 export function startTimes(path: string | null): Record<string, number> | null {
-  try {
-    const t = JSON.parse(localStorage.getItem(`fabelica.start:${path ?? ""}`) ?? "null");
-    return t && typeof t === "object" ? t : null;
-  } catch {
-    return null;
-  }
+  return prefs.startTimes(path).get();
 }
 /** The start's next phase (null: it is over; `ok`: its run is there, its times are kept for the next). */
 export function startPhase(phase: string | null, ok = false) {
@@ -61,7 +57,7 @@ export function startPhase(phase: string | null, ok = false) {
   const took = s.phase && s.phase !== "wait" ? { ...s.took, [s.phase]: now - s.since } : s.took;
   if (phase) return useStart.setState({ phase, since: now, took });
   // (a start that compiled nothing, its check had done it: seconds less, kept as that all the same)
-  if (ok && Object.keys(took).length) try { localStorage.setItem(`fabelica.start:${s.path ?? ""}`, JSON.stringify(took)); } catch { /* (a convenience) */ }
+  if (ok && Object.keys(took).length) prefs.startTimes(s.path).set(took);
   useStart.setState({ phase: null, took: {} });
 }
 

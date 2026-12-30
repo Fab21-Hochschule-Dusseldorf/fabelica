@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
 import { setTask } from "./activity";
+import { prefs } from "./prefs";
 
 const fmt = (v: number | undefined) => (v == null || !Number.isFinite(v) ? "–" : Math.abs(v) >= 1e9 ? "∞" : String(Number(v.toPrecision(4))));
 const KEEP = 600; // (ten minutes of trend at a read a second)
@@ -55,7 +56,7 @@ function Trend({ lines }: { lines: number[][] }) {
 }
 
 export function ApcPanel() {
-  const [url, setUrl] = useState(() => { try { return localStorage.getItem("fabelica:apc-url") ?? ""; } catch { return ""; } });
+  const [url, setUrl] = useState(prefs.apcUrl.get);
   const [on, setOn] = useState(false), [error, setError] = useState("");
   const [vals, setVals] = useState<Record<string, number>>({});
   const hist = useRef<Record<string, number[]>>({});
@@ -90,7 +91,7 @@ export function ApcPanel() {
         const at = p[1] && p[0] !== joined ? p[2].map((l) => /^apc: its server at (\S+)/.exec(l)?.[1]).find(Boolean) : undefined;
         if (at) {
           joined = p[0];
-          try { localStorage.setItem("fabelica:apc-url", at); } catch { /* (a convenience) */ }
+          prefs.apcUrl.set(at);
           hist.current = {};
           setVals({});
           setUrl(at);
@@ -111,7 +112,7 @@ export function ApcPanel() {
   };
   const write = (name: string, value: number) => void invoke("apc_write", { url, name, value }).catch((e) => setError(String(e)));
   const connect = () => {
-    try { localStorage.setItem("fabelica:apc-url", url); } catch { /* (a convenience) */ }
+    prefs.apcUrl.set(url);
     hist.current = {};
     setVals({});
     setOn(!on);

@@ -1,3 +1,5 @@
+import { prefs } from "../prefs";
+
 /** A run's couplings, each on or off, side by side (fabelica#39): fabelica's OPC UA `server` (`port`,
  *  `host`, the address its endpoints name, none: the default route's network's; its clients' login
  *  `serverUser`, `serverPassword`, none: anonymous; `serverSecure`), its OPC UA `client` of a PLC (`url`,
@@ -20,7 +22,7 @@ export function couplingTargets(c: Coupling, g: { name: string; node?: string })
   return [...(c.server ? [`ns=2;s=${g.node ?? g.name}`] : []), ...(c.client && (own || !channel) ? [own || c.template.replace("{name}", g.name)] : []), ...(channel ? [channel] : [])];
 }
 // A project is a folder: its `fabelica.json` holds the coupling and the snapshots of the diagrams
-// there. A diagram in no folder yet: the coupling last used on this machine (localStorage).
+// there. A diagram in no folder yet: the coupling last used on this machine (prefs.ts).
 // A login's password is this session's only (by server and user): never in a file, nor in the
 // browser's storage. (One in a project's file from before is used, and not written again.)
 const passwords = new Map<string, string>();
@@ -28,11 +30,8 @@ const clientKey = (c: Coupling) => `${c.url}|${c.user ?? ""}`, serverKey = (c: C
 export const withPassword = (c: Coupling): Coupling => ({ ...c, password: passwords.get(clientKey(c)) ?? c.password, serverPassword: passwords.get(serverKey(c)) ?? c.serverPassword, mqttPassword: passwords.get(mqttKey(c)) ?? c.mqttPassword });
 export const noPassword = ({ password: _, serverPassword: __, mqttPassword: ___, ...c }: Coupling) => c;
 export function savedCoupling(): Coupling {
-  try {
-    return withPassword(migrated(JSON.parse(localStorage.getItem("fabelica.coupling") ?? "{}")));
-  } catch {
-    return COUPLING;
-  }
+  const c = prefs.coupling.get();
+  return c === undefined ? COUPLING : withPassword(migrated(c as Partial<Coupling>));
 }
 /** A coupling set: its passwords this session's (by server and user), the rest the one last used on
  *  this machine. */
@@ -40,5 +39,5 @@ export function keepCoupling(c: Coupling) {
   if (c.password) passwords.set(clientKey(c), c.password);
   if (c.serverPassword) passwords.set(serverKey(c), c.serverPassword);
   if (c.mqttPassword) passwords.set(mqttKey(c), c.mqttPassword);
-  localStorage.setItem("fabelica.coupling", JSON.stringify(noPassword(c)));
+  prefs.coupling.set(noPassword(c));
 }
