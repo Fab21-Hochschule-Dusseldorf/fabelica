@@ -432,6 +432,13 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             }
             listed.push(o);
         }
+        // (each proven requirement met trivially or not, and a PLC that does nothing: on a model of their own;
+        // after a run closed, its premises proven never to come over the run only)
+        let proven: Vec<bool> = r.verdicts.iter().map(|v| v.proven).collect();
+        let commands = super::vacuity::commands(items, dir, libs);
+        let pass = super::vacuity::check(&super::vacuity::Pass { ctx: &ctx, overrides: &overrides, m: &m, parts: &p.reqs, reqs: &reqs, proven: &proven, start: &start, inputs: &inputs, t0, t1, h, steps, induct: closed.is_none().then_some(&extra[..]), commands: &commands })
+            .unwrap_or_else(|e| serde_json::json!({ "error": e }));
+        super::vacuity::mark(&mut listed, &pass, &if closed.is_some() { format!("proven never to come over the run to {} s", num(t1)) } else { "proven never to come".to_string() });
         all &= out_reqs.is_empty();
         listed.extend(out_reqs);
         listed.extend(assumed);
@@ -467,6 +474,9 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
                     None => serde_json::Value::Null,
                 },
                 "cvc5": r.cvc5.map(|(asked, decided)| serde_json::json!({ "asked": asked, "decided": decided })),
+                "vacuity": pass["vacuity"],
+                "do_nothing": pass["do_nothing"],
+                "vacuity_error": pass["error"],
                 "seconds": clock.elapsed().as_secs_f64(),
             }),
             all,
@@ -527,6 +537,12 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             None => serde_json::json!({ "inst": v.name, "text": text, "verdict": if v.violated { "violated" } else { "not proven" }, "at": v.at, "detail": v.detail }),
         });
     }
+    // (each proven requirement met trivially or not, and a PLC that does nothing: on a model of their own)
+    let proven: Vec<bool> = r.verdicts.iter().map(|v| v.proven).collect();
+    let commands = super::vacuity::commands(items, dir, libs);
+    let pass = super::vacuity::check(&super::vacuity::Pass { ctx: &ctx, overrides: &overrides, m: &m, parts: &p.reqs, reqs: &reqs_kept, proven: &proven, start: &start_kept, inputs: &inputs, t0, t1, h, steps: super::falsify::run_steps(&m, steps + 1), induct: None, commands: &commands })
+        .unwrap_or_else(|e| serde_json::json!({ "error": e }));
+    super::vacuity::mark(&mut listed, &pass, &format!("proven never to come over the run to {} s", num(t1)));
     all &= out_reqs.is_empty();
     // (for all time asked, after the run, and not closed: the run's verdicts said, nothing proven after it)
     all &= not_closed.is_none();
@@ -546,6 +562,9 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
             "flow": match &r.flow { None => serde_json::json!({ "enclosed": true }), Some((t, why)) => serde_json::json!({ "enclosed": false, "at": t, "why": why }) },
             "states": states,
             "note": not_closed.map(|w| format!("not closed at {} s for all time by induction: {w}", num(t1))),
+            "vacuity": pass["vacuity"],
+            "do_nothing": pass["do_nothing"],
+            "vacuity_error": pass["error"],
             "seconds": clock.elapsed().as_secs_f64(),
         }),
         all,
@@ -1175,7 +1194,7 @@ mod tests {
         let got: Vec<(String, String, Option<f64>)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap().to_string(), r["verdict"].as_str().unwrap().to_string(), r["at"].as_f64())).collect();
         assert_eq!(got, all(&["fillOrDrain", "heatOnlyFull", "stopSafe", "stopAnswered", "notTooHot"]));
         assert_eq!(proved("DosingPEA", &ProveAsk::default()), all(&["noOverfill", "notDry", "fillOrDrain", "pumpWithOutlet", "fillsInTime"]));
-        assert_eq!(proved("BatchSequence", &ProveAsk::default()), all(&["fillOrDrain", "heatOnlyFull", "heatWithStirrer", "notTooHot", "drainedInTime"]));
+        assert_eq!(proved("BatchSequence", &ProveAsk::default()), all(&["fillOrDrain", "heatOnlyFull", "heatWithStirrer", "notTooHot", "drainedInTime", "batchThrough"]));
         let high = EXAMPLES.iter().find(|e| e.0 == "DosingPEA").unwrap().1.replace("VExt = 1.2, ApplyExt", "VExt = 1.9, ApplyExt");
         let (v, _) = prove_json(&load(&high), None, &[], &ProveAsk::default()).unwrap_or_else(|e| panic!("{e}"));
         let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
@@ -1318,15 +1337,17 @@ mod tests {
         assert_eq!(r["counterexample"]["changes"][0]["input"], "T0", "{r}");
     }
 
-    /// TwoHandPress: as given proven over its run; both hands and the foot free, all five for all time:
+    /// TwoHandPress: as given proven over its run (five trivially: the hands never leave, no new try);
+    /// both hands and the foot free, all six for all time:
     /// its four Always (an observer's latch of hands too far apart: the PLC's window started 0.51 s
     /// before), its Within by its window (the ram's position and speed bounded along the eigenvectors
     /// of its lag); the hold limit as one timer on both hands, a counterexample of a hand 0.01 s after
-    /// the other, confirmed by a run.
+    /// the other, confirmed by a run. The five that say what never to do met by a PLC that never drives the
+    /// ram too; goesDown rejects it.
     #[test]
     fn the_two_hand_press_is_proven_by_induction() {
         let s = |x: &str| x.to_string();
-        let names = ["bothHands", "footSwitch", "together", "notHeldTooLong", "stopsInTime"];
+        let names = ["bothHands", "footSwitch", "together", "notHeldTooLong", "stopsInTime", "goesDown"];
         assert_eq!(proved("TwoHandPress", &ProveAsk::default()), names.map(|n| (s(n), s("proven"), None)));
         let text = EXAMPLES.iter().find(|e| e.0 == "TwoHandPress").unwrap().1;
         let ask = ProveAsk { free: vec![s("HAND_L"), s("HAND_R"), s("FOOT")], induct: true, ..ProveAsk::default() };
@@ -1338,6 +1359,10 @@ mod tests {
         assert_eq!(v["flow"]["exact"], true, "{}", v["flow"]);
         let got: Vec<(&str, &str)> = v["requirements"].as_array().unwrap().iter().map(|r| (r["inst"].as_str().unwrap(), r["verdict"].as_str().unwrap())).collect();
         assert_eq!(got, names.map(|n| (n, "proven")));
+        // (none trivially with the buttons free; the PLC that does nothing rejected by goesDown alone)
+        assert!(v["requirements"].as_array().unwrap().iter().all(|r| r["trivially"].is_null()), "{}", v["vacuity"]);
+        let by: Vec<&str> = v["do_nothing"]["rejected_by"].as_array().unwrap().iter().map(|b| b["inst"].as_str().unwrap()).collect();
+        assert_eq!((v["do_nothing"]["held"].clone(), by), (serde_json::json!(["press.Down"]), vec!["goesDown"]), "{}", v["do_nothing"]);
         let inv: Vec<&str> = v["invariants"].as_array().unwrap().iter().filter_map(|i| i.as_str()).collect();
         for i in ["pre(apart.Q) => pre(window.rose) - time <= -0.51", "-press.Position - 0.443649 press.Speed <= 0", "-press.Position - 0.056351 press.Speed <= 0"] {
             assert!(inv.contains(&i), "{i}: {inv:?}");

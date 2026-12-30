@@ -5,7 +5,7 @@
 use super::*;
 use super::flow::{FlowKind, FlowPart, FLOW_CLASSES, flow_outputs};
 use super::mqtt::{MqttKind, MqttPart, MQTT_CLASSES, mqtt_outputs};
-use super::requirements::{req_decls, req_signal, ReqPart, REQ_CLASSES};
+use super::requirements::{req_decls, req_signal, ReqKind, ReqPart, REQ_CLASSES};
 
 /// A signal connector's class by its name, as the MSL's and the library's are named: RealInput,
 /// BooleanOutput, IntegerOutput, RealVectorInput … (a model named `GPIOInput` is none, fabelica#25).
@@ -1060,7 +1060,16 @@ fn requirement_parts(kept: &mut [Item], lib: &MoLib, text: &str, scope: &str) ->
     let kind_of = |ty: &str| REQ_CLASSES.iter().find(|(c, _)| ty == *c || doc.is_a(ty, c, 0)).map(|x| x.1);
     let mut found = vec![];
     doc.flow_in(scope, "", 0, &[], &[], &|ty| kind_of(ty).is_some(), true, &mut found);
-    let parts: Vec<ReqPart> = found.iter().filter_map(|f| Some(ReqPart { inst: f.path.clone(), kind: kind_of(&f.ty)?, text: f.desc.clone() })).collect();
+    // (an Always' Condition written in the diagram, at its top level: its alternatives, two or more)
+    let alts = |inst: &str, kind: ReqKind| -> Vec<String> {
+        let mods = kept.iter().find_map(|it| match it {
+            Item::Sym { attrs, .. } if kind == ReqKind::Always && attrs.get("InstName").map(String::as_str) == Some(inst) => attrs.get("Modifiers"),
+            _ => None,
+        });
+        let cond = mods.and_then(|m| super::linearize::modifier_values(m).into_iter().find(|(k, _)| k == "Condition").map(|(_, v)| v));
+        cond.map(|c| super::requirements::alternatives(&c)).filter(|a| a.len() > 1).unwrap_or_default()
+    };
+    let parts: Vec<ReqPart> = found.iter().filter_map(|f| { let kind = kind_of(&f.ty)?; Some(ReqPart { inst: f.path.clone(), kind, text: f.desc.clone(), alts: alts(&f.path, kind) }) }).collect();
     if parts.is_empty() {
         return (parts, vec![]);
     }

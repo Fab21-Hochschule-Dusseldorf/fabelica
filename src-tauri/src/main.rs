@@ -4032,6 +4032,22 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
     match got {
         Ok(v) => {
             println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+            // (--mo-prove: those proven trivially, and the PLC that does nothing, said)
+            if mode == "--mo-prove" {
+                for r in v["requirements"].as_array().into_iter().flatten() {
+                    if let Some(t) = r["trivially"].as_str() {
+                        eprintln!("requirement {} proven, trivially: {t}", r["inst"].as_str().unwrap_or(""));
+                    }
+                }
+                let d = &v["do_nothing"];
+                if let Some(held) = d["held"].as_array().filter(|h| !h.is_empty()) {
+                    let held: Vec<&str> = held.iter().filter_map(|h| h.as_str()).collect();
+                    match d["rejected_by"].as_array().filter(|r| !r.is_empty()) {
+                        Some(by) => eprintln!("a PLC that does nothing ({} held at 0): rejected by {}", held.join(", "), by.iter().map(|b| format!("{} at {} s", b["inst"].as_str().unwrap_or(""), b["at"])).collect::<Vec<_>>().join(", ")),
+                        None => eprintln!("a PLC that does nothing ({} held at 0): meets every requirement {}; none asks the plant to do anything", held.join(", "), if d["runs"] == 1 { "in its run".to_string() } else { format!("in {} runs with the inputs free", d["runs"]) }),
+                    }
+                }
+            }
             match v.get("error").and_then(|e| e.as_str()) {
                 Some(e) => {
                     eprintln!("{e}");

@@ -33,6 +33,8 @@ model BatchSequence "Batch by a step chain: fill tank T720 to 0.5 m (LSH720), he
   Fabelica.Automation.Requirements.Always heatWithStirrer(Condition = not q720.u or st720.Y) "The heater on only with the stirrer running" annotation(Placement(transformation(origin = {355, 6}, extent = {{-20, -20}, {20, 20}})));
   Fabelica.Automation.Requirements.InRange notTooHot(U = ti720.PV, Max = 65) "The batch never above 65 degC" annotation(Placement(transformation(origin = {355, -29}, extent = {{-20, -20}, {20, 20}})));
   Fabelica.Automation.Requirements.Within drainedInTime(Trigger = sc720.Active[4], Response = lsl720.Below, Time = 180) "Drained (LSL720) within 3 minutes of the drain step's start" annotation(Placement(transformation(origin = {355, -64}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Requirements.Within batchThrough(Trigger = start720.y, Response = heated.Q and lsl720.Below, Time = 1100) "The batch through within 1100 s of the operator's start: heated to 60 degC, then drained (LSL720); a sequence that never starts, or a plant whose drives never move, breaks it" annotation(Placement(transformation(origin = {355, -99}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Automation.Logic.Latch heated(Set = ti720.PV >= 60) "Observer for the requirements: the batch has been at 60 degC" annotation(Placement(transformation(origin = {300, -99}, extent = {{-10, -10}, {10, 10}})));
 equation
   connect(feed.A, v721.A) annotation(Line(points = {{-20, 18}, {-5, 18}}, color = {168, 123, 0}, thickness = 1));
   connect(water.A, v721.A) annotation(Line(points = {{-10, 24}, {-10, 18}, {-5, 18}}, color = {168, 123, 0}, thickness = 1));

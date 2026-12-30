@@ -62,6 +62,130 @@ pub(super) struct ReqPart {
     pub inst: String,
     pub kind: ReqKind,
     pub text: String,
+    /// an Always' Condition's alternatives as its modifier writes them (`not press.Down`, `HAND_L and
+    /// HAND_R`), two or more; none where it has one, or its Condition is not written in the diagram
+    pub alts: Vec<String>,
+}
+
+/// A Condition's alternatives, as written: its `or`s at the top, an `implies(a, b)`'s `not a` and b's, a
+/// `not (a and b)`'s `not a` and `not b`; the Condition alone where it has none (an `if` at the top: alone).
+pub(super) fn alternatives(cond: &str) -> Vec<String> {
+    use super::syntax::{lex, matching};
+    let e = cond.trim();
+    let t = lex(e);
+    let s = |k: usize| &e[t[k].s..t[k].e];
+    // (in brackets as a whole: their inside)
+    if !t.is_empty() && s(0) == "(" && matching(e, &t, 0) == Some(t.len() - 1) {
+        return alternatives(&e[t[0].e..t[t.len() - 1].s]);
+    }
+    // (the tokens at depth 0, each with where it is)
+    let mut d = 0;
+    let top: Vec<usize> = (0..t.len()).filter(|&k| {
+        let at = d == 0;
+        match s(k) {
+            "(" | "{" | "[" => d += 1,
+            ")" | "}" | "]" => d -= 1,
+            _ => {}
+        }
+        at
+    }).collect();
+    if top.iter().any(|&k| s(k) == "if") {
+        return vec![e.to_string()];
+    }
+    let split = |w: &str| -> Vec<&str> {
+        let mut parts = vec![];
+        let mut from = 0;
+        for &k in top.iter().filter(|&&k| s(k) == w) {
+            parts.push(e[from..t[k].s].trim());
+            from = t[k].e;
+        }
+        parts.push(e[from..].trim());
+        parts
+    };
+    let ors = split("or");
+    if ors.len() > 1 {
+        return ors.into_iter().flat_map(alternatives).collect();
+    }
+    let not = |x: &str| {
+        let simple = lex(x).iter().all(|k| matches!(&x[k.s..k.e], "." | "[" | "]") || matches!(k.k, super::syntax::Kind::Ident | super::syntax::Kind::Num) && &x[k.s..k.e] != "not");
+        if simple { format!("not {x}") } else { format!("not ({x})") }
+    };
+    // (not (a and b): not a, not b)
+    if t.len() > 2 && s(0) == "not" && s(1) == "(" && matching(e, &t, 1) == Some(t.len() - 1) {
+        let inner = &e[t[1].e..t[t.len() - 1].s];
+        let ands = alternatives_and(inner);
+        if ands.len() > 1 {
+            return ands.into_iter().map(|a| not(&a)).collect();
+        }
+    }
+    // (implies(a, b), the library's function: not a, and b's)
+    if let Some(k) = (0..t.len()).find(|&k| s(k) == "(") {
+        let name = &e[..t[k].s];
+        if (name == "implies" || name.ends_with(".implies")) && matching(e, &t, k) == Some(t.len() - 1) {
+            let args = &e[t[k].e..t[t.len() - 1].s];
+            let at = lex(args);
+            let mut dd = 0;
+            let comma = (0..at.len()).find(|&j| {
+                let c = &args[at[j].s..at[j].e];
+                let hit = dd == 0 && c == ",";
+                match c {
+                    "(" | "{" | "[" => dd += 1,
+                    ")" | "}" | "]" => dd -= 1,
+                    _ => {}
+                }
+                hit
+            });
+            if let Some(c) = comma {
+                let (a, b) = (args[..at[c].s].trim(), args[at[c].e..].trim());
+                return std::iter::once(not(a)).chain(alternatives(b)).collect();
+            }
+        }
+    }
+    vec![e.to_string()]
+}
+
+/// An expression's `and`s at the top, each as written (in brackets as a whole: their inside's).
+fn alternatives_and(e: &str) -> Vec<String> {
+    use super::syntax::{lex, matching};
+    let e = e.trim();
+    let t = lex(e);
+    let s = |k: usize| &e[t[k].s..t[k].e];
+    if !t.is_empty() && s(0) == "(" && matching(e, &t, 0) == Some(t.len() - 1) {
+        return alternatives_and(&e[t[0].e..t[t.len() - 1].s]);
+    }
+    let mut d = 0;
+    let mut parts = vec![];
+    let mut from = 0;
+    for k in 0..t.len() {
+        match s(k) {
+            "(" | "{" | "[" => d += 1,
+            ")" | "}" | "]" => d -= 1,
+            "and" if d == 0 => {
+                parts.push(e[from..t[k].s].trim().to_string());
+                from = t[k].e;
+            }
+            "or" | "if" if d == 0 => return vec![e.to_string()],
+            _ => {}
+        }
+    }
+    parts.push(e[from..].trim().to_string());
+    parts
+}
+
+/// Why a requirement holds trivially: alternative `k` of `alts` never the one that held it, the others
+/// always true (one `not x` among them: x never true).
+pub(super) fn trivially(alts: &[String], k: usize) -> String {
+    let others: Vec<&str> = alts.iter().enumerate().filter(|(j, _)| *j != k).map(|(_, a)| a.as_str()).collect();
+    let why = match others.as_slice() {
+        [one] if one.starts_with("not ") => {
+            let x = one["not ".len()..].trim();
+            let t = super::syntax::lex(x);
+            let whole = t.len() > 1 && &x[t[0].s..t[0].e] == "(" && super::syntax::matching(x, &t, 0) == Some(t.len() - 1);
+            format!("{} never true", if whole { x[t[0].e..t[t.len() - 1].s].trim() } else { x })
+        }
+        _ => format!("{} always true", others.join(" or ")),
+    };
+    format!("{why}, so {} never mattered", alts[k])
 }
 
 /// A run's variable of a requirement's: `req__<inst>__<x>`.
@@ -77,7 +201,15 @@ pub(super) fn req_decls(p: &ReqPart) -> Vec<String> {
             true => format!("Real {} = if {}.{v} then 1 else 0;", req_signal(&p.inst, v), p.inst),
             false => format!("Real {} = {}.{v};", req_signal(&p.inst, v), p.inst),
         }))
+        // (its Condition's alternatives, each 1 or 0: which held it; its relations the Condition's own, no
+        // noEvent: a proof takes a relation under it for one that makes no events, its Condition's too)
+        .chain(p.alts.iter().enumerate().map(|(k, a)| format!("Real {} = if {a} then 1 else 0;", req_signal(&p.inst, &format!("alt{k}")))))
         .collect()
+}
+
+/// The variables a run reads of a requirement, in this order: [`reads`]', then its alternatives'.
+fn read_names(p: &ReqPart) -> Vec<String> {
+    reads(p.kind).iter().map(|(v, _)| req_signal(&p.inst, v)).chain((0..p.alts.len()).map(|k| req_signal(&p.inst, &format!("alt{k}")))).collect()
 }
 
 /// A requirement's verdict at a run's end.
@@ -95,6 +227,9 @@ pub struct Verdict {
     pub detail: String,
     /// its block's kind: Always, InRange, Within, Settles, Invariant, Assumption
     pub kind: &'static str,
+    /// holds, but trivially: an alternative of its Condition never the one that held it, why
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub trivially: String,
 }
 
 impl ReqKind {
@@ -131,6 +266,8 @@ struct Watch {
     /// when its block last recorded it tested (a Within's Trigger answered, an Always' Condition holding
     /// as it became Active), as of the run's start (a snapshot's: the run before's); a later one tested it
     answered: f64,
+    /// an Always' alternatives: each the only one true at a sample it was judged at
+    needed: Vec<bool>,
 }
 
 const EPS: f64 = 1e-9;
@@ -179,6 +316,16 @@ impl Watch {
                 let ok = on(v[1]) && after(v[2]);
                 // (held while Active: at a sample, or by its block's record, an Active period between two)
                 self.tested |= ok && on(v[0]) || v[4] > self.answered;
+                // (its alternatives: the one alone true that held it)
+                // (one the run cannot read: none said trivial)
+                let alts = &v[5..];
+                if alts.iter().any(|a| a.is_nan()) {
+                    self.needed.fill(true);
+                } else if ok && on(v[0]) {
+                    if let [k] = (0..alts.len()).filter(|&k| on(alts[k])).collect::<Vec<_>>()[..] {
+                        self.needed[k] = true;
+                    }
+                }
                 // (false since the sample before, at its event, from From on: at that time, a pulse too)
                 let fell = v[3];
                 let new = fell > self.seen && fell >= v[2] - EPS * v[2].abs().max(1.0);
@@ -294,7 +441,11 @@ impl Watch {
             (ReqKind::Within, Some(t0)) if verdict != "violated" => format!("the Trigger at {} s not answered when the run ended", num(t0)),
             _ => detail,
         };
-        Verdict { inst: self.part.inst.clone(), text: self.part.text.clone(), verdict, at, detail, kind: self.part.kind.name() }
+        let trivially = match self.needed.iter().position(|n| !n) {
+            Some(k) if verdict == "holds" => trivially(&self.part.alts, k),
+            _ => String::new(),
+        };
+        Verdict { inst: self.part.inst.clone(), text: self.part.text.clone(), verdict, at, detail, kind: self.part.kind.name(), trivially }
     }
 }
 
@@ -312,8 +463,8 @@ pub(super) struct Watched {
 impl Watched {
     /// `resumed`: the run starts from a snapshot; `unwatched`: blocks it cannot watch.
     pub(super) fn new(parts: &[ReqPart], resumed: bool, unwatched: &[ReqPart]) -> Self {
-        let names = parts.iter().flat_map(|p| reads(p.kind).iter().map(|(v, _)| req_signal(&p.inst, v))).collect();
-        let watches = parts.iter().map(|p| Watch { part: p.clone(), tested: false, violated: None, was: false, since: None, seen: NONE, started: false, resumed, answered: NONE }).collect();
+        let names = parts.iter().flat_map(read_names).collect();
+        let watches = parts.iter().map(|p| Watch { part: p.clone(), tested: false, violated: None, was: false, since: None, seen: NONE, started: false, resumed, answered: NONE, needed: vec![false; p.alts.len()] }).collect();
         Watched { watches, names, unshown: false, unwatched: unwatched.to_vec() }
     }
 
@@ -331,7 +482,7 @@ impl Watched {
         let mut at = 0;
         for w in &self.watches {
             offsets.push(at);
-            at += reads(w.part.kind).len();
+            at += read_names(&w.part).len();
         }
         let mut order: Vec<usize> = (0..self.watches.len()).collect();
         order.sort_by_key(|&k| self.watches[k].part.kind != ReqKind::Assumption);
@@ -346,7 +497,7 @@ impl Watched {
             let w = &mut self.watches[k];
             // (kept to roll back only where an assumption broke at this sample: a violation at it or after it)
             let kept = cut.as_ref().filter(|_| w.part.kind != ReqKind::Assumption).map(|_| w.clone());
-            let (at, n) = (offsets[k], reads(w.part.kind).len());
+            let (at, n) = (offsets[k], read_names(&w.part).len());
             if let Some(why) = w.see(t, &values[at..at + n]) {
                 let when = w.violated.as_ref().map_or(t, |v| v.0);
                 // (the sample the assumption was not met at: a violation before it inside the claim, one at it not)
@@ -388,15 +539,16 @@ impl Watched {
             let mut v = w.verdict();
             if let (Some((a, at)), true, true) = (&cut, w.part.kind != ReqKind::Assumption, v.verdict != "violated") {
                 v.verdict = "not tested";
+                v.trivially.clear();
                 v.detail = format!("judged until {} s only: the assumption {a} not met then (the run outside the claim)", num(*at));
             }
             v
         };
-        let verdicts: Vec<Verdict> = self.watches.iter().map(judged).chain(self.unwatched.iter().map(|p| Verdict { inst: p.inst.clone(), text: p.text.clone(), verdict: "not tested", at: None, detail: UNWATCHED.into(), kind: p.kind.name() })).collect();
+        let verdicts: Vec<Verdict> = self.watches.iter().map(judged).chain(self.unwatched.iter().map(|p| Verdict { inst: p.inst.clone(), text: p.text.clone(), verdict: "not tested", at: None, detail: UNWATCHED.into(), kind: p.kind.name(), trivially: String::new() })).collect();
         let assumed = |inst: &str| self.watches.iter().map(|w| &w.part).chain(&self.unwatched).any(|p| p.inst == inst && p.kind == ReqKind::Assumption);
         let mut said: Vec<String> = verdicts.iter().map(|v| {
             let at = v.at.map_or(String::new(), |t| format!(" at {} s", num(t)));
-            let why = if v.detail.is_empty() { String::new() } else { format!(" ({})", v.detail) };
+            let why = if !v.trivially.is_empty() { format!(" (trivially: {})", v.trivially) } else if v.detail.is_empty() { String::new() } else { format!(" ({})", v.detail) };
             format!("{} {}: {}{at}{why}", if assumed(&v.inst) { "assumption" } else { "requirement" }, v.inst, v.verdict)
         }).collect();
         let count = |x: &str| verdicts.iter().filter(|v| v.verdict == x && !assumed(&v.inst)).count();
@@ -430,7 +582,7 @@ mod tests {
     use super::*;
 
     fn watch(kind: ReqKind) -> Watch {
-        Watch { part: ReqPart { inst: "r".into(), kind, text: String::new() }, tested: false, violated: None, was: false, since: None, seen: NONE, started: false, resumed: false, answered: NONE }
+        Watch { part: ReqPart { inst: "r".into(), kind, text: String::new(), alts: vec![] }, tested: false, violated: None, was: false, since: None, seen: NONE, started: false, resumed: false, answered: NONE, needed: vec![] }
     }
 
     /// Each kind's verdicts over a few samples: the first violation kept, its time; not tested where

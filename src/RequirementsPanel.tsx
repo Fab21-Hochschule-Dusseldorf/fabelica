@@ -25,12 +25,15 @@ type InputSetup = { mode: Mode; lo?: number; hi?: number; rate?: number };
 type Setup = { scope: Scope; inputs: Record<string, InputSetup> };
 type Cex = { changes: { at: number; input: string; value: boolean | number }[]; at: number; why: string; run: { confirmed: boolean; verdict?: string; at?: number; error?: string }; case: Record<string, unknown>; past_stop_time: boolean; replay_stop?: number };
 type Cti = { from: Record<string, number | boolean>; next: Record<string, number>; exact_step: string; unreached: { name: string; value: number; runs_min: number; runs_max: number }[] };
-type ProofReq = { inst: string; text: string; kind?: string; verdict: "proven" | "violated" | "not proven" | "not supported" | "assumed"; at?: number | null; detail?: string; between_samples?: boolean; needs?: string[]; counterexample?: Cex; step_counterexample?: Cti };
+type ProofReq = { inst: string; text: string; kind?: string; verdict: "proven" | "violated" | "not proven" | "not supported" | "assumed"; at?: number | null; detail?: string; between_samples?: boolean; needs?: string[]; counterexample?: Cex; step_counterexample?: Cti; trivially?: string };
+type Change = { at: number; input: string; value: boolean | number };
+/** The requirements judged with every signal from the control's blocks into the plant held at 0. */
+type DoNothing = { held: string[]; runs?: number; until?: number; rejected_by?: { inst: string; at: number; why: string; changes: Change[] }[] };
 type Llm = { spec: string; rounds: number; proposed: { invariant: string; fate: string }[]; kept: { invariant: string; modelica: string | null }[]; error: string | null; lyapunov?: { V: string; Level: number | null; fate: string }[]; lyapunov_error?: string };
-type Proof = { requirements: ProofReq[]; note?: string | null; llm?: Llm | null; library_invariants?: { inst: string; invariant: string; fate: string | null }[]; by?: "induction"; from: number; until?: number; closed?: { from: number; until: number } | null; step: number; invariants?: string[]; flow?: { enclosed?: boolean; exact?: boolean; at?: number; why?: string }; linear?: { horizon?: number; contraction?: number; bounds?: Record<string, [number, number]>; why?: string }; lyapunov?: { level?: number; boxes?: number; bounds?: Record<string, [number, number]>; why?: string } | null; stopped?: { at: number; why: string } | null; seconds: number; proven: boolean };
+type Proof = { requirements: ProofReq[]; note?: string | null; llm?: Llm | null; library_invariants?: { inst: string; invariant: string; fate: string | null }[]; by?: "induction"; from: number; until?: number; closed?: { from: number; until: number } | null; step: number; invariants?: string[]; flow?: { enclosed?: boolean; exact?: boolean; at?: number; why?: string }; linear?: { horizon?: number; contraction?: number; bounds?: Record<string, [number, number]>; why?: string }; lyapunov?: { level?: number; boxes?: number; bounds?: Record<string, [number, number]>; why?: string } | null; stopped?: { at: number; why: string } | null; do_nothing?: DoNothing | null; vacuity_error?: string | null; seconds: number; proven: boolean };
 /** The language model set (llm_state): its spec, none off; whether a key is known for an API's. */
 type Lm = { spec: string | null; key: "typed" | "environment" | "none" | null };
-type RunVerdict = { inst: string; text: string; verdict: "holds" | "violated" | "not tested" | "not met"; at?: number; detail?: string };
+type RunVerdict = { inst: string; text: string; verdict: "holds" | "violated" | "not tested" | "not met"; at?: number; detail?: string; trivially?: string };
 
 const SCOPES: [Scope, string][] = [["run", "over the run as given"], ["free", "inputs free, over the run"], ["always", "inputs free, for all time"], ["after", "the run, then for all time"]];
 /** A proof's time: over its run, for all time, or its run and then for all time. */
@@ -300,7 +303,7 @@ export function useProofMarks() {
     for (const r of proof?.requirements ?? []) {
       const k = partOf(r.inst), m = out.get(k) ?? { verdict: r.verdict, lines: [], stale: proved !== items, reqs: [] };
       if (rank[r.verdict] > rank[m.verdict]) m.verdict = r.verdict;
-      m.lines.push(`${r.inst}: ${r.verdict}${r.verdict === "proven" ? ` ${spanOf(proof!)}` : r.at != null ? ` at ${num(r.at)} s` : ""}`);
+      m.lines.push(`${r.inst}: ${r.verdict}${r.trivially ? ", trivially" : ""}${r.verdict === "proven" ? ` ${spanOf(proof!)}` : r.at != null ? ` at ${num(r.at)} s` : ""}`);
       m.reqs.push(r);
       out.set(k, m);
     }
@@ -336,6 +339,7 @@ export function RequirementsPanel() {
     return names.map((inst) => ({ inst, p: proof?.requirements.find((r) => r.inst === inst), r: run?.verdicts.find((v) => v.inst === inst) }));
   }, [proof, run, blocks]);
   const count = (v: ProofReq["verdict"]) => proof?.requirements.filter((r) => r.verdict === v).length ?? 0;
+  const trivial = proof?.requirements.filter((r) => r.trivially).length ?? 0;
   const scope = proof ? spanOf(proof) : "";
 
   return (
@@ -391,7 +395,7 @@ export function RequirementsPanel() {
         )}
         {proof && (
           <div className="text-2xs text-text-secondary">
-            <b className="text-status-success">✓ {count("proven")}</b> · <b className="text-status-danger">✗ {count("violated")}</b> · <b className="text-status-warning">? {count("not proven")}</b>{count("not supported") ? ` · – ${count("not supported")} not supported` : ""} · {num(proof.seconds, 2)} s
+            <b className="text-status-success">✓ {count("proven")}</b>{trivial ? <> (<b className="text-status-warning">{trivial} trivially</b>)</> : ""} · <b className="text-status-danger">✗ {count("violated")}</b> · <b className="text-status-warning">? {count("not proven")}</b>{count("not supported") ? ` · – ${count("not supported")} not supported` : ""} · {num(proof.seconds, 2)} s
             {proof.by ? ` · by induction, ${proof.invariants?.length ?? 0} invariants` : ""}
             {proof.flow && (proof.flow.enclosed || proof.flow.exact ? " · over the plant's flow" : " · over Euler's step")}
             {stale && <div className="mt-1 text-status-warning">The diagram changed since: Prove again.</div>}
@@ -410,6 +414,8 @@ export function RequirementsPanel() {
             {proof.linear?.why && proof.linear.why !== "no states" && !proof.lyapunov?.bounds && !proof.closed && <div className="mt-1 text-text-tertiary">No linear loop's certificate: {proof.linear.why}</div>}
             {proof.lyapunov?.why && <div className="mt-1 text-text-tertiary">No Lyapunov function's certificate: {proof.lyapunov.why}</div>}
             {proof.note && <div className="mt-1 text-status-warning">{proof.note}</div>}
+            {proof.do_nothing && <DoNothingSaid d={proof.do_nothing} />}
+            {proof.vacuity_error && <div className="mt-1 text-text-tertiary">Not looked at whether they are met trivially: {proof.vacuity_error}</div>}
             {!!proof.library_invariants?.length && (
               <div className="mt-1">
                 <div>Its parts' own invariants:</div>
@@ -458,20 +464,22 @@ function Row({ inst, p, r, kind, ranStale, open, proof, canAdd }: { inst: string
     <>
       <tr className={cn("cursor-pointer align-top hover:bg-surface-hover", open && "bg-surface-hover")} onClick={() => (useProve.setState({ open: open ? null : inst }), select())}>
         <td className="py-0.5 pr-6 font-mono text-2xs whitespace-nowrap" title={text}>{open ? "▾" : "▸"} {inst}{(kind === "Invariant" || kind === "Assumption") && <span className="ml-1.5 font-sans text-text-tertiary">{kind.toLowerCase()}</span>}</td>
-        <td className={cn("py-0.5 pr-6 text-2xs whitespace-nowrap", ranStale && "opacity-50")} title={ranStale ? "the diagram changed since this run" : undefined}>{r ? <><span className={RUN[r.verdict][1]}>{RUN[r.verdict][0]}</span> {r.verdict}{r.at != null && ` at ${num(r.at)} s`}</> : <span className="text-text-tertiary">–</span>}</td>
-        <td className="py-0.5 text-2xs">{p ? <><span style={{ color }}>{glyph}</span> {p.verdict}{p.verdict === "violated" && p.at != null ? ` at ${num(p.at)} s` : ""}{c ? ` · ${c.changes.length} input change${c.changes.length === 1 ? "" : "s"}${c.run.confirmed ? " · a run confirms" : ""}` : ""}</> : <span className="text-text-tertiary">–</span>}</td>
+        <td className={cn("py-0.5 pr-6 text-2xs whitespace-nowrap", ranStale && "opacity-50")} title={ranStale ? "the diagram changed since this run" : undefined}>{r ? <><span className={r.trivially ? "text-status-warning" : RUN[r.verdict][1]}>{r.trivially ? "◐" : RUN[r.verdict][0]}</span> {r.verdict}{r.trivially && ", trivially"}{r.at != null && ` at ${num(r.at)} s`}</> : <span className="text-text-tertiary">–</span>}</td>
+        <td className="py-0.5 text-2xs">{p ? <><span style={{ color: p.trivially ? "var(--status-warning)" : color }}>{p.trivially ? "◇" : glyph}</span> {p.verdict}{p.trivially && ", trivially"}{p.verdict === "violated" && p.at != null ? ` at ${num(p.at)} s` : ""}{c ? ` · ${c.changes.length} input change${c.changes.length === 1 ? "" : "s"}${c.run.confirmed ? " · a run confirms" : ""}` : ""}</> : <span className="text-text-tertiary">–</span>}</td>
       </tr>
       {open && (
         <tr>
           <td colSpan={3} className="pb-2 pl-4 text-2xs text-text-secondary">
             {text && <div className="text-text-strong">{text}</div>}
             {r && r.detail && <div>This run: {r.detail}</div>}
+            {r?.trivially && <div className="text-status-warning">This run holds it trivially: {r.trivially}. Nothing in the run put it to the test there.</div>}
             {p?.verdict === "proven" && (
               <div>
                 {proof?.closed ? `Proven over ${num(proof.closed.from)}–${num(proof.closed.until)} s, no state the run can reach leaving it, and for all time after: from where the run is at ${num(proof.closed.until)} s, a step from any state the invariants allow keeps it.` : proof?.by ? "Proven for all time: it holds at the start, and a step from any state the invariants allow keeps it." : `Proven over ${num(proof?.from)}–${num(proof?.until)} s: no state the run can reach leaves it.`}
                 {p.between_samples === true && " It holds between the samples too."}
                 {p.between_samples === false && " Between the samples not proven."}
                 {p.needs && (p.needs.length ? <><div className="mt-1">A step keeps it, given:</div><ul className="ml-4 list-disc font-mono">{p.needs.map((n) => <li key={n}>{n}</li>)}</ul></> : <div>A step keeps it on its own.</div>)}
+                {p.trivially && <div className="mt-1 text-status-warning">But trivially: {p.trivially}. It holds without ever asking anything there: most likely not what it is meant to say, or the design never gets to where it matters.</div>}
               </div>
             )}
             {p?.verdict === "assumed" && <div>Assumed: the proof follows only the runs where it holds. A run where it does not is outside what the proof claims.</div>}
@@ -495,6 +503,19 @@ function Row({ inst, p, r, kind, ranStale, open, proof, canAdd }: { inst: string
         </tr>
       )}
     </>
+  );
+}
+
+/** The PLC that does nothing: rejected by which requirement, or by none (they ask the plant for nothing). */
+function DoNothingSaid({ d }: { d: DoNothing }) {
+  if (!d.held.length) return <div className="mt-1 text-text-tertiary">No signal from the control's blocks into the plant: no PLC that does nothing tried.</div>;
+  const held = d.held.join(", ");
+  const by = d.rejected_by ?? [];
+  if (!by.length) return <div className="mt-1 text-status-warning">A PLC that does nothing ({held} held at 0) meets every requirement {d.runs === 1 ? "in its run" : `in ${d.runs} runs with the inputs free`}, to {num(d.until)} s: none asks the plant to do anything. Add one that does, a Within whose Trigger is a command or the plant's state, its Response what is to come of it.</div>;
+  return (
+    <div className="mt-1" title={by.map((b) => `${b.inst} at ${num(b.at)} s: ${b.why}${b.changes.length ? `, after ${b.changes.map((c) => `${c.input} ${String(c.value)} at ${num(c.at)} s`).join(", ")}` : ""}`).join("\n")}>
+      A PLC that does nothing ({held} held at 0) is rejected by {by.map((b, k) => <span key={b.inst}>{k ? ", " : ""}<span className="font-mono">{b.inst}</span> at {num(b.at)} s</span>)}.
+    </div>
   );
 }
 

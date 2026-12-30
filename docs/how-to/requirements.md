@@ -48,6 +48,8 @@ Each requirement gets one of three verdicts:
 - **violated**, at a time: the first time it did not hold. For Within that is the deadline the Response missed: a Response that comes after it is late, also where the first sample after the deadline already sees it.
 - **not tested**: what it asks never came about: never Active from From on, no Trigger answered, no Trigger its Time before the end.
 
+A **holds** can be *trivial*. An Always' Condition written with `or`, `implies` or `not (a and b)` has alternatives: `not press.Down or HAND_L and HAND_R` holds where the ram is not driven, or where both hands are on. If one alternative is never the one that holds it, the run never asked what it is about. Held at every sample by `not press.Down`, the ram never driven, it never asked whether both hands were on. The Log says so: `requirement bothHands: holds (trivially: press.Down never true, so HAND_L and HAND_R never mattered)`. The Requirements tab marks it ◐. A test file's `"hold"` counts it as holding.
+
 A Boolean's change between two samples is judged at its own time, a pulse too. Where an Always' Condition falls twice within one Interval, the later fall's time is told; the verdict is the same. A Within's block judges each deadline itself, at its very time, however many Triggers and Responses come within one Interval.
 
 While the run goes on, each block's colour shows its verdict so far: grey not tested, green holds, orange violated. Its icon also shows the verdict as a word.
@@ -255,7 +257,7 @@ The **Requirements** tab of the bottom panel lists the diagram's requirement blo
 
 While it proves, the tab says what it is doing (the run to the start, z3's rounds, a Within's window, a counterexample's run) and how long it has taken. **Cancel** stops it. The proof runs in a process of its own, so the window can be used meanwhile. By induction it can ask a language model for invariants and a Lyapunov function, where one is set and **Ask the language model for invariants and a Lyapunov function** is ticked ([below](#let-a-language-model-propose-invariants)); otherwise nothing of the diagram leaves the computer.
 
-Afterwards each requirement block has a mark at its bottom left: ◆ proven, ✗ violated, ? not proven. The marks turn grey when the diagram changes, until it is proven again. A violated requirement is listed in **Problems** too.
+Afterwards each requirement block has a mark at its bottom left: ◆ proven, ✗ violated, ? not proven. A requirement proven, but [trivially](#met-trivially-and-a-plc-that-does-nothing), is marked ◇ in its row, and a run's trivial *holds* ◐. Below the counts the tab says whether a PLC that does nothing meets the requirements too. The marks turn grey when the diagram changes, until it is proven again. A violated requirement is listed in **Problems** too.
 
 A row opened says more:
 
@@ -301,6 +303,37 @@ fabelica --mo-prove BinLoading.mo --induct --free ES300 --llm openrouter:VENDOR/
 Where the loop is [not linear](#a-loop-that-is-not-linear-a-lyapunov-function), fabelica's own Lyapunov function is not kept and a requirement is still not proven, it asks the model once more, for a Lyapunov function, with why its own was not kept: up to three, each a line `V = EXPRESSION; Level = NUMBER`. Each is tried as a LyapunovFunction block beside the diagram, the invariants the model gave and the proof kept beside it as Invariant blocks, and the proof runs again with them; the first one kept answers, its note saying so, the blocks added not among its requirements. The JSON's `llm.lyapunov` lists each with its fate: `kept`, `unreadable` (a V only of names, numbers, operators and brackets is taken, since it goes into the block as written), or why its boxes do not keep it.
 
 In the window, **Language Model…** (in the **fabelica** menu on a Mac, the **File** menu on Windows and Linux) sets the one a proof asks: none, a command, or a model of OpenRouter or KI:connect.nrw. An API key typed there stays in the app's memory for the session and is never written to a file; without one, the key comes from the environment variable above. Another model, or a key typed, takes effect only once a second question of fabelica's confirms it, saying what will run (a command, one line, runs in a shell) or where the diagram's text will go; a command is asked about once more in each session, before it first runs. The Requirements tab, proving for all time, then offers **Ask the language model for invariants and a Lyapunov function**, off until it is ticked. Under the summary it shows how many times the model was asked, each invariant and each Lyapunov function it proposed with its fate, and any error. **Copy the kept ones as blocks** puts those the proof kept on the clipboard: invariants as [Invariant](#help-the-proof-invariants-and-assumptions) blocks, written in Modelica (`g => b` as `not g or b`), a Lyapunov function as a LyapunovFunction block. Pasted into the diagram, a run watches each one and every proof uses them, with no model asked again. Like every requirement proven by induction they are proven at the samples: a run that watches one between two samples may see a value cross it there.
+
+## Met trivially, and a PLC that does nothing
+
+A requirement can be proven and still say nothing. Where what it is about never comes, it holds whatever the design would do there. And requirements that only say what must never happen are all met by a PLC that does nothing: a ram never driven is never driven without both hands. After each proof fabelica looks for both, on a copy of the model of its own, so the proof's verdicts stay as they are.
+
+**Met trivially.** For each proven requirement it looks at what the requirement is about:
+
+- an Always' or an InRange's Active, where it is set;
+- a Within's or a Settles' Trigger;
+- each alternative of an Always' Condition, as with a run above: that the others are not always true.
+
+It first runs the model 32 times with the inputs free, as the proof has them, to find a run where each comes about. One that no run reaches is proven never to come, as the proof was: over the run, or by induction. The row then says *proven, trivially* and why: `press.Position > 1000 never true, so GO never mattered (proven never to come over the run to 1 s)`. Where that proof fails too, it says it came about in none of the runs. Such a requirement is most likely not what it was meant to say, or the design never gets to where it matters.
+
+**A PLC that does nothing.** Every signal from the control's blocks into the plant is held at 0 or false: the valve stays closed, the pump and the heater off, the ram not driven. The control's blocks are Fabelica.Automation's and Modelica.Blocks', but not its sources; the plant's parts are all others but the diagram's connectors. The requirements are then judged in 32 runs with the inputs free. A requirement it violates rejects it, and the tab says which one and when. If none does, the requirements do not ask the plant to do anything, and one is missing that does: a Within whose Trigger is a command or the plant's state, and whose Response is what is to come of it.
+
+[TwoHandPress](../examples/sequences-and-interlocks.md#twohandpress) had five requirements of the kind that never ask: none rejected a PLC that never drives the ram. Its sixth, goesDown, does: *the ram is driven down within 0.05 s of both hands pressed within 0.5 s of each other, after both had let go, the foot switch pressed*. The PLC that does nothing breaks it after four button changes, and the PLC as built keeps it for all time. [BatchSequence](../examples/sequences-and-interlocks.md#batchsequence)'s batchThrough does the same for a sequence that never starts: *heated to 60 °C and drained within 1100 s of the operator's start*.
+
+`--mo-prove` writes both into its JSON:
+
+- `vacuity`: each requirement's premises and alternatives, each `reached` (with the run's input changes and when), `never` (proven), or `not reached`;
+- `do_nothing`: the signals held, the runs, and `rejected_by`, each requirement with its time, why, and its input changes;
+- each requirement's row: `trivially`, where it is so.
+
+It also says them after the JSON:
+
+```
+requirement past proven, trivially: its Trigger never true (proven never to come over the run to 1 s)
+a PLC that does nothing (press.Down held at 0): rejected by goes at 0.06 s
+```
+
+The PLC that does nothing is judged by runs, not proven. Only the signals from the library's control blocks are held: an MCU's program or an FMU stay as they are. Only an Always' Condition written in the diagram itself is split into its alternatives, not one bound in a part's class.
 
 ## What a verdict is worth
 
