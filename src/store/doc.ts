@@ -464,8 +464,9 @@ export async function exportMtp(endpoint: string, namespace: string, ids: string
   const text = await invoke<string>("mo_text", { items: s.items });
   return invoke<[string[], string | null]>("mo_export_mtp", { text, dir: s.path ? dirOf(s.path) : null, libraries: s.libraries, endpoint, namespace, ids, out });
 }
-/** A view that could not be made: said in the log (a run's results and its run stay). */
-const failed = (e: unknown) => {
+/** What could not be done (a view made, the project's settings written): said in the log (a run's results
+ *  and its run stay). */
+export const failed = (e: unknown) => {
   const sim = get().sim;
   set({ sim: sim ? { ...sim, log: [...sim.log, `error: ${e}`] } : { netlist: { text: "", nets: [], insts: [], probes: [], pin_currents: [], sheets: [], warnings: [] }, simulated: "", run: null, log: [String(e)], sweepable: [] }, panel: "log" });
   return null;

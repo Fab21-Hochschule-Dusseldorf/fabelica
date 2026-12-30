@@ -2,7 +2,7 @@ import { message } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import type { LearnTask } from "../types";
 import { keepCoupling, migrated, noPassword, savedCoupling, withPassword, type Coupling } from "./coupling";
-import { dirOf, fileName, isModelicaDoc, loadSymbols } from "./doc";
+import { dirOf, failed, fileName, isModelicaDoc, loadSymbols } from "./doc";
 import { useS, type State } from "./state";
 
 const set = useS.setState;
@@ -41,7 +41,9 @@ export function saveProject(what: "coupling" | "snapshots" | "learn" | "prove", 
   // (read, changed and written by the core under one lock: another window's change stays; `own`: a
   // tab's own setting, the Requirements tab's proof)
   const value = what === "coupling" ? noPassword(s.coupling) : what === "prove" ? own : s[what];
-  projectQueue = projectQueue.catch(() => {}).then(() => invoke("project_update", { dir, key: what, value, file: what === "coupling" ? null : fileName(s.path) })).catch(() => {});
+  projectQueue = projectQueue.catch(() => {}).then(() => invoke("project_update", { dir, key: what, value, file: what === "coupling" ? null : fileName(s.path) }))
+    // (not written: the queue goes on, the Log says so, for the document it was of)
+    .catch((e) => void (useS.getState().path === s.path && failed(`fabelica.json in ${dir} not written (${what}): ${e}`)));
 }
 /** A diagram saved in a folder for the first time, or in another one: the project there gets
  *  what this window set before (library folders added to the folder's, the snapshots, the
