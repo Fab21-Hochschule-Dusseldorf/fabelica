@@ -4,7 +4,7 @@ In this tutorial you draw a plant of your own: a feed, a valve, a tank, a second
 
 ![A new, empty Modelica diagram in the design](../img/process-build/01-empty.png)
 
-Click **New Modelica diagram** on the start page. You get an empty model in **Design**, with the **Library** on the left and the model's **Properties** on the right.
+Open a new window (++cmd+n++): it starts with an empty Modelica diagram in **Design**, with the **Library** on the left and the model's **Properties** on the right.
 
 ## Place the parts
 

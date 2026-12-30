@@ -4,7 +4,7 @@ Each window holds one schematic or symbol. Open as many as you like.
 
 ## Open windows
 
-- ++cmd+n++ (File → New Window) opens an empty window.
+- ++cmd+n++ (File → New Window) opens a window with an empty Modelica diagram; its start card offers a small plant that works (TankWithPlc), the examples and the tutorials. **New SPICE schematic** (on the start card, in Search) gives an empty schematic instead.
 - ++cmd+o++ opens a file in the current window if it holds nothing yet, else in a new window.
 - A file is open in one window only: opening it again brings its window to the front. Opening it again from its own window reads it from disk again, after asking about unsaved changes.
 

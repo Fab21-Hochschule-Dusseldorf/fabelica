@@ -40,7 +40,9 @@ The keys are the macOS ones. On Windows and Linux press ++ctrl++ for ++cmd++. In
 
 | Keys | Does |
 |---|---|
-| ++cmd+n++ | new window |
+| ++cmd+n++ | new window, an empty Modelica diagram |
+| ++shift+cmd+p++ | Search: every command, panel, setting and example |
+| ++cmd+comma++ | Settings |
 | ++cmd+o++ | open (here while this window is empty, else in a window of its own) |
 | ++cmd+s++, ++shift+cmd+s++ | save, save as |
 | ++cmd+w++ | close the window (the last one is emptied) |

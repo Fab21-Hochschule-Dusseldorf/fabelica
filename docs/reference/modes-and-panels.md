@@ -33,7 +33,10 @@ A run under way goes on when the mode changes, at its own pace; the next run is 
 | Start a run from | (Simulate, Real time, when there are snapshots) *from the start*, or a snapshot |
 | clock | the run's simulated time, h:mm:ss.s; a `!` after it: steps took longer than their paced time (hover: how many) |
 | Select, Move, Connection, Component, Rotate, Mirror, Duplicate, Delete | (Design) the drawing tools; in the Icon view Line, Rectangle, Ellipse, Polygon, Text instead of Connection and Component |
-| Log & netlist (++cmd+l++) | the bottom panel |
+| Search (++shift+cmd+p++) | the command palette: [every command, panel, setting and example](#search-settings-and-export) |
+| Bottom panel (++cmd+l++) | the bottom panel |
+| Settings (++cmd+comma++) | [Settings](#search-settings-and-export), every setting in one window |
+| Manual (++f1++), Quick reference (++question++) | this manual; a short list of the keys, the open document's kind first |
 
 ### Design
 
@@ -102,7 +105,7 @@ A field takes its edit on ++enter++ or when left; ++esc++ restores it. The media
 
 ## The bottom panel
 
-++cmd+l++ opens and closes it (open again on the tab last shown); drag its top edge to resize it, double-click the edge for the default height.
+++cmd+l++ opens and closes it (open again on the tab last shown, at first the Log); drag its top edge to resize it, double-click the edge for the default height. Its tabs come in groups, a thin line between them: the output (Log, Problems), a run's values (Variables, Signals), verification (Requirements, Tests), the analyses (Linear analysis, Identification, Learn, APC), a SPICE schematic's netlist and results, the history. A tab shows only where the document and the run can use it.
 
 | Tab | When | Shows |
 |---|---|---|
@@ -115,7 +118,8 @@ A field takes its edit on ++enter++ or when left; ++esc++ restores it. The media
 | Learn | a Modelica diagram | a learned controller's training: the block, the task (episode, scenarios, generations; cost, limits, success; what the scenarios draw), **Train**, the cost by generation, the validation against the baseline alone, **Apply to the diagram**: [Train a learned controller](../how-to/learn-a-controller.md) |
 | APC | a Modelica diagram | an APC process's operator station: its state, each controlled and manipulated variable with set points, limits and trends; **Connect** to its server, **Start an APC file…** to run one on this PC ([Run an APC beside a PLC](../how-to/advanced-process-control.md#operate-it)) |
 | Tests | a Modelica diagram | a test file's cases, by default the `tests.json` beside the diagram (**Open test file…** for another): **Run all** runs each, the diagram as it is in the window, and lists it green or red with its points; a click shows its checks, what each value should be and is, and plots each expression with the value it should have. The file's form and the command line's `--mo-test`: [A test file](command-line.md#a-test-file) |
-| Netlist | always | a SPICE schematic's netlist and warnings (a Modelica diagram has none) |
+| Requirements | a Modelica diagram | each requirement block's verdict in the last run and its proof: [Check what a model is to do](../how-to/requirements.md#prove-them-in-the-window) |
+| Netlist | a SPICE schematic | its netlist and warnings |
 | Results, Operating point, Phasors | a SPICE run with such results | see [Analyses and directives](analyses-and-directives.md) |
 | History | always | the file's version history (git): commit, compare, restore |
 
@@ -133,3 +137,12 @@ The plot of a Modelica run is the same as a schematic's: one pane per unit, curs
 | Simulate | in the diagram's place |
 | Real time | a trend above the diagram, at most 18 % of the height; the toolbar's plot window button gives it a window of its own (it follows the run), and closed, it is back |
 | during a run | the curves grow with the run |
+
+## Search, Settings and Export
+
+- **Search** (++shift+cmd+p++, the field at the toolbar's right): type a few words, every one of them must be in an entry. It lists the window's commands with their keys (one that cannot run now greyed, with why), the bottom panel's tabs, the Settings pages and the examples; ++enter++ runs the one marked, ++up++ and ++down++ move.
+- **Settings** (++cmd+comma++, the gear in the toolbar) has every setting in one window, by where it is kept: *this computer* (General: the theme, the panel's height; Modelica libraries; the C compiler; the language model; SPICE model libraries; where each is kept), *this folder*, in its `fabelica.json` (the coupling), *this model*, in its own text (its experiment and the libraries it uses, set in Properties and on the Modelica libraries page). The menus' Modelica Libraries…, C Compiler…, Language Model… and the toolbar's coupling open their page. A page's OK saves it and closes the window.
+- **Export…** (File menu, Search) lists every export by where it goes: to a controller (Structured Text, PLCopen XML, C, a MicroPython module), to another tool (FMU 2.0 and 3.0, MTP, BatchML), as a picture or data (SVG, the plot, a SPICE run's .raw); each with what it is and, where it cannot be written now, why. **Export…** there asks what the target needs and writes it, as its own menu entry does.
+
+The status bar's right end says *ready*, *results* after a run (*stale* once the diagram has changed since), *simulation failed* (a click opens the Log).
+

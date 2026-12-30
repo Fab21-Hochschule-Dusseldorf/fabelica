@@ -6,7 +6,7 @@ In this tutorial you build an inverted pendulum of the Modelica Standard Library
 
 ![The quick search open where the diagram was double-clicked: "translational force" typed, Force of Modelica.Mechanics.Translational.Sources first; the world, the slide prismatic1, the pivot revolute1 and the bodies body1 and body2 placed already](../img/pendulum/01-quick.png)
 
-Click **New Modelica diagram** on the start page. Double-click an empty spot on the left, type `world` and press ++enter++: the **World** of Modelica.Mechanics.MultiBody lands there. It is the frame every MultiBody part is placed in, and its gravity, 9.81 m/s² down along −y. Place the rest the same way:
+Open a new window (++cmd+n++): it starts with an empty Modelica diagram. Double-click an empty spot on the left, type `world` and press ++enter++: the **World** of Modelica.Mechanics.MultiBody lands there. It is the frame every MultiBody part is placed in, and its gravity, 9.81 m/s² down along −y. Place the rest the same way:
 
 - a **Prismatic** (`prismatic`, of MultiBody.Joints) to the right of the world: the slide, along x;
 - a **Body** (`body`, of MultiBody.Parts) above and to the right of it: the cart;
