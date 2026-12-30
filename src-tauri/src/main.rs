@@ -9,6 +9,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 mod cli;
 mod cmd;
 mod files;
+mod project;
 mod recovery;
 mod windows;
 mod curves;

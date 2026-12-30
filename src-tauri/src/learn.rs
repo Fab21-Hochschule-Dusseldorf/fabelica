@@ -787,20 +787,15 @@ pub fn train(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::P
 
 /// A diagram's project's library folders, as its fabelica.json lists them (none: none).
 pub fn project_libraries(path: &std::path::Path) -> Vec<String> {
-    let read = || -> Option<Vec<String>> {
-        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(crate::modelica::project_file(path.parent()?)).ok()?).ok()?;
-        Some(v.get("libraries")?.as_array()?.iter().filter_map(|l| l.as_str().map(str::to_string)).collect())
-    };
-    read().unwrap_or_default()
+    path.parent().and_then(|d| crate::project::read(d).libraries).unwrap_or_default()
 }
 
 /// A diagram's training task as its project's fabelica.json keeps it (`learn`, by its file name).
 pub fn task_of(path: &std::path::Path) -> Result<Task, String> {
     let dir = path.parent().ok_or("the diagram's folder")?;
     let file = path.file_name().and_then(|f| f.to_str()).ok_or("the diagram's file name")?;
-    let project = std::fs::read_to_string(crate::modelica::project_file(dir)).map_err(|_| format!("no fabelica.json beside {file}: its task is kept there, under learn"))?;
-    let v: serde_json::Value = serde_json::from_str(&project).map_err(|e| format!("fabelica.json: {e}"))?;
-    let t = v.get("learn").and_then(|l| l.get(file)).ok_or_else(|| format!("fabelica.json has no task for {file} (learn → {file})"))?;
+    let p = crate::project::load(dir).ok_or_else(|| format!("no fabelica.json beside {file}: its task is kept there, under learn"))?.map_err(|e| format!("fabelica.json: {e}"))?;
+    let t = p.learn.as_ref().and_then(|l| l.get(file)).ok_or_else(|| format!("fabelica.json has no task for {file} (learn → {file})"))?;
     serde_json::from_value(t.clone()).map_err(|e| format!("fabelica.json, the task of {file}: {e}"))
 }
 

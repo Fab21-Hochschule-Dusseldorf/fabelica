@@ -107,10 +107,8 @@ pub fn set_origin(path: &std::path::Path, o: &Origin) -> Result<(), String> {
     let dir = path.parent().ok_or("no folder")?;
     std::fs::write(dir.join(".origin.json"), serde_json::to_vec_pretty(o).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     // (the copy's window: the library folders it was opened with, as its project's)
-    let pj = dir.join("fabelica.json");
-    let mut p = std::fs::read(project_file(dir)).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default();
-    p.insert("libraries".into(), o.libraries.iter().map(|l| serde_json::Value::String(l.to_string_lossy().into_owned())).collect());
-    std::fs::write(pj, serde_json::to_vec_pretty(&p).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    // (under the project's lock, written whole: another window's change of the folder's settings kept)
+    crate::project::change(dir, |p| p.libraries = Some(o.libraries.iter().map(|l| l.to_string_lossy().into_owned()).collect()))
 }
 
 /// The user's own library folder, a library folder of every project: ~/Documents/fabelica/Libraries.

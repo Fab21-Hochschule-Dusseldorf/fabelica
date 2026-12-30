@@ -98,14 +98,6 @@ pub fn app_data() -> PathBuf {
     data.join("de.fabelica.app")
 }
 
-/// A project's settings file: `fabelica.json` in its folder, else one of the days fabelica was
-/// named nomosim, `nomosim.json`, where only that is there (read so; a change writes fabelica.json).
-pub fn project_file(dir: &Path) -> PathBuf {
-    let now = dir.join("fabelica.json");
-    let before = dir.join("nomosim.json");
-    if !now.is_file() && before.is_file() { before } else { now }
-}
-
 /// A project of the days fabelica was named nomosim, by the names now, on disk: its folder's `.mo`
 /// files, its packages' there (a folder with a package.mo, all of it), its local library folders'
 /// (as its settings list them, not a library installed from GitHub); its `nomosim.json` as
@@ -120,20 +112,13 @@ pub fn convert_nomosim_project(dir: &Path) -> Vec<PathBuf> {
         }
     };
     let mut changed = vec![];
-    let (before, now) = (dir.join("nomosim.json"), dir.join("fabelica.json"));
-    if before.is_file() && !now.is_file() {
-        keep(&before);
-        if std::fs::rename(&before, &now).is_ok() {
-            changed.push(now.clone());
-        }
-    }
+    changed.extend(crate::project::rename_nomosim(dir, &keep));
     // (the folder's own, not its other folders': a model in the home folder converts not all of it)
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
     let packages: Vec<PathBuf> = files.iter().filter(|p| p.join("package.mo").is_file()).cloned().collect();
     files.retain(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("mo")));
-    let settings = std::fs::read(project_file(dir)).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
-    let local: Vec<PathBuf> = settings.as_ref().and_then(|v| v.get("libraries")?.as_array().cloned()).unwrap_or_default().iter()
-        .filter_map(|l| l.as_str()).filter(|l| !l.contains("://") && !l.starts_with("github:")).filter_map(|l| std::fs::canonicalize(dir.join(l)).ok()).filter(|p| p.is_dir()).collect();
+    let local: Vec<PathBuf> = crate::project::read(dir).libraries.unwrap_or_default().iter()
+        .filter(|l| !l.contains("://") && !l.starts_with("github:")).filter_map(|l| std::fs::canonicalize(dir.join(l)).ok()).filter(|p| p.is_dir()).collect();
     for d in packages.iter().chain(&local) {
         mo_files(d, &mut files, 0, 3000);
     }

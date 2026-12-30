@@ -1,9 +1,8 @@
 //! Commands: documents and their files: examples, open, save, export, symbols, Save As's files.
 
-use crate::{modelica, schematic};
+use crate::{modelica, project, schematic};
 use crate::schematic::Item;
 use crate::cmd::{blocking, lib_dirs};
-use crate::cmd::project::{project_change, project_merge};
 use crate::files::write_atomic;
 
 /// The examples to offer, (theme, name, title) each: the Modelica diagrams by theme as the manual
@@ -54,7 +53,7 @@ pub(crate) fn example_dir(app: tauri::AppHandle, name: String, dir: Option<Strin
             // (the folder's settings, the other diagrams' too: the example's task put in, the rest kept)
             let task = serde_json::from_str::<serde_json::Value>(text).ok().and_then(|v| v.get("learn").and_then(|l| l.get(format!("{id}.mo"))).cloned());
             if let Some(task) = task {
-                project_change(&dir, |p| project_merge(p, "learn".into(), task, Some(format!("{id}.mo"))))?;
+                project::change_if(&dir, |p| p.merge("learn".into(), task, Some(format!("{id}.mo"))))?;
             }
             continue;
         }

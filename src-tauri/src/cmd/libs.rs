@@ -1,9 +1,9 @@
 //! Commands: the Modelica libraries of a project and of every project (Modelica Libraries dialog).
 
-use crate::modelica;
+use crate::{modelica, project};
 use crate::schematic::Item;
 use crate::cmd::{blocking, lib_dirs};
-use crate::cmd::project::{library_own, project_change_if};
+use crate::cmd::project::library_own;
 
 /// The libraries of a project as the Modelica Libraries dialog lists them, in lookup order:
 /// each with its packages and their versions; `text`: a diagram's, whose `uses` annotation is
@@ -106,11 +106,10 @@ pub(crate) async fn mo_project_libraries(app: tauri::AppHandle, dir: String, cha
     let list = blocking(move || {
         let mut now = vec![];
         // (a change that is refused: nothing written, the file as it is)
-        project_change_if(std::path::Path::new(&dir), |mut p| {
-            let was = p.get("libraries").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|l| l.as_str().map(str::to_string)).collect()).unwrap_or_default();
-            now = modelica::changed_list(was, &change)?;
-            p.insert("libraries".into(), now.iter().cloned().map(serde_json::Value::String).collect());
-            Ok(p)
+        project::change_if(std::path::Path::new(&dir), |p| {
+            now = modelica::changed_list(p.libraries.clone().unwrap_or_default(), &change)?;
+            p.libraries = Some(now.clone());
+            Ok(())
         })?;
         Ok::<_, String>(now)
     })

@@ -1,10 +1,10 @@
 //! Commands: editing a Modelica diagram: its text, icon, experiment, checks, classes, previews.
 
-use crate::{layout, modelica, schematic};
+use crate::{layout, modelica, project, schematic};
 use crate::schematic::Item;
 use std::sync::Mutex;
 use crate::cmd::{blocking, child, lib_dirs};
-use crate::cmd::project::{library_own, project_change};
+use crate::cmd::project::library_own;
 
 /// A Modelica diagram's source text as its items are now, and a text's items (the Text view).
 #[tauri::command]
@@ -215,14 +215,12 @@ pub(crate) async fn mo_copy_fabelica_lib(app: tauri::AppHandle, path: String, to
         };
         o.file = Some(modelica::copy_fabelica_lib(&root)?);
         if to == "project" {
-            let lib = serde_json::Value::String(root.to_string_lossy().into_owned());
-            project_change(o.project.as_deref().unwrap(), |mut p| {
-                let mut all = p.get("libraries").and_then(|v| v.as_array().cloned()).unwrap_or_default();
+            let lib = root.to_string_lossy().into_owned();
+            project::change(o.project.as_deref().unwrap(), |p| {
+                let all = p.libraries.get_or_insert_with(Vec::new);
                 if !all.contains(&lib) {
                     all.insert(0, lib); // (first: before other library folders' copies of the Fabelica library)
                 }
-                p.insert("libraries".into(), serde_json::Value::Array(all));
-                p
             })?;
             if !o.libraries.contains(&root) {
                 o.libraries.insert(0, root);

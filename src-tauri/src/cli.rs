@@ -417,19 +417,7 @@ pub(crate) fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             let items = pea.as_ref().map_or_else(|| items.clone(), |p| p.0.clone());
             // (its PROFINET coupling as Real time takes it: the project's fabelica.json, its coupling with
             // PROFINET on, the pn-device-sim at `pn` and the signals' channels)
-            let pn = dir
-                .and_then(|d| std::fs::read(modelica::project_file(d)).ok())
-                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-                .and_then(|p| p.get("coupling").cloned())
-                // (one written before the couplings went side by side: its one `mode`, as the app reads it)
-                .filter(|c| match c.get("profinet").and_then(|v| v.as_bool()) {
-                    Some(on) => on,
-                    None => c.get("server").is_none() && c.get("client").is_none() && c.get("mode").and_then(|m| m.as_str()) == Some("profinet"),
-                })
-                .map(|c| {
-                    let url = c.get("pn").and_then(|v| v.as_str()).unwrap_or("http://127.0.0.1:8099").trim().to_string();
-                    (url, serde_json::from_value::<std::collections::HashMap<String, String>>(c.get("channels").cloned().unwrap_or_default()).unwrap_or_default())
-                });
+            let pn = dir.and_then(|d| crate::project::read(d).profinet());
             let mut st = modelica::start(&items, dir, &libs, pace, true, None, |t| {
                 crate::opcua::publish(&t.values);
                 crate::opcua::acknowledge(t.t, &t.values);
