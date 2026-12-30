@@ -22,7 +22,7 @@ import { Activity, Spinner, useActivity } from "./activity";
 import { StartProgress } from "./StartProgress";
 import { MO_KEYWORDS } from "./geom";
 import { Boundary } from "./Boundary";
-import { analysesOf, closeTab, couplingTargets, exportBatchml, exportFmu, currentTab, dirOf, fileName, docId, isModelicaDoc, isSymbolDoc, viewOf, loadDoc, loadSymbols, placeSymbol, plotKind, probeMode, redo, refreshGit, refreshLibrarySymbols, refreshNets, relToDoc, selectTab, simulate, undo, useS, useStatus, adoptProject, withIcon, clock, moHalt, moPause, moRunning, moSet, moSnapshot, moStop, setMoMode, setView, applyView, setPace, addTrace, removeTrace, runState, sendPlotState, setTimeA, timeA, watchRun } from "./store";
+import { analysesOf, closeTab, commit, couplingTargets, exportBatchml, exportFmu, currentTab, dirOf, fileName, docId, isModelicaDoc, isSymbolDoc, viewOf, loadDoc, loadSymbols, placeSymbol, plotKind, probeMode, redo, refreshGit, refreshLibrarySymbols, refreshNets, relToDoc, selectTab, simulate, undo, useS, useStatus, adoptProject, withIcon, clock, moHalt, moPause, moRunning, moSet, moSnapshot, moStop, setMoMode, setView, applyView, setPace, addTrace, removeTrace, runState, sendPlotState, setTimeA, timeA, watchRun } from "./store";
 import { saveRaw } from "./svgExport";
 import { History } from "./History";
 import { Faceplates, IconInspector, Manual, MoBrowser, MoInspector } from "./MoPanels";
@@ -341,8 +341,8 @@ async function saveNow(as: boolean): Promise<boolean> {
   if (isModelicaDoc(path) && /^[A-Za-z_]\w*$/.test(stem) && !MO_KEYWORDS.has(stem)) {
     const named = await invoke<Item[] | null>("mo_rename", { items, name: stem }).catch(() => null);
     if (named && doc === docId() && useS.getState().items === items) {
-      useS.setState({ items: named, past: [...useS.getState().past.slice(-199), items], future: [], sel: [] }); // (parsed anew: other indices)
-      items = named;
+      commit(named, []); // (parsed anew: other indices)
+      items = useS.getState().items; // (as the diagram takes them)
       // (the Text view shows it named so: else its text would name it back; not over what was
       // typed meanwhile)
       if (useS.getState().view === "text") {
