@@ -40,6 +40,9 @@ export default async function (app) {
   if (!list.length) throw new Error("no Modelica examples listed");
   const missing = Object.keys(PROOFS).filter((p) => !list.includes(`${p}.mo`));
   if (missing.length) throw new Error(`proofs for examples not listed: ${missing.join(", ")}`);
+  // (the bottom panel at half the window's height, whatever an earlier scene left: read as it opens, the
+  // Requirements tab's summary in view below its inputs)
+  try { localStorage.setItem("fabelica.panelShare", "0.5"); } catch { /* (its default then) */ }
   for (const name of list) {
     const id = name.replace(/\.mo$/, "");
     await app.example(name);

@@ -21,7 +21,7 @@ export default async function (app) {
   await app.settle(800);
   await app.shot("01-marked");
   // (the tab taller: its result and a curve)
-  try { localStorage.setItem("nomospice.panelShare", "0.5"); } catch { /* (its default then) */ }
+  try { localStorage.setItem("fabelica.panelShare", "0.5"); } catch { /* (its default then) */ }
   app.useS.setState({ sel: [], panel: "ident" });
   await app.settle(600);
   const data = await app.invoke("ident_csv", { path: csv });
