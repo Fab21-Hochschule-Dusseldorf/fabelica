@@ -6293,7 +6293,7 @@ GPIO_IN_EQ = """      assert(RPull > 0 and CHum >= 0 and FMains > 0, "GPIOPin: R
 # and its drive strength, as a run gives them where Pin is an MCU block's input pin)
 CHIP_DRIVE = ('      Real ChipHigh = 0 "Share of the model\'s step its chip drives the pin high (Pin.OUT and 1): 0 to 1 (a run gives it where Pin is an MCU block\'s input pin); 0 elsewhere";\n'
               + '      Real ChipLow = 0 "Share of the step its chip drives it low (Pin.OUT and 0, an open drain\'s 0): 0 to 1 (a run gives it); 0 elsewhere";\n'
-              + '      Real ChipDrive = 1 "Its drive strength as its program sets it (drive = Pin.DRIVE_0 to Pin.DRIVE_3: 0 to 3, 2, 4, 8, 12 mA; a run gives it); 1 elsewhere, 4 mA, MicroPython\'s";\n')
+              + '      Real ChipDrive = 1 "Its drive strength as its program sets it in the pin\'s pads register, bits 5 and 4 (0 to 3: 2, 4, 8, 12 mA; MicroPython for the RP2350 has no drive=, mem32 sets them; a run gives it); 1 elsewhere, 4 mA, as after a reset";\n')
 # (the RP2350's output resistance, about 50 Ohm at 4 mA, a quarter at four times the drive)
 DRIVE_PROT = '      Real ROut(unit = "Ohm") = 200/(if ChipDrive < 0.5 then 2 elseif ChipDrive < 1.5 then 4 elseif ChipDrive < 2.5 then 8 else 12) "Its output resistance at its drive strength";\n'
 # (an RP2350 A2's erratum E9, fabelica#28: with its input buffer on, a pin leaks up to 120 uA towards

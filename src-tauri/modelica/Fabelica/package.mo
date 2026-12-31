@@ -8667,7 +8667,7 @@ of the modeller. Increase nPorts to add an additional port.
       Real ChipPull = -1 "The pull resistor the chip's program sets on its pin: 0 none, 1 up, 2 down, 4 more where an RP2350 A2's erratum E9 is on it (a run gives it where Pin is an MCU block's input pin); -1 elsewhere";
       Real ChipHigh = 0 "Share of the model's step its chip drives the pin high (Pin.OUT and 1): 0 to 1 (a run gives it where Pin is an MCU block's input pin); 0 elsewhere";
       Real ChipLow = 0 "Share of the step its chip drives it low (Pin.OUT and 0, an open drain's 0): 0 to 1 (a run gives it); 0 elsewhere";
-      Real ChipDrive = 1 "Its drive strength as its program sets it (drive = Pin.DRIVE_0 to Pin.DRIVE_3: 0 to 3, 2, 4, 8, 12 mA; a run gives it); 1 elsewhere, 4 mA, MicroPython's";
+      Real ChipDrive = 1 "Its drive strength as its program sets it in the pin's pads register, bits 5 and 4 (0 to 3: 2, 4, 8, 12 mA; MicroPython for the RP2350 has no drive=, mem32 sets them; a run gives it); 1 elsewhere, 4 mA, as after a reset";
       Boolean Held = ChipPull > 3.5 "Its pin held at about 2.2 V by an RP2350 A2's leakage (erratum E9): once it was high, with the block's stepping A2";
       Real I(unit = "mA") = -1000*p.i "Current out of the pin into its circuit, mA";
       Modelica.Electrical.Analog.Interfaces.PositivePin p "The pin, to and from its circuit" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));

@@ -7549,7 +7549,7 @@ See the examples [Pull resistors: the pin's own, one on the board, one forgotten
 | `ChipPull` | Real |  | The pull resistor the chip's program sets on its pin: 0 none, 1 up, 2 down, 4 more where an RP2350 A2's erratum E9 is on it (a run gives it where Pin is an MCU block's input pin); -1 elsewhere |
 | `ChipHigh` | Real |  | Share of the model's step its chip drives the pin high (Pin.OUT and 1): 0 to 1 (a run gives it where Pin is an MCU block's input pin); 0 elsewhere |
 | `ChipLow` | Real |  | Share of the step its chip drives it low (Pin.OUT and 0, an open drain's 0): 0 to 1 (a run gives it); 0 elsewhere |
-| `ChipDrive` | Real |  | Its drive strength as its program sets it (drive = Pin.DRIVE_0 to Pin.DRIVE_3: 0 to 3, 2, 4, 8, 12 mA; a run gives it); 1 elsewhere, 4 mA, MicroPython's |
+| `ChipDrive` | Real |  | Its drive strength as its program sets it in the pin's pads register, bits 5 and 4 (0 to 3: 2, 4, 8, 12 mA; MicroPython for the RP2350 has no drive=, mem32 sets them; a run gives it); 1 elsewhere, 4 mA, as after a reset |
 | `Held` | Boolean |  | Its pin held at about 2.2 V by an RP2350 A2's leakage (erratum E9): once it was high, with the block's stepping A2 |
 | `I` | Real | mA | Current out of the pin into its circuit, mA |
 
