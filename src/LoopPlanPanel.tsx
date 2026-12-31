@@ -12,6 +12,7 @@ import { goTo } from "./problems";
 import type { Item } from "./types";
 import { cn } from "@/lib/utils";
 import { keep, planCsv, type Field, type Kept, type Loop } from "./lib/loopPlan";
+import { saveLoopPlanAml } from "./svgExport";
 
 type Plan = { standard: { card: string; channels: number; strip: string; cabinet: string; defaulted: string[]; cables: { type: string }[] }; loops: Loop[]; kept: Kept | null; unresolved: string[]; not_checked: string[] };
 const FIELD_NAME: Record<Field, string> = { channel: "card.channel", terminal: "first terminal", cable: "cable" };
@@ -114,6 +115,9 @@ export function LoopPlanPanel() {
         </span>
         <button type="button" disabled={!plan.loops.length} onClick={() => void navigator.clipboard.writeText(planCsv(plan.loops)).then(() => setCopied(true))}
           className="h-6 rounded-control border border-border-control px-2 text-text-secondary hover:bg-surface-hover disabled:opacity-40">{copied ? "Copied" : "Copy as CSV"}</button>
+        <button type="button" disabled={!plan.loops.length} title="The loops, their designations, cables and terminals as an AutomationML file (CAEX 3.0) beside the diagram, for an engineering tool"
+          onClick={() => void saveLoopPlanAml({ items, dir, file: dir && path ? fileName(path) : null, libraries })}
+          className="h-6 rounded-control border border-border-control px-2 text-text-secondary hover:bg-surface-hover disabled:opacity-40">Save as AutomationML…</button>
         <span className="ml-auto flex items-center gap-1 text-text-secondary">
           Simulate the links as
           {LEVELS.map((l) => (

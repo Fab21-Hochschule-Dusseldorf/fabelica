@@ -298,6 +298,62 @@ pub fn plan_findings(items: &[Item], dir: Option<&std::path::Path>, libs: &[std:
     out
 }
 
+/// The loop plan as AutomationML (CAEX 3.0), an export for engineering tools: an instance hierarchy of the
+/// model's loops, each with its IEC 81346 designations, card and channel, its cable and its two terminals
+/// as interfaces, and where each value comes from (a rule or a hand) as the attribute's description. Its
+/// ids are stable: the same loop the same id in each export (`written`: the document's time).
+pub fn plan_aml(plan: &serde_json::Value, model: &str, written: &str) -> String {
+    use super::mtp::gid;
+    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let text = |v: &serde_json::Value| v.as_str().map(String::from).unwrap_or_else(|| if v.is_null() { String::new() } else { v.to_string() });
+    let attr = |name: &str, ty: &str, value: &str, unit: Option<&str>, why: Option<&str>, ind: &str| {
+        let unit = unit.map_or(String::new(), |u| format!(" Unit=\"{u}\""));
+        let why = why.map_or(String::new(), |w| format!("{ind}  <Description>{}</Description>\n", esc(w)));
+        format!("{ind}<Attribute Name=\"{name}\" AttributeDataType=\"{ty}\"{unit}>\n{why}{ind}  <Value>{}</Value>\n{ind}</Attribute>\n", esc(value))
+    };
+    let mut x = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
+    x += &format!("<CAEXFile xmlns=\"http://www.dke.de/CAEX\" SchemaVersion=\"3.0\" FileName=\"{}-loops.aml\">\n", esc(model));
+    x += "  <SuperiorStandardVersion>AutomationML 2.10</SuperiorStandardVersion>\n";
+    x += &format!("  <SourceDocumentInformation OriginName=\"fabelica\" OriginID=\"fabelica\" OriginVersion=\"{v}\" LastWritingDateTime=\"{w}\" OriginRelease=\"{v}\" OriginVendor=\"Fab21, Hochschule Düsseldorf\" OriginVendorURL=\"https://github.com/Fab21-Hochschule-Dusseldorf/fabelica\" OriginProjectTitle=\"{m}\" OriginProjectID=\"{m}\" />\n",
+        v = env!("CARGO_PKG_VERSION"), w = esc(written), m = esc(model));
+    x += &format!("  <InstanceHierarchy Name=\"{}\" ID=\"{}\">\n", esc(&format!("{model} loop plan")), gid(&[model, "loops"]));
+    let st = &plan["standard"];
+    for l in plan["loops"].as_array().into_iter().flatten() {
+        let id = text(&l["id"]);
+        let why = |k: &str| l["provenance"][k].as_str().map(String::from);
+        x += &format!("    <InternalElement Name=\"{}\" ID=\"{}\">\n", esc(&id), gid(&[model, "loops", &id]));
+        for (n, k) in [("FunctionDesignation", "function"), ("ProductDesignation", "product"), ("LocationDesignation", "location")] {
+            x += &attr(n, "xs:string", &text(&l["designation"][k]), None, None, "      ");
+        }
+        x += &attr("SimulatedAs", "xs:string", &text(&l["level"]), None, None, "      ");
+        x += &attr("From", "xs:string", &text(&l["from"]), None, None, "      ");
+        x += &attr("To", "xs:string", &text(&l["to"]), None, None, "      ");
+        x += &attr("Card", "xs:string", &format!("{} {}", text(&st["card"]), text(&l["card"])), None, why("card").as_deref(), "      ");
+        x += &attr("Channel", "xs:unsignedInt", &text(&l["channel"]), None, why("card").as_deref(), "      ");
+        x += &attr("CardDrivesSignal", "xs:boolean", &text(&l["check"]["ok"]), None, l["check"]["says"].as_str(), "      ");
+        x += &attr("LoopResistance", "xs:double", &text(&l["check"]["resistance"]), Some("Ohm"), why("check").as_deref(), "      ");
+        for (k, f) in l["findings"].as_array().into_iter().flatten().enumerate() {
+            x += &attr(&format!("Finding{}", k + 1), "xs:string", &text(f), None, None, "      ");
+        }
+        // (CAEX 3.0's order: attributes, interfaces, inner elements, then the role: the two terminals, each the
+        // core on it; the cable, its type and cores)
+        for (k, pole) in ["Plus", "Minus"].iter().enumerate() {
+            x += &format!("      <ExternalInterface Name=\"{pole}\" ID=\"{}\" RefBaseClassPath=\"AutomationMLInterfaceClassLib/AutomationMLBaseInterface/Communication/SignalInterface\">\n", gid(&[model, "loops", &id, pole]));
+            x += &attr("Terminal", "xs:string", &text(&l["terminals"][k]), None, why("terminals").as_deref(), "        ");
+            x += &attr("Core", "xs:string", &text(&l["cable"]["cores"][k]), None, None, "        ");
+            x += "      </ExternalInterface>\n";
+        }
+        x += &format!("      <InternalElement Name=\"Cable\" ID=\"{}\">\n", gid(&[model, "loops", &id, "cable"]));
+        x += &attr("Type", "xs:string", &text(&l["cable"]["type"]), None, why("cable").as_deref(), "        ");
+        x += &attr("Length", "xs:double", &text(&l["cable"]["length"]), Some("m"), None, "        ");
+        x += &attr("CrossSection", "xs:double", &text(&l["cable"]["cross_section"]), Some("mm2"), None, "        ");
+        x += "        <RoleRequirements RefBaseRoleClassPath=\"AutomationMLBaseRoleClassLib/AutomationMLBaseRole/Resource\" />\n      </InternalElement>\n";
+        x += "      <RoleRequirements RefBaseRoleClassPath=\"AutomationMLBaseRoleClassLib/AutomationMLBaseRole/Structure\" />\n";
+        x += "    </InternalElement>\n";
+    }
+    x + "  </InstanceHierarchy>\n</CAEXFile>\n"
+}
+
 fn fmt_num(x: f64) -> String {
     let r = (x * 100.0).round() / 100.0;
     if r.fract() == 0.0 { format!("{}", r as i64) } else { format!("{r}") }
@@ -375,5 +431,27 @@ mod tests {
         let plan = loop_plan(&load(&text), None, &[], &serde_json::json!({ "standard": { "first_terminal": 11 }, "hand": clash }));
         let f2 = plan["loops"][1]["findings"].as_array().unwrap();
         assert!(f2.iter().any(|f| f == "its terminals X1:13, X1:14 share one with fv1's"), "{plan:#}");
+    }
+
+    /// The plan as AutomationML: each loop an element of stable id with its designations, its cable and its
+    /// terminals; a hand value's origin in its attribute's description; text escaped.
+    #[test]
+    fn a_loop_plan_as_automationml() {
+        const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+        let text = format!("model Loops\n  Modelica.Blocks.Sources.Constant c(k = 50){PL};\n  {LINK} fv1{PL};\n  Fabelica.Automation.Drives.ValvePositioner v1{PL};\nequation\n  connect(c.y, fv1.U);\n  connect(fv1.Y, v1.Value);\nend Loops;\n");
+        let hand = serde_json::json!({ "fv1": { "channel": { "value": "1.4", "base": "1.1" } } });
+        let plan = loop_plan(&load(&text), None, &[], &serde_json::json!({ "standard": { "card": "AO <8>" }, "hand": hand }));
+        let a = plan_aml(&plan, "Loops", "2026-12-31T04:00:00");
+        let b = plan_aml(&plan, "Loops", "2026-12-31T05:00:00");
+        assert_eq!(a.lines().filter(|l| l.contains(" ID=")).collect::<Vec<_>>(), b.lines().filter(|l| l.contains(" ID=")).collect::<Vec<_>>());
+        assert!(a.contains("<InternalElement Name=\"fv1\" ID=\""), "{a}");
+        assert!(a.contains("<Value>-AO1.4</Value>") && a.contains("<Description>by hand (R1 gives 1.1)</Description>"), "{a}");
+        assert!(a.contains("<Value>AO &lt;8&gt; 1</Value>"), "{a}");
+        assert!(a.contains("<Attribute Name=\"Terminal\" AttributeDataType=\"xs:string\">") && a.contains("<Value>X1:1</Value>"), "{a}");
+        assert!(a.contains("Unit=\"mm2\""), "{a}");
+        assert_eq!(a.matches("<InternalElement ").count(), a.matches("</InternalElement>").count());
+        // (CAEX 3.0's order within an element: its attributes, interfaces, inner elements, its role last)
+        let (ei, ie, rr) = (a.find("<ExternalInterface").unwrap(), a.find("<InternalElement Name=\"Cable\"").unwrap(), a.rfind("Structure\" />").unwrap());
+        assert!(a.find("<Attribute Name=\"LoopResistance\"").unwrap() < ei && ei < ie && ie < rr, "{a}");
     }
 }
