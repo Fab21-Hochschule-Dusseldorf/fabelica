@@ -48,7 +48,7 @@ export function inlineStyles(svg: SVGSVGElement) {
  *  the core write it with `command` (its error shown); what the command returns, or undefined. */
 async function saveBeside<T>(ext: string, filter: string, suffix: string, command: string, args: Record<string, unknown>): Promise<T | undefined> {
   const { path } = useS.getState();
-  const base = fileName(path).replace(/\.asc$/i, ""), dir = path ? dirOf(path) : undefined;
+  const base = fileName(path).replace(/\.(asc|mo)$/i, ""), dir = path ? dirOf(path) : undefined;
   const name = `${base}${suffix}.${ext}`;
   const target = await save({ defaultPath: dir ? `${dir}/${name}` : name, filters: [{ name: filter, extensions: [ext] }] });
   if (!target) return;
@@ -58,6 +58,9 @@ async function saveBeside<T>(ext: string, filter: string, suffix: string, comman
 
 /** An SVG (the schematic, the plots) beside the schematic. */
 export const saveSvg = (svg: string, suffix: string) => saveBeside("svg", "SVG image", suffix, "export_svg", { svg });
+
+/** The diagram's loop plan as AutomationML (fabelica#43) beside it. */
+export const saveLoopPlanAml = (args: Record<string, unknown>) => saveBeside("aml", "AutomationML", "-loops", "loop_plan_aml", args);
 
 /** The shown run's results as a .raw file (ngspice's binary raw format). */
 export async function saveRaw() {

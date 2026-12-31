@@ -25,6 +25,7 @@ Recipes for particular tasks. They assume you know the basics from the [tutorial
 - [Test an exported controller on a PLC](plc-in-the-loop.md)
 - [Run an APC beside a PLC](advanced-process-control.md)
 - [Build a measurement chain](measurement-chains.md)
+- [Plan a 4–20 mA loop: function, signal, current loop](design-levels.md)
 - [Model heat losses, walls, radiators and rooms](heat-and-buildings.md)
 - [Use check valves, pressure reducers and filters](fittings.md)
 - [Analyze a loop linearly](linear-analysis.md)

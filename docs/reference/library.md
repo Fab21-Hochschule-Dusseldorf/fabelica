@@ -37,7 +37,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Control](#automationcontrol) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D |
 | [Automation.Logic](#automationlogic) | LimitSwitch, Latch, And, Or, OnDelay, OffDelay, Voter2oo3, DutyStandby, EdgeDetector, UpDownCounter, StepChain |
 | [Automation.Sequence](#automationsequence) | StepOut, StepIn, TransitionIn, TransitionOut, InitialStep, Step, ServiceStep, SuperStep, Transition, TransitionWithSignal |
-| [Automation.Instrumentation](#automationinstrumentation) | SensorLag, Transmitter, Noise, Quantizer |
+| [Automation.Instrumentation](#automationinstrumentation) | SensorLag, Transmitter, OutputLoop, Noise, Quantizer |
 | [Automation.Sampled](#automationsampled) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D, LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
@@ -3375,6 +3375,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 |---|---|---|
 | `LagOrder` | `First` (One lag, T1), `Second` (Two lags in series, T1 and T2 (a sensor in a thermowell)) | A sensor's order |
 | `ValueOnFault` | `Hold` (Its last good value), `Low` (RangeLow), `High` (RangeHigh) | What a transmitter's Y is while its current is faulty |
+| `LinkLevel` | `Function` (L0, the function: the value as it is), `Signal` (L1, the signal: 4-20 mA, held within NE 43's 3.8 and 20.5 mA, a wire break and a short), `Loop` (L2, the current loop: the card's voltage against the cable's and the positioner's resistance) | How deep a signal link is simulated (fabelica#43) |
 
 <a id="fabelica-automation-instrumentation-sensorlag"></a>
 
@@ -3429,6 +3430,42 @@ Preview (`Fabelica.Previews.Transmitter`): A measured value rising past both end
 | `RangeLow` | Real | `0.0` |  | U at 4 mA, in its unit |
 | `RangeHigh` | Real | `100.0` |  | U at 20 mA, in its unit, above RangeLow |
 | `FaultValue` | ValueOnFault | `ValueOnFault.Hold` |  | Y during a fault: Hold, its last good value (a fault from the start: RangeLow, none was read); Low, RangeLow; High, RangeHigh (set before a run) |
+
+<a id="fabelica-automation-instrumentation-outputloop"></a>
+
+### OutputLoop
+
+`Fabelica.Automation.Instrumentation.OutputLoop`: Analog output 4-20 mA, from the PLC's output card to an actuator's positioner, simulated as deep as its Level says (fabelica#43). Function: Y is U. Signal: U as a current, 4 mA at RangeLow, 20 mA at RangeHigh, held within 3.8 and 20.5 mA (NE 43); a wire break or a short at the positioner leaves it no current (0 mA), and it goes to its rest, Y at RangeLow. Loop: besides, the card drives at most CardVoltage: the loop's resistance, the cable's two cores (CableLength, CrossSection, copper) and the positioner's Burden, caps the current at CardVoltage over it; Limited while the current asked for is more. Y: what the positioner works out from its current, within RangeLow and RangeHigh. Fault below 3.6 mA or above 21 mA (NE 43).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `U` | Real input |  |  | The controller's value, in its unit |
+| `WireBreak` | Boolean input |  | `false` | 1: the loop's wire broken, no current |
+| `ShortCircuit` | Boolean input |  | `false` | 1: the positioner shorted, no current through it |
+| `Current` | Real output | mA |  | The current through the positioner, in mA |
+| `Y` | Real output |  |  | What the positioner works out, in the unit of U, within RangeLow and RangeHigh |
+| `Fault` | Boolean output |  |  | 1 while the current is below 3.6 mA or above 21 mA (NE 43) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Level` | LinkLevel | `LinkLevel.Signal` |  | Function, Signal or Loop: how deep the link is simulated (set before a run) |
+| `RangeLow` | Real | `0.0` |  | U at 4 mA, in its unit (a valve's position: 0 %) |
+| `RangeHigh` | Real | `100.0` |  | U at 20 mA, in its unit, above RangeLow |
+| `CardVoltage` | Real | `21.0` | V | Loop: the highest voltage the output channel drives (its compliance) |
+| `Burden` | Real | `500.0` | Ohm | Loop: the positioner's input resistance (500 Ohm: 10 V at 20 mA) |
+| `CableLength` | Real | `100.0` | m | Loop: the cable's length, its two cores in the loop |
+| `CrossSection` | Real | `0.75` | mm2 | Loop: a core's cross-section (copper, 0.0175 Ohm mm2/m) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Limited` | Boolean |  | Loop: the loop cannot carry the current asked for, the card's voltage too low for its resistance |
+| `LoopResistance` | Real | Ohm | The loop's resistance: the cable's two cores and the positioner |
 
 <a id="fabelica-automation-instrumentation-noise"></a>
 

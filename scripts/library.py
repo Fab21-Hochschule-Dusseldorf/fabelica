@@ -3938,6 +3938,7 @@ BAR = "-85 + 130*min(max(Current, 0), 22)/22"
 parts["Instrumentation"] = ('"The measurement as the PLC sees it: a sensor\'s lag, a 4-20 mA transmitter with NE 43\'s fault signals, noise, an ADC\'s steps; signal blocks between a measured value and a controller"', [
     'type LagOrder = enumeration(First "One lag, T1", Second "Two lags in series, T1 and T2 (a sensor in a thermowell)") "A sensor\'s order";\n',
     'type ValueOnFault = enumeration(Hold "Its last good value", Low "RangeLow", High "RangeHigh") "What a transmitter\'s Y is while its current is faulty";\n',
+    'type LinkLevel = enumeration(Function "L0, the function: the value as it is", Signal "L1, the signal: 4-20 mA, held within NE 43\'s 3.8 and 20.5 mA, a wire break and a short", Loop "L2, the current loop: the card\'s voltage against the cable\'s and the positioner\'s resistance") "How deep a signal link is simulated (fabelica#43)";\n',
     block("SensorLag", "Sensor lag: Y follows U through one lag of T1 (Order First) or through two in series, T1 and T2 (Second: a sensor in a thermowell, the well's lag and the sensor's own); a step of U is 63 % through after T1 (First). At rest at the start: Y starts at U",
           par("LagOrder", "Order", "LagOrder.First", "", "First: one lag, T1; Second: two in series, T1 and T2 (set before a run)") + par("Real", "T1", "10.0", "s", "Time constant of the first lag (in a thermowell, the well's), above 0")
           + par("Real", "T2", "2.0", "s", "Time constant of the second lag (the sensor's own), above 0; with Order Second") + U_IN + rout("Y", pin_r(0), "", "The input, lagged"),
@@ -3981,6 +3982,30 @@ parts["Instrumentation"] = ('"The measurement as the PLC sees it: a sensor\'s la
                    rect("{{-85, -30}, {45, -48}}"), 'Rectangle(extent = DynamicSelect({{-85, -30}, {-14, -48}}, {{-85, -30}, {%s, -48}}), lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (BAR, VALUE, VALUE),
                    line([(-61.4, -26), (-61.4, -52)]), line([(33.2, -26), (33.2, -52)]), lamp("{{62, -30}, {88, -50}}", "Fault", bad=True), text("{{62, -30}, {88, -50}}", "!")),
           protected='      discrete Real held(start = 0) "Its last good value";\n'),
+    block("OutputLoop", "Analog output 4-20 mA, from the PLC's output card to an actuator's positioner, simulated as deep as its Level says (fabelica#43). Function: Y is U. Signal: U as a current, 4 mA at RangeLow, 20 mA at RangeHigh, held within 3.8 and 20.5 mA (NE 43); a wire break or a short at the positioner leaves it no current (0 mA), and it goes to its rest, Y at RangeLow. Loop: besides, the card drives at most CardVoltage: the loop's resistance, the cable's two cores (CableLength, CrossSection, copper) and the positioner's Burden, caps the current at CardVoltage over it; Limited while the current asked for is more. Y: what the positioner works out from its current, within RangeLow and RangeHigh. Fault below 3.6 mA or above 21 mA (NE 43)",
+          par("LinkLevel", "Level", "LinkLevel.Signal", "", "Function, Signal or Loop: how deep the link is simulated (set before a run)")
+          + par("Real", "RangeLow", "0.0", "", "U at 4 mA, in its unit (a valve's position: 0 %)") + par("Real", "RangeHigh", "100.0", "", "U at 20 mA, in its unit, above RangeLow")
+          + par("Real", "CardVoltage", "21.0", "V", "Loop: the highest voltage the output channel drives (its compliance)")
+          + par("Real", "Burden", "500.0", "Ohm", "Loop: the positioner's input resistance (500 Ohm: 10 V at 20 mA)")
+          + par("Real", "CableLength", "100.0", "m", "Loop: the cable's length, its two cores in the loop")
+          + par("Real", "CrossSection", "0.75", "mm2", "Loop: a core's cross-section (copper, 0.0175 Ohm mm2/m)")
+          + rin("U", pin_l(0), "", "The controller's value, in its unit") + rin("WireBreak", pin_b(-40), "", "1: the loop's wire broken, no current", start="false", rot=90, boolean=True)
+          + rin("ShortCircuit", pin_b(40), "", "1: the positioner shorted, no current through it", start="false", rot=90, boolean=True)
+          + rout("Current", pin_r(40), "mA", "The current through the positioner, in mA") + rout("Y", pin_r(0), "", "What the positioner works out, in the unit of U, within RangeLow and RangeHigh")
+          + rout("Fault", pin_r(-40), "", "1 while the current is below 3.6 mA or above 21 mA (NE 43)", boolean=True)
+          + '      output Boolean Limited "Loop: the loop cannot carry the current asked for, the card\'s voltage too low for its resistance";\n'
+          + '      output Real LoopResistance(unit = "Ohm") = 2*CableLength*0.0175/max(CrossSection, 1e-6) + Burden "The loop\'s resistance: the cable\'s two cores and the positioner";\n',
+          '''      assert(RangeHigh > RangeLow, "OutputLoop: its RangeHigh must be above its RangeLow");
+      Asked = min(max(4 + 16*(U - RangeLow)/(RangeHigh - RangeLow), 3.8), 20.5);
+      Limited = Level == LinkLevel.Loop and Asked > 1000*CardVoltage/LoopResistance;
+      Current = if Level == LinkLevel.Function then 4 + 16*(U - RangeLow)/(RangeHigh - RangeLow) elseif WireBreak or ShortCircuit then 0 elseif Level == LinkLevel.Loop then min(Asked, 1000*CardVoltage/LoopResistance) else Asked;
+      Fault = Level <> LinkLevel.Function and (Current < 3.6 or Current > 21);
+      Y = if Level == LinkLevel.Function then U elseif Fault then RangeLow else min(max(RangeLow + (Current - 4)/16*(RangeHigh - RangeLow), RangeLow), RangeHigh);
+''',
+          block_ic(text("{{-90, 56}, {90, 30}}", "AO 4-20 mA"), live("{{-90, 22}, {56, -6}}", 'if Level == LinkLevel.Function then "L0" else String(Current, format = ".1f") + " mA"'),
+                   text("{{-90, -26}, {50, -50}}", None, C, 'if Level == LinkLevel.Function then "function" elseif Level == LinkLevel.Signal then "signal" else "loop"'),
+                   lamp("{{62, -30}, {88, -50}}", "Fault or Limited", bad=True), text("{{62, -30}, {88, -50}}", "!")),
+          protected='      Real Asked(unit = "mA") "The current the card is asked for: U scaled, held within 3.8 and 20.5 mA";\n'),
     block("Noise", "Noise: U plus random noise of standard deviation Sigma and correlation time Tc, band-limited: white noise through a lag of Tc, its band up to 1/(2 pi Tc). Its mean 0; it starts at 0 (Y at U) and has its full Sigma after a few Tc. The same Seed, the same noise in every run; another Seed, another noise: give each Noise its own. A new random number every Ts, an event each",
           par("Real", "Sigma", "1.0", "", "Standard deviation of the noise, in the unit of U") + par("Real", "Tc", "1.0", "s", "Correlation time: the lag the white noise passes, above 0 (its band up to 1/(2 pi Tc) Hz)")
           + par("Integer", "Seed", "1", "", "Seed of the random numbers: the same, the same noise")

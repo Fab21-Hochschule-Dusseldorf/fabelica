@@ -110,6 +110,14 @@ pub(crate) fn change_if(dir: &Path, f: impl FnOnce(&mut Project) -> Result<(), S
     crate::files::write_atomic(&dir.join("fabelica.json"), text.as_bytes()).map_err(|e| e.to_string())
 }
 
+/// What a diagram's loop plan takes from its folder (fabelica#43): the `standard`, and the hand values
+/// kept for the diagram (`loop_plan` under its file name).
+pub(crate) fn plan_inputs(dir: Option<&Path>, file: Option<&str>) -> Value {
+    let rest = dir.map(|d| read(d).rest).unwrap_or_default();
+    let hand = file.and_then(|f| rest.get("loop_plan")?.get(f).cloned()).unwrap_or_default();
+    serde_json::json!({ "standard": rest.get("standard").cloned().unwrap_or_default(), "hand": hand })
+}
+
 impl Project {
     fn from_map(m: Map<String, Value>) -> Result<Project, String> {
         serde_json::from_value(Value::Object(m)).map_err(|e| e.to_string())

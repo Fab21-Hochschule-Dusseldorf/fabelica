@@ -6,7 +6,7 @@
 import { useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AlertTriangle, CircleX, ListChecks, LoaderCircle } from "lucide-react";
-import { dirOf, isModelicaDoc, setView, useS, type State } from "./store";
+import { dirOf, fileName, isModelicaDoc, setView, useS, type State } from "./store";
 import { useProofMarks } from "./RequirementsPanel";
 import { cn } from "@/lib/utils";
 
@@ -145,11 +145,14 @@ function lintSoon() {
     const s = useS.getState();
     if (!isModelicaDoc(s.path) || s.view !== "diagram") return;
     const path = s.path, n = ++lints;
-    void invoke<{ inst: string; error: boolean; message: string }[]>("mo_lint", { items: s.items, dir: dirOf(path), libraries: s.libraries })
+    void invoke<{ inst: string; error: boolean; message: string }[]>("mo_lint", { items: s.items, dir: dirOf(path), file: s.unwritten === path ? null : fileName(path), libraries: s.libraries })
       .then((f) => n === lints && useS.getState().path === path && useS.setState((now) => ({ problems: { ...now.problems, lint: f.map((x) => ({ ...of(x.message, "lint", x.error ? "error" : "warning"), inst: x.inst })) } })))
       .catch(() => {});
   }, 500);
 }
+
+// (the loop plan's standard or hand values written: its findings looked at again)
+for (const e of ["fabelica:standard", "fabelica:plan"]) window.addEventListener(e, () => lintSoon());
 
 /** Checked again as the document changes: its parts (the diagram), its text, its libraries. */
 useS.subscribe((s, was) => {

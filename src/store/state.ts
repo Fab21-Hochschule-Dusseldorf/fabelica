@@ -52,7 +52,7 @@ export type Dialog =
 
 /** The window around the document: its bottom panel, dialog and context menu, the canvas's fit. */
 export interface ChromeSlice {
-  panel: "log" | "problems" | "netlist" | "op" | "history" | "signals" | "variables" | "linear" | "ident" | "learn" | "apc" | "tests" | "requirements" | null;
+  panel: "log" | "problems" | "netlist" | "op" | "history" | "signals" | "variables" | "linear" | "ident" | "learn" | "apc" | "tests" | "requirements" | "plan" | null;
   /** The diagram as its operator picture (VDI/VDE/NAMUR 2658-2): its plant's parts, pipes and
    *  measurement lines alone, as the MTP carries it. */
   picture: boolean;

@@ -11,12 +11,12 @@ import { closeDialog, InlineModal } from "./ui/dialog";
 import { prefs } from "./prefs";
 import { cn } from "@/lib/utils";
 
-export type SettingsPage = "general" | "mo-libraries" | "spice-libraries" | "c-compiler" | "language-model" | "coupling" | "model" | "files";
+export type SettingsPage = "general" | "mo-libraries" | "spice-libraries" | "c-compiler" | "language-model" | "coupling" | "standard" | "model" | "files";
 
 /** The pages by scope, each with its name and whether it is for a Modelica diagram, a schematic, or both. */
 const PAGES: [string, [SettingsPage, string, "mo" | "spice" | "both"][]][] = [
   ["This computer", [["general", "General", "both"], ["mo-libraries", "Modelica libraries", "mo"], ["c-compiler", "C compiler", "both"], ["language-model", "Language model", "both"], ["spice-libraries", "SPICE model libraries", "spice"], ["files", "Where it is kept", "both"]]],
-  ["This folder · fabelica.json", [["coupling", "Coupling: OPC UA, PROFINET, MQTT", "mo"]]],
+  ["This folder · fabelica.json", [["coupling", "Coupling: OPC UA, PROFINET, MQTT", "mo"], ["standard", "Loop plan standard", "mo"]]],
   ["This model · .mo", [["model", "Experiment, libraries used", "mo"]]],
 ];
 
@@ -85,6 +85,57 @@ function Files() {
   );
 }
 
+/** The folder's standard for the loop plan (fabelica.json's `standard`, fabelica#43): output card, terminal
+ *  strip, cabinet, cores, cables by length; each left empty is the default. */
+type Cable = { up_to_m: number; type: string; cross_section: number };
+type Std = { card?: string; channels?: number; strip?: string; first_terminal?: number; cabinet?: string; cores?: [string, string]; cables?: Cable[] };
+const DEFAULT_CABLES: Cable[] = [{ up_to_m: 300, type: "2 × 0.75 mm², shielded", cross_section: 0.75 }, { up_to_m: 1000, type: "2 × 1.5 mm², shielded", cross_section: 1.5 }];
+function StandardPage() {
+  const path = useS((s) => s.path), unwritten = useS((s) => s.unwritten);
+  const dir = path && path !== unwritten ? path.replace(/[\\/][^\\/]*$/, "") : null;
+  const [std, setStd] = useState<Std | null>(null);
+  const [saved, setSaved] = useState("");
+  useEffect(() => void (dir ? invoke<string | null>("project_read", { dir }).then((t) => setStd(((t && JSON.parse(t)) || {}).standard ?? {}), () => setStd({})) : setStd({})), [dir]);
+  if (!dir) return <div className="px-4 py-3 text-xs text-text-tertiary">The loop plan's standard is kept in the diagram's folder (fabelica.json): save the diagram first.</div>;
+  if (!std) return <div className="px-4 py-3 text-xs text-text-tertiary">Reading …</div>;
+  const set = (s: Std) => (setStd(s), setSaved(""));
+  const cables = std.cables ?? DEFAULT_CABLES;
+  const field = "h-6 rounded-control border border-border-control bg-surface-panel px-1.5 text-xs";
+  const save = () => void invoke("project_update", { dir, key: "standard", value: std, file: null }).then(() => (setSaved("Saved in fabelica.json."), window.dispatchEvent(new Event("fabelica:standard"))), (e) => setSaved(String(e)));
+  return (
+    <div className="flex flex-col gap-2.5 px-4 py-3 text-xs">
+      <div className="text-base font-medium text-text-strong">Loop plan standard</div>
+      <p className="text-text-tertiary">What the Loop plan tab plans each 4-20 mA output link after: this folder's own, in its fabelica.json. A field left empty takes the default.</p>
+      <div className="grid grid-cols-[150px_1fr] items-center gap-x-3 gap-y-1.5">
+        <span>Output card</span><input className={field} placeholder="AO 8 × 4-20 mA" value={std.card ?? ""} onChange={(e) => set({ ...std, card: e.target.value || undefined })} />
+        <span>Channels a card</span><input className={cn(field, "w-20")} type="number" min={1} placeholder="8" value={std.channels ?? ""} onChange={(e) => set({ ...std, channels: e.target.value ? Number(e.target.value) : undefined })} />
+        <span>Terminal strip</span><input className={cn(field, "w-24")} placeholder="X1" value={std.strip ?? ""} onChange={(e) => set({ ...std, strip: e.target.value || undefined })} />
+        <span>First terminal</span><input className={cn(field, "w-20")} type="number" min={0} placeholder="1" value={std.first_terminal ?? ""} onChange={(e) => set({ ...std, first_terminal: e.target.value ? Number(e.target.value) : undefined })} />
+        <span>Cabinet</span><input className={cn(field, "w-24")} placeholder="CAB1" value={std.cabinet ?? ""} onChange={(e) => set({ ...std, cabinet: e.target.value || undefined })} />
+        <span>Cores (+, −)</span>
+        <span className="flex gap-1.5">{[0, 1].map((k) => <input key={k} className={cn(field, "w-28")} placeholder={k ? "brown" : "white"} value={std.cores?.[k] ?? ""} onChange={(e) => { const c: [string, string] = [...(std.cores ?? ["white", "brown"])] as [string, string]; c[k] = e.target.value; set({ ...std, cores: c }); }} />)}</span>
+      </div>
+      <div className="mt-1 font-medium text-text-strong">Cables, by length</div>
+      <table className="w-full max-w-[620px] border-collapse">
+        <thead><tr className="text-left text-2xs text-text-tertiary"><th className="py-0.5 font-normal">up to (m)</th><th className="py-0.5 font-normal">type</th><th className="py-0.5 font-normal">a core's cross-section (mm²)</th><th /></tr></thead>
+        <tbody>{cables.map((c, k) => (
+          <tr key={k}>
+            <td className="py-0.5 pr-2"><input className={cn(field, "w-20")} type="number" value={c.up_to_m} onChange={(e) => set({ ...std, cables: cables.map((x, j) => (j === k ? { ...x, up_to_m: Number(e.target.value) } : x)) })} /></td>
+            <td className="py-0.5 pr-2"><input className={cn(field, "w-60")} value={c.type} onChange={(e) => set({ ...std, cables: cables.map((x, j) => (j === k ? { ...x, type: e.target.value } : x)) })} /></td>
+            <td className="py-0.5 pr-2"><input className={cn(field, "w-20")} type="number" step="0.25" value={c.cross_section} onChange={(e) => set({ ...std, cables: cables.map((x, j) => (j === k ? { ...x, cross_section: Number(e.target.value) } : x)) })} /></td>
+            <td><button type="button" className="text-text-tertiary hover:text-text-strong" aria-label="Remove this cable" onClick={() => set({ ...std, cables: cables.filter((_, j) => j !== k) })}>×</button></td>
+          </tr>
+        ))}</tbody>
+      </table>
+      <div className="flex items-center gap-2">
+        <button type="button" className="h-6 rounded-control border border-border-control px-2 hover:bg-surface-hover" onClick={() => set({ ...std, cables: [...cables, { up_to_m: (cables.at(-1)?.up_to_m ?? 0) * 2 || 100, type: "", cross_section: 1.5 }] })}>Add a cable</button>
+        <button type="button" className="h-6 rounded-control bg-selection px-3 font-medium text-white" onClick={save}>Save</button>
+        <span className="text-text-tertiary">{saved}</span>
+      </div>
+    </div>
+  );
+}
+
 /** The settings window, open on `page` (none: the document's default). */
 export function SettingsDialog({ page: first, render }: { page?: SettingsPage; render: (page: SettingsPage) => React.ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -96,7 +147,7 @@ export function SettingsDialog({ page: first, render }: { page?: SettingsPage; r
   // (the focus on the page shown, not on the first of the list, which showModal gives it)
   useEffect(() => ref.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus(), [page]);
   const kind = isModelicaDoc(path) ? "mo" : "spice";
-  const body = page === "general" ? <General /> : page === "model" ? <ModelPage /> : page === "files" ? <Files />
+  const body = page === "general" ? <General /> : page === "model" ? <ModelPage /> : page === "files" ? <Files /> : page === "standard" ? <StandardPage />
     : page === "mo-libraries" ? <MoLibrariesDialog /> : page === "c-compiler" ? <CCompilerDialog /> : page === "language-model" ? <LanguageModelDialog /> : render(page);
   return (
     <dialog ref={ref} onClose={closeDialog} aria-label="Settings" className="m-auto flex h-[640px] max-h-[90vh] w-[980px] max-w-[95vw] overflow-hidden rounded-float border border-menu-border bg-menu-bg p-0 text-text shadow-dialog backdrop:bg-scrim open:flex">

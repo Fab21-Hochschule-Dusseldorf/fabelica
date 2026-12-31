@@ -28,6 +28,7 @@ import { ApcPanel } from "./ApcPanel";
 import { IdentPanel } from "./IdentPanel";
 import { LearnPanel } from "./LearnPanel";
 import { TestsPanel } from "./TestsPanel";
+import { isLink, LoopPlanPanel } from "./LoopPlanPanel";
 import { RequirementsPanel } from "./RequirementsPanel";
 import { View3D } from "./View3D";
 import { Playback, runTime } from "./Playback";
@@ -759,12 +760,16 @@ function BottomPanel() {
   // (in groups: output; a run's values; verification; analyses; the SPICE netlist and results; history;
   // each only where the document and the run can use it)
   const mo = isModelicaDoc(useS.getState().path);
+  // (subscribed: a link placed or deleted shows or hides the Loop plan tab at once)
+  const hasLink = useS((s) => s.items.some(isLink));
   type Tab = [typeof panel, string];
   const groups: Tab[][] = [
     [["log", "Log"] as Tab, ...(mo ? [["problems", problems ? `Problems ${problems}` : "Problems"] as Tab] : [])],
     [...(sim?.run && mo ? [["variables", "Variables"] as Tab] : []), ...(sim?.signals?.length ? [["signals", "Signals"] as Tab] : [])],
     mo ? [["requirements", "Requirements"], ["tests", "Tests"]] as Tab[] : [],
     mo ? [["linear", "Linear analysis"], ["ident", "Identification"], ["learn", "Learn"], ["apc", "APC"]] as Tab[] : [],
+    // (design levels, fabelica#43: where the diagram has an output link)
+    mo && hasLink ? [["plan", "Loop plan"]] as Tab[] : [],
     mo ? [] : [["netlist", "Netlist"] as Tab, ...(sim?.run?.op.length ? [["op", isOpPlot ? "Operating point" : phasors ? "Phasors" : "Results"] as Tab] : [])],
     [["history", "History"]] as Tab[],
   ].filter((g) => g.length);
@@ -824,6 +829,7 @@ function BottomPanel() {
         {panel === "learn" && <LearnPanel />}
         {panel === "tests" && <TestsPanel />}
         {panel === "requirements" && <RequirementsPanel />}
+        {panel === "plan" && <LoopPlanPanel />}
         {panel === "apc" && <ApcPanel />}
         {panel === "netlist" && (
           <>

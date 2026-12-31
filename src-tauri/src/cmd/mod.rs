@@ -6,6 +6,7 @@ pub(crate) mod docs;
 pub(crate) mod export;
 pub(crate) mod git;
 pub(crate) mod library;
+pub(crate) mod levels;
 pub(crate) mod libs;
 pub(crate) mod looks;
 pub(crate) mod mcu;
