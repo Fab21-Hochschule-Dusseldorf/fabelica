@@ -275,6 +275,8 @@ pub fn loop_plan(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pat
 /// The loop plan's conflicts and findings as fabelica's look at the diagram has them (the Problems panel,
 /// the link marked): warnings at the link; nothing planned in a diagram without an output link.
 pub fn plan_findings(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], project: &serde_json::Value) -> Vec<Finding> {
+    // ponytail: by the class's short name, as the tab's own test (isLink); a link imported under another
+    // name is planned by the tab's command but not looked at here
     if !items.iter().any(|it| matches!(it, Item::Sym { sym, .. } if sym.rsplit('.').next() == Some("OutputLoop"))) {
         return vec![];
     }

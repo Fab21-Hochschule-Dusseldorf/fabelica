@@ -120,7 +120,9 @@ pub(crate) async fn mo_lint(items: Vec<schematic::Item>, dir: Option<String>, fi
         let libs = lib_dirs(libraries);
         let folder = dir.as_deref().map(std::path::Path::new);
         let mut found = modelica::lint_items(&items, folder, &libs);
-        found.extend(modelica::plan_findings(&items, folder, &libs, &crate::project::plan_inputs(folder, file.as_deref())));
+        // (an unsaved diagram, no `file`: the default standard, as its Loop plan tab plans it)
+        let inputs = crate::project::plan_inputs(file.as_ref().and(folder), file.as_deref());
+        found.extend(modelica::plan_findings(&items, folder, &libs, &inputs));
         found.extend(missing);
         found
     })
