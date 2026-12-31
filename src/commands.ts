@@ -12,7 +12,7 @@ import { editorCommand } from "./MoEditor";
 import { copySelection, deleteSelection, duplicate, installClipboardEvents, newItem, pasteClipboard, placeFlag, swallow, TEXT_FIELD, textField, transform } from "./actions";
 import { relay3dMenu, sentEdits } from "./View3DWindow";
 import { MAC } from "./lib/utils";
-import { isModelicaDoc, isSymbolDoc, moHalt, moRunning, moSnapshot, placeSymbol, redo, setMoMode, setView, simulate, undo, useS, type State } from "./store";
+import { isModelicaDoc, isSymbolDoc, moHalt, moRunning, moSnapshot, placeSymbol, redo, setMoMode, setView, simulate, undo, useS, viewOf, type State } from "./store";
 import { blockSymbol, closeDoc, exportBatchmlAsked, exportCodeAsked, exportFmuAsked, exportMtpAsked, installDocument, newDiagram, newSchematic, newSymbol, newWindow, openFile, openSymbolOf, saveFile } from "./document";
 
 // The commands: of the menu bar (by its ids, see build_menu), the toolbar, the keys, in one table.
@@ -82,7 +82,9 @@ export const COMMANDS: readonly Command[] = [
   { id: "block-symbol", label: "Create Block Symbol…", kinds: SCHEMATIC, run: () => blockSymbol() },
   { id: "export", label: "Export…", kinds: ALL, run: () => useS.setState({ dialog: { k: "export" } }) },
   { id: "export-svg", label: "Export as SVG…", kinds: ALL, run: () => exportSchematic() },
-  { id: "export-plot", label: "Export Plot as SVG…", kinds: NO_SYMBOL, run: () => window.dispatchEvent(new Event("nomospice:export-plot")) },
+  // (the plot shown, which writes itself: a run's plot, a diagram's out of Design)
+  { id: "export-plot", label: "Export Plot as SVG…", kinds: NO_SYMBOL, run: () => window.dispatchEvent(new Event("nomospice:export-plot")),
+    enabled: (s) => ["plot", "pz"].includes(viewOf(s.sim)) && !(isModelicaDoc(s.path) && s.moMode === "design"), why: () => "No plot shown: run it first (a diagram's plot shows in Simulate and Real time)" },
   { id: "export-raw", label: "Export Results as .raw…", kinds: SCHEMATIC, run: () => saveRaw(), enabled: (s) => !!s.sim?.run, why: NO_RESULTS },
   { id: "export-c", label: "Export Code as C…", kinds: NO_SYMBOL, run: () => exportCodeAsked("c") },
   { id: "export-st", label: "Export Code as Structured Text…", kinds: NO_SYMBOL, run: () => exportCodeAsked("st") },
