@@ -214,12 +214,17 @@ fn parse_cand(m: &Model, line: &str) -> Option<Cand> {
 
 /// A Within's window: proven (no steps from where its Trigger rises without its Response for its
 /// Time); z3's state its Trigger rises at and the window's frames (their values) without it; z3 undecided.
+/// the most steps a Within's window is unrolled for
+const MAX_WINDOW: usize = 1000;
+
 enum Win {
     Proven,
     Broken(Vec<f64>, Vec<Vec<f64>>),
     Undecided,
     /// broken by cvc5's answer, z3 undecided: no values
     NoValues,
+    /// more steps than the window check unrolls (its Time over the step)
+    TooLong(usize),
 }
 
 /// Why a requirement left the invariants: z3's values that break it at the start (the base frame's),
@@ -2600,6 +2605,10 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
             }
             // (the samples up to its deadline: a Response first at the one after it is late)
             let n = (time / h + 1e-9).floor() as usize;
+            // ponytail: a fixed cap; BatchSequence's 2200 steps ran for hours in z3. A window by intervals if one needs it
+            if n > MAX_WINDOW {
+                return Some(Win::TooLong(n));
+            }
             super::prove::progress(&format!("induction: {}'s window, {n} steps", r.name()));
             let mut out = Win::Undecided;
             // (ponytail: at most 10 steps before; 40 made the query from the start take minutes)
@@ -2733,6 +2742,7 @@ pub fn prove(m: &Model, tape: &Tape, start: &[f64], inp: &Inputs, reqs: &[Req], 
                         Verdict { name, proven: false, detail, cex: vec![], cti: Some(cti), between: None, needs: None }
                     }
                     Some(Win::NoValues) => Verdict { name, proven: false, detail: format!("cvc5 found steps within its Time from where its Trigger rises that miss its Response, z3 could not decide them in 120 s (cvc5 gives no values); {quiet}"), cex: vec![], cti: None, between: None, needs: None },
+                    Some(Win::TooLong(n)) => Verdict { name, proven: false, detail: format!("its window is {n} steps of {} s (its Time over the proof's step), more than the {MAX_WINDOW} the induction unrolls; {quiet}", short(h)), cex: vec![], cti: None, between: None, needs: None },
                     Some(Win::Undecided) => Verdict { name, proven: false, detail: format!("{who} could not decide its window (steps within its Time from where its Trigger rises) in 120 s; {quiet}"), cex: vec![], cti: None, between: None, needs: None },
                     None => {
                         // (a Settles by the linear loop's certificate: U − Reference from its Time on)

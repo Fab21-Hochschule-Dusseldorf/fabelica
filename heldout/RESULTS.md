@@ -135,3 +135,11 @@ No verdict changed. Lift took 167 s (1982 s before on a busier machine), its fou
 ```
 all: 7 not proven, 4 proven, 1 violated
 ```
+
+## 2026-12-31, a Within's window capped at 1000 steps
+
+Measured after a Within's window of more than 1000 steps was no longer unrolled (BatchSequence's batchThrough, 2200 steps, had run in z3 for hours). No verdict changed. Lift's served3, 1200 steps of 0.05 s, is now not proven for that reason, said in its detail, instead of z3 undecided after 120 s; Lift took 29 s. ThreeTanks still stops at the base case, BatchMixer still refuses its PLC cycle.
+
+```
+all: 7 not proven, 4 proven, 1 violated
+```
