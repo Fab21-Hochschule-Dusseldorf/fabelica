@@ -22,8 +22,8 @@ equation
   connect(lt101.PV, LT101_PV) annotation(Line(points = {{23, 17}, {31, 17}}, color = {37, 99, 235}));
   connect(LIC101_SP, lic101.u_s) annotation(Line(points = {{-5, 70}, {-28, 70}}, color = {0, 0, 127}));
   connect(lt101.PV, lic101.u_m) annotation(Line(points = {{23, 17}, {26, 17}, {26, 90}, {-40, 90}, {-40, 82}}, color = {0, 0, 127}));
-  connect(lic101.y, fv101.U) annotation(Line(points = {{-51, 70}, {-68, 70}}, color = {0, 0, 127}), __fabelica(analysis = "loop"));
-  connect(fv101.Y, v101.Position) annotation(Line(points = {{-88, 70}, {-92, 70}, {-92, 50}, {-70, 50}, {-70, 38}}, color = {0, 0, 127}));
+  connect(lic101.y, fv101.U) annotation(Line(points = {{-51, 70}, {-67, 70}}, color = {0, 0, 127}), __fabelica(analysis = "loop"));
+  connect(fv101.Y, v101.Position) annotation(Line(points = {{-89, 70}, {-92, 70}, {-92, 50}, {-70, 50}, {-70, 38}}, color = {0, 0, 127}));
   connect(V102_Y, v102.Position) annotation(Line(points = {{35, -10}, {35, -22}}, color = {37, 99, 235}));
   annotation(experiment(StopTime = 1800, Interval = 0.5));
 end LevelControlLoop;
