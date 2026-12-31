@@ -272,6 +272,30 @@ pub fn loop_plan(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pat
     })
 }
 
+/// The loop plan's conflicts and findings as fabelica's look at the diagram has them (the Problems panel,
+/// the link marked): warnings at the link; nothing planned in a diagram without an output link.
+pub fn plan_findings(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], project: &serde_json::Value) -> Vec<Finding> {
+    if !items.iter().any(|it| matches!(it, Item::Sym { sym, .. } if sym.rsplit('.').next() == Some("OutputLoop"))) {
+        return vec![];
+    }
+    let plan = loop_plan(items, dir, libs, project);
+    let names = [("channel", "card.channel"), ("terminal", "first terminal"), ("cable", "cable")];
+    let mut out = vec![];
+    for l in plan["loops"].as_array().into_iter().flatten() {
+        let inst = l["id"].as_str().unwrap_or("").to_string();
+        let show = |v: &serde_json::Value| v.as_str().map(String::from).unwrap_or_else(|| v.to_string());
+        for (k, name) in names {
+            let h = &l["hand"][k];
+            if h["conflict"] == true {
+                let message = format!("Loop plan: {name} {} set by hand when the rule gave {}; it gives {} now (keep or take it in the Loop plan tab)", show(&h["value"]), show(&h["base"]), show(&l["derived"][k]));
+                out.push(Finding { inst: inst.clone(), pin: String::new(), error: false, message });
+            }
+        }
+        out.extend(l["findings"].as_array().into_iter().flatten().filter_map(|f| f.as_str()).map(|f| Finding { inst: inst.clone(), pin: String::new(), error: false, message: format!("Loop plan: {f}") }));
+    }
+    out
+}
+
 fn fmt_num(x: f64) -> String {
     let r = (x * 100.0).round() / 100.0;
     if r.fract() == 0.0 { format!("{}", r as i64) } else { format!("{r}") }
@@ -338,6 +362,12 @@ mod tests {
         assert_eq!((fv2["cable"]["cross_section"].clone(), fv2["hand"]["cable"]["conflict"].clone()), (0.75.into(), false.into()));
         assert!(said(fv2).iter().any(|f| f == "the cable set by hand reaches 300 m, the link's CableLength is 2000 m"), "{plan:#}");
         assert_eq!(plan["unresolved"], serde_json::json!(["hand values kept for fv9, which is no output link of the diagram's any more"]));
+        // (as fabelica's look at the diagram: warnings at the links, the conflict first)
+        let found = plan_findings(&load(&text), None, &[], &serde_json::json!({ "standard": { "first_terminal": 11 }, "hand": hand }));
+        let at = |inst: &str| found.iter().filter(|f| f.inst == inst && !f.error).map(|f| f.message.as_str()).collect::<Vec<_>>();
+        assert_eq!(at("fv1")[0], "Loop plan: first terminal 21 set by hand when the rule gave 1; it gives 11 now (keep or take it in the Loop plan tab)");
+        assert!(at("fv2").contains(&"Loop plan: its channel 1.2 is fv1's too"), "{found:?}");
+        assert!(plan_findings(&load("model Empty\nend Empty;\n"), None, &[], &serde_json::json!({})).is_empty());
         // (a terminal set onto another loop's: a finding on both)
         let clash = serde_json::json!({ "fv1": { "terminal": { "value": 12, "base": 11 } } });
         let plan = loop_plan(&load(&text), None, &[], &serde_json::json!({ "standard": { "first_terminal": 11 }, "hand": clash }));

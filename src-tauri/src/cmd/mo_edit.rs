@@ -108,16 +108,19 @@ pub(crate) async fn mo_quick_check(text: String, dir: Option<String>, libraries:
 }
 
 /// What fabelica finds wrong in a Modelica diagram before rumoca compiles it, by part (the parts it
-/// marks: media of a net, a mixture needed, open fluid ports).
+/// marks: media of a net, a mixture needed, open fluid ports; its loop plan's conflicts and findings,
+/// after the standard and hand values of `file` in its folder).
 #[tauri::command]
-pub(crate) async fn mo_lint(items: Vec<schematic::Item>, dir: Option<String>, libraries: Option<Vec<String>>) -> Vec<modelica::Finding> {
+pub(crate) async fn mo_lint(items: Vec<schematic::Item>, dir: Option<String>, file: Option<String>, libraries: Option<Vec<String>>) -> Vec<modelica::Finding> {
     // (the lists read and their folders looked for off the async workers too: a listed folder on a
     // drive that is away answers late)
     blocking(move || {
         // (a listed library that is not installed is none of the folders: said, its classes are missing)
         let missing = modelica::not_installed(libraries.as_deref().unwrap_or_default());
         let libs = lib_dirs(libraries);
-        let mut found = modelica::lint_items(&items, dir.as_deref().map(std::path::Path::new), &libs);
+        let folder = dir.as_deref().map(std::path::Path::new);
+        let mut found = modelica::lint_items(&items, folder, &libs);
+        found.extend(modelica::plan_findings(&items, folder, &libs, &crate::project::plan_inputs(folder, file.as_deref())));
         found.extend(missing);
         found
     })

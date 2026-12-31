@@ -99,7 +99,7 @@ export function LoopPlanPanel() {
     writing.current += 1;
     queue.current = queue.current
       .then(() => invoke("project_update", { dir, key: "loop_plan", value: Object.keys(map).length ? map : null, file }))
-      .then(() => setSaved((n) => n + 1), (e) => setError(String(e)))
+      .then(() => void (setSaved((n) => n + 1), window.dispatchEvent(new Event("fabelica:plan"))), (e) => setError(String(e)))
       .finally(() => void (writing.current -= 1));
   };
   if (error) return <div className="font-sans text-status-danger">{error}</div>;
