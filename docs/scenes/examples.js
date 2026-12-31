@@ -21,7 +21,6 @@ const PROOFS = {
   DrainingTank: { scope: "always", range: { QD: [-0.002, 0.002] } },
   DrainingTankAnySetPoint: { scope: "always", constant: { SP: [0.3, 0.7] } },
   LearnedDrainingTank: { scope: "always", range: { QD: [-0.002, 0.002] } },
-  DrainingTankLinearMPC: { scope: "always", range: { QD: [-0.002, 0.002] } },
 };
 
 export default async function (app) {

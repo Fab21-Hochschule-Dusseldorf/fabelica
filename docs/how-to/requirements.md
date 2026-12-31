@@ -191,7 +191,7 @@ The proof reads a function's body as the run executes it: its assignments, its i
 
 A sequence of [Automation.Sequence](../reference/library.md#automationsequence) is Boolean steps and transitions in its PLC task, each transition with its count of cycles: proven like latches. [CarParkSequence](../examples/sequences-and-interlocks.md#carparksequence) is [CarPark](../examples/sequences-and-interlocks.md#carpark)'s PLC as a sequence; its requirements, *exactly one step active* among them, are proven for all time with both car inputs free.
 
-A [LinearMPC](../reference/library.md#automationpredictive) computes its plan each cycle in its functions: the observer's update, the model's step, 20 sweeps of coordinate descent. The proof by induction follows it as it runs; its plan and its estimate are discrete values whose bounds fabelica guesses from the runs and z3 proves. [DrainingTankLinearMPC](../examples/tanks-and-levels.md#drainingtanklinearmpc) is proven so for a second inflow anywhere within ±0.002 m³/s at every step, in some 12 minutes.
+A [LinearMPC](../reference/library.md#automationpredictive) computes its plan each cycle in its functions: the observer's update, the model's step, 20 sweeps of coordinate descent. The proof by induction follows it as it runs; its plan and its estimate are discrete values whose bounds fabelica guesses from the runs and z3 proves. [DrainingTankLinearMPC](../examples/tanks-and-levels.md#drainingtanklinearmpc)'s guesses, some 36 000, are more than z3 decides in its time, together or one by one (its proof reported on 2026-12-28 stood on a step that allowed no state, since refused).
 
 ### A plant that comes to rest: the run, then all time
 

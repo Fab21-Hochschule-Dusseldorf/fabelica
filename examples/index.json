@@ -17,7 +17,7 @@
     {"name": "DrainingTank", "title": "Level of a draining tank, proven by a Lyapunov function"},
     {"name": "DrainingTankAnySetPoint", "title": "Level of a draining tank at any set point, a Lyapunov function given"},
     {"name": "LearnedDrainingTank", "title": "Level of a draining tank, a learned correction proven within its bound"},
-    {"name": "DrainingTankLinearMPC", "title": "Level of a draining tank by a linear MPC, proven"}
+    {"name": "DrainingTankLinearMPC", "title": "Level of a draining tank by a linear MPC"}
   ]},
   {"theme": "Flow and pressure", "page": "flow-and-pressure.md", "examples": [
     {"name": "PressureReducingStation", "title": "Pressure reducing station"},
