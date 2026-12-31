@@ -51,8 +51,11 @@ pub struct McuSpec {
     pub firmware: Option<std::path::PathBuf>,
     pub ins: Vec<u32>,
     pub outs: Vec<u32>,
-    /// a MicroPython program, run over the REPL (`program`)
+    /// a MicroPython program, run over the REPL (`program`); None with the debugger, whose chip is
+    /// a board's: the debugger puts the program on it (F5)
     pub script: Option<std::path::PathBuf>,
+    /// the program its `.mcu.json` names (`script`, or with the debugger the one F5 debugs)
+    pub program: Option<std::path::PathBuf>,
     /// "nat": a Pico 2 W's WiFi on a user-mode network, this computer its gateway (10.0.2.2);
     /// None: no network
     pub network: Option<String>,
@@ -293,11 +296,14 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
         }),
     };
     // ("main": its name before, in examples already copied out)
-    let script = text("program").or_else(|| text("main")).and_then(|f| Some(path.parent()?.join(f)));
+    let program = text("program").or_else(|| text("main")).and_then(|f| Some(path.parent()?.join(f)));
     // ("MicroPython" or none: MicroPython's own build for the board; else a file beside it, a C
     // build's. None and no program, as a C block's file before: `<Class>.uf2` where it is there)
     // ("MicroPython debugger": GHI's debugger build, downloaded, as MicroPython's own is)
     let debugger = text("firmware").is_some_and(|f| f.eq_ignore_ascii_case("micropython debugger"));
+    // (the debugger's chip is a board: its flash kept, no program copied on and started at each
+    // run with a Ctrl-C at its boot, which would end the debugger's restart into waiting for it)
+    let script = program.clone().filter(|_| !debugger);
     let firmware = match text("firmware") {
         None => Some(path.parent()?.join(format!("{class}.uf2"))).filter(|f| script.is_none() && f.is_file()),
         Some(f) if f.eq_ignore_ascii_case("micropython") || debugger => None,
@@ -331,7 +337,7 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
         outs: outs.iter().map(name).collect(),
         fmu: None,
         mcu: Some(McuSpec {
-            board, firmware, ins, outs, script, network, error: (!errors.is_empty()).then(|| errors.join("; ")), dir: path.parent()?.to_path_buf(),
+            board, firmware, ins, outs, script, program, network, error: (!errors.is_empty()).then(|| errors.join("; ")), dir: path.parent()?.to_path_buf(),
             port: v.get("port").and_then(|p| p.as_u64()).and_then(|p| u16::try_from(p).ok()).filter(|p| *p >= 1024),
             flash,
             debugger,
@@ -358,7 +364,7 @@ pub fn mcu_config(path: &std::path::Path) -> Result<serde_json::Value, String> {
         "board": m.board,
         "stepping": m.stepping,
         "firmware": if m.debugger { "MicroPython debugger".to_string() } else { m.firmware.as_deref().map_or("MicroPython".to_string(), rel) },
-        "program": m.script.as_deref().map_or(String::new(), rel),
+        "program": m.program.as_deref().map_or(String::new(), rel),
         "network": m.network.as_deref().unwrap_or("none"),
         // (as written, one out of range too: kept by a change of another key, its error said)
         "port": raw.get("port").cloned().unwrap_or(serde_json::Value::Null),
@@ -873,7 +879,7 @@ pub fn setup_vscode(path: &std::path::Path) -> Result<String, String> {
         Err(e) => done.push(format!(".vscode/settings.json not changed, {e}: add \"micropython-debugger.replPort\": \"rfc2217://localhost:{port}\" and \"micropython-debugger.debugPort\": \"rfc2217://localhost:{}\"", port + 1)),
     }
     // (the program F5 puts onto the board: the block's, else a main.py beside it)
-    let program = match &m.script {
+    let program = match &m.program {
         Some(s) => s.strip_prefix(&m.dir).map_or_else(|_| s.to_string_lossy().into_owned(), |r| format!("${{workspaceFolder}}/{}", r.to_string_lossy().replace('\\', "/"))),
         None => "${workspaceFolder}/main.py".into(),
     };

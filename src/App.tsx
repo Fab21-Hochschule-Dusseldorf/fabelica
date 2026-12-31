@@ -335,22 +335,23 @@ async function saveNow(as: boolean): Promise<boolean> {
   }
   if (!own.length && clash.length) await message(differ.trim(), { title: "fabelica" });
   if (doc !== docId()) return false;
-  // (a diagram saved as Tank2.mo is the model Tank2: Modelica finds a class by its file's name;
-  // at every save, as an edit that can be undone)
-  const stem = fileName(path).replace(/\.mo$/i, "");
-  if (isModelicaDoc(path) && /^[A-Za-z_]\w*$/.test(stem) && !MO_KEYWORDS.has(stem)) {
-    const named = await invoke<Item[] | null>("mo_rename", { items, name: stem }).catch(() => null);
-    if (named && doc === docId() && useS.getState().items === items) {
-      useS.setState({ items: named, past: [...useS.getState().past.slice(-199), items], future: [], sel: [] }); // (parsed anew: other indices)
-      items = named;
-      // (the Text view shows it named so: else its text would name it back; not over what was
-      // typed meanwhile)
-      if (useS.getState().view === "text") {
-        const shown = await invoke<string>("mo_text", { items }).catch(() => null);
-        if (shown != null && useS.getState().text === text) useS.setState({ text: (text = shown) });
-      }
+  // (the save's own edits, each one that can be undone: the items parsed anew, other indices)
+  const adopt = async (next: Item[] | null) => {
+    if (!next || doc !== docId() || useS.getState().items !== items) return;
+    useS.setState({ items: next, past: [...useS.getState().past.slice(-199), items], future: [], sel: [] });
+    items = next;
+    // (the Text view shows it so: else its text would change it back; not over what was typed meanwhile)
+    if (useS.getState().view === "text") {
+      const shown = await invoke<string>("mo_text", { items }).catch(() => null);
+      if (shown != null && useS.getState().text === text) useS.setState({ text: (text = shown) });
     }
-  }
+  };
+  // (a library's diagram, its blocks copied along into a folder of its own: its `within` would
+  // still take them from the library's package, not the copies beside it)
+  if (carry && isModelicaDoc(path) && to) await adopt(await invoke<Item[] | null>("mo_unwithin", { items, dir: to }).catch(() => null));
+  // (a diagram saved as Tank2.mo is the model Tank2: Modelica finds a class by its file's name; at every save)
+  const stem = fileName(path).replace(/\.mo$/i, "");
+  if (isModelicaDoc(path) && /^[A-Za-z_]\w*$/.test(stem) && !MO_KEYWORDS.has(stem)) await adopt(await invoke<Item[] | null>("mo_rename", { items, name: stem }).catch(() => null));
   try {
     // saves are written in the order they were requested: a newer snapshot never loses to an older one
     const write = (saveQueue = saveQueue.catch(() => {}).then(() => invoke("save_asc", { path, items }).catch((e) => saveBundled(path, items, e))));

@@ -37,7 +37,7 @@ pub fn class_file(name: &str, dir: Option<&std::path::Path>, libs: &[std::path::
                     return None;
                 }
                 let m = read_mcu(&json)?.mcu?;
-                Some(m.script.filter(|s| s.is_file()).unwrap_or(json))
+                Some(m.program.filter(|s| s.is_file()).unwrap_or(json))
             });
     }
     // (a package in folders: `A/B/C.mo`, `A/B/C/package.mo`, or the file of a package above that

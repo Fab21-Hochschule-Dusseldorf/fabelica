@@ -556,6 +556,25 @@ pub fn rename_model(src: &str, to: &str) -> String {
     out
 }
 
+/// The source as a copy in `dir`: without its `within P;` where `dir` is no folder of the package
+/// P (its `package.mo` names another package, or there is none). A diagram of a library saved in
+/// a folder of one's own, its blocks copied along: `within` would still look up its siblings
+/// (`U2Pico`) in the library's package, not the copies beside it.
+// ponytail: a name relative to an outer package of P (`Interfaces.X` from P's parent) is not
+// qualified: it breaks in the copy; qualify such names if a library's diagrams use them.
+pub fn without_foreign_within(src: &str, dir: &std::path::Path) -> String {
+    let body = src.trim_start_matches('\u{feff}');
+    let t = lex(body);
+    let tx = |k: usize| t.get(k).map_or("", |t| &body[t.s..t.e]);
+    if tx(0) != "within" { return src.to_string() }
+    let Some(semi) = (1..t.len()).find(|&k| tx(k) == ";") else { return src.to_string() };
+    let Some(last) = (1..semi).map(tx).filter(|w| *w != ".").last() else { return src.to_string() }; // (`within;`: top level)
+    let here = std::fs::read_to_string(dir.join("package.mo")).ok().and_then(|p| model_name(&p));
+    if here.as_deref() == Some(last) { return src.to_string() }
+    let rest = &body[t[semi].e..];
+    rest.strip_prefix("\r\n").or_else(|| rest.strip_prefix('\n')).unwrap_or(rest).to_string()
+}
+
 /// The names a Modelica text uses (its identifiers, once each).
 pub fn idents(text: &str) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
@@ -578,4 +597,27 @@ pub(super) fn model_name(src: &str) -> Option<String> {
     // (a folder's file: a connector, record, function … too)
     let k = (0..t.len()).find(|&k| CLASS_KW.contains(&&src[t[k].s..t[k].e]))?;
     t.get(k + 1).map(|t| src[t.s..t.e].to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_library_diagram_saved_in_a_folder_of_its_own_leaves_its_package() {
+        let dir = std::env::temp_dir().join(format!("fabelica-within-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = "within lectures.HSD.EI.RIAS.Examples;\nmodel U2Zaehler\n  U2Pico pico;\nend U2Zaehler;\n";
+        assert_eq!(without_foreign_within(src, &dir), "model U2Zaehler\n  U2Pico pico;\nend U2Zaehler;\n");
+        // (a folder of that package keeps it; another package's folder does not)
+        std::fs::write(dir.join("package.mo"), "within lectures.HSD.EI.RIAS;\npackage Examples\nend Examples;\n").unwrap();
+        assert_eq!(without_foreign_within(src, &dir), src);
+        std::fs::write(dir.join("package.mo"), "package Mine\nend Mine;\n").unwrap();
+        assert!(without_foreign_within(src, &dir).starts_with("model U2Zaehler"));
+        // (none, or the top level: as it is)
+        for s in ["model A\nend A;\n", "within;\nmodel A\nend A;\n"] {
+            assert_eq!(without_foreign_within(s, &dir), s);
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

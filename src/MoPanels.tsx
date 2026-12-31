@@ -638,7 +638,7 @@ function McuSettings({ cls }: { cls: string }) {
           }}>Set up VS Code for debugging</button>
         </Row>
       )}
-      <Row label="Program" hint="with MicroPython, the program it runs (the other .py files of its folder go onto the chip too); saved during a run, the chip restarts with it. A C build: none">
+      <Row label="Program" hint="with MicroPython, the program it runs (the other .py files of its folder go onto the chip too); saved during a run, the chip restarts with it. With the debugger, the one F5 puts on the chip, a board's that keeps its flash. A C build: none">
         <span className="flex items-center gap-1">
           <Field label="Program" value={cfg.program} placeholder="none: the REPL" onDone={(v) => save({ program: v.trim() })} />
           {browse("Pick the program", () => void pick("Python", ["py"]).then((f) => f && save({ program: f })))}

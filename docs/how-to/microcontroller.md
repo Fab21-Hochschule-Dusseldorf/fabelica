@@ -22,7 +22,7 @@ The quickest way to a block: in **Design**, the Library panel's **Fabelica › E
 
 The block is a file `<Name>.mcu.json` in the diagram's folder. Its file name is the block's class name, so it must be one Modelica takes: letters, digits and `_`, beginning with a letter. Each of its keys is also in the **Properties** panel when a block of it is selected in **Design**, under *Microcontroller*: a change there is written to the file at once, and the block's connectors follow its pins. It is undone and redone like an edit of the diagram. When the file is changed in an editor, the panel shows the change once fabelica's window comes to the front again. Every block of the class runs what it says.
 
-A **Save As** into another folder offers to copy the block along: its `.mcu.json`, its program (in its subfolder, if it has one), the modules beside the program, and a firmware file it names in the folder.
+A **Save As** into another folder offers to copy the block along: its `.mcu.json`, its program (in its subfolder, if it has one), the modules beside the program, and a firmware file it names in the folder. A library's diagram copied so leaves its package (its `within` goes), unless the new folder is one of that package: its block is then the copy beside it, not the library's.
 
 A MicroPython controller, `Pico.mcu.json`, beside its program `regler.py`:
 
@@ -201,7 +201,7 @@ The [MicroPython Debugger](https://github.com/ghi-electronics/micropython-vsc-ex
 
 [Fab21's fork of it](https://github.com/Fab21-Hochschule-Dusseldorf/micropython-vsc-extension) reaches such ports over the network, `rfc2217://`, on Windows, macOS and Linux alike. fabelica brings both, the build and the extension:
 
-1. **The firmware**: in the block's Properties, **Firmware** *MicroPython 1.29 with debugger (VS Code)* (`"firmware": "MicroPython debugger"` in its `.mcu.json`), downloaded on the first run as MicroPython's own is (GHI's RP2350 build, from the fork's release). Give it a **USB port**, 2217 say: the debug channel is the next one. A program is not needed: the debugger puts it on the chip itself. The build has no WiFi.
+1. **The firmware**: in the block's Properties, **Firmware** *MicroPython 1.29 with debugger (VS Code)* (`"firmware": "MicroPython debugger"` in its `.mcu.json`), downloaded on the first run as MicroPython's own is (GHI's RP2350 build, from the fork's release). Give it a **USB port**, 2217 say: the debug channel is the next one. Its chip is a board's: its flash is kept from run to run, and a program the block names is not put on it at the start; that is the program F5 puts on the chip, the debugger's way (a program started anew at each run, with a Ctrl-C at the chip's boot, would end the debugger's restart into waiting for it). Back to *MicroPython 1.29*, the block runs its program again. The build has no WiFi.
 2. **VS Code**: the button **Set up VS Code for debugging** under it installs the debugger's extension (the fork's, `fab21.micropython-debugger`) and MicroPico, whose MicroPython stubs give the editor's hints and completion, and writes the two ports into the folder's `.vscode/settings.json`, its other settings kept:
 
     ```json
