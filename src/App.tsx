@@ -43,6 +43,7 @@ import { ContextMenu, openMenu } from "./Menu";
 import { Toolbar, ToolbarButton, ToolbarSeparator, ToolbarSpacer } from "./ui/toolbar";
 import { StatusBar, StatusSegment } from "./ui/status-bar";
 import { initializeTheme, updateThemePreference, type ThemeMode } from "./lib/theme";
+import { logRuns } from "./lib/logRuns";
 import { cn, keys } from "./lib/utils";
 import { blockSymbol, boot, dropAction, dropFiles, newDiagram, newSchematic, newSymbol, newWindow, openFile, openLibExample, openNamedExample, openSheet, openSymbolOf, saveFile } from "./document";
 import { bar, command, moveTool, onKey, togglePanel } from "./commands";
@@ -818,7 +819,11 @@ function BottomPanel() {
       <div data-selectable className="min-h-0 flex-1 overflow-auto p-2 font-mono text-xs leading-[18px] select-text">
         {panel === "log" && <CheckLog />}
         {panel === "log" && (sim?.log.length
-          ? sim.log.map((l, i) => <div key={i} className={cn("whitespace-pre-wrap", /^warning\[[A-Z]+\d+\]/.test(l) ? "text-status-warning" : /error|fatal|singular/i.test(l) ? "text-status-danger" : /warning/i.test(l) ? "text-status-warning" : "text-text-secondary")}><SourceLink line={l} /></div>)
+          ? logRuns(sim.log).map(([i, n]) => (n > 1
+            // (three or more warnings of one code in a row: one line, opened to show them)
+            ? <details key={i}><summary className="cursor-pointer text-status-warning">{sim.log[i].match(/^warning\[[A-Z]+\d+\]/)?.[0]} × {n}: {sim.log[i].replace(/^warning\[[A-Z]+\d+\]:\s*/, "").slice(0, 110)} …</summary>
+                {sim.log.slice(i, i + n).map((l, k) => <div key={k} className="whitespace-pre-wrap pl-4 text-status-warning"><SourceLink line={l} /></div>)}</details>
+            : <div key={i} className={cn("whitespace-pre-wrap", /^warning\[[A-Z]+\d+\]/.test(sim.log[i]) ? "text-status-warning" : /error|fatal|singular/i.test(sim.log[i]) ? "text-status-danger" : /warning/i.test(sim.log[i]) ? "text-status-warning" : "text-text-secondary")}><SourceLink line={sim.log[i]} /></div>))
           : <div className="text-text-tertiary">No simulation output yet.</div>)}
         {panel === "problems" && <ProblemsPanel />}
         {panel === "history" && <History />}
