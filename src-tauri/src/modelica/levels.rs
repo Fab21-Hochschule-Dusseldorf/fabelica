@@ -1,11 +1,17 @@
-//! Design levels (fabelica#43), the first slice: a loop plan generated from the diagram's 4-20 mA output
-//! links (Fabelica.Automation.Instrumentation.OutputLoop) and a small project standard (fabelica.json's
+//! Design levels (fabelica#43): a loop plan generated from the diagram's 4-20 mA output links
+//! (Fabelica.Automation.Instrumentation.OutputLoop) and a small project standard (fabelica.json's
 //! `standard`): for each loop its output card and channel, its terminals, its cable, and whether the
-//! card's voltage carries the signal's whole range through the cable and the positioner. Read only: a
-//! proposal, each entry with the rule it comes from; where the diagram's own link says otherwise (the
-//! cross-section it simulates), a finding, never an edit. What the rules do not check is said with it.
-// ponytail: four rules written out, one link class; a rule engine, other loop types (AI, fieldbus) and
-// edits kept against a new derivation (three-way) when this one has shown its worth
+//! card's voltage carries the signal's whole range through the cable and the positioner. A proposal, each
+//! entry with the rule it comes from; where the diagram's own link says otherwise (the cross-section it
+//! simulates), a finding, never an edit. What the rules do not check is said with it.
+//!
+//! A loop's channel, first terminal and cable can be set by hand (fabelica.json's `loop_plan`, under the
+//! diagram's file name): each hand value is kept with the rule's value it was set over (its base). A new
+//! derivation that gives something else than both is a conflict, shown until it is resolved: the hand
+//! value kept over the new one, or the rule's taken. Two loops on one channel or terminal are findings.
+// ponytail: four rules written out, one link class; the rules ignore the hand values (a hand channel
+// another loop's rule also gives is a finding, not skipped); a rule engine and other loop types (AI,
+// fieldbus) when this one has shown its worth
 
 use super::*;
 
@@ -123,15 +129,62 @@ pub fn loop_plan(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pat
             unresolved.push(format!("{inst}: CableLength, CrossSection, Burden or CardVoltage not a number: not planned"));
             continue;
         };
-        let (card, channel) = (i / std.channels + 1, i % std.channels + 1);
-        let t0 = std.first_terminal + 2 * i;
+        // R1, R2, R3: the rules' values
+        let (rule_card, rule_channel) = (i / std.channels + 1, i % std.channels + 1);
+        let rule_t0 = std.first_terminal + 2 * i;
+        // (R3: the shortest cable type that reaches; none does, the longest)
+        let reaches = std.cables.iter().find(|c| length <= c.0).cloned();
+        let rule_cable = reaches.clone().unwrap_or_else(|| std.cables.last().cloned().unwrap_or((0.0, "?".into(), section)));
+        let derived = serde_json::json!({ "channel": format!("{rule_card}.{rule_channel}"), "terminal": rule_t0, "cable": rule_cable.1 });
+        // (the hand values, each against the rule's value it was set over: a conflict where the rule now gives
+        // something else than both)
+        let mut hand = serde_json::Map::new();
+        for k in ["channel", "terminal", "cable"] {
+            let h = &project["hand"][inst.as_str()][k];
+            if !h["value"].is_null() {
+                let conflict = h["base"] != derived[k] && h["value"] != derived[k];
+                hand.insert(k.to_string(), serde_json::json!({ "value": h["value"], "base": h["base"], "conflict": conflict }));
+            }
+        }
+        let held = |k: &str| hand.get(k).map(|h| h["value"].clone());
         let mut findings = vec![];
-        // R3: the shortest cable type that reaches; none does, the longest, said
-        let cable = std.cables.iter().find(|c| length <= c.0).cloned().unwrap_or_else(|| {
-            let last = std.cables.last().cloned().unwrap_or((0.0, "?".into(), section));
-            findings.push(format!("{} m is longer than any cable of the standard reaches ({} m): the longest type taken", fmt_num(length), fmt_num(last.0)));
-            last
-        });
+        let (card, channel) = match held("channel") {
+            None => (rule_card, rule_channel),
+            Some(v) => match v.as_str().and_then(|s| s.split_once('.')).and_then(|(c, k)| Some((c.trim().parse::<usize>().ok()?, k.trim().parse::<usize>().ok()?))).filter(|&(c, k)| c >= 1 && (1..=std.channels).contains(&k)) {
+                Some(ck) => ck,
+                None => {
+                    findings.push(format!("the channel set by hand, {v}, is no card.channel of a card with {} channels: the rule's taken", std.channels));
+                    (rule_card, rule_channel)
+                }
+            },
+        };
+        let t0 = match held("terminal") {
+            None => rule_t0,
+            Some(v) => v.as_u64().map(|n| n as usize).unwrap_or_else(|| {
+                findings.push(format!("the first terminal set by hand, {v}, is no terminal number: the rule's taken"));
+                rule_t0
+            }),
+        };
+        let cable = match held("cable") {
+            None => {
+                if reaches.is_none() {
+                    findings.push(format!("{} m is longer than any cable of the standard reaches ({} m): the longest type taken", fmt_num(length), fmt_num(rule_cable.0)));
+                }
+                rule_cable.clone()
+            }
+            Some(v) => match std.cables.iter().find(|c| v.as_str() == Some(c.1.as_str())) {
+                Some(c) => {
+                    if length > c.0 {
+                        findings.push(format!("the cable set by hand reaches {} m, the link's CableLength is {} m", fmt_num(c.0), fmt_num(length)));
+                    }
+                    c.clone()
+                }
+                None => {
+                    findings.push(format!("the cable set by hand, {v}, is no cable type of the standard: the rule's taken"));
+                    rule_cable.clone()
+                }
+            },
+        };
         // R4: the voltage the loop needs at the signal's top (20.5 mA, NE 43), against the card's
         let check = |sec: f64| {
             let r = 2.0 * length * COPPER / sec.max(1e-6) + burden;
@@ -166,16 +219,45 @@ pub fn loop_plan(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pat
             "card": card,
             "channel": channel,
             "terminals": [format!("{}:{t0}", std.strip), format!("{}:{}", std.strip, t0 + 1)],
+            "terminal": t0,
             "cable": { "type": cable.1, "length": length, "cross_section": cable.2, "cores": [format!("{} (+)", std.cores[0]), format!("{} (−)", std.cores[1])] },
             "check": { "resistance": r, "needed": needed, "card_voltage": card_v, "burden": burden, "ok": ok, "max_current": max_ma, "max_position": max_pos, "says": says },
             "provenance": {
-                "card": format!("R1: the loops in the order of their names fill the cards, {} channels each ({})", std.channels, std.card),
-                "terminals": format!("R2: two terminals a loop on {}, from {} on", std.strip, std.first_terminal),
-                "cable": "R3: the shortest cable type of the standard that reaches its CableLength",
-                "check": "R4: the card's voltage against 20.5 mA through the cable's two copper cores and the positioner's Burden",
+                "card": if hand.contains_key("channel") { format!("by hand (R1 gives {rule_card}.{rule_channel})") } else { format!("R1: the loops in the order of their names fill the cards, {} channels each ({})", std.channels, std.card) },
+                "terminals": if hand.contains_key("terminal") { format!("by hand (R2 gives {}:{rule_t0})", std.strip) } else { format!("R2: two terminals a loop on {}, from {} on", std.strip, std.first_terminal) },
+                "cable": if hand.contains_key("cable") { format!("by hand (R3 gives {})", rule_cable.1) } else { "R3: the shortest cable type of the standard that reaches its CableLength".to_string() },
+                "check": "R4: the card's voltage against 20.5 mA through the cable's two copper cores and the positioner's Burden".to_string(),
             },
+            "derived": derived,
+            "hand": hand,
             "findings": findings,
         }));
+    }
+    // (two loops on one channel, or on one terminal)
+    for a in 0..loops.len() {
+        for b in 0..loops.len() {
+            if a == b {
+                continue;
+            }
+            let (la, lb) = (&loops[a], &loops[b]);
+            let mut said = vec![];
+            if la["card"] == lb["card"] && la["channel"] == lb["channel"] {
+                said.push(format!("its channel {}.{} is {}'s too", la["card"], la["channel"], lb["id"].as_str().unwrap_or("")));
+            }
+            let (ta, tb) = (la["terminal"].as_u64().unwrap_or(0), lb["terminal"].as_u64().unwrap_or(0));
+            if ta.abs_diff(tb) < 2 {
+                said.push(format!("its terminals {} share one with {}'s", la["terminals"].as_array().map(|t| t.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default(), lb["id"].as_str().unwrap_or("")));
+            }
+            if let Some(f) = loops[a]["findings"].as_array_mut() {
+                f.extend(said.into_iter().map(serde_json::Value::from));
+            }
+        }
+    }
+    // (hand values of a loop the diagram no longer has: kept, said)
+    if let Some(h) = project["hand"].as_object() {
+        for id in h.keys().filter(|id| !links.iter().any(|(inst, _)| inst == *id)) {
+            unresolved.push(format!("hand values kept for {id}, which is no output link of the diagram's any more"));
+        }
     }
     serde_json::json!({
         "standard": {
@@ -184,6 +266,7 @@ pub fn loop_plan(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pat
             "cores": std.cores, "defaulted": defaulted,
         },
         "loops": loops,
+        "kept": project["hand"],
         "unresolved": unresolved,
         "not_checked": ["the polarity at the card and the positioner", "isolation and an Ex barrier's resistance", "the cable's voltage rating and its shield's earthing", "the positioner's own minimum current and its HART load", "the card's channel derating with temperature"],
     })
@@ -196,7 +279,6 @@ fn fmt_num(x: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::*;
     use super::*;
 
     /// A controller's value to two valves, each through an output link: the first planned on the
@@ -226,5 +308,40 @@ mod tests {
         assert_eq!(loops[1]["level"], "Loop");
         assert_eq!(plan["standard"]["defaulted"], serde_json::json!(["card", "cabinet", "channels", "cables", "cores"]));
         assert_eq!(plan["unresolved"], serde_json::json!([]));
+    }
+
+    /// Hand values against the rules (three-way): fv1's channel set to 1.2 over the rule's 1.1, kept, and
+    /// fv2's rule giving 1.2 too, a finding on both; fv1's first terminal set over a rule's value that has
+    /// moved since (the standard's first terminal now 11), a conflict; fv2's cable set to the thinner type,
+    /// too short for its 2000 m, said; a loop no longer in the diagram, said.
+    #[test]
+    fn hand_values_are_kept_against_the_rules() {
+        const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+        let text = format!("model Loops\n  Modelica.Blocks.Sources.Constant c(k = 50){PL};\n  {LINK} fv1{PL};\n  {LINK} fv2(CableLength = 2000){PL};\n  Fabelica.Automation.Drives.ValvePositioner v1{PL};\n  Fabelica.Automation.Drives.ValvePositioner v2{PL};\nequation\n  connect(c.y, fv1.U);\n  connect(fv1.Y, v1.Value);\n  connect(c.y, fv2.U);\n  connect(fv2.Y, v2.Value);\nend Loops;\n");
+        let hand = serde_json::json!({
+            "fv1": { "channel": { "value": "1.2", "base": "1.1" }, "terminal": { "value": 21, "base": 1 } },
+            "fv2": { "cable": { "value": "2 × 0.75 mm², shielded", "base": "2 × 1.5 mm², shielded" } },
+            "fv9": { "channel": { "value": "1.8", "base": "1.3" } },
+        });
+        let plan = loop_plan(&load(&text), None, &[], &serde_json::json!({ "standard": { "first_terminal": 11 }, "hand": hand }));
+        let loops = plan["loops"].as_array().unwrap();
+        let (fv1, fv2) = (&loops[0], &loops[1]);
+        assert_eq!((fv1["card"].clone(), fv1["channel"].clone(), fv1["designation"]["product"].clone()), (1.into(), 2.into(), "-AO1.2".into()), "{plan:#}");
+        assert_eq!(fv1["hand"]["channel"]["conflict"], false);
+        assert_eq!(fv1["derived"]["channel"], "1.1");
+        assert!(fv1["provenance"]["card"].as_str().unwrap().starts_with("by hand (R1 gives 1.1)"), "{plan:#}");
+        assert_eq!(fv1["terminals"], serde_json::json!(["X1:21", "X1:22"]));
+        assert_eq!(fv1["hand"]["terminal"]["conflict"], true);
+        let said = |l: &serde_json::Value| l["findings"].as_array().unwrap().iter().map(|f| f.as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert!(said(fv1).iter().any(|f| f == "its channel 1.2 is fv2's too") && said(fv2).iter().any(|f| f == "its channel 1.2 is fv1's too"), "{plan:#}");
+        assert!(!said(fv1).iter().any(|f| f.contains("terminals")), "{plan:#}");
+        assert_eq!((fv2["cable"]["cross_section"].clone(), fv2["hand"]["cable"]["conflict"].clone()), (0.75.into(), false.into()));
+        assert!(said(fv2).iter().any(|f| f == "the cable set by hand reaches 300 m, the link's CableLength is 2000 m"), "{plan:#}");
+        assert_eq!(plan["unresolved"], serde_json::json!(["hand values kept for fv9, which is no output link of the diagram's any more"]));
+        // (a terminal set onto another loop's: a finding on both)
+        let clash = serde_json::json!({ "fv1": { "terminal": { "value": 12, "base": 11 } } });
+        let plan = loop_plan(&load(&text), None, &[], &serde_json::json!({ "standard": { "first_terminal": 11 }, "hand": clash }));
+        let f2 = plan["loops"][1]["findings"].as_array().unwrap();
+        assert!(f2.iter().any(|f| f == "its terminals X1:13, X1:14 share one with fv1's"), "{plan:#}");
     }
 }

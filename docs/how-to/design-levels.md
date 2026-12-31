@@ -33,7 +33,15 @@ A click on a row selects its link in the diagram and opens what the row comes fr
 3. **Cable:** the shortest cable type of the standard that reaches the link's CableLength; a loop longer than any cable reaches gets the longest type, said so.
 4. **The card's voltage:** 20.5 mA through the two cores of the planned cable and the positioner's Burden, against the link's CardVoltage.
 
-The plan is a proposal and changes nothing in the diagram. Where the diagram says otherwise, it says so as a finding: a link that simulates other cores than the cable planned is told what the loop carries with its own cores, and which CrossSection would simulate the cable planned. The tab also lists what the plan does not check: polarity, isolation and an Ex barrier's resistance, the cable's voltage rating and its shield, the positioner's minimum current and its HART load, a card's derating with temperature.
+The plan is a proposal and changes nothing in the diagram (what is set by hand is kept beside it, [below](#set-by-hand)). Where the diagram says otherwise, it says so as a finding: a link that simulates other cores than the cable planned is told what the loop carries with its own cores, and which CrossSection would simulate the cable planned. The tab also lists what the plan does not check: polarity, isolation and an Ex barrier's resistance, the cable's voltage rating and its shield, the positioner's minimum current and its HART load, a card's derating with temperature.
+
+## Set by hand
+
+A row opened shows **By hand**: the loop's card and channel (`2.3`), its first terminal and its cable, one of the standard's types. A value changed there, once the field is left, is kept in the folder's `fabelica.json` under `loop_plan`, by the diagram's file name and the link's name, with the rule's value it was set over. The row marks it ✎, and what it comes from says *by hand* and what the rule gives; ↺ goes back to the rule's value. The diagram has to be saved first: an unsaved one has no folder to keep them in.
+
+A rule's value can move after a hand value was set: the standard's first terminal changed, a link renamed so that it comes earlier, a CableLength that needs the other cable. Where the rule now gives something else than both the hand value and the value it was set over, that is a conflict. The row says *1 conflict* in red, and opened, what was set over what, and what the rule gives now: **Keep** the hand value (now set over the new one), or **Take** the rule's. Until then the hand value stays in the plan. A value nobody set follows its rule without asking.
+
+Two loops on one card's channel, or with a terminal in common, are a finding on each: a hand value on what another loop's rule gives, or two hand values on one. A hand value the standard has no room for (channel 9 of a card with 8, a cable type it does not list) is a finding, and the rule's value is taken. Hand values kept for a link the diagram no longer has are listed under the table.
 
 ## The project's standard
 
@@ -53,8 +61,8 @@ The tab says which parts are the default's.
 
 ## On the command line
 
-`fabelica --loop-plan model.mo` writes the plan as JSON, after the `standard` of the `fabelica.json` beside the model: `loops`, each with `designation`, `card`, `channel`, `terminals`, `cable`, `check` (`ok`, `says`, the resistance, the voltage needed, the highest current), `provenance` (the rule of each part) and `findings`; `unresolved` (a link not connected); `not_checked`; and `standard`, with `defaulted`.
+`fabelica --loop-plan model.mo` writes the plan as JSON, after the `standard` of the `fabelica.json` beside the model: `loops`, each with `designation`, `card`, `channel`, `terminals`, `cable`, `check` (`ok`, `says`, the resistance, the voltage needed, the highest current), `provenance` (the rule of each part, or *by hand*), `derived` (the rules' values), `hand` (each hand value with its `base`, the rule's value it was set over, and `conflict`) and `findings`; `kept` (the hand values as `fabelica.json` has them for the model); `unresolved` (a link not connected, hand values of a link no longer there); `not_checked`; and `standard`, with `defaulted`.
 
 ## Limits
 
-One kind of connection: an analog output. A transmitter's input loop has its own block, the [Transmitter](measurement-chains.md); fieldbus channels (PROFINET, IO-Link) are not planned. The plan is read only: what it proposes is not kept, and a hand's change of a planned terminal is not compared against a new plan. An AutomationML design file of the levels and a semantic zoom of the diagram come later.
+One kind of connection: an analog output. A transmitter's input loop has its own block, the [Transmitter](measurement-chains.md); fieldbus channels (PROFINET, IO-Link) are not planned. The rules do not leave out what a hand value takes: a channel set by hand that another loop's rule also gives is a finding, not a channel the rule skips. Conflicts are shown in the tab, not in the Problems panel. An AutomationML design file of the levels and a semantic zoom of the diagram come later.

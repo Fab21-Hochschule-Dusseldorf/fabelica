@@ -657,8 +657,8 @@ pub(crate) fn dispatch(started_in: &std::path::Path) -> bool {
         };
         let plan = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display())).map(|text| {
             let dir = file.parent().map(std::path::Path::to_path_buf);
-            let standard = dir.as_deref().and_then(|d| crate::project::read(d).rest.get("standard").cloned()).unwrap_or_default();
-            modelica::loop_plan(&modelica::load(&text), dir.as_deref(), &[], &serde_json::json!({ "standard": standard }))
+            let name = file.file_name().map(|n| n.to_string_lossy().into_owned());
+            modelica::loop_plan(&modelica::load(&text), dir.as_deref(), &[], &crate::project::plan_inputs(dir.as_deref(), name.as_deref()))
         });
         match plan {
             Ok(v) => println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default()),

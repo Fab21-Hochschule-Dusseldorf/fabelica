@@ -1,18 +1,20 @@
 // The bottom panel's Loop plan tab (fabelica#43, design levels): the diagram's 4-20 mA output links
 // (OutputLoop) planned after the folder's standard (fabelica.json's `standard`): each loop's card and
 // channel, terminals, cable and whether the card drives the signal through it, with the rule each comes
-// from and what the plan does not check. Read only; and the links' Level, how deep each is simulated, set
-// for all of them at once (the layers: the function, the signal, the current loop).
+// from and what the plan does not check; a loop's channel, first terminal and cable set by hand, kept in
+// fabelica.json against the rule's value (a conflict where the rule moves); and the links' Level, how deep
+// each is simulated, set for all of them at once (the layers: the function, the signal, the current loop).
 import { Fragment, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { commit, dirOf, useS } from "./store";
+import { commit, dirOf, fileName, useS } from "./store";
 import { modifiers } from "./geom";
 import { goTo } from "./problems";
 import type { Item } from "./types";
 import { cn } from "@/lib/utils";
-import { planCsv, type Loop } from "./lib/loopPlan";
+import { keep, planCsv, type Field, type Kept, type Loop } from "./lib/loopPlan";
 
-type Plan = { standard: { card: string; channels: number; strip: string; cabinet: string; defaulted: string[] }; loops: Loop[]; unresolved: string[]; not_checked: string[] };
+type Plan = { standard: { card: string; channels: number; strip: string; cabinet: string; defaulted: string[]; cables: { type: string }[] }; loops: Loop[]; kept: Kept | null; unresolved: string[]; not_checked: string[] };
+const FIELD_NAME: Record<Field, string> = { channel: "card.channel", terminal: "first terminal", cable: "cable" };
 
 /** A link of the diagram's (by its class's short name: the plan resolves it fully). */
 export const isLink = (it: Item) => it.t === "sym" && /(^|\.)OutputLoop$/.test(it.sym);
@@ -27,6 +29,39 @@ function setLevels(level: (typeof LEVELS)[number], ids: string[]) {
     return { ...it, attrs: { ...it.attrs, Modifiers: [`Level = Fabelica.Automation.Instrumentation.LinkLevel.${level}`, ...mods].join(", ") } };
   });
   commit(items);
+}
+
+/** A ✎ where a loop's value is set by hand (red: in conflict with its rule's). */
+const mark = (l: Loop, f: Field) => l.hand[f] && <span className={l.hand[f]!.conflict ? "text-status-danger" : "text-text-tertiary"} title={`set by hand; the rule gives ${l.derived[f]}`}> ✎</span>;
+const conflicts = (l: Loop) => Object.values(l.hand).filter((h) => h?.conflict).length;
+
+/** A loop's channel, first terminal and cable, each set by hand (applied when the field is left), the
+ *  rule's value beside it and a way back to it. */
+function HandValues({ l, cables, saved, set }: { l: Loop; cables: string[]; saved: boolean; set: (f: Field, v: string | number | null) => void }) {
+  const field = "h-6 rounded-control border border-border-control bg-surface-panel px-1 font-mono text-2xs text-text disabled:opacity-50";
+  const back = (f: Field) => l.hand[f] && <button type="button" onClick={() => set(f, null)} title={`Back to the rule's ${l.derived[f]}`} className="text-text-tertiary hover:text-text-strong">↺</button>;
+  const leave = (f: Field, v: string | number) => v !== "" && v !== (f === "channel" ? `${l.card}.${l.channel}` : f === "terminal" ? l.terminal : l.cable.type) && set(f, v);
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-3" title={saved ? "Kept in the folder's fabelica.json, against the rule's value: a conflict where the rule later gives another" : "Save the diagram first: hand values are kept in its folder's fabelica.json"}>
+      <span className="text-text-tertiary">By hand:</span>
+      <label className="flex items-center gap-1">card.channel
+        <input aria-label={`${l.id} card.channel`} disabled={!saved} defaultValue={`${l.card}.${l.channel}`} className={cn(field, "w-14")}
+          onBlur={(e) => leave("channel", e.currentTarget.value.trim())} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+        {back("channel")}
+      </label>
+      <label className="flex items-center gap-1">first terminal
+        <input aria-label={`${l.id} first terminal`} type="number" min={1} disabled={!saved} defaultValue={l.terminal} className={cn(field, "w-14")}
+          onBlur={(e) => e.currentTarget.value && leave("terminal", Number(e.currentTarget.value))} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+        {back("terminal")}
+      </label>
+      <label className="flex items-center gap-1">cable
+        <select aria-label={`${l.id} cable`} disabled={!saved} value={l.cable.type} onChange={(e) => leave("cable", e.currentTarget.value)} className={field}>
+          {[...new Set([...cables, l.cable.type])].map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+        {back("cable")}
+      </label>
+    </div>
+  );
 }
 
 export function LoopPlanPanel() {
@@ -46,9 +81,15 @@ export function LoopPlanPanel() {
   }, []);
   useEffect(() => {
     let live = true;
-    void invoke<Plan>("loop_plan", { items, dir, libraries }).then((p) => live && (setPlan(p), setError("")), (e) => live && setError(String(e)));
+    void invoke<Plan>("loop_plan", { items, dir, file: dir && path ? fileName(path) : null, libraries }).then((p) => live && (setPlan(p), setError("")), (e) => live && setError(String(e)));
     return () => void (live = false);
   }, [items, dir, libraries, saved]);
+  // (a hand value set or dropped: the diagram's whole entry written, planned again)
+  const hand = (l: Loop, field: Field, value: string | number | null, base = l.derived[field]) => {
+    if (!dir || !path || !plan) return;
+    const kept = keep(plan.kept ?? {}, l.id, field, value, base);
+    void invoke("project_update", { dir, key: "loop_plan", value: Object.keys(kept).length ? kept : null, file: fileName(path) }).then(() => setSaved((n) => n + 1), (e) => setError(String(e)));
+  };
   if (error) return <div className="font-sans text-status-danger">{error}</div>;
   if (!plan) return <div className="font-sans text-text-tertiary">Planning …</div>;
   const levels = new Set(plan.loops.map((l) => l.level));
@@ -82,15 +123,23 @@ export function LoopPlanPanel() {
                   <td className="py-0.5 pr-4">{l.level}</td>
                   <td className="py-0.5 pr-4 font-mono">{l.from ?? "–"} → {l.to ?? "–"}</td>
                   <td className="py-0.5 pr-4 font-mono">{l.designation.function} {l.designation.product} {l.designation.location}</td>
-                  <td className="py-0.5 pr-4">{l.card} · {l.channel}</td>
-                  <td className="py-0.5 pr-4 font-mono">{l.terminals.join(", ")}</td>
-                  <td className="py-0.5 pr-4">{l.cable.type}, {l.cable.length} m</td>
-                  <td className={cn("py-0.5", l.check.ok ? "text-status-success" : "text-status-warning")}>{l.check.ok ? "✓" : "⚠"} {l.check.says}{l.findings.length ? <span className="text-status-warning"> · {l.findings.length} finding{l.findings.length === 1 ? "" : "s"}</span> : ""}</td>
+                  <td className="py-0.5 pr-4">{l.card} · {l.channel}{mark(l, "channel")}</td>
+                  <td className="py-0.5 pr-4 font-mono">{l.terminals.join(", ")}{mark(l, "terminal")}</td>
+                  <td className="py-0.5 pr-4">{l.cable.type}, {l.cable.length} m{mark(l, "cable")}</td>
+                  <td className={cn("py-0.5", l.check.ok ? "text-status-success" : "text-status-warning")}>{l.check.ok ? "✓" : "⚠"} {l.check.says}{l.findings.length ? <span className="text-status-warning"> · {l.findings.length} finding{l.findings.length === 1 ? "" : "s"}</span> : ""}{conflicts(l) ? <span className="text-status-danger"> · {conflicts(l)} conflict{conflicts(l) === 1 ? "" : "s"}</span> : ""}</td>
                 </tr>
                 {open === l.id && (
                   <tr>
                     <td colSpan={8} className="pb-2 pl-4 text-text-secondary">
+                      {(Object.keys(FIELD_NAME) as Field[]).filter((f) => l.hand[f]?.conflict).map((f) => (
+                        <div key={f} className="flex flex-wrap items-center gap-2 text-status-danger">
+                          ⚠ {FIELD_NAME[f]} {String(l.hand[f]!.value)} set by hand when the rule gave {String(l.hand[f]!.base)}; it gives {String(l.derived[f])} now
+                          <button type="button" onClick={() => hand(l, f, l.hand[f]!.value)} className="h-5 rounded-control border border-border-control px-1.5 text-text-secondary hover:bg-surface-hover">Keep {String(l.hand[f]!.value)}</button>
+                          <button type="button" onClick={() => hand(l, f, null)} className="h-5 rounded-control border border-border-control px-1.5 text-text-secondary hover:bg-surface-hover">Take {String(l.derived[f])}</button>
+                        </div>
+                      ))}
                       {l.findings.map((f, k) => <div key={k} className="text-status-warning">⚠ {f}</div>)}
+                      <HandValues key={JSON.stringify([l.card, l.channel, l.terminal, l.cable.type])} l={l} cables={plan.standard.cables.map((c) => c.type)} saved={!!dir} set={(f, v) => hand(l, f, v)} />
                       <div className="mt-1">Cores: {l.cable.cores.join(", ")}; the loop's resistance {Math.round(l.check.resistance)} Ω, {l.check.needed.toFixed(2)} V needed at 20.5 mA of the card's {l.check.card_voltage} V.</div>
                       <div className="mt-1 text-text-tertiary">Where each comes from:</div>
                       <ul className="ml-4 list-disc text-text-tertiary">{Object.entries(l.provenance).map(([k, v]) => <li key={k}>{v}</li>)}</ul>
