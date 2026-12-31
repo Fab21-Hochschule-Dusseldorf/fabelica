@@ -57,6 +57,10 @@ def alarm(ext, cases, shown=None):
     vis = ", visible = DynamicSelect(false, %s)" % shown if shown else ""
     return ('Rectangle(extent = %s, lineColor = %s, fillColor = DynamicSelect(%s, %s), fillPattern = FillPattern.Solid%s), Text(extent = %s, textString = DynamicSelect("", %s), textColor = DynamicSelect(%s, %s)%s)'
             % (ext, C, W, chain(lambda a: isa(a["bg"]) if a else ON, OFF), vis, ext, chain(lambda a: '"%d"' % a["level"] if a else '""', '""'), W, chain(lambda a: rgbof(a["fg"]) if a else W, W), vis))
+def URGENT(cond):
+    """An active element's protective function (Protect latched, a drive's Trip), its alarm of priority 1
+    Urgent (ISA-18.2, #24): the box over its lamp, shown only while it holds."""
+    return alarm("{{64, -30}, {90, -52}}", [(cond, "Urgent")], cond)
 def by_priority(cond, state=True):
     """A switch's cases by its parameter Priority: cond its priority's alarm; with Priority None a state."""
     return [("%s and Priority == %s.%s" % (cond, PRIO, l), l) for l in LEVELS] + ([(cond, None)] if state else [])
@@ -3334,7 +3338,7 @@ def bin_vlv(mon):
         CloseFbk = if CloseFbkCalc then not Ctrl else CloseSensor;
 """ + (mon_eqs("Ctrl and not pre(Ctrl) or pre(Ctrl) and not Ctrl", mismatch) if mon else "") + "      end when;\n",
         mtp_ic("MON BIN VLV" if mon else "BIN VLV", text("{{-94, 20}, {94, -20}}", None, VALUE, 'if SafePosAct then "Safe" elseif OpenFbk then "Open" elseif CloseFbk then "Closed" else "Moving"'),
-               text("{{-94, -26}, {50, -54}}", None, VIOLET_MTP, ACT_MODE_TEXT), lamp("{{64, -30}, {90, -52}}", "SafePosAct" + (" or MonStatErr or MonDynErr" if mon else ""), bad=True)),
+               text("{{-94, -26}, {50, -54}}", None, VIOLET_MTP, ACT_MODE_TEXT), lamp("{{64, -30}, {90, -52}}", "SafePosAct" + (" or MonStatErr or MonDynErr" if mon else ""), bad=True), URGENT("not Protect")),
         protected=MODE_STATE.split("\n")[0] + "\n" + (MON_STATE_ACT if mon else ""))
 def bin_drv(mon):
     cls = "MonBinDrv" if mon else "BinDrv"
@@ -3384,7 +3388,7 @@ def bin_drv(mon):
         RevFbk = if RevFbkCalc then RevCtrl else RevSensor;
 """ % (" and not (pre(MonStatErr) or pre(MonDynErr))" if mon else "") + (mon_eqs("run <> pre(run)", mismatch) if mon else "") + "      end when;\n",
         mtp_ic("MON BIN DRV" if mon else "BIN DRV", text("{{-94, 20}, {94, -20}}", None, VALUE, 'if SafePosAct then "Safe" elseif not Trip then "Trip" elseif FwdFbk then "Fwd" elseif RevFbk then "Rev" else "Stop"'),
-               text("{{-94, -26}, {50, -54}}", None, VIOLET_MTP, ACT_MODE_TEXT), lamp("{{64, -30}, {90, -52}}", "SafePosAct or not Trip" + (" or MonStatErr or MonDynErr" if mon else ""), bad=True)),
+               text("{{-94, -26}, {50, -54}}", None, VIOLET_MTP, ACT_MODE_TEXT), lamp("{{64, -30}, {90, -52}}", "SafePosAct or not Trip" + (" or MonStatErr or MonDynErr" if mon else ""), bad=True), URGENT("not Protect or not Trip")),
         protected=MODE_STATE.split("\n")[0] + "\n" + '      discrete Integer run(start = 0, fixed = true) "1 forward, -1 reverse, 0 stopped";\n' + (MON_STATE_ACT if mon else ""))
 # The analog ones (8.4.3, 8.4.5): a set point as well, from the PEA's logic (Int: PosInt, RpmInt) or the
 # POL (Manual: PosMan, RpmMan) by the source mode (7.10.2: Internal before Manual), within its limits.
@@ -3476,7 +3480,7 @@ def ana_vlv(mon):
         MonPosErr = MonEn and apart > 0 and apart >= integer(MonPosTi/Ts + 0.5);
 """ if mon else "") + "      end when;\n",
         mtp_ic("MON ANA VLV" if mon else "ANA VLV", text("{{-94, 20}, {94, -20}}", None, VALUE, 'if SafePosAct then "Safe" elseif OpenAct then String(Pos, significantDigits = 3) + " %" else "Closed"'),
-               text("{{-94, -26}, {50, -54}}", None, VIOLET_MTP, ACT_MODE_TEXT), lamp("{{64, -30}, {90, -52}}", "SafePosAct" + (" or MonStatErr or MonDynErr or MonPosErr" if mon else ""), bad=True)),
+               text("{{-94, -26}, {50, -54}}", None, VIOLET_MTP, ACT_MODE_TEXT), lamp("{{64, -30}, {90, -52}}", "SafePosAct" + (" or MonStatErr or MonDynErr or MonPosErr" if mon else ""), bad=True), URGENT("not Protect")),
         protected=MODE_STATE.split("\n")[0] + "\n" + SRC_STATE
         + (MON_STATE_ACT + '      discrete Boolean openEnd(start = false, fixed = true), closeEnd(start = true, fixed = true) "Pos at its ends: what the end switches should say";\n'
                          + '      discrete Integer apart(start = 0, fixed = true) "Cycles the position has not been reached";\n' if mon else ""))
@@ -3552,7 +3556,7 @@ def ana_drv(mon):
         RpmALAct = RpmALEn and run <> 0 and RpmFbk < RpmALLim;
 """ if mon else "") + "      end when;\n",
         mtp_ic("MON ANA DRV" if mon else "ANA DRV", text("{{-94, 20}, {94, -20}}", None, VALUE, 'if SafePosAct then "Safe" elseif not Trip then "Trip" elseif FwdFbk or RevFbk then String(RpmFbk, significantDigits = 3) + " %" else "Stop"'),
-               text("{{-94, -26}, {50, -54}}", None, VIOLET_MTP, ACT_MODE_TEXT), lamp("{{64, -30}, {90, -52}}", "SafePosAct or not Trip" + (" or MonStatErr or MonDynErr or RpmAHAct or RpmALAct" if mon else ""), bad=True)),
+               text("{{-94, -26}, {50, -54}}", None, VIOLET_MTP, ACT_MODE_TEXT), lamp("{{64, -30}, {90, -52}}", "SafePosAct or not Trip" + (" or MonStatErr or MonDynErr or RpmAHAct or RpmALAct" if mon else ""), bad=True), URGENT("not Protect or not Trip")),
         protected=MODE_STATE.split("\n")[0] + "\n" + SRC_STATE + '      discrete Integer run(start = 0, fixed = true) "1 forward, -1 reverse, 0 stopped";\n' + (MON_STATE_ACT if mon else ""))
 # PIDCtrl (8.4.1): a PID controller in front of the plant, its parameters P, Ti, Td the POL's at run time,
 # so its algorithm here, sampled: its integral part held within MV's limits (no windup), its derivative

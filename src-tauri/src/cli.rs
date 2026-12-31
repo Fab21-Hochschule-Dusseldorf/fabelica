@@ -563,13 +563,23 @@ pub(crate) fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                     if let Some(t) = r["trivially"].as_str() {
                         eprintln!("requirement {} proven, trivially: {t}", r["inst"].as_str().unwrap_or(""));
                     }
+                    if let Some(t) = r["unexercised"].as_str() {
+                        eprintln!("requirement {} proven, what it is about not reached: {t}", r["inst"].as_str().unwrap_or(""));
+                    }
                 }
                 let d = &v["do_nothing"];
                 if let Some(held) = d["held"].as_array().filter(|h| !h.is_empty()) {
                     let held: Vec<&str> = held.iter().filter_map(|h| h.as_str()).collect();
                     match d["rejected_by"].as_array().filter(|r| !r.is_empty()) {
                         Some(by) => eprintln!("a PLC that does nothing ({} held at 0): rejected by {}", held.join(", "), by.iter().map(|b| format!("{} at {} s", b["inst"].as_str().unwrap_or(""), b["at"])).collect::<Vec<_>>().join(", ")),
-                        None => eprintln!("a PLC that does nothing ({} held at 0): meets every requirement {}; none asks the plant to do anything", held.join(", "), if d["runs"] == 1 { "in its run".to_string() } else { format!("in {} runs with the inputs free", d["runs"]) }),
+                        None => {
+                            let unchecked: Vec<&str> = d["unchecked"].as_array().into_iter().flatten().filter_map(|u| u.as_str()).collect();
+                            let runs = if d["runs"] == 1 { "in its run".to_string() } else { format!("in {} runs with the inputs free", d["runs"]) };
+                            match unchecked.is_empty() {
+                                true => eprintln!("a PLC that does nothing ({} held at 0): meets every requirement {runs}; none asks the plant to do anything", held.join(", ")),
+                                false => eprintln!("a PLC that does nothing ({} held at 0): meets every requirement checked {runs}; not checked: {}", held.join(", "), unchecked.join(", ")),
+                            }
+                        }
                     }
                 }
             }

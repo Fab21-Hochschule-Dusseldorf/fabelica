@@ -314,7 +314,7 @@ A requirement can be proven and still say nothing. Where what it is about never 
 - a Within's or a Settles' Trigger;
 - each alternative of an Always' Condition, as with a run above: that the others are not always true.
 
-It first runs the model 32 times with the inputs free, as the proof has them, to find a run where each comes about. One that no run reaches is proven never to come, as the proof was: over the run, or by induction. The row then says *proven, trivially* and why: `press.Position > 1000 never true, so GO never mattered (proven never to come over the run to 1 s)`. Where that proof fails too, it says it came about in none of the runs. Such a requirement is most likely not what it was meant to say, or the design never gets to where it matters.
+It first runs the model 32 times with the inputs free, as the proof has them, to find a run where each comes about. One that no run reaches is proven never to come, as the proof was: over the run, or by induction. The row then says *proven, trivially* and why: `press.Position > 1000 never true, so GO never mattered (proven never to come over the run to 1 s)`. Such a requirement is most likely not what it was meant to say, or the design never gets to where it matters. Where that proof fails, nothing is said to be trivial: the row says *not reached in the runs* (`unexercised`), as a run not tried may still bring it about.
 
 **A PLC that does nothing.** Every signal from the control's blocks into the plant is held at 0 or false: the valve stays closed, the pump and the heater off, the ram not driven. The control's blocks are Fabelica.Automation's and Modelica.Blocks', but not its sources; the plant's parts are all others but the diagram's connectors. The requirements are then judged in 32 runs with the inputs free. A requirement it violates rejects it, and the tab says which one and when. If none does, the requirements do not ask the plant to do anything, and one is missing that does: a Within whose Trigger is a command or the plant's state, and whose Response is what is to come of it.
 
@@ -323,8 +323,8 @@ It first runs the model 32 times with the inputs free, as the proof has them, to
 `--mo-prove` writes both into its JSON:
 
 - `vacuity`: each requirement's premises and alternatives, each `reached` (with the run's input changes and when), `never` (proven), or `not reached`;
-- `do_nothing`: the signals held, the runs, and `rejected_by`, each requirement with its time, why, and its input changes;
-- each requirement's row: `trivially`, where it is so.
+- `do_nothing`: the signals held, the runs, `rejected_by`, each requirement with its time, why, and its input changes, and `unchecked`, those the proof does not take, which it was not judged by;
+- each requirement's row: `trivially`, where it is so, and `unexercised`, where what it is about came about in no run and was not proven never to come.
 
 It also says them after the JSON:
 

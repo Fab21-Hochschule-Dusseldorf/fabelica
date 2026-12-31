@@ -436,8 +436,9 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
         // after a run closed, its premises proven never to come over the run only)
         let proven: Vec<bool> = r.verdicts.iter().map(|v| v.proven).collect();
         let commands = super::vacuity::commands(items, dir, libs);
-        let pass = super::vacuity::check(&super::vacuity::Pass { ctx: &ctx, overrides: &overrides, m: &m, parts: &p.reqs, reqs: &reqs, proven: &proven, start: &start, inputs: &inputs, t0, t1, h, steps, induct: closed.is_none().then_some(&extra[..]), commands: &commands })
+        let mut pass = super::vacuity::check(&super::vacuity::Pass { ctx: &ctx, overrides: &overrides, m: &m, parts: &p.reqs, reqs: &reqs, proven: &proven, start: &start, inputs: &inputs, t0, t1, h, steps, induct: closed.is_none().then_some(&extra[..]), commands: &commands })
             .unwrap_or_else(|e| serde_json::json!({ "error": e }));
+        super::vacuity::unchecked(&mut pass, &out_reqs);
         super::vacuity::mark(&mut listed, &pass, &if closed.is_some() { format!("proven never to come over the run to {} s", num(t1)) } else { "proven never to come".to_string() });
         all &= out_reqs.is_empty();
         listed.extend(out_reqs);
@@ -540,8 +541,9 @@ pub fn prove_json(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     // (each proven requirement met trivially or not, and a PLC that does nothing: on a model of their own)
     let proven: Vec<bool> = r.verdicts.iter().map(|v| v.proven).collect();
     let commands = super::vacuity::commands(items, dir, libs);
-    let pass = super::vacuity::check(&super::vacuity::Pass { ctx: &ctx, overrides: &overrides, m: &m, parts: &p.reqs, reqs: &reqs_kept, proven: &proven, start: &start_kept, inputs: &inputs, t0, t1, h, steps: super::falsify::run_steps(&m, steps + 1), induct: None, commands: &commands })
+    let mut pass = super::vacuity::check(&super::vacuity::Pass { ctx: &ctx, overrides: &overrides, m: &m, parts: &p.reqs, reqs: &reqs_kept, proven: &proven, start: &start_kept, inputs: &inputs, t0, t1, h, steps: super::falsify::run_steps(&m, steps + 1), induct: None, commands: &commands })
         .unwrap_or_else(|e| serde_json::json!({ "error": e }));
+    super::vacuity::unchecked(&mut pass, &out_reqs);
     super::vacuity::mark(&mut listed, &pass, &format!("proven never to come over the run to {} s", num(t1)));
     all &= out_reqs.is_empty();
     // (for all time asked, after the run, and not closed: the run's verdicts said, nothing proven after it)
