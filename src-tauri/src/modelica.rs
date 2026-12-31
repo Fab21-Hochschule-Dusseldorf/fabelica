@@ -140,7 +140,7 @@ pub fn fabelica_files() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 93] = [
+pub const EXAMPLES: [(&str, &str); 94] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -202,6 +202,7 @@ pub const EXAMPLES: [(&str, &str); 93] = [
     ("FillingStationPEA", include_str!("../../examples/FillingStationPEA.mo")),
     ("TransferPEA", include_str!("../../examples/TransferPEA.mo")),
     ("IOLinkTank", include_str!("../../examples/IOLinkTank.mo")),
+    ("LevelControlLoop", include_str!("../../examples/LevelControlLoop.mo")),
     ("WorkpieceLine", include_str!("../../examples/WorkpieceLine.mo")),
     ("SortingLine", include_str!("../../examples/SortingLine.mo")),
     ("BottleFilling", include_str!("../../examples/BottleFilling.mo")),

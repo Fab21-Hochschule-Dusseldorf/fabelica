@@ -116,6 +116,7 @@ nav:
           - Run an APC beside a PLC: how-to/advanced-process-control.md
           - Train a learned controller: how-to/learn-a-controller.md
           - Build a measurement chain: how-to/measurement-chains.md
+          - "Plan a 4–20 mA loop: function, signal, current loop": how-to/design-levels.md
           - Model heat losses, walls, radiators and rooms: how-to/heat-and-buildings.md
           - Use check valves, pressure reducers and filters: how-to/fittings.md
           - Analyze a loop linearly: how-to/linear-analysis.md

@@ -20,6 +20,7 @@ const PANELS: [State["panel"], string, boolean][] = [
 const SETTINGS: [State["dialog"], string, boolean][] = [
   [{ k: "settings", page: "general" }, "General (theme)", true], [{ k: "settings", page: "mo-libraries" }, "Modelica libraries", true], [{ k: "settings", page: "spice-libraries" }, "SPICE model libraries", false],
   [{ k: "settings", page: "c-compiler" }, "C compiler", true], [{ k: "settings", page: "language-model" }, "Language model", true], [{ k: "settings", page: "coupling" }, "Coupling: OPC UA, PROFINET, MQTT", true],
+  [{ k: "settings", page: "standard" }, "Loop plan standard", true],
   [{ k: "settings", page: "files" }, "Where settings are kept", true],
 ];
 

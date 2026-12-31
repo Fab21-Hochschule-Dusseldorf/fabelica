@@ -18,6 +18,7 @@ fabelica --mo-export model.mo --to fmu [--fmi 2|3] [--cc COMPILER] [--into DIR] 
 fabelica --mo-export model.mo --to fmu --fmi 3 --embedded [--cycle S] [--single] [--vectors INPUTS.csv] [--cc COMPILER] [--into DIR] [--lib DIR]…
 fabelica --mo-serve model.mo [--port 4840] [--pace 1] [--lib DIR]…
 fabelica --mo-text model.mo [--lib DIR]… [--unforced]
+fabelica --loop-plan model.mo
 fabelica --mo-learn model.mo [--lib DIR]… [--write]
 fabelica --shape-export part.scad --to part.step|part.stl [-D NAME=VALUE]…
 fabelica --apc plant.apc
@@ -42,6 +43,7 @@ fabelica -h | --help
 | `--mo-text` | prints, as JSON, the Modelica text fabelica compiles for a diagram (`text`) and the name of the model in it (`model`): the diagram with its open inputs given their values and the classes of its folder it places, to give another Modelica tool the same model (beside the Fabelica library and the Modelica Standard Library, which are not in it). A run's text has switches that force signals by hand (inputs named `force__…`, off unless set); `--unforced` leaves them out |
 | `--shape-export` | writes an OpenSCAD file as an exact solid, without a window ([Export a part as STEP or STL](../how-to/cad-in-the-material-flow.md#export-a-part-as-step-or-stl)): `--to part.step` (or `.stp`) as STEP, its faces exact, a hole a cylinder; `--to part.stl` as STL, meshed within 0.01 mm. `-D NAME=VALUE` sets the file's variable as OpenSCAD's `-D` does (`-D Length=600`, `-D 'part="frame_a"'`). In mm, as OpenSCAD's. What the file echoed on stderr; 1 and the error where it cannot |
 | `--mo-learn` | trains a diagram's learned controller by the task its project's fabelica.json keeps for it (`learn`, by the file's name), without a window ([Train a learned controller](../how-to/learn-a-controller.md)): each generation on stderr, the result as JSON (the weights, as the block's modifiers too, the validation against the baseline); `--write` puts the weights into the file |
+| `--loop-plan` | prints, as JSON, the loop plan of a diagram's 4–20 mA output links after the `standard` of the fabelica.json beside it, without a window ([Plan a 4–20 mA loop](../how-to/design-levels.md#on-the-command-line)) |
 | `--apc` | runs an APC application beside its PLC until stopped ([Run an APC beside a PLC](../how-to/advanced-process-control.md)): a line a cycle on stderr |
 | `--lib DIR` | a library folder for the diagram, as the project's (a `Fabelica` library in it replaces the one fabelica brings); `--lib github:owner/repository@version`: a library of GitHub's as installed. The command line takes the libraries it is given: not a project's `fabelica.json`, not your list for every project (but `--mo-learn`, which takes its task from the project's `fabelica.json`, takes the libraries as the app does: the project's, yours for every project, and those given) |
 | `--lib-install OWNER/REPO[@VERSION]` | downloads a Modelica library from GitHub and installs it (without a version: its latest release) for `--lib github:…` and the app's projects; prints its entry, folder and packages as JSON, and under `problems` what stands in the way of using it (it is read once as the compiler reads it) |

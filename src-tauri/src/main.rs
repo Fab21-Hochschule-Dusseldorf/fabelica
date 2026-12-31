@@ -131,7 +131,7 @@ fn main() {
             cmd::export::mo_export_code, cmd::export::mo_export_mtp, cmd::export::mo_export_batchml, cmd::export::mo_export_fmu, cmd::export::cc_state, cmd::export::cc_set, cmd::export::cc_check, cmd::export::cc_download,
             cmd::looks::mo_shape_file, cmd::looks::mo_scad_look, cmd::looks::mo_shape_export, cmd::looks::mo_make_look, cmd::looks::mo_read_looks, cmd::looks::open_look, cmd::looks::mo_look_preview, cmd::looks::mo_doc_preview,
             cmd::analysis::learn_train, cmd::analysis::learn_stop, cmd::analysis::mo_linearize, cmd::analysis::mo_linear_mpc, cmd::analysis::mo_state_feedback, cmd::analysis::ident_csv, cmd::analysis::ident_run_data, cmd::analysis::ident_save_csv, cmd::analysis::ident_signals, cmd::analysis::ident_fit, cmd::analysis::ident_stop, cmd::analysis::apc_read, cmd::analysis::apc_write, cmd::analysis::apc_start, cmd::analysis::apc_stop, cmd::analysis::apc_log,
-            cmd::verify::mo_test, cmd::verify::mo_prove, cmd::verify::mo_prove_stop, cmd::verify::llm_state, cmd::verify::llm_set, cmd::verify::mo_requirements, cmd::verify::tests_add,
+            cmd::levels::loop_plan, cmd::verify::mo_test, cmd::verify::mo_prove, cmd::verify::mo_prove_stop, cmd::verify::llm_state, cmd::verify::llm_set, cmd::verify::mo_requirements, cmd::verify::tests_add,
             cmd::mcu::open_source, cmd::mcu::mcu_config, cmd::mcu::mcu_set_config, cmd::mcu::mcu_new, cmd::mcu::mcu_setup_vscode,
             cmd::git::git_status, cmd::git::git_log, cmd::git::git_show, cmd::git::git_commit, cmd::git::git_init,
             cmd::app::scene, cmd::app::scene_shot, cmd::app::scene_log, cmd::app::scene_done, cmd::app::open_manual, cmd::app::settings_overview,

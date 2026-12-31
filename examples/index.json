@@ -69,7 +69,8 @@
     {"name": "TemperatureTransmitter", "title": "Thermowell and 4-20 mA loop"},
     {"name": "LevelControlNoisy", "title": "Noisy level, filtered"},
     {"name": "LevelControlAnalogFilter", "title": "Noisy level, filtered by a circuit"},
-    {"name": "IOLinkTank", "title": "A tank's sensor and valve as IO-Link devices"}
+    {"name": "IOLinkTank", "title": "A tank's sensor and valve as IO-Link devices"},
+    {"name": "LevelControlLoop", "title": "Level control through a 4-20 mA loop"}
   ]},
   {"theme": "Mechanics", "page": "mechanics.md", "examples": [
     {"name": "InvertedPendulum", "title": "Inverted pendulum on a cart"}
