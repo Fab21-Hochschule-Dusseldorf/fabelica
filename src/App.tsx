@@ -7,8 +7,8 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { emitTo } from "@tauri-apps/api/event";
 import { message } from "@tauri-apps/plugin-dialog";
 import {
-  Camera, Code, Component, Copy, FilePlus, FlipHorizontal2, FolderOpen, MousePointer2, Move, Network, Pause, Play, Redo2, RotateCw, Save,
-  BookOpen, Circle, Pentagon, Plus, Scissors, X, ScrollText, SlidersHorizontal, Spline, Square, Search, Settings, Tag, Type, Undo2, Zap,
+  Camera, Code, Component, FilePlus, FolderOpen, MousePointer2, Move, Network, Pause, Play, Redo2, Save,
+  BookOpen, Circle, Pentagon, Plus, X, ScrollText, SlidersHorizontal, Spline, Square, Search, Settings, Tag, Type, Undo2, Zap,
   PictureInPicture2, Box, MonitorCog,
 } from "lucide-react";
 import { Schematic } from "./Schematic";
@@ -35,10 +35,10 @@ import { Playback, runTime } from "./Playback";
 import { usePick } from "./lib/usePick";
 import { useView3dOut, view3dWindow } from "./View3DWindow";
 import { CheckLog, ProblemCount, ProblemsPanel, useProblems } from "./problems";
-import { mirror, modelSub, rotate, signalKind } from "./geom";
+import { modelSub, signalKind } from "./geom";
 import { ANALYSES, si, siFixed, tokens } from "./spice";
 import { MoEditor, NetlistView } from "./MoEditor";
-import { deleteSelection, duplicate, newItem, placeFlag, transform } from "./actions";
+import { newItem, placeFlag } from "./actions";
 import { ContextMenu, openMenu } from "./Menu";
 import { Toolbar, ToolbarButton, ToolbarSeparator, ToolbarSpacer } from "./ui/toolbar";
 import { StatusBar, StatusSegment } from "./ui/status-bar";
@@ -260,7 +260,7 @@ export function App() {
   return (
     <div className="flex h-full flex-col">
       <Toolbar className="gap-1 px-2">
-        <span className="mr-3 font-mono text-sm font-medium tracking-tight text-text-strong">fab<span className="text-selection">elica</span></span>
+        <span className="mr-3 hidden font-mono text-sm font-medium tracking-tight text-text-strong min-[1440px]:inline">fab<span className="text-selection">elica</span></span>
         <ToolbarButton {...bar("new")} icon={<FilePlus />} onClick={() => newWindow()} />
         <ToolbarButton {...bar("open")} icon={<FolderOpen />} onClick={() => openFile()} />
         <ToolbarButton {...bar("save")} icon={<Save />} onClick={() => saveFile()} />
@@ -355,21 +355,14 @@ export function App() {
         <ToolbarButton {...bar("comment")} icon={<Type />} onClick={() => newItem({ t: "text", x: 0, y: 0, text: "", directive: false })} />
         <ToolbarButton {...bar("directive")} disabled={symbolDoc} icon={<Code />} onClick={() => newItem({ t: "text", x: 0, y: 0, text: "", directive: true })} />
         </>)}
-        {/* (a diagram: not in the toolbar, its row kept whatever is selected; a part's menu, the Edit menu
-            and their keys have them) */}
-        {!moDoc && (<>
-        <ToolbarSeparator />
-        <ToolbarButton {...bar("rotate")} icon={<RotateCw />} disabled={symbolDoc} onClick={() => transform(rotate)} />
-        <ToolbarButton {...bar("mirror")} icon={<FlipHorizontal2 />} disabled={symbolDoc} onClick={() => transform(mirror)} />
-        <ToolbarButton {...bar("duplicate")} icon={<Copy />} disabled={s.selCount !== 1} onClick={duplicate} />
-        <ToolbarButton {...bar("erase")} icon={<Scissors />} pressable active={tool.k === "delete"} onClick={() => (s.selCount ? deleteSelection() : useS.setState({ tool: { k: "delete" } }))} />
-        </>)}
+        {/* (Rotate, Mirror, Duplicate, Delete: not in the toolbar, its one row kept whatever is selected; a part's
+            menu, the Edit menu and their keys have them) */}
         </>)}
         <ToolbarSpacer />
         {/* (one way to everything: the palette; the theme and About in Settings, the menus and the palette) */}
         <button type="button" aria-label={`Search commands (${keys("⇧⌘P")})`} title="Search: every command, panel, setting and example" onClick={() => useS.setState({ dialog: { k: "palette" } })}
           className="mr-1 flex h-7 items-center gap-1.5 rounded-control border border-border-control bg-surface-panel px-2 text-xs text-text-tertiary hover:bg-surface-hover">
-          <Search className="size-3.5" /><span className="font-mono text-2xs">{keys("⇧⌘P")}</span>
+          <Search className="size-3.5" /><span className="hidden font-mono text-2xs min-[1440px]:inline">{keys("⇧⌘P")}</span>
         </button>
         <ToolbarButton {...bar("panel")} icon={<ScrollText />} pressable active={!!s.panel} onClick={togglePanel} />
         <ToolbarButton {...bar("libraries")} icon={<Settings />} onClick={() => useS.setState({ dialog: { k: "settings" } })} />
