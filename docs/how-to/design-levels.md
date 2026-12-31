@@ -26,7 +26,7 @@ The **Loop plan** tab of the bottom panel lists every output link of the diagram
 
 ![The Loop plan tab of LevelControlLoop: one loop, fv101, with its designation, card and channel, terminals, cable, and whether the card drives it; the buttons that simulate all links as Function, Signal or Loop](../img/examples/LevelControlLoop-plan.png)
 
-A click on a row selects its link in the diagram and opens what the row comes from. The plan follows four rules, each named in it:
+A click on a row selects its link in the diagram and opens what the row comes from. **Copy as CSV** puts the plan on the clipboard as a table, one loop a row: its designations, card and channel, terminals, cable and cores, whether the card drives it, its findings; a terminal and cable list to paste into a spreadsheet. The plan follows four rules, each named in it:
 
 1. **Card and channel:** the loops, in the order of their names, fill the cards, as many channels a card as the standard says.
 2. **Terminals:** two terminals a loop on the standard's strip, counted from its first terminal.

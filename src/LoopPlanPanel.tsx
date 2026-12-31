@@ -10,15 +10,8 @@ import { modifiers } from "./geom";
 import { goTo } from "./problems";
 import type { Item } from "./types";
 import { cn } from "@/lib/utils";
+import { planCsv, type Loop } from "./lib/loopPlan";
 
-type Loop = {
-  id: string; level: string; from: string | null; to: string | null;
-  designation: { function: string; product: string; location: string };
-  card: number; channel: number; terminals: string[];
-  cable: { type: string; length: number; cross_section: number; cores: string[] };
-  check: { ok: boolean; says: string; resistance: number; needed: number; card_voltage: number; max_current: number };
-  provenance: Record<string, string>; findings: string[];
-};
 type Plan = { standard: { card: string; channels: number; strip: string; cabinet: string; defaulted: string[] }; loops: Loop[]; unresolved: string[]; not_checked: string[] };
 
 /** A link of the diagram's (by its class's short name: the plan resolves it fully). */
@@ -41,6 +34,8 @@ export function LoopPlanPanel() {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => setCopied(false), [plan]);
   const dir = path && path !== unwritten ? dirOf(path) : null;
   // (the standard saved in Settings: planned again)
   const [saved, setSaved] = useState(0);
@@ -64,6 +59,8 @@ export function LoopPlanPanel() {
           {plan.loops.length} loop{plan.loops.length === 1 ? "" : "s"} after {dir ? "this folder's standard" : "the default standard"}: {plan.standard.card}, terminals on {plan.standard.strip}, cabinet {plan.standard.cabinet}
           {plan.standard.defaulted.length > 0 && <span className="text-text-tertiary"> (default: {plan.standard.defaulted.join(", ")})</span>}
         </span>
+        <button type="button" disabled={!plan.loops.length} onClick={() => void navigator.clipboard.writeText(planCsv(plan.loops)).then(() => setCopied(true))}
+          className="h-6 rounded-control border border-border-control px-2 text-text-secondary hover:bg-surface-hover disabled:opacity-40">{copied ? "Copied" : "Copy as CSV"}</button>
         <span className="ml-auto flex items-center gap-1 text-text-secondary">
           Simulate the links as
           {LEVELS.map((l) => (
