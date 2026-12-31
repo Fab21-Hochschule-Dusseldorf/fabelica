@@ -3,7 +3,7 @@
 // raised in Real time; linearized at its steady state: Bode with its margins, step, modes; the
 // controller's gain raised four times, linearized again and compared.
 export default async function (app) {
-  const st = await import("/src/store.ts");
+  const st = await import("/src/store/index.ts");
   const until = async (f, ms = 60000) => { for (let i = 0; i < ms / 100 && !f(); i++) await app.sleep(100); return !!f(); };
   const S = () => app.useS.getState();
   await app.example("LevelControl.mo");

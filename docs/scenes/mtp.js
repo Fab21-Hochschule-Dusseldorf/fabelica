@@ -10,7 +10,7 @@ export default async function (app) {
   if (![...document.querySelectorAll("input")].some((i) => i.value === "opc.tcp://localhost:4840")) throw new Error("the dialog's endpoint not the coupling's server");
   await app.shot("01-export");
   app.useS.setState({ dialog: null });
-  const st = await import("/src/store.ts");
+  const st = await import("/src/store/index.ts");
   const [files] = await st.exportMtp("opc.tcp://localhost:4840", "urn:fabelica:signals", "{instance}.{attribute}", "/tmp/fabelica-docs-mtp");
   if (files.length !== 4 || !files[0].endsWith("DosingPEA.mtp")) throw new Error("files: " + JSON.stringify(files));
   await virtual(app);
@@ -18,7 +18,7 @@ export default async function (app) {
 // (the same diagram as a virtual PEA: in Real time behind fabelica's server, its MTP attributes in the
 // Signals tab, a group of each block, Filling's unfolded; then its operator picture)
 export async function virtual(app) {
-  const st = await import("/src/store.ts");
+  const st = await import("/src/store/index.ts");
   const S = () => app.useS.getState();
   app.useS.setState({ coupling: { server: true, client: false, profinet: false, port: 48470, url: "", template: "" }, panel: null, sel: [] });
   st.setMoMode("realtime");

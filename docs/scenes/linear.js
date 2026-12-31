@@ -1,7 +1,7 @@
 // Linear analysis: TankWithPlc driven in Real time, then linearized where it is, from its inlet valve's
 // position to the tank's level; Bode, step, poles, modes, matrices; an analysis point on a signal.
 export default async function (app) {
-  const st = await import("/src/store.ts");
+  const st = await import("/src/store/index.ts");
   const until = async (f, ms = 60000) => { for (let i = 0; i < ms / 100 && !f(); i++) await app.sleep(100); return !!f(); };
   await app.example("TankWithPlc.mo");
   await app.theme("light");

@@ -1,7 +1,7 @@
 // A diagram's design: every part's connectors named, small, beside each (the drive's Run, Speed …,
 // a valve's A, B, Position), in the light and the dark theme; not in Real time.
 export default async function (app) {
-  const st = await import("/src/store.ts");
+  const st = await import("/src/store/index.ts");
   await app.example("TankWithPlc.mo");
   await app.theme("dark");
   app.useS.setState({ coupling: { server: false, client: false, profinet: false, port: 4840, url: "", template: "" }, moMode: "design" });

@@ -9,9 +9,9 @@ In this tutorial you draw an RC low-pass filter, feed it a sine wave and look at
     </video>
     The same tutorial [on YouTube](https://youtu.be/-3EyIGVwpOI). Its narrator's voice is synthetic.
 
-![fabelica at its start: an empty schematic and a list of examples](../img/first-circuit/01-start.png)
+![fabelica with an empty SPICE schematic and a list of examples](../img/first-circuit/01-start.png)
 
-When fabelica starts, it shows an empty schematic and a list of examples. You will start from scratch.
+When fabelica starts, it shows an empty Modelica diagram and a list of examples. Click **New SPICE schematic** on it (or Search, ++shift+cmd+p++, *New SPICE schematic*): an empty schematic, its own start card listing the examples. You will start from scratch.
 
 ## Place the parts
 
