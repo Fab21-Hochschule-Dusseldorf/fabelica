@@ -13002,7 +13002,7 @@ var require_watchdog = __commonJS({
     var TICK_FREQUENCY = 2e6;
     var RPWatchdog = class extends peripheral_12.BasePeripheral {
       // User provided
-      constructor(rpchip, name) {
+      constructor(rpchip, name, tickFrequency = TICK_FREQUENCY) {
         super(rpchip, name);
         this.scratchData = new Uint32Array(8);
         this.enable = false;
@@ -13014,7 +13014,7 @@ var require_watchdog = __commonJS({
         this.onWatchdogTrigger = () => {
           this.rpchip.logger.warn(this.name, "Watchdog triggered, but no reset handler provided");
         };
-        this.timer = new timer32_1.Timer32("RPWatchdog_timer", rpchip.clock, TICK_FREQUENCY);
+        this.timer = new timer32_1.Timer32("RPWatchdog_timer", rpchip.clock, tickFrequency);
         this.timer.mode = timer32_1.TimerMode.Decrement;
         this.timer.enable = false;
         this.timer.top = TIME_MASK;
@@ -30807,7 +30807,7 @@ var require_rp2350 = __commonJS({
         this.roscFreq = 6.5 * MHz;
         this.sio = new sio_rp2350_1.RP2350SIO(this, irq_rp2350_1.IRQ2350.SIO_IRQ_FIFO, irq_rp2350_1.IRQ2350.SIO_IRQ_FIFO, irq_rp2350_1.IRQ2350.SIO_IRQ_MTIMECMP);
         this.otp = new otp_data_rp2350_1.RP2350OTP(this, "OTP_BASE");
-        this.watchdog = new watchdog_1.RPWatchdog(this, "WATCHDOG_BASE");
+        this.watchdog = new watchdog_1.RPWatchdog(this, "WATCHDOG_BASE", 1e6);
         this.uart = [
           new uart_1.RPUART(this, "UART0", irq_rp2350_1.IRQ2350.UART0_IRQ, {
             rx: dma_rp2350_1.DREQChannel2350.DREQ_UART0_RX,
@@ -30955,6 +30955,18 @@ var require_rp2350 = __commonJS({
           (_a2 = this.ppb) === null || _a2 === void 0 ? void 0 : _a2.resetCoreStates();
           this.reset();
           this.watchdog.reset();
+          this.sio.gpioValue = 0;
+          this.sio.gpioOutputEnable = 0;
+          this.sio.gpioHiValue = 0;
+          this.sio.gpioHiOutputEnable = 0;
+          for (const pin of this.gpio) {
+            pin.ctrl = 31;
+            pin.padValue = 278;
+            pin.irqEnableMask = 0;
+            pin.irqForceMask = 0;
+            pin.irqStatus = 0;
+            pin.checkForUpdates();
+          }
         };
         if (options.loadFirmware) {
           this.loadFirmware(options.loadFirmware);

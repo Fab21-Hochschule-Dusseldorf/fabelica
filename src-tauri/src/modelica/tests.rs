@@ -2332,6 +2332,32 @@ fn a_board_s_usb_serial_is_a_terminal_device_too() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A watchdog the program feeds holds, and one it stops feeding resets the chip after its timeout:
+/// the RP2350's counts once a microsecond (the RP2040's twice, erratum E1, which the emulator had for
+/// both), and the reset leaves the pins as the chip's reset does, an output's high gone (it stayed
+/// high). Needs FABELICA_MPY_FIRMWARE.
+#[test]
+fn a_watchdog_resets_the_chip_and_its_pins() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("a_watchdog_resets_the_chip_and_its_pins: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-wdt-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("wdt.py"), "from machine import Pin, WDT\nimport time\nled = Pin(4, Pin.OUT, value=1)\nw = WDT(timeout=500)\nt0 = time.ticks_ms()\nwhile time.ticks_diff(time.ticks_ms(), t0) < 1000:\n    w.feed()\n    time.sleep_ms(100)\nw.feed()\nprint('fed last at', time.ticks_ms())\nwhile True:\n    pass\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "wdt.py", "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model Wdt\n  Py c {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, Y);\n  annotation(experiment(StopTime = 2.5, Interval = 1e-3));\nend Wdt;\n");
+    let (id, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    let fed = log.iter().find_map(|l| l.strip_prefix("c: fed last at ")).and_then(|n| n.trim().parse::<f64>().ok()).unwrap_or_else(|| panic!("{log:?}")) / 1000.0;
+    // (high from its start until the reset; the reset half a second after the last feed, not a quarter)
+    let (t, v) = trace("Y", id, None).unwrap().unwrap();
+    let fell = t.iter().zip(&v).skip_while(|(_, v)| **v < 3.0).find(|(_, v)| **v < 0.1).map(|(t, _)| *t).unwrap_or_else(|| panic!("never fell: {log:?}"));
+    assert!((0.45..0.6).contains(&(fell - fed)), "fell at {fell}, fed last at {fed}: {log:?}");
+    assert!(log.iter().any(|l| l.starts_with("c: MicroPython v1.29.0")), "no boot after the reset: {log:?}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// A board's chip comes back after its watchdog's reset (machine.reset(), a debugger's reboot): its
 /// cores' interrupt controller reset with them (an interrupt left enabled and pending threw its boot
 /// into the unhandled-IRQ trap), the always-on timer's tick source said as chosen (its boot waited

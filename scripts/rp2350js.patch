@@ -4211,6 +4211,31 @@ index 0000000..458272e
 +    expect(Array.from(mcu.flash.subarray(0x50500, 0x50600))).toEqual(page);
 +  });
 +});
+diff --git a/src/peripherals/watchdog.ts b/src/peripherals/watchdog.ts
+index 63f7682..15fd2d7 100644
+--- a/src/peripherals/watchdog.ts
++++ b/src/peripherals/watchdog.ts
+@@ -44,6 +44,8 @@ const CYCLES_MASK = 0x1ff;
+ const CYCLES_SHIFT = 0;
+ 
+ const TICK_FREQUENCY = 2_000_000; // Actually 1 MHz, but due to errata RP2040-E1, the timer is decremented twice per tick
++// (the RP2350's counts once a tick, E1 fixed: the pico-sdk loads its delay_ms * 1000 there, not * 2;
++// its chip passes 1 MHz)
+ 
+ export class RPWatchdog<ChipType extends IRPChip = IRPChip>
+   extends BasePeripheral<ChipType>
+@@ -66,9 +68,9 @@ export class RPWatchdog<ChipType extends IRPChip = IRPChip>
+   };
+ 
+   // User provided
+-  constructor(rpchip: ChipType, name: string) {
++  constructor(rpchip: ChipType, name: string, tickFrequency = TICK_FREQUENCY) {
+     super(rpchip, name);
+-    this.timer = new Timer32('RPWatchdog_timer', rpchip.clock as SimulationClock, TICK_FREQUENCY);
++    this.timer = new Timer32('RPWatchdog_timer', rpchip.clock as SimulationClock, tickFrequency);
+     this.timer.mode = TimerMode.Decrement;
+     this.timer.enable = false;
+     // 24-bit down-counter, not Timer32's 32-bit default (same as SysTick in
 diff --git a/src/peripherals/xip_rp2350.ts b/src/peripherals/xip_rp2350.ts
 index 8181992..60a37d5 100644
 --- a/src/peripherals/xip_rp2350.ts
@@ -4313,7 +4338,7 @@ index 8181992..60a37d5 100644
      this.rxFifoHead = s.i32(this.rxFifoHead);
      this.rxFifoCount = s.i32(this.rxFifoCount);
 diff --git a/src/rp2350.ts b/src/rp2350.ts
-index 155d638..f743676 100644
+index 155d638..c7c2559 100644
 --- a/src/rp2350.ts
 +++ b/src/rp2350.ts
 @@ -26,6 +26,7 @@ import { RP2350IO } from './peripherals/io_rp2350';
@@ -4324,7 +4349,17 @@ index 155d638..f743676 100644
  import { RPPWM } from './peripherals/pwm';
  import { RP2350PLL } from './peripherals/pll_rp2350';
  import { RPReset } from './peripherals/reset';
-@@ -236,7 +237,9 @@ export class RP2350 implements IRPChip {
+@@ -216,7 +217,8 @@ export class RP2350 implements IRPChip {
+   /** RP2350 OTP fuse array and control interface. */
+   readonly otp = new RP2350OTP(this, 'OTP_BASE');
+ 
+-  readonly watchdog = new RPWatchdog(this, 'WATCHDOG_BASE');
++  // (counting once a microsecond: the RP2040's erratum E1, two a tick, is fixed in the RP2350)
++  readonly watchdog = new RPWatchdog(this, 'WATCHDOG_BASE', 1_000_000);
+ 
+   readonly uart = [
+     new RPUART(this, 'UART0', IRQ2350.UART0_IRQ, {
+@@ -236,7 +238,9 @@ export class RP2350 implements IRPChip {
      this,
      'PWM_BASE',
      IRQ2350.PWM_IRQ_WRAP_0,
@@ -4335,7 +4370,7 @@ index 155d638..f743676 100644
    );
    readonly adc = new RPADC(this, 'ADC', IRQ2350.ADC_IRQ_FIFO, DREQChannel2350.DREQ_ADC);
  
-@@ -280,6 +283,8 @@ export class RP2350 implements IRPChip {
+@@ -280,6 +284,8 @@ export class RP2350 implements IRPChip {
        DREQChannel2350.DREQ_PIO2_TX0
      ),
    ];
@@ -4344,7 +4379,7 @@ index 155d638..f743676 100644
    readonly usbCtrl = new RPUSBController(this, 'USB', IRQ2350.USBCTRL_IRQ);
    readonly spi = [
      new RPSPI(this, 'SPI0', IRQ2350.SPI0_IRQ, {
-@@ -377,6 +382,7 @@ export class RP2350 implements IRPChip {
+@@ -377,6 +383,7 @@ export class RP2350 implements IRPChip {
  
    constructor(options: RP2350Options = {}) {
      this.xipQmi.ioQspi = this.ioQspi; // QMI tracks the bootrom's bitbanged SS chip-select
@@ -4352,7 +4387,7 @@ index 155d638..f743676 100644
      this.coreArch = options.coreArch ?? 'riscv';
      this.isArmCore = this.coreArch === 'arm';
      if (this.isArmCore) {
-@@ -407,6 +413,10 @@ export class RP2350 implements IRPChip {
+@@ -407,6 +414,10 @@ export class RP2350 implements IRPChip {
      this.core[0].setOtherCore(this.core[1]);
      this.core[1].setOtherCore(this.core[0]);
  
@@ -4363,7 +4398,7 @@ index 155d638..f743676 100644
      // Set QSPI CSn pull-up (BOOTSEL not pressed). On real hardware, the flash
      // chip's CSn line has a pull-up resistor. Without this, the bootrom thinks
      // BOOTSEL is pressed and enters USB bootloader instead of flash boot.
-@@ -421,6 +431,9 @@ export class RP2350 implements IRPChip {
+@@ -421,8 +432,26 @@ export class RP2350 implements IRPChip {
      // scope, so vectored-boot info survives.
      this.watchdog.onWatchdogTrigger = () => {
        this.logger.warn('WATCHDOG', 'Watchdog fired — resetting chip');
@@ -4372,8 +4407,25 @@ index 155d638..f743676 100644
 +      this.ppb?.resetCoreStates();
        this.reset();
        this.watchdog.reset();
++      // (its pins as the PSM's reset of IO_BANK0, PADS_BANK0 and SIO leaves them: no function, the
++      // pad's 0x116, no output, no interrupt; what a program drove goes off with the reset, as on
++      // the board, and the pins' listeners hear it)
++      this.sio.gpioValue = 0;
++      this.sio.gpioOutputEnable = 0;
++      this.sio.gpioHiValue = 0;
++      this.sio.gpioHiOutputEnable = 0;
++      for (const pin of this.gpio) {
++        pin.ctrl = 0x1f;
++        pin.padValue = 0x116;
++        pin.irqEnableMask = 0;
++        pin.irqForceMask = 0;
++        pin.irqStatus = 0;
++        pin.checkForUpdates();
++      }
      };
-@@ -973,15 +986,18 @@ export class RP2350 implements IRPChip {
+ 
+     if (options.loadFirmware) {
+@@ -973,15 +1002,18 @@ export class RP2350 implements IRPChip {
      let smCount = 0;
      let pioCount = 0;
      for (const pio of this.pio) {
@@ -4399,7 +4451,7 @@ index 155d638..f743676 100644
        }
      }
      this.pioActiveSmCount = smCount;
-@@ -1165,6 +1181,7 @@ export class RP2350 implements IRPChip {
+@@ -1165,6 +1197,7 @@ export class RP2350 implements IRPChip {
      this.sha256.transferState(s);
      this.powman.transferState(s);
      this.pllUsb.transferState(s);
