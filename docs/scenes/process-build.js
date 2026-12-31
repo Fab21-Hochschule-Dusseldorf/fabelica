@@ -2,7 +2,7 @@
 // valve, a sink and the net's medium placed by the quick search (a double-click where each goes);
 // connected; the valves' positions set; a run in Simulate, the tank's level plotted.
 export default async function (app) {
-  const st = await import("/src/store.ts"), geom = await import("/src/geom.ts");
+  const st = await import("/src/store/index.ts"), geom = await import("/src/geom.ts");
   const until = async (f, ms = 30000) => { for (let i = 0; i < ms / 100 && !f(); i++) await app.sleep(100); return !!f(); };
   const S = () => app.useS.getState();
   await app.load([{ t: "raw", line: "model Tanks\nend Tanks;\n" }], "Tanks.mo");

@@ -6,7 +6,7 @@
 // log (SERIES), to compare with LevelMPC's controller run in fabelica.
 //   FABELICA_SCENE_LIMIT=1200 scripts/docs-shots.sh plc-in-the-loop
 export default async function (app) {
-  const st = await import("/src/store.ts");
+  const st = await import("/src/store/index.ts");
   const until = async (f, ms = 60000) => { for (let i = 0; i < ms / 100 && !f(); i++) await app.sleep(100); return !!f(); };
   const S = () => app.useS.getState();
   const pn = "http://127.0.0.1:8099";

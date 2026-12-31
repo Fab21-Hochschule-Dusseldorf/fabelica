@@ -2,7 +2,7 @@
 // in Real time, the OLED's, the LCD's and the LED strip's pictures on their symbols as the chip draws
 // them.
 export default async function (app) {
-  const st = await import("/src/store.ts");
+  const st = await import("/src/store/index.ts");
   const S = () => app.useS.getState();
   const until = async (f, ms, what) => { for (let i = 0; i < ms / 200 && !f(); i++) await app.sleep(200); if (!f()) throw new Error(`timed out: ${what}`); };
   for (const [name, shot, pace, t] of [["PicoPendulumDisplay", "oled", 1, 6], ["PicoGreenhouse", "lcd-leds", 50, 2400]]) {

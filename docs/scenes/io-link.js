@@ -3,7 +3,7 @@
 // Tutorial "IO-Link devices on a simulated master": IOLinkTank in Real time coupled to the devices'
 // channels, the Signals tab naming them.
 export default async function (app) {
-  const st = await import("/src/store.ts");
+  const st = await import("/src/store/index.ts");
   const until = async (f, ms = 60000) => { for (let i = 0; i < ms / 100 && !f(); i++) await app.sleep(100); return !!f(); };
   const S = () => app.useS.getState();
   const pn = "http://127.0.0.1:8199"; // (8099 is likely a pn-device-sim of the user's own)

@@ -3,7 +3,7 @@
 // valve to the level made at the Linear analysis's button and pasted in place of the PI controller;
 // the set point raised again; the controller made a subsystem and exported as Structured Text.
 export default async function (app) {
-  const st = await import("/src/store.ts"), geom = await import("/src/geom.ts");
+  const st = await import("/src/store/index.ts"), geom = await import("/src/geom.ts");
   const until = async (f, ms = 60000) => { for (let i = 0; i < ms / 100 && !f(); i++) await app.sleep(100); return !!f(); };
   const S = () => app.useS.getState();
   const log = (m) => app.invoke("scene_log", { message: m });

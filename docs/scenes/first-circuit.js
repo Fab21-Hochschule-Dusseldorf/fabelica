@@ -3,6 +3,9 @@
 export default async function (app) {
   await app.theme("light");
   await app.settle(2500); // (the start page's examples of the libraries come a moment later)
+  // (a new window is an empty diagram: New SPICE schematic, as the tutorial says)
+  await app.press("New SPICE schematic");
+  await app.settle(1500);
   await app.shot("01-start");
 
   // the source, then the resistor turned on its side, then the capacitor

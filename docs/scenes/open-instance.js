@@ -1,7 +1,7 @@
 // How-to "Operate a plant by hand", Look inside a part: BatchAbort in Real time, its superstate
 // production opened as an instance while it heats and dwells (the window the scene opens, doc-1).
 export default async function (app) {
-  const st = await import("/src/store.ts");
+  const st = await import("/src/store/index.ts");
   const until = async (f, ms = 60000) => { for (let i = 0; i < ms / 100 && !f(); i++) await app.sleep(100); return !!f(); };
   const S = () => app.useS.getState();
   await app.example("BatchAbort.mo");

@@ -3,7 +3,7 @@
 // properties, a run in Simulate, then in Real time, its outlet valve opened and its feed valve
 // throttled by hand.
 export default async function (app) {
-  const st = await import("/src/store.ts");
+  const st = await import("/src/store/index.ts");
   const until = async (f, ms = 60000) => { for (let i = 0; i < ms / 100 && !f(); i++) await app.sleep(100); return !!f(); };
   const S = () => app.useS.getState();
   await app.example("TankWithPlc.mo");

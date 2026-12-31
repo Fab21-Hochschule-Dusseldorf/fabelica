@@ -355,9 +355,9 @@ export function App() {
         <ToolbarButton {...bar("comment")} icon={<Type />} onClick={() => newItem({ t: "text", x: 0, y: 0, text: "", directive: false })} />
         <ToolbarButton {...bar("directive")} disabled={symbolDoc} icon={<Code />} onClick={() => newItem({ t: "text", x: 0, y: 0, text: "", directive: true })} />
         </>)}
-        {/* (a diagram: what acts on a selection, or on the part being placed, only then; their keys and the
-            Edit menu always) */}
-        {(!moDoc || s.selCount > 0 || tool.k === "place" || tool.k === "delete") && (<>
+        {/* (a diagram: not in the toolbar, its row kept whatever is selected; a part's menu, the Edit menu
+            and their keys have them) */}
+        {!moDoc && (<>
         <ToolbarSeparator />
         <ToolbarButton {...bar("rotate")} icon={<RotateCw />} disabled={symbolDoc} onClick={() => transform(rotate)} />
         <ToolbarButton {...bar("mirror")} icon={<FlipHorizontal2 />} disabled={symbolDoc} onClick={() => transform(mirror)} />

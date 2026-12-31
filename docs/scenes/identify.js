@@ -3,7 +3,7 @@
 // run saved as CSV; IdentTank, its marks (≈) and the feed valve's Properties; the data loaded (what
 // Load CSV… does after its file dialog) and fitted: the Identification tab's result.
 export default async function (app) {
-  const st = await import("/src/store.ts"), ident = await import("/src/IdentPanel.tsx");
+  const st = await import("/src/store/index.ts"), ident = await import("/src/IdentPanel.tsx");
   const until = async (f, ms = 60000) => { for (let i = 0; i < ms / 100 && !f(); i++) await app.sleep(100); return !!f(); };
   const S = () => app.useS.getState();
   const log = (m) => app.invoke("scene_log", { message: m });

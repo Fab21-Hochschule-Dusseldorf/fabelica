@@ -19,7 +19,7 @@ export default async function (app) {
   await app.shot("01-move");
 
   // (its start checked: Fourbar1's slider fixed as well, one condition too many)
-  const st = await import("/src/store.ts");
+  const st = await import("/src/store/index.ts");
   let text = await (await fetch("/src-tauri/msl/Modelica%204.1.0/Mechanics/MultiBody/Examples/Loops/Fourbar1.mo")).text();
   text = text.replace(/^within[^;]*;\s*/, "").replace(/\bSI\./g, "Modelica.Units.SI.");
   await app.load(await app.invoke("mo_parse", { text }), "Fourbar1.mo");

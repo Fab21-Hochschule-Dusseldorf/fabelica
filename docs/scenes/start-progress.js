@@ -2,7 +2,7 @@
 // and a bar that goes by the start before.
 export default async function (app) {
   const until = async (f, ms = 60000) => { for (let i = 0; i < ms / 50 && !f(); i++) await app.sleep(50); return !!f(); };
-  const { useStart } = await import("/src/store.ts");
+  const { useStart } = await import("/src/store/index.ts");
   const want = {};
   await app.example("LevelControl.mo");
   await app.theme("light");

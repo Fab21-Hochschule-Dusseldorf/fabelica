@@ -2,7 +2,7 @@
 // start; a push by hand in Real time and it falls; linearized upright, its state feedback (LQR) made at
 // a button, pasted, added to the push; pushed again, it catches itself; a look of its own in OpenSCAD.
 export default async function (app) {
-  const st = await import("/src/store.ts"), geom = await import("/src/geom.ts"), actions = await import("/src/actions.ts");
+  const st = await import("/src/store/index.ts"), geom = await import("/src/geom.ts"), actions = await import("/src/actions.ts");
   const until = async (f, ms = 30000) => { for (let i = 0; i < ms / 100 && !f(); i++) await app.sleep(100); return !!f(); };
   const S = () => app.useS.getState();
   const log = (m) => app.invoke("scene_log", { message: m });

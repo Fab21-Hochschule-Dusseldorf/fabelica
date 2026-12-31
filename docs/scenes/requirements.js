@@ -2,7 +2,7 @@
 // requirement blocks coloured by their verdicts, Problems listing the violated ones; CarPark proven for
 // all time in the Requirements tab, its cars free, its blocks marked.
 export default async function (app) {
-  const st = await import("/src/store.ts");
+  const st = await import("/src/store/index.ts");
   const S = () => app.useS.getState();
   const until = async (f, ms, what) => { for (let i = 0; i < ms / 200 && !f(); i++) await app.sleep(200); if (!f()) throw new Error(`timed out: ${what}`); };
   await app.example("LevelControlRequirements.mo");
