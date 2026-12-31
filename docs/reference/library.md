@@ -144,7 +144,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Net.NetMedium`: Net parametrization: the medium of its fluid net; fabelica writes it into every component of the net.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), 47 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), 48 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -164,7 +164,7 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 
 `Fabelica.Process.Net.PressureBoundary`: Boundary of the net at a fixed pressure and temperature: a source or a sink; its arrow, running, the way the fluid goes.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), 43 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), 44 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -448,7 +448,7 @@ Preview (`Fabelica.Previews.Valve`): Opening characteristic: Kv over the positio
 
 `Fabelica.Process.Valves.ControlValve`: Control valve with diaphragm actuator: flow by its Kvs, characteristic and position; Kv0 when closed.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), 29 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), 30 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.ControlValve`): Opening characteristic: Kv over the position at 1 bar, each characteristic.
 
@@ -881,7 +881,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Vessels.StorageTank`: Storage tank, standing or lying (Position), open or closed over a gas cushion (Closed): ports N[i] at their heights (above the level a port only takes in, at the gas pressure: two such at one node with a valve's outlet share its flow whatever the height of their lines, so give each line a port of its own), measuring points M[i]; heat Q in kW; empty: no outflow, open and full: it spills.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), 32 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), 33 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.StorageTank`): Draining: the level of a standing and of a lying tank of 1 m3, through a valve of Kvs 20.
 
@@ -1086,7 +1086,7 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 
 `Fabelica.Process.Measurements.LevelIndicator`: Level indicator: the level of its measuring point (Measure) as PV in its unit Unit, switches above and below.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), 28 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Level control over MQTT](../examples/tanks-and-levels.md#levelcontrolmqtt), [Level control and its requirements](../examples/tanks-and-levels.md#levelcontrolrequirements), 29 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -3436,6 +3436,8 @@ Preview (`Fabelica.Previews.Transmitter`): A measured value rising past both end
 ### OutputLoop
 
 `Fabelica.Automation.Instrumentation.OutputLoop`: Analog output 4-20 mA, from the PLC's output card to an actuator's positioner, simulated as deep as its Level says (fabelica#43). Function: Y is U. Signal: U as a current, 4 mA at RangeLow, 20 mA at RangeHigh, held within 3.8 and 20.5 mA (NE 43); a wire break or a short at the positioner leaves it no current (0 mA), and it goes to its rest, Y at RangeLow. Loop: besides, the card drives at most CardVoltage: the loop's resistance, the cable's two cores (CableLength, CrossSection, copper) and the positioner's Burden, caps the current at CardVoltage over it; Limited while the current asked for is more. Y: what the positioner works out from its current, within RangeLow and RangeHigh. Fault below 3.6 mA or above 21 mA (NE 43).
+
+See example [Level control through a 4-20 mA loop](../examples/measurement-chains.md#levelcontrolloop).
 
 **Connectors**
 
