@@ -101,7 +101,7 @@ function StandardPage() {
   const set = (s: Std) => (setStd(s), setSaved(""));
   const cables = std.cables ?? DEFAULT_CABLES;
   const field = "h-6 rounded-control border border-border-control bg-surface-panel px-1.5 text-xs";
-  const save = () => void invoke("project_update", { dir, key: "standard", value: std, file: null }).then(() => setSaved("Saved in fabelica.json."), (e) => setSaved(String(e)));
+  const save = () => void invoke("project_update", { dir, key: "standard", value: std, file: null }).then(() => (setSaved("Saved in fabelica.json."), window.dispatchEvent(new Event("fabelica:standard"))), (e) => setSaved(String(e)));
   return (
     <div className="flex flex-col gap-2.5 px-4 py-3 text-xs">
       <div className="text-base font-medium text-text-strong">Loop plan standard</div>

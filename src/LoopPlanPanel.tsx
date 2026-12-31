@@ -25,10 +25,11 @@ type Plan = { standard: { card: string; channels: number; strip: string; cabinet
 export const isLink = (it: Item) => it.t === "sym" && /(^|\.)OutputLoop$/.test(it.sym);
 const LEVELS = ["Function", "Signal", "Loop"] as const;
 
-/** Every link's Level set to `level`, as its modifier (one edit, undone as one). */
-function setLevels(level: (typeof LEVELS)[number]) {
+/** The links the plan resolved (`ids`: its loops), each Level set to `level` as its modifier (one edit,
+ *  undone as one); a component of another class of the same short name stays as it is. */
+function setLevels(level: (typeof LEVELS)[number], ids: string[]) {
   const items = useS.getState().items.map((it) => {
-    if (!isLink(it) || it.t !== "sym") return it;
+    if (!isLink(it) || it.t !== "sym" || !ids.includes(it.attrs.InstName ?? "")) return it;
     const mods = modifiers(it.attrs.Modifiers ?? "").filter((m) => !/^Level\s*=/.test(m));
     return { ...it, attrs: { ...it.attrs, Modifiers: [`Level = Fabelica.Automation.Instrumentation.LinkLevel.${level}`, ...mods].join(", ") } };
   });
@@ -41,11 +42,18 @@ export function LoopPlanPanel() {
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const dir = path && path !== unwritten ? dirOf(path) : null;
+  // (the standard saved in Settings: planned again)
+  const [saved, setSaved] = useState(0);
+  useEffect(() => {
+    const again = () => setSaved((n) => n + 1);
+    window.addEventListener("fabelica:standard", again);
+    return () => window.removeEventListener("fabelica:standard", again);
+  }, []);
   useEffect(() => {
     let live = true;
     void invoke<Plan>("loop_plan", { items, dir, libraries }).then((p) => live && (setPlan(p), setError("")), (e) => live && setError(String(e)));
     return () => void (live = false);
-  }, [items, dir, libraries]);
+  }, [items, dir, libraries, saved]);
   if (error) return <div className="font-sans text-status-danger">{error}</div>;
   if (!plan) return <div className="font-sans text-text-tertiary">Planning …</div>;
   const levels = new Set(plan.loops.map((l) => l.level));
@@ -59,7 +67,7 @@ export function LoopPlanPanel() {
         <span className="ml-auto flex items-center gap-1 text-text-secondary">
           Simulate the links as
           {LEVELS.map((l) => (
-            <button key={l} type="button" onClick={() => setLevels(l)} title={l === "Function" ? "L0: the value as it is" : l === "Signal" ? "L1: 4-20 mA, NE 43, a wire break" : "L2: the current loop, the card's voltage against cable and positioner"}
+            <button key={l} type="button" onClick={() => setLevels(l, plan.loops.map((x) => x.id))} title={l === "Function" ? "L0: the value as it is" : l === "Signal" ? "L1: 4-20 mA, NE 43, a wire break" : "L2: the current loop, the card's voltage against cable and positioner"}
               className={cn("h-6 rounded-control border border-border-control px-2 hover:bg-surface-hover", levels.size === 1 && levels.has(l) && "bg-selection/15 font-medium text-text-strong")}>{l}</button>
           ))}
         </span>
