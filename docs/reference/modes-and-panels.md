@@ -33,7 +33,7 @@ A run under way goes on when the mode changes, at its own pace; the next run is 
 | Start a run from | (Simulate, Real time, when there are snapshots) *from the start*, or a snapshot |
 | clock | the run's simulated time, h:mm:ss.s; a `!` after it: steps took longer than their paced time (hover: how many) |
 | Select, Move, Connection, Component | (Design) the drawing tools; in the Icon view Line, Rectangle, Ellipse, Polygon, Text instead of Connection and Component |
-| Rotate, Mirror, Duplicate, Delete | (Design) while something is selected or a part is being placed; their keys and the Edit menu always |
+| Rotate, Mirror, Duplicate, Delete | not in a diagram's toolbar: a part's context menu, the Edit menu and their keys (++cmd+r++, ++cmd+e++, ++cmd+d++, ++delete++); a schematic's toolbar has them |
 | Search (++shift+cmd+p++) | the command palette: [every command, panel, setting and example](#search-settings-and-export) |
 | Bottom panel (++cmd+l++) | the bottom panel |
 | Settings (++cmd+comma++) | [Settings](#search-settings-and-export), every setting in one window |
