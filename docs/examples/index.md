@@ -29,7 +29,7 @@ Tanks filled, pumped and drained, their levels switched and controlled.
 - [**Level of a draining tank, proven by a Lyapunov function**](tanks-and-levels.md#drainingtank) (`DrainingTank`): a tank draining through its outlet by the square root of its level, a PI controller on its pump; its level band proven for all time though the loop is not linear.
 - [**Level of a draining tank at any set point, a Lyapunov function given**](tanks-and-levels.md#drainingtankanysetpoint) (`DrainingTankAnySetPoint`): the same tank with its set point anywhere from 0.3 to 0.7 m; a Lyapunov function given as a block, about the rest the set point sets, kept by every step where the one fabelica looks for is not.
 - [**Level of a draining tank, a learned correction proven within its bound**](tanks-and-levels.md#learneddrainingtank) (`LearnedDrainingTank`): the same tank with a learned correction of its PI controller, trained in the Learn tab; its level band proven for all time with the weights it has, the correction a disturbance within its own bound.
-- [**Level of a draining tank by a linear MPC, proven**](tanks-and-levels.md#drainingtanklinearmpc) (`DrainingTankLinearMPC`): the same tank under a LinearMPC; its plan followed sweep by sweep, both requirements proven for all time, the second inflow free.
+- [**Level of a draining tank by a linear MPC**](tanks-and-levels.md#drainingtanklinearmpc) (`DrainingTankLinearMPC`): the same tank under a LinearMPC; its plan followed sweep by sweep by the proof, both requirements proven over its first 10 s, not for all time.
 
 ## Flow and pressure
 
