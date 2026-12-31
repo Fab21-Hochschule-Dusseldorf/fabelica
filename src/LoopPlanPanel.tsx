@@ -3,8 +3,8 @@
 // channel, terminals, cable and whether the card drives the signal through it, with the rule each comes
 // from and what the plan does not check; a loop's channel, first terminal and cable set by hand, kept in
 // fabelica.json against the rule's value (a conflict where the rule moves); and the links' Level, how deep
-// each is simulated, set for all of them at once (the layers: the function, the signal, the current loop).
-import { Fragment, useEffect, useState } from "react";
+// each is simulated, set for one or all of them at once (the layers: the function, the signal, the current loop).
+import { Fragment, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { commit, dirOf, fileName, useS } from "./store";
 import { modifiers } from "./geom";
@@ -83,12 +83,24 @@ export function LoopPlanPanel() {
     let live = true;
     void invoke<Plan>("loop_plan", { items, dir, file: dir && path ? fileName(path) : null, libraries }).then((p) => live && (setPlan(p), setError("")), (e) => live && setError(String(e)));
     return () => void (live = false);
-  }, [items, dir, libraries, saved]);
+  }, [items, dir, path, libraries, saved]);
+  // (the diagram's hand values as last written: two edits before the first is planned again each build on
+  // the one before, written one after the other; the plan's once none is on its way)
+  const kept = useRef<{ file: string; map: Kept } | null>(null), writing = useRef(0), queue = useRef(Promise.resolve());
+  useEffect(() => {
+    if (!writing.current && plan && path) kept.current = { file: fileName(path), map: plan.kept ?? {} };
+  }, [plan, path]);
   // (a hand value set or dropped: the diagram's whole entry written, planned again)
   const hand = (l: Loop, field: Field, value: string | number | null, base = l.derived[field]) => {
     if (!dir || !path || !plan) return;
-    const kept = keep(plan.kept ?? {}, l.id, field, value, base);
-    void invoke("project_update", { dir, key: "loop_plan", value: Object.keys(kept).length ? kept : null, file: fileName(path) }).then(() => setSaved((n) => n + 1), (e) => setError(String(e)));
+    const file = fileName(path);
+    if (kept.current?.file !== file) kept.current = { file, map: plan.kept ?? {} };
+    const map = (kept.current.map = keep(kept.current.map, l.id, field, value, base));
+    writing.current += 1;
+    queue.current = queue.current
+      .then(() => invoke("project_update", { dir, key: "loop_plan", value: Object.keys(map).length ? map : null, file }))
+      .then(() => setSaved((n) => n + 1), (e) => setError(String(e)))
+      .finally(() => void (writing.current -= 1));
   };
   if (error) return <div className="font-sans text-status-danger">{error}</div>;
   if (!plan) return <div className="font-sans text-text-tertiary">Planning …</div>;
@@ -120,7 +132,13 @@ export function LoopPlanPanel() {
                 <tr className={cn("cursor-pointer align-top hover:bg-surface-hover", open === l.id && "bg-surface-hover")}
                   onClick={() => (setOpen(open === l.id ? null : l.id), void goTo({ from: null, to: null, message: "", severity: "warning", code: null, notes: [], inst: l.id, source: "proof" }))}>
                   <td className="py-0.5 pr-4 font-mono">{open === l.id ? "▾" : "▸"} {l.id}</td>
-                  <td className="py-0.5 pr-4">{l.level}</td>
+                  <td className="py-0.5 pr-4" onClick={(e) => e.stopPropagation()}>
+                    {/* (one link a level deeper or higher, the rest as they are) */}
+                    <select aria-label={`${l.id} simulated as`} value={l.level} onChange={(e) => setLevels(e.currentTarget.value as (typeof LEVELS)[number], [l.id])}
+                      className="h-5 rounded-control border border-border-control bg-surface-panel px-1 text-2xs text-text">
+                      {LEVELS.map((v) => <option key={v} value={v}>{v}</option>)}
+                    </select>
+                  </td>
                   <td className="py-0.5 pr-4 font-mono">{l.from ?? "–"} → {l.to ?? "–"}</td>
                   <td className="py-0.5 pr-4 font-mono">{l.designation.function} {l.designation.product} {l.designation.location}</td>
                   <td className="py-0.5 pr-4">{l.card} · {l.channel}{mark(l, "channel")}</td>

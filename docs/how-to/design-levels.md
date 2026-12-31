@@ -12,7 +12,7 @@ Put an **OutputLoop** (Fabelica › Automation › Instrumentation) between the 
 | **Signal** (L1) | 4–20 mA: 4 mA at **RangeLow**, 20 mA at **RangeHigh**, held within 3.8 and 20.5 mA (NE 43); **WireBreak** or **ShortCircuit** leave the positioner without current | the value the positioner works out from its current; at rest (RangeLow) without current, **Fault** below 3.6 mA or above 21 mA |
 | **Loop** (L2) | besides, the current loop: the output channel drives at most **CardVoltage** through the cable's two copper cores (**CableLength**, **CrossSection**) and the positioner's **Burden**; that caps the current | as Signal, from the capped current; **Limited** while the current asked for is more |
 
-**Current** and **LoopResistance** are outputs too. The level is a parameter: set it on one link to look at that connection more closely while the rest stays ideal, or for all links at once in the **Loop plan** tab (*Simulate the links as Function, Signal, Loop*).
+**Current** and **LoopResistance** are outputs too. The level is a parameter: set it on one link to look at that connection more closely while the rest stays ideal, in its Properties or in its row of the **Loop plan** tab (*simulated*), or for all links at once there (*Simulate the links as Function, Signal, Loop*).
 
 At Loop level, a long thin cable and a positioner of high input resistance show what they do: 2000 m of 0.5 mm² cores and 1000 Ω leave 21 V for 1140 Ω, at most 18.4 mA, and the valve opens to 90 % at most. The example [Level control through a 4-20 mA loop](../examples/measurement-chains.md#levelcontrolloop) has this loop.
 
