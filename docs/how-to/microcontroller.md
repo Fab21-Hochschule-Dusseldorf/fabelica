@@ -92,7 +92,7 @@ The pull resistor a program sets on an input pin, `Pin(14, Pin.IN, Pin.PULL_UP)`
 - **A pin with no pull and nothing driving it floats.** It picks up the mains through its coupling `CHum`, 1 pF, and reads 50 Hz: a released button whose pull-up the program forgot. An interrupt on it counts a hundred edges a second. With an **Interval** of 1 ms or less the 50 Hz show as they are; a longer step samples them less often.
 - **A pin nothing in the model is at** reads its pull: 1 with `Pin.PULL_UP`, 0 with `Pin.PULL_DOWN`. With none it floats, and the run's **Log** says so: *GP12 floats: an input with no pull resistor …*.
 - **Until the program sets one**, a pin has the RP2350's after its reset: a pull-down.
-- **When it counts.** A pull the program sets reaches a part in the model at the next step of the model, a pin nothing is at at once.
+- **When it counts.** At once, as on the board: the chip's step ends where the program sets a pull on a pin with a part at it, the model takes it, and the chip reads the pin's new level when it goes on. A program needs no wait between `Pin(…, Pin.PULL_UP)` and its first `value()`. Meanwhile the chip runs behind the model, by 50 ms or two of the model's steps at most, and catches up at the next step without such a change; a program that changes pulls more often than that reads the level of before until then. A pull set while the program drives the pin counts once it lets go, at the model's next step.
 - **The erratum E9 of the RP2350 A2**, the first Pico 2s' chip (`"stepping": "A2"`):
   - With its input buffer on, a pin leaks up to 120 µA towards 2.2 V once it was above about 1 V. Against the pin's own pull-down it stays there, at 2.16 V as measured on a board, and reads 1: a button to 3.3 V counts its first press and then no more.
   - A floating pin stays at 2.2 V too.
@@ -278,7 +278,7 @@ What to expect:
 
 - Only the RP2350's Arm cores, and of the boards the Pico 2 and Pico 2 W.
 - An emulator, not the board: a program's timing is close to the board's, not cycle-exact. It has no flash cache and no SysTick: an interrupt's latency hardly varies there, and `time.ticks_us()` is the clock to measure with.
-- A pin's pad, its pull, its output stage and the A2 stepping's erratum E9, at a `GPIOPin` on an input pin; an output pin's part takes its mean voltage only ([fabelica#28](https://github.com/Fab21-Hochschule-Dusseldorf/fabelica/issues/28)). A program's change of its pad reaches the circuit at the model's next step.
+- A pin's pad, its pull, its output stage and the A2 stepping's erratum E9, at a `GPIOPin` on an input pin; an output pin's part takes its mean voltage only ([fabelica#28](https://github.com/Fab21-Hochschule-Dusseldorf/fabelica/issues/28)). A program's change of a pin's output stage reaches the circuit at the model's next step; a pull, at once ([Pull resistors](#pull-resistors)).
 - The first run needs the Internet, once, for Node.js (where the computer has none) and MicroPython ([What it needs](#what-it-needs)).
 - Only signals cross, as with a [SPICE block](spice-in-modelica.md): an output is a mean over the step, an input read at its start ([Edges in microseconds](#edges-in-microseconds)).
 - One terminal at a time on a block's USB serial, as on a serial port.

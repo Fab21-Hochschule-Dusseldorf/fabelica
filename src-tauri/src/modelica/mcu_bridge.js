@@ -2,7 +2,8 @@
 //   node mcu_bridge.js <rp2350js.cjs | rp2350js's dist/cjs/index.js> <firmware .uf2/.hex> <in pins> <out pins> <script.py|-> <network: nat|-> [module.py...]
 // pins: GPIO numbers, comma-separated, "-" for none. It answers "ready", then each line
 //   step <t_ns> <v_in...> <device values...>
-// runs the chip to t_ns after power-on, the inputs held over the step (an ADC pin's, GP26-GP29,
+// runs the chip to t_ns after power-on (short of it where the program sets an in pin's pull: the
+// next step goes on from there), the inputs held over the step (an ADC pin's, GP26-GP29,
 // its voltage converted; any other's a logic level, above VDD/2 high), and answers:
 // - each out pin's mean voltage over the step;
 // - for each in pin its pad as the program has set it, four numbers (fabelica#28, the part at the
@@ -494,11 +495,30 @@ const driven = (k, now) => {
   since_in[k] = now;
 };
 ins.forEach((p, k) => mcu.gpio[p].addListener((st) => (driven(k, mcu.clock.nanos), (drive_in[k] = st))));
+// A pull the program sets on an in pin it does not drive ends the step there: the part at the pin
+// takes it from the model's step on, and the chip reads the pin's new level when it goes on, as a
+// pin's would be within a microsecond (a read right after `Pin(14, Pin.IN, Pin.PULL_UP)`). The
+// chip goes on from where it stopped, behind the model by at most 50 ms or two steps: a program
+// that sets its pins one after the other has each read at once.
+// ponytail: past that lag a pull's read is the level of before, till the chip has caught up (a
+// program changing pulls in a loop); and a pull set while the program drives the pin counts with
+// the drive's release at the next step, as any change of the output stage (one ending the step
+// too would end it at each bit of an open drain)
+let repull = false, told = 0;
+ins.forEach((p, k) => {
+  const g = mcu.gpio[p];
+  let pad = g.padValue;
+  const set = (v) => {
+    const was = pullOf(g, level_in[k]);
+    pad = v;
+    if (!g.outputEnable && pullOf(g, level_in[k]) !== was) repull = true;
+  };
+  Object.defineProperty(g, 'padValue', { get: () => pad, set, configurable: true });
+});
 // The pins nothing in the model is at: an input of the program's there reads its pull, as on the
 // board, at once when the program sets it; with none it floats and picks up the mains, 50 Hz,
 // said once. The board's own pins (GP23-GP25, GP29: the power supply's, VBUS, the LED, VSYS; the
 // Pico 2 W's WiFi chip) as the emulator has them.
-// ponytail: an input pin of the model's takes a pull the program sets one step on, through its part
 const SIO = 5;
 const loose = [...Array(30).keys()].filter((p) => !ins.includes(p) && !outs.includes(p) && ![23, 24, 25, 29].includes(p));
 const level_loose = new Map();
@@ -1259,7 +1279,10 @@ async function step(line) {
   // so that the host's answers and a resend reach the chip while a long step goes on; fabelica
   // sends the next step only once this one is answered)
   let tickAt = mcu.clock.nanos + 1e6;
-  while (mcu.clock.nanos < target) {
+  const lag = Math.max(50e6, 2 * (target - told));
+  told = target;
+  repull = false;
+  while (mcu.clock.nanos < target && !(repull && target - mcu.clock.nanos <= lag)) {
     if (!idleSkip(vnet ? Math.min(target, tickAt) : target)) mcu.step();
     if (head < pending.length) pump();
     if (debug && debug.head < debug.pending.length) debug.pump();
