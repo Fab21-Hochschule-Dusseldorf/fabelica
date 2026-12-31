@@ -1042,6 +1042,9 @@ mod tests {
         // (beside a Within, whose bookkeeping the run keeps: values the step holds that no equation sets)
         let within = door.replace("model Door", "model DoorW").replace("end Door;", "end DoorW;").replace("equation\n", &format!("  Fabelica.Automation.Requirements.Within opened(Trigger = OPEN, Response = pos > -1, Time = 5){PL};\nequation\n"));
         assert_eq!(verdicts(&within, &["OPEN"]), [(s("r"), s("proven"), None), (s("tight"), s("violated"), Some(4.0)), (s("opened"), s("proven"), None)]);
+        // (a window longer than the induction unrolls: not proven, the reason said, not hours of z3)
+        let long = verdicts(&within.replace("Time = 5", "Time = 2000"), &["OPEN"]);
+        assert_eq!(long[2], (s("opened"), s("not proven"), None));
         // (the cabin moves only with its door shut, stops at 3.15 m, the door opens: three switches in a step)
         let car = format!("model Car\n  Fabelica.Interfaces.BooleanInput UP(start = false){PL};\n  Real pos(start = 0, fixed = true);\n  Real door(start = 0, fixed = true);\n  Boolean moving = UP and pos < 3.15;\n  Fabelica.Automation.Requirements.InRange inShaft(U = pos, Min = 0, Max = 3.15){PL};\nequation\n  der(pos) = if moving and door <= 0 then 0.35 else 0;\n  der(door) = if not moving and door < 1 then 0.5 elseif moving and door > 0 then -0.5 else 0;\n  annotation(experiment(StopTime = 30, Interval = 1));\nend Car;\n");
         assert_eq!(verdicts(&car, &["UP"]), [(s("inShaft"), s("proven"), None)]);
