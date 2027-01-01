@@ -1,0 +1,9 @@
+{
+  "board": "Pico 2 W",
+  "firmware": "MicroPython",
+  "program": "web/main.py",
+  "network": "nat",
+  "forward": ["8080:80"],
+  "in": ["GP26"],
+  "out": ["GP15"]
+}

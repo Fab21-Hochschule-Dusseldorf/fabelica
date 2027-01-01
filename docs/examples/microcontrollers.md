@@ -32,6 +32,20 @@ Open one, and its program comes with it into fabelica's own examples folder (on 
 
 [Download PicoLedDimmerC.zip](PicoLedDimmerC.zip){ download="PicoLedDimmerC.zip" }: the diagram, [PicoLedDimmerC.mo](PicoLedDimmerC.mo){ download="PicoLedDimmerC.mo" }, its [DimmerCPico.mcu.json](DimmerCPico.mcu.json){ download="DimmerCPico.mcu.json" } and the folder `dimmer_c` with the firmware, its sources and its `CMakeLists.txt`.
 
+## A web page on a Pico 2 W: the knob's value, the LED switched from the browser {#picowebserver}
+
+![The PicoWebServer diagram: the potentiometer into the Pico 2 W's GP26, the LED at its GP15](../img/examples/PicoWebServer.png)
+
+**The plant.** A potentiometer between 3V3 and GND, its wiper at GP26; a red LED with 220 Ω at GP15. A Pico 2 W runs MicroPython (`web/main.py`): it dims the LED by PWM as the knob sets it, joins fabelica's network and serves a web page on its port 80, with the knob's value, the LED's state and two links, *on* and *off*.
+
+**What it shows.** A server on the chip, reached from this computer: the block forwards this computer's port 8080 to the chip's 80 (`"forward": ["8080:80"]` in `WebPico.mcu.json`, **Ports in** in its Properties), so a browser here opens the chip's page at `http://localhost:8080`. The program waits for a request 20 ms at most (`select.poll`), so the LED follows the knob meanwhile.
+
+**Try it.** Run it in **Real time** and open `http://localhost:8080` in a browser: *Knob: 50 %*, *LED: on*; the page reloads every 2 s. Move the slider of `Knob`, and click *off*: the LED goes dark, and the Log says *LED off from 10.0.2.2*, the address this computer has on the chip's network. [Network](../how-to/microcontroller.md#network) says how the chip reaches this computer and how this computer reaches the chip.
+
+**What you should see.** The Log: *port 8080 on localhost forwarded to the chip's port 80*, then *on the network as 10.0.2.15*. The knob at 50 %: the page says *Knob: 50 %*, the LED's brightness 48 %.
+
+[Download PicoWebServer.mo](PicoWebServer.mo){ download="PicoWebServer.mo" }, its [WebPico.mcu.json](WebPico.mcu.json){ download="WebPico.mcu.json" } and its program [web/main.py](web/main.py){ download="main.py" }: the program in a folder `web` beside the other two.
+
 ## Hot water: two-point control by relay and PT1000 {#picohotwater}
 
 ![The PicoHotWater diagram: the tank with its heater and its heat loss, the PT1000 at the tank into GP26, the relay and the LED at GP16 and GP15](../img/examples/PicoHotWater.png)

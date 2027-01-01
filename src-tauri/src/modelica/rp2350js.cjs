@@ -527,7 +527,7 @@ var require_simulation_clock = __commonJS({
         alarm.nanos = this.nanos + nanos;
         let alarmListItem = this.nextAlarm;
         let lastItem = null;
-        while (alarmListItem && alarmListItem.nanos < alarm.nanos) {
+        while (alarmListItem && alarmListItem.nanos <= alarm.nanos) {
           lastItem = alarmListItem;
           alarmListItem = alarmListItem.next;
         }

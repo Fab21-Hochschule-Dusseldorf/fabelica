@@ -2062,7 +2062,7 @@ fn an_mcu_block_s_description_is_checked() {
     // (the Properties panel's: every key written out; a change written in their order, what is
     // wrong with it said; a file that is no JSON object not shown, so not written over)
     let ok = dir.join("Ok.mcu.json");
-    assert_eq!(mcu_config(&ok).unwrap(), serde_json::json!({"board": "Pico 2", "stepping": "A4", "firmware": "x.uf2", "program": "", "network": "none", "port": null, "vcd": false, "in": ["gp26"], "out": ["Gp4"], "error": null}));
+    assert_eq!(mcu_config(&ok).unwrap(), serde_json::json!({"board": "Pico 2", "stepping": "A4", "firmware": "x.uf2", "program": "", "network": "none", "forward": [], "port": null, "vcd": false, "in": ["gp26"], "out": ["Gp4"], "error": null}));
     // (a USB port, fabelica#14: written, read, one that is none said)
     let e = set_mcu_config(&ok, &serde_json::json!({"board": "Pico 2", "firmware": "x.uf2", "program": "", "network": "none", "port": 2300, "in": ["GP26"], "out": ["GP4"], "error": null})).unwrap();
     assert_eq!((e, mcu_config(&ok).unwrap()["port"].clone()), (None, serde_json::json!(2300)));
@@ -2447,7 +2447,10 @@ fn a_debuggers_second_usb_serial_is_served_on_the_next_port() {
     let st = start(&load(&src), Some(&dir), &[], 1.0, true, None, move |t| void(ticks.send(t))).unwrap_or_else(|e| panic!("{e}"));
     let mut log: Vec<String> = vec![];
     let debug = format!("c: debug channel (USB CDC 2) on rfc2217://localhost:{}", port + 1);
+    // (a real-time run ticks on past its stop time: a deadline, not a hang, if the line never comes)
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !log.contains(&debug) {
+        assert!(std::time::Instant::now() < end, "no debug channel: {log:?}");
         log.extend(seen.recv_timeout(std::time::Duration::from_secs(60)).unwrap_or_else(|e| panic!("no debug channel: {e} {log:?}")).log);
     }
     // (an RFC 2217 client there: its baud rate answered with code 101, as on the REPL's port)

@@ -1,3 +1,19 @@
+diff --git a/src/clock/simulation-clock.ts b/src/clock/simulation-clock.ts
+index afb1bc1..0461804 100644
+--- a/src/clock/simulation-clock.ts
++++ b/src/clock/simulation-clock.ts
+@@ -170,7 +170,10 @@ export class SimulationClock implements IClock {
+     alarm.nanos = this.nanos + nanos;
+     let alarmListItem = this.nextAlarm;
+     let lastItem = null;
+-    while (alarmListItem && alarmListItem.nanos < alarm.nanos) {
++    // (after the alarms due at the same time: first scheduled, first fired, as two DMA channels
++    // take turns on the chip; before them, the SPI's TX channel, scheduling itself anew after each
++    // byte, sent a whole block before its RX channel read one, and the RX FIFO overran)
++    while (alarmListItem && alarmListItem.nanos <= alarm.nanos) {
+       lastItem = alarmListItem;
+       alarmListItem = alarmListItem.next;
+     }
 diff --git a/src/cortex-m33/coprocessor.ts b/src/cortex-m33/coprocessor.ts
 index 601dbb1..25fc36d 100644
 --- a/src/cortex-m33/coprocessor.ts

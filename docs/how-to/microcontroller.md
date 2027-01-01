@@ -9,7 +9,7 @@ MCU blocks are in the making: what they do and do not do yet is under [Limits](#
 Nothing to install for MicroPython. The first run of a diagram with an MCU block fetches what the computer does not have yet, once, into fabelica's data folder: the start says *Downloading Node.js and MicroPython for the MCU blocks (once)*. Each download is checked against the SHA-256 fabelica holds for it.
 
 - **Node.js**, which the emulator runs in: the computer's own if it has one of version 18 or later (on the PATH, or where its installers put it), else the official Node.js 26 LTS from [nodejs.org](https://nodejs.org), some 60 MB. The environment variable `FABELICA_NODE` names another.
-- **MicroPython**, the firmware *MicroPython*: the official build 1.29.0 from [micropython.org](https://micropython.org/download/RPI_PICO2/), `RPI_PICO2` for the Pico 2, `RPI_PICO2_W` for the Pico 2 W.
+- **MicroPython**, the firmware *MicroPython*: the official build 1.29.0 from [micropython.org](https://micropython.org/download/RPI_PICO2/), `RPI_PICO2` for the Pico 2, `RPI_PICO2_W` for the Pico 2 W. The W5500-EVB-Pico2 has no official build: name a firmware file built for it ([Ethernet](#ethernet-the-w5500-evb-pico2)).
 - **A firmware of your own**, a C build of the pico-sdk or another MicroPython, as a `.uf2` file for the Pico 2. A firmware for the first Pico (RP2040) does not run; the run says so.
 
 Without the Internet, name a firmware file and have Node.js 18 or later on the computer.
@@ -39,11 +39,12 @@ A MicroPython controller, `Pico.mcu.json`, beside its program `regler.py`:
 
 | Key | What it is |
 |---|---|
-| `board` | `"Pico 2"` or `"Pico 2 W"` (with WiFi): each an RP2350, run on its Arm cores. Without it: the Pico 2 |
+| `board` | `"Pico 2"`, `"Pico 2 W"` (with WiFi) or `"W5500-EVB-Pico2"` (WIZnet's, with Ethernet: a W5500 at GP16 to GP21): each an RP2350, run on its Arm cores. Without it: the Pico 2 |
 | `stepping` | the RP2350's: `"A4"`, made since 2025, or `"A2"`, the first Pico 2s', with the erratum E9 ([Pull resistors](#pull-resistors)). Without it: A4 |
 | `firmware` | `"MicroPython"`: the official MicroPython for the board, downloaded. Else the firmware file, a C build's `.uf2` (or Intel `.hex`), relative to the folder. Without it: MicroPython |
 | `program` | with MicroPython: the program it runs once it has started, as `mpremote run` does. Without it: none, the block is a board: MicroPython runs the `main.py` of its file system, or its REPL waits, and its flash is kept ([REPL, run and upload](#repl-run-and-upload)) |
-| `network` | `"none"`, or `"nat"`: the Pico 2 W's WiFi on a network to this computer ([below](#network)) |
+| `network` | `"none"`, or `"nat"`: the Pico 2 W's WiFi or the W5500-EVB-Pico2's Ethernet on a network to this computer ([below](#network)) |
+| `forward` | ports of this computer forwarded to the chip's, `["8080:80"]`: a client at this computer's port 8080 reaches the chip's server on port 80 ([below](#network)). On `localhost` only; `"0.0.0.0:5020:502"` on every address of this computer's. This computer's port from 1024 on; with the network `"nat"` only |
 | `vcd` | `true`: its pins recorded as a logic analyzer does, into `<instance>.vcd` beside the diagram when a run ends ([A logic analyzer](#a-logic-analyzer-latency-and-jitter)) |
 | `port` | the TCP port its USB serial is served at while a run goes, RFC 2217 ([REPL, run and upload](#repl-run-and-upload)). Without it: a board's (no `program`) at 2217 or the next free one, a program's not at all |
 | `in` | the input pins, `GP0` to `GP29`: the block's inputs, in volts |
@@ -231,9 +232,9 @@ A block whose firmware is a file of its own, a C build of the pico-sdk, serves a
 
 ## Network
 
-With `"board": "Pico 2 W"` and `"network": "nat"` (and the Pico 2 W's MicroPython, or a firmware of your own for it), the chip's WiFi is on a network of its own to this computer, as a virtual machine's is:
+With `"board": "Pico 2 W"` and `"network": "nat"` (and the Pico 2 W's MicroPython, or a firmware of your own for it), the chip's WiFi is on a network of its own to this computer, as a virtual machine's is; with the W5500-EVB-Pico2 its Ethernet ([below](#ethernet-the-w5500-evb-pico2)):
 
-- It joins any network name with any password (a scan shows one, `fabelica`) and gets its address by DHCP: `10.0.2.15`.
+- It joins any network name with any password (a scan shows one, `fabelica`) and gets its address by DHCP: `10.0.2.15`. The W5500's cable is plugged in, and it gets the same address.
 - `10.0.2.2` is this computer: a server on it, at `localhost` there, is reached at that address. The names `localhost` and `host.fabelica` mean it too.
 - Other addresses and names reach the Internet through this computer, by TCP and UDP. Multicast and broadcast (mDNS, say) stay inside.
 
@@ -250,7 +251,35 @@ s = socket.socket()
 s.connect(socket.getaddrinfo("10.0.2.2", 8080)[0][-1])
 ```
 
+**Connections to the chip.** A server the program runs (HTTP, Modbus/TCP, MQTT's broker) is reached from this computer by a port forwarded to it: `"forward": ["8080:80"]` in the `.mcu.json`, **Ports in** in the Properties. A client at this computer's port 8080 (a browser at `http://localhost:8080`) is carried to the chip's port 80, as a connection from `10.0.2.2`; the log says *port 8080 on localhost forwarded to the chip's port 80*. The port listens on `localhost` alone; `"0.0.0.0:5020:502"` opens it to the whole network, a PLC's Modbus client on another machine reaching the chip's port 502. Before the chip is on the network, and on a port it does not listen on, the client's connection is closed. The example [PicoWebServer](../examples/microcontrollers.md#picowebserver) serves a page so.
+
+```python
+import socket
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("0.0.0.0", 80))
+s.listen(2)
+client, addr = s.accept()  # addr: 10.0.2.2, this computer
+```
+
 The network's answers come in real time, while the chip runs in the model's time: a run with a network belongs in **Real time**.
+
+### Ethernet: the W5500-EVB-Pico2
+
+WIZnet's W5500-EVB-Pico2 is a Pico 2 with a W5500 Ethernet chip on SPI0: MISO GP16, CS GP17, SCK GP18, MOSI GP19, its reset at GP20, its interrupt at GP21. These six pins are the W5500's, not the block's. MicroPython's driver `network.WIZNET5K()` takes them as they are; lwIP on the chip does TCP/IP, the W5500 carries its Ethernet frames (its socket 0 in MACRAW mode), and DHCP starts once the link is up:
+
+```python
+import network, time
+nic = network.WIZNET5K()
+nic.active(True)
+while not nic.isconnected():
+    time.sleep_ms(50)
+print(nic.ifconfig()[0])  # 10.0.2.15
+```
+
+Sockets, forwarded ports and `10.0.2.2` work as with the Pico 2 W's WiFi. The W5500's own TCP/IP, its sockets in TCP or UDP mode as WIZnet's C library uses them, is not emulated: such a socket opens, but sends nothing.
+
+MicroPython has no build for this board, only for the first W5500-EVB-Pico (RP2040). A build for it: in MicroPython's source (1.29), copy `ports/rp2/boards/W5500_EVB_PICO` to `W5500_EVB_PICO2`, and in its `mpconfigboard.cmake` set `PICO_BOARD` to `pico2`, add `set(PICO_PLATFORM "rp2350")` and raise `MICROPY_HW_FLASH_STORAGE_BYTES` to `3145728`; then `make -C mpy-cross`, `make -C ports/rp2 BOARD=W5500_EVB_PICO2 submodules` and `make -C ports/rp2 BOARD=W5500_EVB_PICO2` (the Arm GCC and CMake needed; with GCC 15, set `CFLAGS=-Wno-error=array-bounds` for the last, as mbedtls stops on a false warning there). Name `ports/rp2/build-W5500_EVB_PICO2/firmware.uf2` as the block's `firmware`.
 
 ## Edges in microseconds
 
@@ -287,7 +316,7 @@ What to expect:
 
 ## Limits
 
-- Only the RP2350's Arm cores, and of the boards the Pico 2 and Pico 2 W.
+- Only the RP2350's Arm cores, and of the boards the Pico 2, the Pico 2 W and the W5500-EVB-Pico2.
 - GDB sees a core's general registers, its xPSR and its stack pointers and masks, not the FPU's registers; watchpoints are not there.
 - An emulator, not the board: a program's timing is close to the board's, not cycle-exact. It has no flash cache and no SysTick: an interrupt's latency hardly varies there, and `time.ticks_us()` is the clock to measure with.
 - A pin's pad, its pull, its output stage and the A2 stepping's erratum E9, at a `GPIOPin` on an input pin; an output pin's part takes its mean voltage only ([fabelica#28](https://github.com/Fab21-Hochschule-Dusseldorf/fabelica/issues/28)). A program's change of a pin's output stage reaches the circuit at the model's next step; a pull, at once ([Pull resistors](#pull-resistors)).
@@ -296,5 +325,5 @@ What to expect:
 - One terminal at a time on a block's USB serial, as on a serial port.
 - Parts on a bus: those of the table ([Sensors and displays](#sensors-and-displays-on-i2c-spi-and-one-wire)); an I2C or SPI part's reading at once, a MAX31865's faults, an OLED's scrolling and an LCD's cursor not modelled.
 - A run from a snapshot goes on with the chip where it was ([Start a run from a snapshot](run-and-snapshots.md#start-a-run-from-a-snapshot)), but for a Pico 2 W on the network: its connections are this computer's, so its chip starts from power-on.
-- The network takes no connections from outside: the chip connects, nothing connects to it.
+- Connections from outside only to ports forwarded to the chip (`"forward"`), each from `10.0.2.2`; no IPv6, no IP fragments.
 - MicroPython's network stack holds little: data a program has not read yet on two or three connections can leave no room for the next one, as on the board.

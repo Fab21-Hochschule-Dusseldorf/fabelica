@@ -3,8 +3,8 @@
 //!
 //! `<Class>.mcu.json` in the diagram's folder is the block, every key of it also in the Properties
 //! panel: `{"board": "Pico 2", "firmware": "MicroPython", "program": "regler.py", "network":
-//! "none", "in": ["GP26"], "out": ["GP4", "GP5"]}`. The board is a Pico 2 or a Pico 2 W ([`BOARDS`],
-//! each an RP2350), the firmware MicroPython's official build for it (downloaded; also where none
+//! "none", "in": ["GP26"], "out": ["GP4", "GP5"]}`. The board is a Pico 2, a Pico 2 W or a W5500-EVB-Pico2
+//! ([`BOARDS`], each an RP2350), the firmware MicroPython's official build for it (downloaded; also where none
 //! is named) or a file beside it, a C build's `.uf2` or `.hex`. The program, with MicroPython, runs
 //! over the USB REPL once it boots, as `mpremote run` does, the other `.py` files of its folder
 //! written to the chip's file system first ([`modules`]). A run restarts a chip
@@ -23,7 +23,7 @@
 //! each checked against its SHA-256 here ([`node`], [`micropython`]). `FABELICA_RP2350JS`, a built
 //! rp2350js checkout, is taken instead of the bundled one (to try changes to it). What the chip
 //! says, UART0 and a program's prints and errors, and what its emulator says, goes to the run's
-//! log, line by line. `"network": "nat"` puts a Pico 2 W's WiFi on a user-mode network
+//! log, line by line. `"network": "nat"` puts a Pico 2 W's WiFi (a W5500-EVB-Pico2's Ethernet) on a user-mode network
 //! (mcu_net.js, as a virtual machine's NAT): DHCP gives it 10.0.2.15, 10.0.2.2 is this computer, TCP and
 //! UDP go out on its sockets. Their answers come in real time: a run with a network is for the
 //! paced mode.
@@ -39,8 +39,12 @@ const BRIDGE: &str = include_str!("mcu_bridge.js");
 const NET: &str = include_str!("mcu_net.js");
 const RP2350JS: &str = include_str!("rp2350js.cjs");
 
-/// The boards an MCU block can be, each an RP2350 (its Arm cores): the Pico 2 W has the WiFi.
-pub const BOARDS: [&str; 2] = ["Pico 2", "Pico 2 W"];
+/// The boards an MCU block can be, each an RP2350 (its Arm cores): the Pico 2 W has the WiFi, WIZnet's
+/// W5500-EVB-Pico2 a W5500 for Ethernet (at GP16 to GP21, fabelica#26).
+pub const BOARDS: [&str; 3] = ["Pico 2", "Pico 2 W", "W5500-EVB-Pico2"];
+
+/// The W5500-EVB-Pico2's pins its W5500 is at: SPI0's MISO, CS, SCK and MOSI, its reset and interrupt
+pub const W5500_PINS: std::ops::RangeInclusive<u32> = 16..=21;
 
 /// An MCU block's board, firmware, program, network and pins (GPIO numbers).
 #[derive(Clone, Debug)]
@@ -84,6 +88,10 @@ pub struct McuSpec {
     pub vcd: bool,
     /// the parts at its I2C and SPI pins in the diagram, this instance's (prepare.rs, fabelica#16)
     pub devices: Vec<BusDevice>,
+    /// ports of this computer forwarded to the chip's (`"forward": ["8080:80"]`, fabelica#17): the
+    /// address it listens on (127.0.0.1, or as given: 0.0.0.0 for the whole network), its port, the
+    /// chip's port; a Pico 2 W's on the network "nat" only
+    pub forward: Vec<(String, u16, u16)>,
 }
 
 /// A part at an MCU block's I2C or SPI pins (fabelica#16): a device model in its bridge answers the
@@ -256,11 +264,13 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
             "chip" if val.as_str().is_some_and(|c| c.eq_ignore_ascii_case("rp2350")) => {}
             "board" | "firmware" | "program" | "main" | "network" | "stepping" if val.is_string() => {}
             "board" | "firmware" | "program" | "main" | "network" | "stepping" => errors.push(format!("{file}: \"{k}\" is to be a text, not {val}")),
+            "forward" if val.is_array() => {}
+            "forward" => errors.push(format!("{file}: \"forward\" is to be a list of ports, [\"8080:80\"]")),
             "vcd" if val.is_boolean() => {}
             "vcd" => errors.push(format!("{file}: \"vcd\" is to be true or false, not {val}")),
             "port" if val.as_u64().is_some_and(|p| (1024..=65535).contains(&p)) => {}
             "port" => errors.push(format!("{file}: \"port\" is to be a TCP port, 1024 to 65535, not {val}")),
-            _ => errors.push(format!("{file}: \"{k}\" is no key of it (board, stepping, firmware, program, network, port, vcd, in, out)")),
+            _ => errors.push(format!("{file}: \"{k}\" is no key of it (board, stepping, firmware, program, network, forward, port, vcd, in, out)")),
         }
     }
     // (a pin of the RP2350A's 30, by its board name: GP0-GP29, in any case; each once, an input
@@ -315,11 +325,35 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
         Some(n) if n.eq_ignore_ascii_case("nat") => Some("nat".to_string()),
         Some(n) => (errors.push(format!("{file}: network \"{n}\" is none fabelica has (none, nat)")), None).1,
     };
-    if network.is_some() && board != BOARDS[1] {
-        errors.push(format!("{file}: a network needs the board {} (its WiFi)", BOARDS[1]));
+    if network.is_some() && board == BOARDS[0] {
+        errors.push(format!("{file}: a network needs the board {} (its WiFi) or {} (its Ethernet)", BOARDS[1], BOARDS[2]));
+    }
+    if board == BOARDS[2] {
+        for p in ins.iter().chain(&outs).filter(|p| W5500_PINS.contains(p)) {
+            errors.push(format!("{file}: GP{p} is the W5500's on the {} (GP16 to GP21: its SPI, reset and interrupt)", BOARDS[2]));
+        }
     }
     if network.is_some() && debugger {
         errors.push(format!("{file}: the MicroPython debugger has no WiFi: network none"));
+    }
+    // ("8080:80": this computer's port 8080, on 127.0.0.1, to the chip's 80; "0.0.0.0:5020:502" on every
+    // address of this computer's, a PLC on the network reaching the chip's Modbus server)
+    let forward: Vec<(String, u16, u16)> = v.get("forward").and_then(|f| f.as_array()).into_iter().flatten().filter_map(|f| {
+        let text = f.as_str().unwrap_or_default();
+        let parts: Vec<&str> = text.rsplitn(3, ':').collect();
+        let port = |p: &str, low: u16| p.trim().parse::<u16>().ok().filter(|p| *p >= low);
+        let got = match parts.as_slice() {
+            [chip, host] => port(host, 1024).zip(port(chip, 1)).map(|(h, c)| ("127.0.0.1".to_string(), h, c)),
+            [chip, host, addr] => addr.trim().parse::<std::net::Ipv4Addr>().ok().and_then(|a| port(host, 1024).zip(port(chip, 1)).map(|(h, c)| (a.to_string(), h, c))),
+            _ => None,
+        };
+        if got.is_none() {
+            errors.push(format!("{file}: \"{}\" is no forwarded port (this computer's port:the chip's, \"8080:80\"; this computer's from 1024 on, an address before it, \"0.0.0.0:5020:502\")", f.as_str().map_or(f.to_string(), str::to_string)));
+        }
+        got
+    }).collect();
+    if !forward.is_empty() && network.is_none() {
+        errors.push(format!("{file}: a forwarded port needs the network nat (a Pico 2 W, a W5500-EVB-Pico2)"));
     }
     let stepping = match text("stepping") {
         None => STEPPINGS[0].to_string(),
@@ -344,6 +378,7 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
             stepping,
             vcd: v.get("vcd").and_then(|x| x.as_bool()).unwrap_or(false),
             devices: vec![],
+            forward,
         }),
     })
 }
@@ -366,6 +401,8 @@ pub fn mcu_config(path: &std::path::Path) -> Result<serde_json::Value, String> {
         "firmware": if m.debugger { "MicroPython debugger".to_string() } else { m.firmware.as_deref().map_or("MicroPython".to_string(), rel) },
         "program": m.program.as_deref().map_or(String::new(), rel),
         "network": m.network.as_deref().unwrap_or("none"),
+        // (as written, each as it is: one that is none kept by a change of another key, its error said)
+        "forward": raw.get("forward").and_then(|a| a.as_array()).map_or(vec![], |a| a.iter().map(|p| p.as_str().map_or(p.to_string(), str::to_string)).collect::<Vec<_>>()),
         // (as written, one out of range too: kept by a change of another key, its error said)
         "port": raw.get("port").cloned().unwrap_or(serde_json::Value::Null),
         "vcd": m.vcd,
@@ -384,8 +421,9 @@ pub fn set_mcu_config(path: &std::path::Path, config: &serde_json::Value) -> Res
     };
     // (the stepping only where it is not the default: a block written before it stays as it was)
     // (and the record of its pins only where it is asked for)
-    let lines: Vec<String> = ["board", "stepping", "firmware", "program", "network", "port", "vcd", "in", "out"].iter()
-        .filter_map(|k| config.get(k).filter(|v| !v.is_null() && *v != &serde_json::Value::Bool(false) && v.as_str().is_none_or(|s| !s.trim().is_empty() && !(*k == "stepping" && s.eq_ignore_ascii_case(STEPPINGS[0])))).map(|v| format!("  \"{k}\": {}", show(v))))
+    // (no forwarded ports: no key)
+    let lines: Vec<String> = ["board", "stepping", "firmware", "program", "network", "forward", "port", "vcd", "in", "out"].iter()
+        .filter_map(|k| config.get(k).filter(|v| !v.is_null() && *v != &serde_json::Value::Bool(false) && v.as_str().is_none_or(|s| !s.trim().is_empty() && !(*k == "stepping" && s.eq_ignore_ascii_case(STEPPINGS[0]))) && !(*k == "forward" && v.as_array().is_some_and(|a| a.is_empty()))).map(|v| format!("  \"{k}\": {}", show(v))))
         .collect();
     let text = format!("{{\n{}\n}}\n", lines.join(",\n"));
     std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -420,6 +458,7 @@ pub(super) fn firmware(inst: &str, m: &McuSpec, downloading: &dyn Fn()) -> Resul
     match &m.firmware {
         Some(f) => Ok(f.clone()),
         None if m.debugger => debugger_firmware(downloading).map_err(|e| format!("MCU block {inst}: {e}")),
+        None if m.board == BOARDS[2] => Err(format!("MCU block {inst}: MicroPython has no build for the {} of its own: name a firmware file built for it (the manual's page on MCU blocks, section Ethernet)", BOARDS[2])),
         None => micropython(m.board == BOARDS[1], downloading).map_err(|e| format!("MCU block {inst}: {e}")),
     }
 }
@@ -865,6 +904,9 @@ pub fn setup_vscode(path: &std::path::Path) -> Result<String, String> {
     if !m.debugger && m.firmware.is_none() {
         return Err(format!("{}: its firmware is MicroPython without the debugger: choose \"MicroPython debugger\", or a C firmware of your own", b.class));
     }
+    if m.firmware.as_deref().is_some_and(micropython_build) {
+        return Err(format!("{}: its firmware is a MicroPython build: for VS Code choose \"MicroPython debugger\"", b.class));
+    }
     if !m.debugger {
         return setup_vscode_c(&m);
     }
@@ -921,6 +963,11 @@ pub fn setup_vscode(path: &std::path::Path) -> Result<String, String> {
 /// [`setup_vscode`] for a C firmware (fabelica#15): VS Code's Cortex-Debug installed, and in the block's
 /// folder a launch.json that attaches it to the block's GDB server, the ELF beside the `.uf2` (as the
 /// pico-sdk builds them) for its symbols.
+/// A firmware file of MicroPython (its name is in every build, in its banner), not a C firmware of one's own
+fn micropython_build(firmware: &std::path::Path) -> bool {
+    std::fs::read(firmware).is_ok_and(|b| b.windows(11).any(|w| w == b"MicroPython"))
+}
+
 fn setup_vscode_c(m: &McuSpec) -> Result<String, String> {
     let port = m.port.unwrap_or(2217) + 1;
     let code = vscode_cli().ok_or("VS Code's command `code` was not found: install VS Code (on macOS in Applications), or put `code` on the PATH (its command Shell Command: Install 'code' command in PATH)")?;
@@ -1118,9 +1165,13 @@ impl McuStepper {
             // (served where it is a board or names its port, its class's first chip only: a program's
             // chip no other program on this computer reaches unasked; `-` none, empty 2217 or the next free)
             .env("FABELICA_MCU_PORT", if !keep || !m.serves() { "-".to_string() } else { m.port.map_or(String::new(), |p| p.to_string()) })
-            // (a firmware of one's own, a C build: a GDB server beside its USB serial, at the next port, fabelica#15)
-            .env("FABELICA_MCU_GDB", if m.firmware.is_some() && !m.debugger { "1" } else { "" })
+            // (a firmware of one's own, a C build: a GDB server beside its USB serial, at the next port, fabelica#15;
+            // not for a MicroPython build named by its file, the debugger's among them: its debug channel is there)
+            .env("FABELICA_MCU_GDB", if m.firmware.is_some() && !m.debugger && !micropython_build(firmware) { "1" } else { "" })
+            // (this computer's ports forwarded to the chip's, fabelica#17: its class's first chip only, as its USB serial)
+            .env("FABELICA_MCU_FORWARD", if keep { m.forward.iter().map(|(a, h, c)| format!("{a}:{h}:{c}")).collect::<Vec<_>>().join(",") } else { String::new() })
             .env("FABELICA_MCU_STEPPING", &m.stepping)
+            .env("FABELICA_MCU_BOARD", &m.board)
             .env("FABELICA_MCU_VCD", if m.vcd { m.dir.join(format!("{inst}.vcd")).into_os_string() } else { Default::default() })
             .env("FABELICA_MCU_AVOID", avoid.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(","))
             .env("FABELICA_MCU_FLASH", if m.script.is_none() && keep { m.flash.as_os_str() } else { std::ffi::OsStr::new("") })
@@ -1354,6 +1405,132 @@ mod tests {
         let c = &kept["configurations"][1];
         assert_eq!((kept["configurations"].as_array().unwrap().len(), c["name"].as_str(), c["gdbTarget"].as_str(), c["showDevDebugOutput"].as_str()), (2, Some("Mine"), Some("localhost:2218"), Some("raw")));
         assert!(gdb_launch(Some("{ /* mine */ }"), "x", "y", "z").unwrap_err().contains("no plain JSON"));
+    }
+
+    #[test]
+    fn forwarded_ports_are_read() {
+        let dir = std::env::temp_dir().join(format!("fabelica-forward-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let read = |v: serde_json::Value| {
+            std::fs::write(dir.join("W.mcu.json"), v.to_string()).unwrap();
+            read_mcu(&dir.join("W.mcu.json")).and_then(|b| b.mcu).unwrap()
+        };
+        let m = read(serde_json::json!({"board": "Pico 2 W", "network": "nat", "forward": ["8080:80", "0.0.0.0:5020:502"]}));
+        assert_eq!((m.forward.clone(), m.error.clone()), (vec![("127.0.0.1".to_string(), 8080, 80), ("0.0.0.0".to_string(), 5020, 502)], None));
+        // (a port below 1024 of this computer's, no number, a network to none, no list: each said)
+        let bad = read(serde_json::json!({"board": "Pico 2 W", "network": "nat", "forward": ["80:80", "x:1", "8080"]}));
+        assert!(bad.forward.is_empty() && bad.error.as_deref().is_some_and(|e| e.matches("is no forwarded port").count() == 3), "{:?}", bad.error);
+        assert!(read(serde_json::json!({"board": "Pico 2 W", "forward": ["8080:80"]})).error.unwrap().contains("needs the network nat"));
+        assert!(read(serde_json::json!({"board": "Pico 2 W", "network": "nat", "forward": "8080:80"})).error.unwrap().contains("a list of ports"));
+        // (the Properties panel's round trip: the key kept as written, an empty list no key)
+        let path = dir.join("W.mcu.json");
+        std::fs::write(&path, r#"{"board": "Pico 2 W", "network": "nat", "forward": ["8080:80"]}"#).unwrap();
+        let mut cfg = mcu_config(&path).unwrap();
+        assert_eq!(cfg["forward"], serde_json::json!(["8080:80"]));
+        cfg["forward"] = serde_json::json!([]);
+        set_mcu_config(&path, &cfg).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("forward"));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A Pico 2 W's web server reached from this computer by a forwarded port (fabelica#17): the
+    /// example PicoWebServer's program, this computer's port to the chip's 80, a browser's GET and
+    /// /off answered while the chip steps. Needs FABELICA_MPY_W_FIRMWARE (RPI_PICO2_W-*.uf2); without
+    /// it it is skipped.
+    #[test]
+    fn a_pico_2_w_serves_a_page_through_a_forwarded_port() {
+        let Some(fw) = std::env::var_os("FABELICA_MPY_W_FIRMWARE") else {
+            eprintln!("a_pico_2_w_serves_a_page_through_a_forwarded_port: skipped (FABELICA_MPY_W_FIRMWARE)");
+            return;
+        };
+        let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples");
+        let mut m = read_mcu(&examples.join("WebPico.mcu.json")).and_then(|b| b.mcu).unwrap();
+        assert_eq!(m.error, None);
+        let port = 43000 + (std::process::id() % 2000) as u16;
+        m.forward = vec![("127.0.0.1".into(), port, 80)];
+        let node = node(&|| ()).unwrap();
+        let mut chip = McuStepper::start("pico", &m, std::path::Path::new(&fw), &node, 1, 0.0, true, &[]).unwrap();
+        let get = move |path: &'static str| std::thread::spawn(move || -> Option<String> {
+            for _ in 0..600 {
+                if let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", port)) {
+                    s.set_read_timeout(Some(std::time::Duration::from_secs(20))).ok()?;
+                    s.write_all(format!("GET {path} HTTP/1.0\r\n\r\n").as_bytes()).ok()?;
+                    let mut page = String::new();
+                    if s.read_to_string(&mut page).is_ok() && !page.is_empty() {
+                        return Some(page);
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            None
+        });
+        let ms = 1_000_000u64;
+        let mut k = 0;
+        let mut step_until = |chip: &mut McuStepper, done: &dyn Fn() -> bool| {
+            while !done() && k < 60_000 {
+                k += 10;
+                chip.step(k * ms, &[1.65]).unwrap();
+            }
+        };
+        let first = get("/");
+        step_until(&mut chip, &|| first.is_finished());
+        let page = first.join().unwrap().expect("no page");
+        assert!(page.starts_with("HTTP/1.0 200 OK") && page.contains("Knob: 50 %") && page.contains("LED: on"), "{page}");
+        let off = get("/off");
+        step_until(&mut chip, &|| off.is_finished());
+        assert!(off.join().unwrap().is_some_and(|p| p.contains("LED: off")));
+        let said = chip.said();
+        assert!(said.iter().any(|l| l.contains(&format!("port {port} on localhost forwarded to the chip's port 80"))), "{said:?}");
+        assert!(said.iter().any(|l| l == "LED off from 10.0.2.2"), "{said:?}");
+        chip.finish();
+    }
+
+    /// A W5500-EVB-Pico2 (fabelica#26): MicroPython's WIZNET5K driver on the emulated W5500 (socket 0 in
+    /// MACRAW, lwIP on the chip) gets 10.0.2.15 by DHCP and serves a page through a forwarded port.
+    /// Needs FABELICA_MPY_W5500_FIRMWARE (a MicroPython build for the board); without it it is skipped.
+    #[test]
+    fn a_w5500_board_serves_a_page_over_ethernet() {
+        let Some(fw) = std::env::var_os("FABELICA_MPY_W5500_FIRMWARE") else {
+            eprintln!("a_w5500_board_serves_a_page_over_ethernet: skipped (FABELICA_MPY_W5500_FIRMWARE)");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("fabelica-w5500-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.py"), "import network, socket, time\nnic = network.WIZNET5K()\nnic.active(True)\nwhile not nic.isconnected():\n    time.sleep_ms(50)\nprint('address', nic.ifconfig()[0])\ns = socket.socket()\ns.bind(('0.0.0.0', 80))\ns.listen(1)\nwhile True:\n    c, a = s.accept()\n    c.recv(512)\n    c.send(b'HTTP/1.0 200 OK\\r\\n\\r\\nW5500 from ' + a[0].encode())\n    c.close()\n").unwrap();
+        let port = 45000 + (std::process::id() % 2000) as u16;
+        std::fs::write(dir.join("Eth.mcu.json"), serde_json::json!({"board": "W5500-EVB-Pico2", "firmware": fw.to_string_lossy(), "program": "main.py", "network": "nat", "forward": [format!("{port}:80")]}).to_string()).unwrap();
+        let m = read_mcu(&dir.join("Eth.mcu.json")).and_then(|b| b.mcu).unwrap();
+        assert_eq!(m.error, None);
+        let node = node(&|| ()).unwrap();
+        let mut chip = McuStepper::start("eth", &m, std::path::Path::new(&fw), &node, 1, 0.0, true, &[]).unwrap();
+        // (a deadline, not a number of tries: a connection the chip never answers waits out its timeout)
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        let get = std::thread::spawn(move || -> Option<String> {
+            while std::time::Instant::now() < end {
+                if let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", port)) {
+                    s.set_read_timeout(Some(std::time::Duration::from_secs(5))).ok()?;
+                    s.write_all(b"GET / HTTP/1.0\r\n\r\n").ok()?;
+                    let mut page = String::new();
+                    if s.read_to_string(&mut page).is_ok() && !page.is_empty() {
+                        return Some(page);
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            None
+        });
+        let mut k = 0u64;
+        while !get.is_finished() && k < 60_000 {
+            k += 10;
+            chip.step(k * 1_000_000, &[]).unwrap();
+        }
+        let said = chip.said();
+        let page = get.join().unwrap();
+        assert!(page.as_deref().is_some_and(|p| p.starts_with("HTTP/1.0 200 OK") && p.ends_with("W5500 from 10.0.2.2")), "{page:?} {said:?}");
+        assert!(said.iter().any(|l| l == "address 10.0.2.15"), "{said:?}");
+        chip.finish();
+        std::fs::remove_dir_all(dir).ok();
     }
 
     /// The example PicoLedDimmerC's C firmware debugged over GDB (fabelica#15): the chip stops when GDB

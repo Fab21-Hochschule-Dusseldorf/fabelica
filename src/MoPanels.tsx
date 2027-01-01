@@ -535,8 +535,8 @@ export function Manual({ conn, boolean }: { conn: string; boolean: boolean }) {
 const shown = (v: number | undefined, unit?: string) => (v == null ? "—" : unit === "\u200b" ? String(v) : siFixed(v, "", 4));
 
 /** An MCU block's settings (its class's `.mcu.json`): */
-type McuConfig = { board: string; stepping: string; firmware: string; program: string; network: string; port: number | string | null; vcd: boolean; in: string[]; out: string[]; error: string | null };
-const BOARDS = ["Pico 2", "Pico 2 W"];
+type McuConfig = { board: string; stepping: string; firmware: string; program: string; network: string; forward: string[]; port: number | string | null; vcd: boolean; in: string[]; out: string[]; error: string | null };
+const BOARDS = ["Pico 2", "Pico 2 W", "W5500-EVB-Pico2"];
 /** The settings' writes, one after the other: a later change is not overwritten by an earlier one. */
 let mcuWrites: Promise<unknown> = Promise.resolve();
 
@@ -599,8 +599,8 @@ function McuSettings({ cls }: { cls: string }) {
     <>
       <div className={cn(HEAD, "pt-3")}>Microcontroller</div>
       <div className="px-2 pb-1 text-2xs leading-snug text-text-secondary">{cls}.mcu.json: what every {cls} block runs and its pins.</div>
-      <Row label="Board" hint="an RP2350 (its Arm cores); the Pico 2 W has the WiFi">
-        <select aria-label="Board" value={cfg.board} className={INPUT} onChange={(e) => save({ board: e.target.value, ...(e.target.value !== BOARDS[1] && { network: "none" }) })}>
+      <Row label="Board" hint="an RP2350 (its Arm cores); the Pico 2 W has the WiFi, the W5500-EVB-Pico2 Ethernet (its W5500 at GP16 to GP21)">
+        <select aria-label="Board" value={cfg.board} className={INPUT} onChange={(e) => save({ board: e.target.value, ...(e.target.value === BOARDS[0] && { network: "none", forward: [] }) })}>
           {BOARDS.map((b) => <option key={b} value={b}>{b}</option>)}
         </select>
       </Row>
@@ -620,7 +620,7 @@ function McuSettings({ cls }: { cls: string }) {
         <span className="flex items-center gap-1">
           <select aria-label="Firmware" value={debug ? "debugger" : micro ? "micropython" : "file"} className={INPUT} onChange={(e) => {
             if (e.target.value === "micropython") return save({ firmware: "MicroPython" });
-            if (e.target.value === "debugger") return save({ firmware: "MicroPython debugger", network: "none" });
+            if (e.target.value === "debugger") return save({ firmware: "MicroPython debugger", network: "none", forward: [] });
             void pick("Firmware", ["uf2", "hex"]).then((f) => f && save({ firmware: f }));
           }}>
             <option value="micropython">MicroPython 1.29</option>
@@ -646,12 +646,17 @@ function McuSettings({ cls }: { cls: string }) {
           {browse("Pick the program", () => void pick("Python", ["py"]).then((f) => f && save({ program: f })))}
         </span>
       </Row>
-      <Row label="Network" hint="NAT: the Pico 2 W's WiFi on a network to this computer (10.0.2.2)">
-        <select aria-label="Network" value={cfg.network} disabled={cfg.board !== BOARDS[1]} className={INPUT} onChange={(e) => save({ network: e.target.value })}>
+      <Row label="Network" hint="NAT: the Pico 2 W's WiFi, the W5500-EVB-Pico2's Ethernet, on a network to this computer (10.0.2.2)">
+        <select aria-label="Network" value={cfg.network} disabled={cfg.board === BOARDS[0]} className={INPUT} onChange={(e) => save({ network: e.target.value, ...(e.target.value !== "nat" && { forward: [] }) })}>
           <option value="none">none</option>
           <option value="nat">NAT to this computer</option>
         </select>
       </Row>
+      {cfg.network === "nat" && (
+        <Row label="Ports in" hint="ports of this computer forwarded to the chip's, this computer's:the chip's (8080:80: http://localhost:8080 reaches a web server on the chip); on localhost only, else an address before it (0.0.0.0:5020:502: from the whole network, a PLC's Modbus client)">
+          <Field label="Ports in" value={cfg.forward.join(", ")} placeholder="8080:80" onDone={(v) => save({ forward: v.split(/[\s,]+/).filter(Boolean) })} />
+        </Row>
+      )}
       <Row label="USB port" hint="the TCP port its USB serial is served at while a run goes, RFC 2217: pyserial-miniterm --raw rfc2217://localhost:2217 for the REPL, mpremote connect rfc2217://localhost:2217 run or cp (none: a board's and a debugger's at 2217 or the next free one, in the log; a program's not served). A debugger's debug channel at the next port">
         <Field label="USB port" value={cfg.port == null ? "" : String(cfg.port)} placeholder="2217, or the next free" onDone={(v) => save({ port: v.trim() === "" ? null : /^\d+$/.test(v.trim()) ? Number(v.trim()) : v.trim() })} />
       </Row>

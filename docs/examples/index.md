@@ -146,6 +146,7 @@ A Raspberry Pi Pico 2 running MicroPython in the diagram, its circuit of the lib
 
 - [**A LED dimmed by a knob, switched by a button**](microcontrollers.md#picoleddimmer) (`PicoLedDimmer`): an ADC, a digital input with its pull-up, a LED dimmed by PWM.
 - [**The LED dimmer in C: a pico-sdk firmware, printf over USB, a debugger**](microcontrollers.md#picoleddimmerc) (`PicoLedDimmerC`): the same circuit with a C firmware, its printf in the Log, debugged from VS Code over GDB.
+- [**A web page on a Pico 2 W: the knob's value, the LED switched from the browser**](microcontrollers.md#picowebserver) (`PicoWebServer`): a web server on the chip, reached from this computer's browser by a forwarded port.
 - [**Hot water: two-point control by relay and PT1000**](microcontrollers.md#picohotwater) (`PicoHotWater`): a PT1000 in a divider, its resolution at the ADC, a heater on a relay.
 - [**Level control: PWM pump and pressure sensor**](microcontrollers.md#picolevelcontrol) (`PicoLevelControl`): a PI controller in MicroPython, a pump on a MOSFET stage, the level from a pressure.
 - [**Room temperature: a servo on the radiator's valve**](microcontrollers.md#picoroomtemperature) (`PicoRoomTemperature`): a servo as a drive, an NTC, a 4-20 mA signal, a feedforward.

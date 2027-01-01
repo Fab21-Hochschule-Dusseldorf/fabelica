@@ -11,9 +11,11 @@
 // time: `opts.now` (ms) is the emulator's clock, and whoever steps it calls `tick()` after a
 // step (a paused emulator resets no connection; one faster than real time waits as the device
 // would); without it, the real clock on a timer of its own.
+// Connections from outside come by a port of the host's forwarded to one of the device's
+// (`forward(8080, 80)`, fabelica#17): a client at the host's port is carried to the device as a
+// connection from the gateway, which opens it with its SYN.
 // A frame that makes no sense is dropped, never thrown on: an exception would end the emulator.
-// ponytail: no window scaling, no inbound connections (port forwarding), no IP fragments
-// (dropped either way), IPv4 only.
+// ponytail: no window scaling, no IP fragments (dropped either way), IPv4 only.
 'use strict';
 const net = require('net');
 const dgram = require('dgram');
@@ -44,6 +46,18 @@ function fold(acc) {
   return ~acc & 0xffff;
 }
 const ipStr = (b) => Array.from(b).join('.');
+// the MSS option of a SYN's header (its options from byte 20 to `off`), else TCP's default
+const mssOf = (t, off) => {
+  let mss = 536;
+  for (let i = 20; i < off; ) {
+    if (t[i] === 0) break;
+    if (t[i] === 1) { i++; continue; }
+    if (i + 1 >= off || t[i + 1] < 2) break;
+    if (t[i] === 2 && t[i + 1] === 4 && i + 4 <= off) mss = t.readUInt16BE(i + 2);
+    i += t[i + 1];
+  }
+  return Math.max(64, Math.min(mss, MSS));
+};
 // an address the device may reach outside: the gateway, or one beyond 10.0.2.0/24 that is
 // neither multicast nor broadcast
 const outside = (dst) => dst.equals(NET.gateway) || (dst[0] < 224 && !(dst[0] === 10 && dst[1] === 0 && dst[2] === 2) && dst[0] !== 0);
@@ -59,6 +73,8 @@ class VNet {
     this.deviceMac = null;
     this.tcp = new Map(); // "sport:dst:dport" -> connection
     this.udp = new Map(); // "sport" -> { sock, used }
+    this.servers = []; // the host's ports forwarded to the device's
+    this.ephemeral = 0; // (the gateway's next port for a forwarded connection)
     this.ipId = 1;
     this.now = opts.now || (() => Date.now());
     this.swept = 0;
@@ -322,16 +338,8 @@ class VNet {
       }
       if (c) this.tcpClose(c);
       if (!dport || !outside(dst)) return this.tcpRst(dst, t, data.length, flags);
-      let mss = 536;
-      for (let i = 20; i < off; ) {
-        if (t[i] === 0) break;
-        if (t[i] === 1) { i++; continue; }
-        if (i + 1 >= off || t[i + 1] < 2) break;
-        if (t[i] === 2 && t[i + 1] === 4 && i + 4 <= off) mss = t.readUInt16BE(i + 2);
-        i += t[i + 1];
-      }
       c = { key, sport, dport, dst, rcvNxt: (seq + 1) >>> 0, iss: (Math.random() * 2 ** 32) >>> 0, una: 0, out: Buffer.alloc(0),
-            sent: 0, win, mss: Math.max(64, Math.min(mss, MSS)), fin: false, finSent: false, deviceFin: false, sock: null, open: false,
+            sent: 0, win, mss: mssOf(t, off), fin: false, finSent: false, deviceFin: false, sock: null, open: false,
             due: null, rto: RTO, tries: 0, probes: 0, dupAcks: 0, recover: null, paused: false, finAcked: false };
       c.una = c.iss;
       this.tcp.set(key, c);
@@ -362,6 +370,21 @@ class VNet {
       return;
     }
     if (!c) return this.tcpRst(dst, t, data.length, flags);
+    // (a forwarded connection's SYN-ACK: the device took it; the ACK back, and the client's data on)
+    if (c.active && c.una === c.iss) {
+      if ((flags & 0x12) !== 0x12 || ack !== ((c.iss + 1) >>> 0)) return;
+      c.rcvNxt = (seq + 1) >>> 0;
+      c.una = ack;
+      c.win = win;
+      c.mss = mssOf(t, off);
+      c.rto = RTO;
+      c.tries = 0;
+      this.tcpSend(c, sndNxt(c), 0x10, Buffer.alloc(0));
+      c.sock.resume();
+      this.log(`tcp: ${c.key} open`);
+      this.tcpRearm(c);
+      return this.tcpPump(c);
+    }
     // (a duplicate ACK: no data, no FIN, in order; a keepalive or a probe is none)
     if (flags & 0x10) this.tcpAck(c, ack, win, data.length === 0 && !(flags & 0x01) && seq === c.rcvNxt);
     // data or FIN from the device, at rcvNxt (also what of a resent segment is new)
@@ -383,6 +406,46 @@ class VNet {
     if (data.length || flags & 0x01 || seq !== c.rcvNxt) this.tcpSend(c, sndNxt(c), 0x10, Buffer.alloc(0));
     this.tcpPump(c);
     this.tcpDone(c);
+  }
+
+  // A port of the host's (`port` on `host`) forwarded to the device's port `to`: each client there a
+  // connection to the device from the gateway's port of its own, opened by our SYN, the client's
+  // data held until the device has taken it (its SYN-ACK). Before the device is on the network (no
+  // DHCP yet) or once it refuses (RST), the client is closed. `said(error)` if the port cannot be had.
+  forward(port, to, host = '127.0.0.1', said = () => {}, ready = () => {}) {
+    const srv = net.createServer({ allowHalfOpen: true, pauseOnConnect: true }, (sock) => this.tcpOpen(sock, to));
+    srv.on('error', said);
+    srv.listen(port, host, ready);
+    this.servers.push(srv);
+  }
+
+  tcpOpen(sock, to) {
+    if (!this.deviceMac) return void sock.destroy();
+    let port;
+    do port = 49152 + (this.ephemeral++ % 16384);
+    while (this.tcp.has(`${to}:${ipStr(NET.gateway)}:${port}`));
+    const key = `${to}:${ipStr(NET.gateway)}:${port}`;
+    const c = { key, sport: to, dport: port, dst: NET.gateway, rcvNxt: 0, iss: (Math.random() * 2 ** 32) >>> 0, una: 0, out: Buffer.alloc(0),
+                sent: 0, win: 0, mss: 536, fin: false, finSent: false, deviceFin: false, sock, open: true, active: true,
+                due: null, rto: RTO, tries: 0, probes: 0, dupAcks: 0, recover: null, paused: false, finAcked: false };
+    c.una = c.iss;
+    this.tcp.set(key, c);
+    sock.on('data', (d) => {
+      c.out = Buffer.concat([c.out, d]);
+      if (c.out.length > HIGH_WATER && !c.paused) (c.paused = true), sock.pause();
+      this.tcpPump(c);
+    });
+    sock.on('end', () => {
+      c.fin = true;
+      this.tcpPump(c);
+    });
+    sock.on('error', () => {
+      if (this.tcp.get(key) !== c) return;
+      this.tcpSend(c, sndNxt(c), 0x14, Buffer.alloc(0));
+      this.tcpClose(c);
+    });
+    this.tcpSend(c, c.iss, 0x02, Buffer.alloc(0), true, 0); // SYN
+    this.tcpArm(c);
   }
 
   // what the device acknowledges: the SYN, data, the FIN; three duplicate ACKs resend at once
@@ -477,7 +540,7 @@ class VNet {
     c.rto = Math.min(c.rto * 2, RTO_MAX);
     c.dupAcks = 0;
     c.recover = null;
-    if (c.una === c.iss) this.tcpSend(c, c.iss, 0x12, Buffer.alloc(0), true);
+    if (c.una === c.iss) this.tcpSend(c, c.iss, c.active ? 0x02 : 0x12, Buffer.alloc(0), true);
     c.sent = 0;
     if (!c.finAcked) c.finSent = false;
     this.tcpPump(c);
@@ -536,6 +599,7 @@ class VNet {
 
   close() {
     clearInterval(this.ticker);
+    for (const s of this.servers) s.close();
     for (const c of this.tcp.values()) this.tcpClose(c);
     for (const m of this.udp.values()) m.sock.close();
     this.udp.clear();

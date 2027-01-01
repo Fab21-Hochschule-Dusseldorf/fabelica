@@ -51,6 +51,8 @@ if (Number(process.versions.node.split('.')[0]) < 18) {
 const args = process.argv.slice(2);
 const [lib, fw, insArg, outsArg] = args;
 const script = args[4] && args[4] !== '-' ? args[4] : null;
+// (the board: WIZnet's W5500-EVB-Pico2 has a W5500 at GP16-GP21, its Ethernet)
+const W5500 = process.env.FABELICA_MCU_BOARD === 'W5500-EVB-Pico2';
 const { RP2350 } = require(lib);
 const VDD = 3.3;
 const pins = (a) => (a === '-' ? [] : a.split(',').map(Number));
@@ -199,8 +201,20 @@ let vnet = null;
 if (args[5] === 'nat') {
   const { VNet } = require('./mcu_net.js');
   mcu.cyw43.fakeDhcp = false;
-  vnet = new VNet((frame) => mcu.cyw43.receiveFrame(frame), { now: () => mcu.clock.nanos / 1e6 });
-  mcu.cyw43.network = vnet;
+  // (the Pico 2 W's WiFi chip on it, or the W5500-EVB-Pico2's W5500, its cable plugged in)
+  // (the W5500's frames 50 µs later on the chip's clock, as over a cable and a switch: an answer the
+  // network gives at once came, else, between the chip's SEND and its driver's look for SEND_OK, and
+  // MicroPython's interrupt handler, clearing the socket's interrupts, took that SEND_OK away)
+  vnet = new VNet((frame) => (W5500 ? later(50_000, () => w5500In(w5500, frame)) : mcu.cyw43.receiveFrame(frame)), { now: () => mcu.clock.nanos / 1e6 });
+  if (!W5500) mcu.cyw43.network = vnet;
+  // (ports of this computer's forwarded to the chip's, FABELICA_MCU_FORWARD "address:port:chip's
+  // port,…", fabelica#17: a browser or a PLC reaches a server the chip runs)
+  for (const f of (process.env.FABELICA_MCU_FORWARD || '').split(',').filter(Boolean)) {
+    const [host, port, to] = [f.slice(0, f.lastIndexOf(':', f.lastIndexOf(':') - 1)), ...f.split(':').slice(-2).map(Number)];
+    const shown = host === '127.0.0.1' ? 'localhost' : host;
+    vnet.forward(port, to, host, (e) => said.push(...Buffer.from(`port ${port} not forwarded to the chip's ${to}: ${e.code || e.message}\n`)),
+      () => said.push(...Buffer.from(`port ${port} on ${shown} forwarded to the chip's port ${to} (10.0.2.15:${to})\n`)));
+  }
 }
 // Both cores asleep (WFI/WFE), no PIO running: nothing happens before the clock's next alarm
 // (or an input, which comes at a step's start), so the chip jumps there, at most to the step's
@@ -521,9 +535,9 @@ ins.forEach((p, k) => {
 // The pins nothing in the model is at: an input of the program's there reads its pull, as on the
 // board, at once when the program sets it; with none it floats and picks up the mains, 50 Hz,
 // said once. The board's own pins (GP23-GP25, GP29: the power supply's, VBUS, the LED, VSYS; the
-// Pico 2 W's WiFi chip) as the emulator has them.
+// Pico 2 W's WiFi chip) as the emulator has them; a W5500-EVB-Pico2's GP16-GP21 its W5500's.
 const SIO = 5;
-const loose = [...Array(30).keys()].filter((p) => !ins.includes(p) && !outs.includes(p) && ![23, 24, 25, 29].includes(p));
+const loose = [...Array(30).keys()].filter((p) => !ins.includes(p) && !outs.includes(p) && ![23, 24, 25, 29].includes(p) && !(W5500 && p >= 16 && p <= 21));
 const level_loose = new Map();
 const floating = new Set();
 const loosen = (p) => {
@@ -786,7 +800,137 @@ const wsLatch = (d) => {
   for (let k = 0; k < n && 24 * k + 24 <= s.bits.length; k++) [s.leds[3 * k], s.leds[3 * k + 1], s.leds[3 * k + 2]] = [byte(3 * k + 1), byte(3 * k), byte(3 * k + 2)];
   (s.bits = []), (s.shown = true);
 };
+// WIZnet's W5500 on the W5500-EVB-Pico2 (fabelica#26): SPI0 with its CS at GP17, its interrupt at GP21
+// (low while one of its sockets has one unmasked), its reset at GP20. Its registers and its sockets'
+// buffers as its datasheet has them, the cable plugged in (100 Mbit/s, full duplex). Socket 0 in
+// MACRAW mode, as MicroPython's driver has it (lwIP on the chip), sends and takes Ethernet frames as
+// they are: on this bridge's user-mode network. The W5500's own TCP/IP (a socket in TCP or UDP
+// mode) opens, but sends nothing.
+const w16 = (r, a) => (r[a] << 8) | r[a + 1];
+const s16 = (r, a, v) => ((r[a] = (v >> 8) & 0xff), (r[a + 1] = v & 0xff));
+const w5500Size = (kb) => ([1, 2, 4, 8, 16].includes(kb) ? kb << 10 : 0);
+const w5500Reset = (d) => {
+  // (RTR 200 ms, RCR 8, PTIMER, PMRU; PHYCFGR: link up, 100 Mbit/s, full duplex; VERSIONR 4)
+  const c = new Uint8Array(0x40);
+  c.set([0x07, 0xd0, 0x08, 0x28], 0x19);
+  c[0x26] = c[0x27] = 0xff;
+  c[0x2e] = 0xbf;
+  c[0x39] = 0x04;
+  // (its sockets: no destination MAC, TTL 128, 2 KB buffers each, all interrupts unmasked, DF set)
+  const sn = [...Array(8)].map(() => {
+    const r = new Uint8Array(0x30);
+    r.fill(0xff, 0x06, 0x0c);
+    r[0x16] = 0x80;
+    r[0x1e] = r[0x1f] = 2;
+    r[0x2c] = 0xff;
+    r[0x2d] = 0x40;
+    return { r, tx: new Uint8Array(0x4000), rx: new Uint8Array(0x4000) };
+  });
+  Object.assign(d.s, { c, sn });
+  w5500Int(d);
+};
+// (its interrupt line: each socket's interrupts and mask to SIR, SIR and SIMR, IR and IMR to INTn)
+const w5500Int = (d) => {
+  const s = d.s;
+  s.c[0x17] = s.sn.reduce((sir, k, n) => (k.r[2] & k.r[0x2c] ? sir | (1 << n) : sir), 0);
+  const high = !(s.c[0x17] & s.c[0x18]) && !(s.c[0x15] & s.c[0x16] & 0xf0);
+  if (s.int !== high) mcu.gpio[21].setInputValue((s.int = high));
+};
+const w5500Read = (d, bsb, a) => {
+  if (bsb === 0) return a < 0x40 ? d.s.c[a] : 0;
+  const k = d.s.sn[bsb >> 2], r = k.r;
+  switch (bsb & 3) {
+    case 1: {
+      // (TX_FSR and RX_RSR from the pointers)
+      const free = w5500Size(r[0x1f]) - ((w16(r, 0x24) - w16(r, 0x22)) & 0xffff), got = (w16(r, 0x2a) - w16(r, 0x28)) & 0xffff;
+      return a === 0x20 ? (free >> 8) & 0xff : a === 0x21 ? free & 0xff : a === 0x26 ? got >> 8 : a === 0x27 ? got & 0xff : a < 0x30 ? r[a] : 0;
+    }
+    case 2: return w5500Size(r[0x1f]) ? k.tx[a & (w5500Size(r[0x1f]) - 1)] : 0;
+    case 3: return w5500Size(r[0x1e]) ? k.rx[a & (w5500Size(r[0x1e]) - 1)] : 0;
+  }
+  return 0;
+};
+const w5500Write = (d, bsb, a, b) => {
+  const s = d.s;
+  if (bsb === 0) {
+    if (a === 0 && b & 0x80) return w5500Reset(d);
+    // (IR: a 1 clears its bit; SIR, the PHY's status, VERSIONR read only)
+    if (a === 0x15) s.c[a] &= ~b;
+    else if (a < 0x2e && a !== 0x17) s.c[a] = b;
+    return w5500Int(d);
+  }
+  const k = s.sn[bsb >> 2], r = k.r;
+  if ((bsb & 3) === 1) {
+    if (a === 0x01) w5500Command(d, k, bsb >> 2, b);
+    else if (a === 0x02) r[2] &= ~b;
+    // (SR, TX_FSR, TX_RD, RX_RSR, RX_WR the chip's)
+    else if (a < 0x30 && ![0x03, 0x20, 0x21, 0x22, 0x23, 0x26, 0x27, 0x2a, 0x2b].includes(a)) r[a] = b;
+    return w5500Int(d);
+  }
+  const size = w5500Size((bsb & 3) === 2 ? r[0x1f] : r[0x1e]);
+  if (size) ((bsb & 3) === 2 ? k.tx : k.rx)[a & (size - 1)] = b;
+};
+const w5500Command = (d, k, n, cmd) => {
+  const r = k.r;
+  if (cmd === 0x01) {
+    // OPEN: socket 0 in MACRAW, a TCP socket INIT, a UDP one UDP; its pointers from 0
+    const mode = r[0] & 0x0f;
+    r[3] = mode === 0x04 && n === 0 ? 0x42 : mode === 0x01 ? 0x13 : mode === 0x02 ? 0x22 : 0;
+    r.fill(0, 0x22, 0x2c);
+  } else if (cmd === 0x10) r[3] = 0;
+  else if ((cmd === 0x20 || cmd === 0x21) && r[3]) {
+    // SEND: from TX_RD to TX_WR, in MACRAW one frame, onto the network
+    const size = w5500Size(r[0x1f]), from = w16(r, 0x22), to = w16(r, 0x24), len = (to - from) & 0xffff;
+    if (size && len <= size && r[3] === 0x42 && vnet) {
+      const f = Buffer.alloc(len);
+      for (let i = 0; i < len; i++) f[i] = k.tx[(from + i) & (size - 1)];
+      vnet.onFrame(f);
+    }
+    s16(r, 0x22, to);
+    r[2] |= 0x10;
+  } else if (cmd === 0x40 && w16(r, 0x2a) !== w16(r, 0x28)) r[2] |= 0x04; // RECV, frames left: RECV again
+};
+// A frame from the network to socket 0 in MACRAW: its own MAC's, a broadcast, a multicast as its mode
+// lets them through (MFEN, BCASTB, MMB, MIP6B), its length (2 bytes, themselves counted) before it in
+// the buffer; dropped where the buffer has no room for it, as the chip drops it
+const w5500In = (d, frame) => {
+  const k = d.s.sn[0], r = k.r, mr = r[0], f = Buffer.from(frame);
+  if (r[3] !== 0x42 || f.length < 14) return;
+  const bcast = f.subarray(0, 6).every((x) => x === 0xff);
+  if (mr & 0x80 && !bcast && !f.subarray(0, 6).equals(d.s.c.subarray(9, 15)) && (!(f[0] & 1) || mr & 0x20)) return;
+  if ((bcast && mr & 0x40) || (mr & 0x10 && f.readUInt16BE(12) === 0x86dd)) return;
+  const size = w5500Size(r[0x1e]), wr = w16(r, 0x2a), len = f.length + 2;
+  if (!size || ((wr - w16(r, 0x28)) & 0xffff) + len > size) return;
+  k.rx[wr & (size - 1)] = len >> 8;
+  k.rx[(wr + 1) & (size - 1)] = len & 0xff;
+  for (let i = 0; i < f.length; i++) k.rx[(wr + 2 + i) & (size - 1)] = f[i];
+  s16(r, 0x2a, wr + len);
+  r[2] |= 0x04;
+  w5500Int(d);
+};
 const DEVICE = {
+  w5500: {
+    values: 0, spi: true,
+    start: () => ({ ptr: -1, head: [], addr: 0, ctl: 0 }),
+    // (a frame: its address (2 bytes) and control byte (block, read or write), then its data from
+    // that address on, byte by byte, as long as CS is low)
+    xfer: (d, b) => {
+      const s = d.s;
+      if (s.ptr < 0) (s.ptr = 0), (s.head = []);
+      if (s.head.length < 3) {
+        s.head.push(b);
+        if (s.head.length === 3) (s.addr = w16(s.head, 0)), (s.ctl = b);
+        return 0;
+      }
+      const a = s.addr;
+      s.addr = (a + 1) & 0xffff;
+      if (!(s.ctl & 4)) return w5500Read(d, s.ctl >> 3, a);
+      w5500Write(d, s.ctl >> 3, a, b);
+      return 0;
+    },
+    // (reset by its RST pin low, the chip's GP20)
+    setup: (d) => (w5500Reset(d), mcu.gpio[20].addListener((v) => v === 0 && w5500Reset(d))),
+  },
   ds18b20: {
     values: 2, pin: true,
     start: () => ({ mode: 'idle', want: null, rx: 0, n: 0, tx: [], then: null, got: [], k: 0, phase: 0, pad: [0x50, 0x05, 0x4b, 0x46, 0x7f, 0xff, 0x0c, 0x10] }),
@@ -943,6 +1087,9 @@ const DEVICE = {
   },
 };
 const devices = JSON.parse(process.env.FABELICA_MCU_DEVICES || '[]').map((d) => ({ ...d, v: [], s: DEVICE[d.kind].start() }));
+// (the W5500-EVB-Pico2's W5500 at SPI0, its CS GP17: after the model's parts, taking none of their values)
+const w5500 = W5500 ? { kind: 'w5500', bus: 0, pins: [17], v: [], s: DEVICE.w5500.start() } : null;
+if (w5500) devices.push(w5500);
 // (each I2C block's device addressed, by its index: kept with the chip's state, a transfer under way going on)
 const i2cAt = [-1, -1];
 for (const n of [0, 1]) {
@@ -1236,7 +1383,8 @@ const bridgeState = () => ({
   state, ended, over, ran, seen, ok, eot, early, pending: pending.slice(head),
   host: { step: host.step, size: host.size, config: host.config, found: host.found, lines: host.lines, ports: host.ports.map((p) => ({ in: p.in, out: p.out, waiting: p.waiting, fifo: p.fifo, comm: p.comm })) },
   level_in, held_in, level_loose: [...level_loose], floating: [...floating], rose, pulse, rises,
-  devices: devices.map((d) => ({ kind: d.kind, bus: d.bus, pins: d.pins, s: d.s })), i2cAt, ins, outs,
+  // (ponytail: the W5500's registers and buffers not kept, it starts reset after a snapshot; keep them if a board without network needs it)
+  devices: devices.map((d) => (d === w5500 ? null : { kind: d.kind, bus: d.bus, pins: d.pins, s: d.s })), i2cAt, ins, outs,
 });
 const saveState = (file) => {
   const fs = require('fs');

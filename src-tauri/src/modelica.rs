@@ -138,7 +138,7 @@ pub fn fabelica_files() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 94] = [
+pub const EXAMPLES: [(&str, &str); 95] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -233,6 +233,7 @@ pub const EXAMPLES: [(&str, &str); 94] = [
     ("CarParkSequence", include_str!("../../examples/CarParkSequence.mo")),
     ("DrainingTankLinearMPC", include_str!("../../examples/DrainingTankLinearMPC.mo")),
     ("PicoLedDimmerC", include_str!("../../examples/PicoLedDimmerC.mo")),
+    ("PicoWebServer", include_str!("../../examples/PicoWebServer.mo")),
 ];
 
 /// The files an example needs beside it, (example, file, text) each, written to the folder it
@@ -240,7 +241,7 @@ pub const EXAMPLES: [(&str, &str); 94] = [
 /// project's settings (a learned controller's training task), its MCU blocks' descriptions and
 /// programs (a program in a folder of its own: the other .py files of its folder go onto the chip),
 /// its superstate's class (a class of the diagram's folder).
-pub const EXAMPLE_FILES: [(&str, &str, &str); 66] = [
+pub const EXAMPLE_FILES: [(&str, &str, &str); 68] = [
     ("SortingLine", "chute.stl", include_str!("../../examples/chute.stl")),
     ("PipeTemperature", "Pipe.mo", include_str!("../../examples/Pipe.mo")),
     ("PipeTemperature", "PipeCell.scad", include_str!("../../examples/PipeCell.scad")),
@@ -307,6 +308,8 @@ pub const EXAMPLE_FILES: [(&str, &str, &str); 66] = [
     ("PicoLedDimmerC", "dimmer_c/CMakeLists.txt", include_str!("../../examples/dimmer_c/CMakeLists.txt")),
     ("PicoLedDimmerC", "dimmer_c/pico_sdk_import.cmake", include_str!("../../examples/dimmer_c/pico_sdk_import.cmake")),
     ("PicoLedDimmerC", "dimmer_c/LICENSES.txt", include_str!("../../examples/dimmer_c/LICENSES.txt")),
+    ("PicoWebServer", "WebPico.mcu.json", include_str!("../../examples/WebPico.mcu.json")),
+    ("PicoWebServer", "web/main.py", include_str!("../../examples/web/main.py")),
 ];
 
 /// The files an example needs beside it that are no text, as [EXAMPLE_FILES]: its FMU blocks' FMUs, an
