@@ -1,0 +1,3650 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Process simulation for virtual commissioning: Modelica diagrams of plants (tanks, valves, pumps, drives, reactors, columns) run in real time and coupled to a PLC over OPC UA; linear analysis; and circuit simulation with ngspice.">
+      
+      
+      
+        <link rel="canonical" href="https://fab21-hochschule-dusseldorf.github.io/fabelica/how-to/requirements.html">
+      
+      
+        <link rel="prev" href="interlocks-and-sequences.html">
+      
+      
+        <link rel="next" href="export-code.html">
+      
+      
+      <link rel="icon" href="../img/logo.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.5.39">
+    
+    
+      
+        <title>Check what a model is to do - fabelica</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.8c3ca2c6.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.06af60db.min.css">
+      
+      
+
+
+    
+    
+      
+        <script src="../assets/external/unpkg.com/iframe-worker/shim.js"></script>
+      
+    
+    
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="deep-orange">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#check-what-a-model-is-to-do" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../index.html" title="fabelica" class="md-header__button md-logo" aria-label="fabelica" data-md-component="logo">
+      
+  <img src="../img/logo.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            fabelica
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Check what a model is to do
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="deep-orange"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="deep-orange"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      <label class="md-header__button md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+      </label>
+      <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../index.html" title="fabelica" class="md-nav__button md-logo" aria-label="fabelica" data-md-component="logo">
+      
+  <img src="../img/logo.svg" alt="logo">
+
+    </a>
+    fabelica
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../install.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Install
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Tutorials
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            Tutorials
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Process simulation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            Process simulation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/process-first.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Your first process simulation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/process-build.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a tank system
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/level-loop.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Analyze a level control loop
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/mpc.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Control a level with a model predictive controller
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/io-link.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    IO-Link devices on a simulated master
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Circuit simulation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
+            Circuit simulation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/first-circuit.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Your first circuit
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/frequency-response.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Frequency response
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/sweeps.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sweeps and measurements
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/blocks.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Your own block
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    3D
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            3D
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/pendulum.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build an inverted pendulum
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Examples
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            Examples
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/tanks-and-levels.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Tanks and levels
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/flow-and-pressure.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Flow and pressure
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/heat-and-temperature.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Heat and temperature
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/heat-losses-and-buildings.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Heat losses and buildings
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/steam-gas-and-refrigeration.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Steam, gas and refrigeration
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/mixtures-and-reactions.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Mixtures and reactions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/sequences-and-interlocks.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sequences and interlocks
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/measurement-chains.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Measurement chains
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/mechanics.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Mechanics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/stations-in-3d.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Stations in 3D
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/pea.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Process equipment assemblies
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/microcontrollers.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Microcontrollers
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    How-to guides
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            How-to guides
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5_2" id="__nav_5_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Process simulation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5_2">
+            <span class="md-nav__icon md-icon"></span>
+            Process simulation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="place-components.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Place components
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="connect-and-media.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Connect parts and set the medium
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="parameters-and-inputs.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Set parameters and inputs
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="run-and-snapshots.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run, pace and take snapshots
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="operate-by-hand.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Operate a plant by hand
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="opc-ua.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Couple to a PLC over OPC UA
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="profinet.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Couple to a PLC over PROFINET
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="mqtt.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Exchange messages over MQTT
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="controllers.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a control loop
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="interlocks-and-sequences.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build interlocks and sequences
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  <span class="md-ellipsis">
+    Check what a model is to do
+  </span>
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="requirements.html" class="md-nav__link md-nav__link--active">
+        
+  
+  <span class="md-ellipsis">
+    Check what a model is to do
+  </span>
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#put-the-blocks-in-the-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      Put the blocks in the model
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#run-and-read-the-verdicts" class="md-nav__link">
+    <span class="md-ellipsis">
+      Run and read the verdicts
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#verify-on-the-command-line" class="md-nav__link">
+    <span class="md-ellipsis">
+      Verify on the command line
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#check-them-in-a-test-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      Check them in a test file
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#prove-them-for-every-input-in-a-range" class="md-nav__link">
+    <span class="md-ellipsis">
+      Prove them for every input in a range
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#prove-them-for-all-time-by-induction" class="md-nav__link">
+    <span class="md-ellipsis">
+      Prove them for all time, by induction
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Prove them for all time, by induction">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-plant-between-the-samples" class="md-nav__link">
+    <span class="md-ellipsis">
+      The plant between the samples
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-linear-loop-stable-and-bounded-for-all-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      A linear loop: stable and bounded for all time
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-loop-that-is-not-linear-a-lyapunov-function" class="md-nav__link">
+    <span class="md-ellipsis">
+      A loop that is not linear: a Lyapunov function
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#controllers-that-compute-functions-sequences-plans" class="md-nav__link">
+    <span class="md-ellipsis">
+      Controllers that compute: functions, sequences, plans
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-plant-that-comes-to-rest-the-run-then-all-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      A plant that comes to rest: the run, then all time
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#when-one-does-not-hold-a-counterexample" class="md-nav__link">
+    <span class="md-ellipsis">
+      When one does not hold: a counterexample
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#when-one-is-not-proven-why" class="md-nav__link">
+    <span class="md-ellipsis">
+      When one is not proven: why
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#prove-them-in-the-window" class="md-nav__link">
+    <span class="md-ellipsis">
+      Prove them in the window
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#help-the-proof-invariants-and-assumptions" class="md-nav__link">
+    <span class="md-ellipsis">
+      Help the proof: invariants and assumptions
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#let-a-language-model-propose-invariants" class="md-nav__link">
+    <span class="md-ellipsis">
+      Let a language model propose invariants
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#met-trivially-and-a-plc-that-does-nothing" class="md-nav__link">
+    <span class="md-ellipsis">
+      Requirements met trivially, and a PLC that does nothing
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-a-verdict-is-worth" class="md-nav__link">
+    <span class="md-ellipsis">
+      What a verdict does and does not prove
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="export-code.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Export a controller as code
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="export-fmu.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Export a diagram as an FMU
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="fmu-block.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use an FMU as a block
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="mtp.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Make a plant a process equipment assembly (MTP)
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="recipe-on-a-plc.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run a recipe against a PEA on a PLC
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="model-predictive-control.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use a model predictive controller
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="plc-in-the-loop.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Test an exported controller on a PLC
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="advanced-process-control.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run an APC beside a PLC
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="learn-a-controller.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Train a learned controller
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="measurement-chains.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a measurement chain
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="heat-and-buildings.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Model heat losses, walls, radiators and rooms
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="fittings.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use check valves, pressure reducers and filters
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="linear-analysis.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Analyze a loop linearly
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="estimate-parameters.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Estimate a diagram's parameters from measured data
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="mixtures-and-reactions.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Simulate mixtures and reactions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="spice-in-modelica.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use a circuit in a process diagram
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="microcontroller.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run a microcontroller in a diagram
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="modelica-libraries.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use Modelica libraries
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="draw-an-icon.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Draw a diagram's icon
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="machines-in-3d.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a machine in 3D
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="material-flow.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a material flow
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="cad-in-the-material-flow.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Bring a CAD part into the material flow
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_3" id="__nav_5_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Circuit simulation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_3">
+            <span class="md-nav__icon md-icon"></span>
+            Circuit simulation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="open-files.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Open schematics, symbols and netlists
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="model-libraries.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use model libraries
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="symbols.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Draw and edit symbols
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="analyses.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Choose an analysis
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="plot-and-measure.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Plot and measure
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="poles-and-zeros.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Find poles and zeros
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="laplace.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use a transfer function as a source
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_4" id="__nav_5_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Everywhere
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_4">
+            <span class="md-nav__icon md-icon"></span>
+            Everywhere
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="windows.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Work with several windows
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="version-history.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Keep a version history
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="recover-work.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Recover unsaved work
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="export.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Export diagrams, plots and results
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="ai-assistant.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Let an AI assistant use fabelica
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Reference
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            Reference
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/library.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    The Fabelica library
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/diagram-files.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Diagram files and annotations
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/modes-and-panels.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Modes, views and panels
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/opc-ua.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    OPC UA coupling
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/linear-analysis.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Linear analysis
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/keys-and-menus.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Keys and menus
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/analyses-and-directives.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Analyses and directives
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/plot-window.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    The plot window
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/parts.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Parts and symbols
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/files.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Files and folders
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/command-line.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Command line and MCP
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Explanation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            Explanation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/how-a-diagram-runs.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    How a diagram runs
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/library.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    The Fabelica library, an overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/linearization.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Linearization
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/advanced-process-control.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Advanced process control
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/mtp.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    MTP: a PEA, real or virtual
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/rumoca.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    rumoca, the Modelica engine
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/material-flow.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material flow beside Modelica
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/openmodelica.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Checked against OpenModelica
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/how-it-works.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    How a circuit simulation runs
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/hierarchy.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Hierarchy
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/windows-and-engine.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Several windows, one ngspice engine
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/compatibility.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Compatibility
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Project
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            Project
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../documentation.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    How this documentation is made
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Rechtliches
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            Rechtliches
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../legal/impressum.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Impressum
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../legal/datenschutz.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Datenschutz
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#put-the-blocks-in-the-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      Put the blocks in the model
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#run-and-read-the-verdicts" class="md-nav__link">
+    <span class="md-ellipsis">
+      Run and read the verdicts
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#verify-on-the-command-line" class="md-nav__link">
+    <span class="md-ellipsis">
+      Verify on the command line
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#check-them-in-a-test-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      Check them in a test file
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#prove-them-for-every-input-in-a-range" class="md-nav__link">
+    <span class="md-ellipsis">
+      Prove them for every input in a range
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#prove-them-for-all-time-by-induction" class="md-nav__link">
+    <span class="md-ellipsis">
+      Prove them for all time, by induction
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Prove them for all time, by induction">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-plant-between-the-samples" class="md-nav__link">
+    <span class="md-ellipsis">
+      The plant between the samples
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-linear-loop-stable-and-bounded-for-all-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      A linear loop: stable and bounded for all time
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-loop-that-is-not-linear-a-lyapunov-function" class="md-nav__link">
+    <span class="md-ellipsis">
+      A loop that is not linear: a Lyapunov function
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#controllers-that-compute-functions-sequences-plans" class="md-nav__link">
+    <span class="md-ellipsis">
+      Controllers that compute: functions, sequences, plans
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-plant-that-comes-to-rest-the-run-then-all-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      A plant that comes to rest: the run, then all time
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#when-one-does-not-hold-a-counterexample" class="md-nav__link">
+    <span class="md-ellipsis">
+      When one does not hold: a counterexample
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#when-one-is-not-proven-why" class="md-nav__link">
+    <span class="md-ellipsis">
+      When one is not proven: why
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#prove-them-in-the-window" class="md-nav__link">
+    <span class="md-ellipsis">
+      Prove them in the window
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#help-the-proof-invariants-and-assumptions" class="md-nav__link">
+    <span class="md-ellipsis">
+      Help the proof: invariants and assumptions
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#let-a-language-model-propose-invariants" class="md-nav__link">
+    <span class="md-ellipsis">
+      Let a language model propose invariants
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#met-trivially-and-a-plc-that-does-nothing" class="md-nav__link">
+    <span class="md-ellipsis">
+      Requirements met trivially, and a PLC that does nothing
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-a-verdict-is-worth" class="md-nav__link">
+    <span class="md-ellipsis">
+      What a verdict does and does not prove
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+<h1 id="check-what-a-model-is-to-do">Check what a model is to do<a class="headerlink" href="#check-what-a-model-is-to-do" title="Permanent link">&para;</a></h1>
+<p>A diagram can say what its plant and controllers are to do: <em>the level never above 1.9 m</em>, <em>the valve open within 5 s of its command</em>, <em>the level within 5 cm of its set point 5 min after a change</em>. Each such requirement is a block. Each run watches the blocks and gives each one a verdict. The command line turns the verdicts into an exit code, for a check in CI or for grading a submission.</p>
+<p><img alt="LevelControlRequirements after a run: its three requirement blocks, two orange (violated), one green (holds); Problems lists the two violations with their times" src="../img/requirements/verdicts.png" /></p>
+<h2 id="put-the-blocks-in-the-model">Put the blocks in the model<a class="headerlink" href="#put-the-blocks-in-the-model" title="Permanent link">&para;</a></h2>
+<p>The blocks are in <strong>Automation → Requirements</strong>. They may stand anywhere in the model, inside a station's class too. Connect what they watch to their inputs. Write what each requires, in words, as its <strong>description</strong> in its properties: the verdicts quote it.</p>
+<table>
+<thead>
+<tr>
+<th>Block</th>
+<th>Requires</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Always</strong></td>
+<td>Condition true while Active, from From on</td>
+</tr>
+<tr>
+<td><strong>InRange</strong></td>
+<td>U between Min and Max while Active, from From on</td>
+</tr>
+<tr>
+<td><strong>Within</strong></td>
+<td>after each Trigger (as it turns true), Response true within Time</td>
+</tr>
+<tr>
+<td><strong>Settles</strong></td>
+<td>from Time after each Trigger until the next, U within Tolerance of Reference</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Active</strong> (Always, InRange): watched only while it is true. Left open it is true.</li>
+<li><strong>From</strong> (Always, InRange): watched from this time on, so a start-up can be left out.</li>
+<li><strong>Trigger</strong> (Within, Settles): left open it is true from the start, which is one Trigger at the start. Connect a set-point change, a command, a step's start to it.</li>
+<li>A Trigger that comes while Within still waits for a Response counts from the earlier one.</li>
+</ul>
+<p>A condition of more than one signal goes through the logic blocks first, or it is an expression in the block's properties in place of a wire: <em>only a ready pump runs</em> is an Always with</p>
+<div class="highlight"><pre><span></span><code>Condition = (not duty.Run[1] or duty.Ok[1]) and (not duty.Run[2] or duty.Ok[2]) and (not duty.Run[3] or duty.Ok[3])
+</code></pre></div>
+<p>So a requirement says what a function block must do in terms of its own inputs and outputs, as a contract does. Over many units Modelica's reductions say it at once, nested too:</p>
+<div class="highlight"><pre><span></span><code>Condition = Modelica.Math.BooleanVectors.allTrue({not duty.Run[i] or duty.Ok[i] for i in 1:3})
+</code></pre></div>
+<p>An implication reads better as one: Automation.Requirements has three logic functions, pure Modelica, <code>implies(a, b)</code> (<em>b wherever a holds</em>, <code>not a or b</code>), <code>iff(a, b)</code> (both or neither) and <code>xor(a, b)</code> (exactly one). <a href="../examples/sequences-and-interlocks.html#tunneltraffic">TunnelTraffic</a>'s <em>with more than 90 vehicles both fan groups run</em>:</p>
+<div class="highlight"><pre><span></span><code>Condition = Fabelica.Automation.Requirements.implies(tunnel.Vehicles &gt; 90, fans.Fan1 and fans.Fan2)
+</code></pre></div>
+<p>A run evaluates them as Modelica does; a proof reads them as the <code>and</code>, <code>or</code> and <code>not</code> they are, and an <a href="#help-the-proof-invariants-and-assumptions">Invariant</a>'s <code>implies(g, b)</code>, its premise a Boolean, is the guess <code>g =&gt; b</code> as <code>not g or b</code> is. For many signals at once, <code>allTrue</code> and <code>anyTrue</code> are Modelica.Math.BooleanVectors'.</p>
+<h2 id="run-and-read-the-verdicts">Run and read the verdicts<a class="headerlink" href="#run-and-read-the-verdicts" title="Permanent link">&para;</a></h2>
+<p>Each requirement gets one of three verdicts:</p>
+<ul>
+<li><strong>holds</strong>: it was checked and never violated.</li>
+<li><strong>violated</strong>, at a time: the first time it did not hold. For Within that is the deadline the Response missed: a Response that comes after it is late, also where the first sample after the deadline already sees it.</li>
+<li><strong>not tested</strong>: what it asks never came about: never Active from From on, no Trigger answered, no Trigger its Time before the end.</li>
+</ul>
+<p>A <strong>holds</strong> can be <em>trivial</em>. An Always' Condition written with <code>or</code>, <code>implies</code> or <code>not (a and b)</code> has alternatives: <code>not press.Down or HAND_L and HAND_R</code> holds where the ram is not driven, or where both hands are on. If one alternative is never the one that holds it, the run never asked what it is about. Held at every sample by <code>not press.Down</code>, the ram never driven, it never asked whether both hands were on. The Log says so: <code>requirement bothHands: holds (trivially: press.Down never true, so HAND_L and HAND_R never mattered)</code>. The Requirements tab marks it ◐. A test file's <code>"hold"</code> counts it as holding.</p>
+<p>A Boolean's change between two samples is judged at its own time, a pulse too. Where an Always' Condition falls twice within one Interval, the later fall's time is told; the verdict is the same. A Within's block judges each deadline itself, at its very time, however many Triggers and Responses come within one Interval.</p>
+<p>While the run goes on, each block's colour shows its verdict so far: grey not tested, green holds, orange violated. Its icon also shows the verdict as a word.</p>
+<p>The <strong>Log</strong> says a violation as it comes:</p>
+<div class="highlight"><pre><span></span><code>requirement violated: settled at 900 s: The level within 5 cm of its set point 5 min after a set-point change (U = 1.563019, Reference = 1.5: more than Tolerance = 0.05 apart 300 s after the Trigger at 600 s)
+</code></pre></div>
+<p>At the end the Log gives each requirement's verdict and a count (<code>requirements: 1 hold, 2 violated, 0 not tested</code>). <strong>Problems</strong> lists each violated requirement as it comes, and its block gets a red mark: click the problem to select the block.</p>
+<h2 id="verify-on-the-command-line">Verify on the command line<a class="headerlink" href="#verify-on-the-command-line" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code>fabelica<span class="w"> </span>--mo-run<span class="w"> </span>LevelControlRequirements.mo<span class="w"> </span>--verify
+</code></pre></div>
+<p>The JSON has <code>requirements</code>, each with its <code>inst</code>, <code>text</code> (the description), <code>verdict</code> and, where violated, <code>at</code> and <code>detail</code>. With <code>--verify</code> the exit code is 1 where a requirement is violated, or where the model has none. A requirement not tested does not fail it.</p>
+<p><code>--param</code> and <code>--set</code> vary the run: a parameter study, or a submission run against its plant, each with its verdicts. With <code>--replications</code>, each run lists its own under <code>runs</code>. See <a href="../reference/command-line.html">Command line</a>.</p>
+<h2 id="check-them-in-a-test-file">Check them in a test file<a class="headerlink" href="#check-them-in-a-test-file" title="Permanent link">&para;</a></h2>
+<p>A <a href="../reference/command-line.html#a-test-file">test file</a> says which runs to make: each case its inputs and parameters. Its key <code>requirements</code> says what the verdicts should be, so the test file holds the scenarios and the model what must hold in them, and no case needs values worked out beforehand:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"tests"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">    </span><span class="p">{</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Set point step, as tuned"</span><span class="p">,</span><span class="w"> </span><span class="nt">"points"</span><span class="p">:</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="nt">"model"</span><span class="p">:</span><span class="w"> </span><span class="s2">"LevelControlRequirements.mo"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"param"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"lic101.k"</span><span class="p">:</span><span class="w"> </span><span class="mi">150</span><span class="p">,</span><span class="w"> </span><span class="nt">"lic101.Ti"</span><span class="p">:</span><span class="w"> </span><span class="mi">400</span><span class="w"> </span><span class="p">},</span>
+<span class="w">      </span><span class="nt">"requirements"</span><span class="p">:</span><span class="w"> </span><span class="s2">"hold"</span><span class="w"> </span><span class="p">},</span>
+<span class="w">    </span><span class="p">{</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Too fast: caught"</span><span class="p">,</span><span class="w"> </span><span class="nt">"model"</span><span class="p">:</span><span class="w"> </span><span class="s2">"LevelControlRequirements.mo"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"requirements"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"reserve"</span><span class="p">:</span><span class="w"> </span><span class="s2">"violated"</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">}</span>
+<span class="w">  </span><span class="p">]</span>
+<span class="p">}</span>
+</code></pre></div>
+<ul>
+<li><code>"hold"</code>: each requirement holds.</li>
+<li><code>"not violated"</code>: none is violated; one not tested passes.</li>
+<li>An object: each named requirement's verdict, <code>holds</code>, <code>violated</code> or <code>not tested</code>.</li>
+</ul>
+<p>Each verdict is one check in the case, in the <strong>Tests</strong> tab too, and <code>fabelica --mo-test tests.json</code> runs the same file.</p>
+<h2 id="prove-them-for-every-input-in-a-range">Prove them for every input in a range<a class="headerlink" href="#prove-them-for-every-input-in-a-range" title="Permanent link">&para;</a></h2>
+<p>A run checks one scenario. <code>--mo-prove</code> checks all of them at once: every state the run can reach with its inputs anywhere in the ranges given, at every step of the run. It proves all four kinds of requirement. For a Within or a Settles it follows, for each set of states on its own, when its Trigger last rose and whether its Response came or its Time is up.</p>
+<div class="highlight"><pre><span></span><code>fabelica<span class="w"> </span>--mo-prove<span class="w"> </span>HeaterTrip2oo3.mo<span class="w"> </span>--free<span class="w"> </span>H715_ON<span class="w"> </span>--free<span class="w"> </span>H715_ACK<span class="w"> </span>--until<span class="w"> </span><span class="m">120</span>
+</code></pre></div>
+<ul>
+<li><code>--range NAME=LO..HI</code>: a Real input anywhere between LO and HI, a new value at every step (a disturbance).</li>
+<li><code>--const NAME=LO..HI</code>: a Real input fixed through the run, anywhere between LO and HI (a valve left at an unknown opening).</li>
+<li><code>--rate NAME=RATE</code>: a <code>--range</code> input that changes by at most RATE a second (an outside temperature's few K an hour, 0.0005 for 1.8 K an hour), anywhere in its range at the start. The proof by induction keeps to it, its steps and the runs it looks for violations in. The proof over the run takes the input as free at every step, a larger set, so a proof there holds with the rate too.</li>
+<li><code>--free NAME</code>: a Boolean input true or false at every step (an operator's switch).</li>
+<li><code>--param NAME=VALUE</code>: a parameter's value, as for <code>--mo-run</code> (a limit switch failed: its limit out of reach).</li>
+<li><code>--until T</code>: the end of the time proven, the experiment's StopTime by default (taken to the step at or after it).</li>
+</ul>
+<p>Every other input keeps its value from the start. The JSON lists each requirement with its <code>verdict</code>, and for one not proven its <code>at</code> and <code>detail</code>: the time and how far the reachable values went.</p>
+<ul>
+<li><code>proven</code>: no state the run can reach leaves it.</li>
+<li><code>violated</code>: at that step every state the run can reach violates it, the run's own among them; or, with inputs free, a run with them changing as its <a href="#when-one-does-not-hold-a-counterexample">counterexample</a> says violates it.</li>
+<li><code>not proven</code>: the reachable values reach outside it. That may be a violation, or an enclosure too wide to tell; with inputs free the detail says whether any of the runs fabelica tried violated it.</li>
+</ul>
+<p>It also lists the range of each state at the end, the steps and pieces and the seconds it took. The exit code is 1 where a requirement is violated, not proven or not supported (one that reads a value or a parameter the translated model does not have).</p>
+<p>HeaterTrip2oo3 with its operator's switches free for two minutes: all four of its requirements proven in seconds. With two of its temperature switches failed high (<code>--param tsh715b.UpperLimit=200 --param tsh715c.UpperLimit=200</code>), its trip never comes, and notScalding is violated at the step its run finds too.</p>
+<p>What is proven is the plant as it flows between the samples, its control acting at them, as a PLC with the Interval as its cycle: the model rumoca translates, its algebraic loops solved as the simulator solves them, its discrete values from each step's values and held through the step. Each step is enclosed in four substeps or more. For each substep fabelica finds a set X̃ that every solution stays in over it: the states at its start, moved by the substep times the derivatives' range over X̃, grown until that range holds. The states at its end are those at its start plus the substep times the derivatives' mean along the flow. That mean is their enclosure over X̃, taken at the solutions' mean displacement, which lies in half the substep times their range. The sets of states are enclosed with affine and interval arithmetic, rounding included. An InRange proven so gets <code>between_samples</code>: true where its U stays inside its bounds over every substep's X̃, between the samples too.</p>
+<p>Where the flow does not carry the proof, fabelica proves again over the run as it samples it. That happens where no X̃ is found in 16 substeps, where the pieces multiply past what the proof keeps, or where a requirement is left not proven. Each Interval is then one explicit Euler step. A step stops where it crosses a switch of the derivatives, a drive's ramp at its end or a level at a port's height, and goes on from there in the new mode, as the simulator does at an event; a second switch within the same step waits for the next one. The JSON's <code>flow</code> says which it was: <code>{"enclosed": true}</code>, or <code>{"enclosed": false, "at": …, "why": …}</code> with the verdicts of Euler's step. HeaterTrip2oo3, LevelControlRequirements, TunnelTraffic and TwoHandPress are proven over their flow. PumpDryRunProtection and BinLoading are proven over Euler's step. The pump's suction loop cannot be enclosed over a set of pump speeds, though it is solved at each point. The bin's mass reaches its full switch exactly at a sample, in a set 0.03 kg wide that the proof cannot cut along the switch. <em>Not proven</em> does not mean violated: the enclosure is larger than the set of states it holds, more so the wider the ranges and the longer the time. A run with the inputs at the values the detail names shows whether the violation is real. The proof can also stop: where a step's loop cannot be enclosed, the JSON says <code>stopped</code> with the time and the loop. That happens where a flow in a loop comes to a standstill: a pump below the speed that lifts against its delivery head, a valve closed in front of a vessel's port.</p>
+<p>A PLC's code may be written as a PLC programmer writes it, in a <code>when sample(start, period)</code> of equations or of an algorithm. The proof steps from sample to sample, so a clock's instants must be samples: its period and its start a whole number of the proof's steps after the run's start. Where its period is shorter than the Interval, <code>sample(0, 0.1)</code> in a run of 0.5 s steps, the proof steps by the longest step that divides both (the JSON's <code>step</code>), its requirements judged at each, more often than the run judges them; where the plant's flow is not exact (by induction) or not enclosed (over the run), so that the proof would take Euler's step, the proof is refused: Euler's step of that length is another system than a run's Euler step at its Interval, and the message says to set the Interval to the cycle; a clock it cannot step to is refused with its period and start. Its tick at the run's start is already in the start values. A subscript the run decides, a step chain's <code>t[k]</code>, is read as the element it is; one outside the array's range reads its last element, where the simulator stops with an error (the step chain guards its index). <code>pre()</code> of a continuous variable, its value just before an instant, is taken as any value: a step from sample to sample cannot say it. A proof that needs it is not proven (a Transmitter's last good value before a fault, where the fault may come: still within its range); a linear loop's or a Lyapunov function's certificate whose dynamics read it is refused. The runs the invariants are guessed from take its value at the sample before. Some of Modelica.Fluid's functions are not taken yet, among them a pipe's detailed wall friction (a statement that assigns several outputs at once); the proof names the function.</p>
+<h2 id="prove-them-for-all-time-by-induction">Prove them for all time, by induction<a class="headerlink" href="#prove-them-for-all-time-by-induction" title="Permanent link">&para;</a></h2>
+<p><code>--mo-prove</code> follows the run step by step to its end, and with inputs free the sets it follows grow with every step. <code>--induct</code> proves a requirement for every instant of every run, for all time, without following the run: it holds at the start, and one step from any state where it and the invariants found beside it hold leads to a state where they hold again.</p>
+<div class="highlight"><pre><span></span><code>fabelica<span class="w"> </span>--mo-prove<span class="w"> </span>BinLoading.mo<span class="w"> </span>--induct<span class="w"> </span>--free<span class="w"> </span>ES300<span class="w"> </span>--free<span class="w"> </span>SF301_START<span class="w"> </span>--free<span class="w"> </span>SF301_STOP<span class="w"> </span>--free<span class="w"> </span>BC302_START<span class="w"> </span>--free<span class="w"> </span>BC302_STOP
+</code></pre></div>
+<p>The invariants are guessed and then proven. fabelica runs the model many times from its start with the inputs changing at random and gathers what its states and its discrete values keep to: bounds, differences, one at most a multiple of another, sums of the states that a step leaves unchanged (the material on its way and in a bin), sums along the directions a pair of states decays in (a ram's position and speed), timers' starts against the time and against each other, bounds under a discrete state (a latch set), and implications between discrete states, of one or of two (<em>a car before the arm and the arm going up: the latch for it set</em>, in <a href="../examples/sequences-and-interlocks.html#carpark">CarPark</a>). A count, an Integer, is a whole number to z3 too: <a href="../examples/sequences-and-interlocks.html#tunneltraffic">TunnelTraffic</a>'s invariants say that its PLC's count is the number of vehicles in the bore, between 0 and 91. <a href="https://github.com/Z3Prover/z3">z3</a> then drops every guess that one step does not keep, until what is left keeps itself. The requirements among them that are left are proven. The step is the one <code>--mo-prove</code> takes, its products of two quantities enclosed by their ranges (those the invariants and the InRange requirements kept give), so that z3 decides each question quickly.</p>
+<ul>
+<li><code>proven</code>: for all time, from the start, for every value the free inputs take at every step.</li>
+<li><code>violated</code>: one of the runs violates it, and the simulator's run with the same inputs too: its <a href="#when-one-does-not-hold-a-counterexample">counterexample</a>.</li>
+<li><code>not proven</code>: one step does not keep it with the invariants found, and no run confirmed a violation. The detail says <a href="#when-one-is-not-proven-why">why</a>.</li>
+</ul>
+<p>The JSON lists the invariants kept (<code>invariants</code>), how many were guessed (<code>candidates</code>), the instants of the runs they were guessed from (<code>samples</code>), the runs and their length in seconds (<code>runs</code>, <code>run_time</code>). Each requirement proven gets <code>needs</code>: the invariants its step needs, other requirements among them, z3's unsat core over all it was given, a certificate's bounds below among them (<code>the linear loop's bounds: comfort.U within 18.0768 … 24.5531</code>; empty: a step keeps it on its own). For BinLoading with all five buttons free the five Always and InRange requirements are proven in seconds; among the invariants are <em>the feeder at most 1.014 times the belt's speed</em>, <em>the chute at most 2.1 kg</em>, <em>a stretch of the belt at most 10.5 kg</em> and <em>0.01·SF301's speed + chute + belt + bin at most 386.83 kg</em>, the material the feeder still delivers once it is stopped counted in.</p>
+<p>A Within is proven by its window: z3 looks for steps from any state the invariants allow where its Trigger rises, as many as its Time takes, without its Response, every state on the way one the invariants allow (they are proven: every state a run reaches is one), and from the start for the first steps. None: proven for all time. Where it finds some from a state no steps lead to, it looks again with the 10 steps before that state too. <a href="../examples/sequences-and-interlocks.html#twohandpress">TwoHandPress</a>'s stopsInTime, the ram standing within 0.25 s of a hand leaving, is proven so, its 25 steps in a fraction of a second, from invariants on the ram's position and speed. A long window with many free inputs is more than z3 decides in its 120 s: BinLoading's emptyAfterStop, 140 steps with five buttons free at each. A window of more than 1000 steps is not unrolled at all: not proven, and the detail says so (<a href="../examples/sequences-and-interlocks.html#batchsequence">BatchSequence</a>'s batchThrough, 1100 s at 0.5 s, is 2200 steps). A Settles is proven by a <a href="#a-linear-loop-stable-and-bounded-for-all-time">linear loop's certificate</a>; without one it is left to <code>--mo-prove</code>, which follows its time window. A step whose states' derivatives switch within it stops there, as <code>--mo-prove</code>'s does: a drive's ramp at its target, a vessel's level at a port's height, a port above the level letting fluid in or shut. A switch linear in the states, the time and what the step holds (a drive's target, from its run and its direction) is located exactly. One read from the plant's loops (a Modelica.Fluid port's mode) is read from the instants solved at the legs' ends. The step's products, each a duration times a derivative, are enclosed over their ranges, split at 0, so that z3's step stays linear; they are exact where a derivative is at a bound of its range, as a drive's rate is. A step has four legs where a model has few switches and three where it has more; a switch crossed in the last leg too, its end is swept over what the derivatives allow. A fluid plant's step is still more than z3 decides in its time from the start: <a href="../examples/sequences-and-interlocks.html#batchsequence">BatchSequence</a>'s guessed invariants fall for four rounds within seconds, then a round is undecided after 60 s and each one alone takes some 5 s, thousands of them. A plant that comes to rest is proven after its run instead, <a href="#a-plant-that-comes-to-rest-the-run-then-all-time">below</a>.</p>
+<h3 id="the-plant-between-the-samples">The plant between the samples<a class="headerlink" href="#the-plant-between-the-samples" title="Permanent link">&para;</a></h3>
+<p>The step <code>--induct</code> proves over is the flow between two samples wherever it can be. Where the plant is linear in its states, its matrix a function of the discrete values a step holds (a valve open, fans on, a drive's contactor), the state after a step is exactly x + Γ·f(x), Γ the integral of e^{As} over the step for that mode's A (one explicit Euler step is its first term, h·f(x)). Then <em>proven</em> holds for the plant as it flows, at every sample, the control acting at the samples, as a PLC with the Interval as its cycle; up to the rounding of Γ's coefficients. The JSON's <code>flow</code> says which step it was: <code>{"exact": true, "modes": n}</code>, or <code>{"exact": false, "why": …}</code> and Euler's step: a product of two states (a belt's speed times what it carries), a function of one, the time read. The runs the invariants are guessed from step as the proof does.</p>
+<p>An InRange proven where the flow is exact gets <code>between_samples</code>: true where it holds between two samples too. Its U, the states' linear sum and values a step holds, keeps a margin inside its bounds at the samples, the most the flow can stray from the line between two of them, and that margin is kept by a step with the invariants. <a href="../examples/sequences-and-interlocks.html#twohandpress">TwoHandPress</a>'s ram and <a href="../examples/sequences-and-interlocks.html#tunneltraffic">TunnelTraffic</a>'s air are exact (2 and 8 modes); the tunnel's CO stays below 70 ppm between the samples too. <a href="../examples/sequences-and-interlocks.html#binloading">BinLoading</a>'s belt is not linear: its proof holds for Euler's step at its Interval. <code>--mo-prove</code> without <code>--induct</code> encloses the flow of a plant that is not linear too (<a href="#prove-them-for-every-input-in-a-range">above</a>), over the run's time.</p>
+<p>Where a comparison switches the derivatives within a step, a drive running to its end stop, a door's ramp at its end, a limited integrator at its limit, the step is Euler's, stopped at the switch as the forward proof stops it: the comparison's two sides, linear between the step's ends, meet at a share θ of the step; there the step goes on, for the rest of it, with the comparison on its new side, and so on, leg by leg. Two comparisons of one surface, <code>door &lt;= 0</code> and <code>door &gt; 0</code>, cross together; one whose two sides a leg does not move apart keeps its side, a drive resting at its stop. z3 takes each leg's θ and the states at its stop exactly, the plant at the stop an instant of its own (the step's inputs and discrete values held). The comparison must be linear in the states, the time and values a step holds (a position against its stop, not a product of two states); the proof refuses one that is not and says which. Four legs: a step that crosses a switch in the fourth too, a switch crossed back and forth (a sliding mode), may end anywhere, and what needs it is not proven. The JSON's <code>flow</code> then says <code>"exact": false</code>, Euler's step stopped at the switch; there is no linear loop's or Lyapunov function's certificate of such a step yet. Each leg is a copy of the model for z3, so such a proof takes longer, the longer a Within's window.</p>
+<h3 id="a-linear-loop-stable-and-bounded-for-all-time">A linear loop: stable and bounded for all time<a class="headerlink" href="#a-linear-loop-stable-and-bounded-for-all-time" title="Permanent link">&para;</a></h3>
+<p>Where the plant and its controller are linear in the region their switches keep from the start (a controller's output between its limits), <code>--induct</code> proves the loop stable and bounds it for all time. Its exact step between two samples, x' = Φx + Γ(f₀ + Bω), is stable when a power of Φ contracts, ‖Φᴷ‖∞ ≤ q &lt; 1: the largest of a state's next K steps then falls at least by q every K steps, a Lyapunov function of the loop. Every state, and every requirement's value linear in them, stays within bounds for all time: the start's transient towards the rest the <code>--const</code> inputs set, over every corner of their ranges, and the response to the <code>--range</code> inputs, which may change at every step, as the sum of the magnitudes of the loop's step response; its tail beyond K steps is bounded by q. Where every switch keeps its branch within those bounds, between the samples too (by the flow's stray from the line between two of them), the loop never leaves the region: the bounds hold at every sample of every run. They are then facts of every step the induction takes, and the region's flow is its exact flow. An input with a rate (<code>--rate</code>) moves the rest it sets slowly: the loop lags behind it, by its step response's magnitudes summed times the rate's change in a step, and the rest and the start's transient lie within the rate's reach of each other. A discrete value the loop's dynamics read must keep its value (a controller's manual switch left open); one that changes is a mode, and there is no such certificate yet.</p>
+<p>A Settles whose Trigger stays true from the start (left open: true from the start) is proven so too: U − Reference, bounded over every step from its Time on, within its Tolerance. The transient of the start has decayed by then as far as the bounds say, and what keeps changing (an input free at every step, one with a rate) leaves its band around the rest. With an integral part the rest is the set point itself. A Settles whose Trigger changes is proven for every instant a Trigger can come at: the state then lies within the bounds, its gap to the rest the inputs set then within those bounds, and from its Time on that gap has shrunk as the step's powers say. The inputs after a Trigger are those declared, whatever set the Trigger off: a set point that may keep moving keeps moving in the proof too. That is looser than the Settles from the start.</p>
+<p>The JSON's <code>linear</code> gives the <code>horizon</code> (K steps, in seconds), the <code>contraction</code> q, each value's <code>bounds</code> and each switch of the <code>region</code> with the values it lies between; or <code>why</code> there is none: a value not linear where the loop starts, a discrete value its dynamics read that changes, a loop that is not stable, or a switch that changes its branch within the bounds, a limit reached.</p>
+<p><a href="../examples/heat-losses-and-buildings.html#roomtemperaturecontrol">RoomTemperatureControl</a> is proven so: its room between 18.08 and 24.55 °C for any set point from 20 to 22 °C and any outside temperature from −10 to −3 °C, the internal gains changing at every step, the heater between 15 and 81 %, and from 6 h on within −0.80 and +0.93 K of its set point (within −0.12 and +0.24 K with the gains constant). A <code>--range</code> input claims the worst any sequence of its values can do: an outside temperature new at every step anywhere from −10 to −3 °C, jumping in time with the loop's own swing, drives the heater to 0 %. The bounds reach −11 %, a limit reached, and there is no certificate. An outside temperature that is unknown but holds is a <code>--const</code> input; one that changes slowly has a rate. For −10 to −5 °C: free at every step, the heater would reach −4 %; at most 0.72 K an hour (<code>--rate TOUT=0.0002</code>), the heater stays between 17.2 and 82.7 %, the radiator below 84.8 °C, and the room above 17.89 °C, just short of comfort's 18; constant, all three are proven. The room is slow, its loop's time constant some hours: an outside temperature that turns at the worst instants keeps it behind its rest.</p>
+<h3 id="a-loop-that-is-not-linear-a-lyapunov-function">A loop that is not linear: a Lyapunov function<a class="headerlink" href="#a-loop-that-is-not-linear-a-lyapunov-function" title="Permanent link">&para;</a></h3>
+<p>Where there is no linear loop's certificate because the loop is not linear (a tank's outflow by the square root of its level, a function of a state), <code>--induct</code> looks for a Lyapunov function. It finds the rest the inputs' middles set (Newton's method), linearizes the proof's step there, x' = x + h·f(x), and takes V(x) = (x − x<em>)ᵀP(x − x</em>) with P from that step's discrete Lyapunov equation, scaled by how far each state goes in the linearized loop. A level L of V is kept by every step where L is at least V at the start and, for every box of its level set's bounding box and of the inputs' ranges, V lies above L throughout the box, or V after the step lies within L, or V falls over the box. Each step is taken in affine arithmetic over its box, so the correlations stay; V's change is reckoned as Σ Δz·(2z₀ + Δz), z = Lᵀ(x − x*) with P = LLᵀ, not as V after less V before, whose squares' errors would swamp a change as small as the step. A box that shows none of these is halved, along what V and its change there depend on, as many times as the model's size allows: some 6·10⁷ evaluations of its nodes for all levels, a million and a half boxes at most, so that a loop no level fits holds the proof up some seconds. The levels tried go from just above the start's V upwards; the smallest one kept is narrowed by halving. Then every state stays within the level set's bounding box at every sample of every run. Those bounds are facts of every step the induction takes, as a linear loop's are. A discrete value the dynamics read must keep its value, or be bounded by its own update: its update in affine arithmetic with every other value free, its own value from the start's on, until it stays within (a learned controller's correction through its tanh, a sampled output's limits). Such a value is taken as any value within that bound at every step, a disturbance like an input's range, and the step's <code>needs</code> name it (<code>learned.Residual any value within -3 … 3 (its update's own bound)</code>). One that is neither is a mode.</p>
+<p>The JSON's <code>lyapunov</code> gives the <code>level</code>, the <code>boxes</code> it took and each value's <code>bounds</code>, or <code>why</code> there is none: no rest found, the step not stable at the rest, the time read, a loop of equations, or no level kept by every step (each one tried, with a state a step leads out of it). A step proven with those bounds names them as what it <code>needs</code>.</p>
+<p><a href="../examples/tanks-and-levels.html#drainingtank">DrainingTank</a> is proven so, its level between 0.3 and 0.7 m for a second inflow anywhere between −0.002 and 0.002 m³/s at every step. The level set is wider than what the runs reach, but its bounds on the controller's integral part are what z3 lacked.</p>
+<p>A Lyapunov function may also be given: a <strong>LyapunovFunction</strong> block of Automation.Requirements, its V a function of the model's variables and its Level a number. A run watches V at most its Level like an Invariant's Condition, and the proof by induction (<code>--induct</code>) checks it by the same boxes: V at its Level or below at the start, for every value of the <code>--const</code> inputs, and every box of a search box, those of the states the runs span widened by their span on each side, and of the inputs' ranges, either above its Level throughout or with a step that stays in the search box and leads to V within its Level, or lets V fall. A step that leaves the search box grows it by its width on that side, four times at most. Then V at most its Level holds at every sample of every run: proven, as the JSON's <code>needs</code> says (<code>its boxes: V at most 30 kept by every step</code>), and V's bound and the boxes' bounds on the states are facts of every step the induction takes; a requirement whose step stands on them names them in its <code>needs</code> (<code>lyap's bounds, V at most 30, facts of every step</code>). Where it is not kept, its verdict says why after "by its boxes not": V at the start above its Level, or the step that leaves the level set, or the search box, from where. The step is Euler's, or the plant's exact flow where it is exact in a single mode; some 3·10⁸ evaluations of the model's nodes, three million boxes at most. With <code>--const</code> inputs the boxes lie along the rest those inputs set (the states as that rest's linear part in them plus a deviation, the boxes over the deviation and the inputs), so a level set about a rest that moves with a set point is not a slanted tube that boxes cover only by the million. V's change over a step is reckoned by identities, Δ(a·b) = a₀·Δb + Δa·b₁, Δa² = Δa·(a₀ + a₁), Δ√a = Δa/(√a₀ + √a₁), not as V after less V before, whose own errors would swamp a change as small as the step; and a box is halved only along what V and its change there depend on.</p>
+<p>The function fabelica finds is about one rest; one given may follow the rest its inputs set. In <a href="../examples/tanks-and-levels.html#drainingtankanysetpoint">DrainingTankAnySetPoint</a>, the draining tank started at its rest, 0.5 m, with a set point anywhere between 0.3 and 0.7 m, no level of fabelica's own is kept by every step, but</p>
+<div class="highlight"><pre><span></span><code><span class="n">Fabelica</span><span class="o">.</span><span class="n">Automation</span><span class="o">.</span><span class="n">Requirements</span><span class="o">.</span><span class="n">LyapunovFunction</span> <span class="n">lyap</span><span class="p">(</span>
+  <span class="n">V</span> <span class="o">=</span> <span class="mf">641.76</span><span class="o">*</span><span class="p">(</span><span class="n">level</span><span class="o">.</span><span class="n">y</span> <span class="o">-</span> <span class="n">SP</span><span class="p">)</span><span class="o">^</span><span class="mi">2</span> <span class="o">-</span> <span class="mf">6.25</span><span class="o">*</span><span class="p">(</span><span class="n">level</span><span class="o">.</span><span class="n">y</span> <span class="o">-</span> <span class="n">SP</span><span class="p">)</span><span class="o">*</span><span class="p">(</span><span class="n">lic</span><span class="o">.</span><span class="n">integral</span> <span class="o">-</span> <span class="mi">50</span><span class="o">*</span><span class="nb">sqrt</span><span class="p">(</span><span class="n">SP</span><span class="p">))</span>
+      <span class="o">+</span> <span class="mf">0.16527</span><span class="o">*</span><span class="p">(</span><span class="n">lic</span><span class="o">.</span><span class="n">integral</span> <span class="o">-</span> <span class="mi">50</span><span class="o">*</span><span class="nb">sqrt</span><span class="p">(</span><span class="n">SP</span><span class="p">))</span><span class="o">^</span><span class="mi">2</span><span class="p">,</span>
+  <span class="n">Level</span> <span class="o">=</span> <span class="mi">30</span><span class="p">);</span>
+</code></pre></div>
+<p>is, the level's error and the integral part's against their rest at that set point: 50·√SP is the pump's percentage that holds the level at SP. Its level set holds the tank's level between 0.05 and 0.95 m, proven so. Such a function is what a language model can propose too: a block to paste in, checked like any other.</p>
+<p>A Settles is proven by a Lyapunov function's fall, fabelica's own or one given, where its U and its Reference read the loop's values: V's levels are halved from the one kept down to the first whose set holds U − Reference within its Tolerance and is itself kept; and each band between two halvings is left within an equal share of the Settles' Time, V falling over each of its boxes by the band's width over that share, or the step leading below it. From any state the runs reach, at any instant, U − Reference is then within its Tolerance after its Time, at every sample on: the verdict's <code>needs</code> says from which level to which in how many steps. Where fabelica's own function does not show it, a second is tried, its P from the step scaled by 1/r, r² halfway between the square of the step's spectral radius and 1: that one falls by at least r² a step about the rest, where the first may fall by little in some direction, and the <code>needs</code> name it <em>the Lyapunov function fitted to its fall</em>. The bound is coarse still: <a href="../examples/tanks-and-levels.html#drainingtank">DrainingTank</a>, its second inflow 0, settles within 2 cm of its set point in some 200 s; by the first function's fall that is proven within an hour, by the second's within 10 minutes, by neither within 5 (each halving of V takes some 45 steps). With an input that changes at every step, the levels near the rest are not kept (the input pushes V up there), and it is said. A function given may fall faster: in DrainingTankAnySetPoint, the level within 2 cm of any set point from 0.3 to 0.7 m 10 minutes after any instant is proven in some 20 s, within 1 cm after an hour in some 10 s.</p>
+<h3 id="controllers-that-compute-functions-sequences-plans">Controllers that compute: functions, sequences, plans<a class="headerlink" href="#controllers-that-compute-functions-sequences-plans" title="Permanent link">&para;</a></h3>
+<p>The proof reads a function's body as the run executes it: its assignments, its ifs, its for loops unrolled over their ranges, several outputs at once (<code>(Phi, Gam) := linearStep(A, B, t)</code>), assignments to a slice of an array. A while loop runs up to the bound rumoca proves for it, its passes ending at the first condition that is false; where the run decides the condition, a pass's values count only while every condition before held. <code>Modelica.Blocks.Sources.TimeTable</code>'s interpolation is such a loop. Where a function assigns a value, an error the proof's affine arithmetic carries for it becomes a symbol of its own once it has grown. An iteration that reads a value twice, directly and through another, then has the two cancel; kept as a bare bound, the error would double at each pass.</p>
+<p>A sequence of <a href="../reference/library.html#automationsequence">Automation.Sequence</a> is Boolean steps and transitions in its PLC task, each transition with its count of cycles: proven like latches. <a href="../examples/sequences-and-interlocks.html#carparksequence">CarParkSequence</a> is <a href="../examples/sequences-and-interlocks.html#carpark">CarPark</a>'s PLC as a sequence; its requirements, <em>exactly one step active</em> among them, are proven for all time with both car inputs free.</p>
+<p>A <a href="../reference/library.html#automationpredictive">LinearMPC</a> computes its plan each cycle in its functions: the observer's update, the model's step, 20 sweeps of coordinate descent. The proof by induction follows it as it runs; its plan and its estimate are discrete values whose bounds fabelica guesses from the runs and z3 proves. <a href="../examples/tanks-and-levels.html#drainingtanklinearmpc">DrainingTankLinearMPC</a>'s guesses, some 36 000, are more than z3 decides in its time, together or one by one (its proof reported on 2026-12-28 stood on a step that allowed no state, since refused).</p>
+<h3 id="a-plant-that-comes-to-rest-the-run-then-all-time">A plant that comes to rest: the run, then all time<a class="headerlink" href="#a-plant-that-comes-to-rest-the-run-then-all-time" title="Permanent link">&para;</a></h3>
+<p>A batch plant does its batch and then stands: its sequence done, its drives off, nothing flowing. An induction from the start has to cover the batch in every step it can take. <code>--induct --until T</code> proves the run up to T by its enclosure first, as <code>--mo-prove</code> does, and then the time after T by induction from the set the run is in there:</p>
+<div class="highlight"><pre><span></span><code>fabelica<span class="w"> </span>--mo-prove<span class="w"> </span>BatchSequence.mo<span class="w"> </span>--induct<span class="w"> </span>--until<span class="w"> </span><span class="m">1200</span>
+</code></pre></div>
+<p>In the Requirements tab it is <em>the run, then for all time</em>, closed at the experiment's StopTime.</p>
+<p>From that set the invariants guessed are its own bounds: each state's and pre value's range at T, and a little beyond, and each discrete value as the set decides it. They hold there by intervals; z3 asks of each of them, up to 65 s each, whether a step keeps it. A requirement not proven over the run, or a Within still waiting for its Response at T, leaves the run's verdicts as they are, said in the note. The JSON gets <code>closed</code>: the run's start, its end, its steps and its states' ranges at the end.</p>
+<p>The plant has to rest exactly, and a fluid net rests only where nothing leaks. <a href="../examples/sequences-and-interlocks.html#batchsequence">BatchSequence</a>'s fill valve shuts tight (Kv0 0), a check valve behind its pump keeps the product header out of the tank, and the tank is filled at its bottom: a tight valve into a port above the level leaves that port's pressure undetermined in Modelica.Fluid's vessel. Its pump runs up and down in 10 s, so that the proof's solution of the pump, the check valve and the tank follows from one instant to the next. Three of its six requirements are proven so for all time; for two others z3 does not decide in its time that a step keeps the drives' positions and the tank's mass and energy, each question carrying the whole fluid net, and batchThrough's window is too long to unroll.</p>
+<h2 id="when-one-does-not-hold-a-counterexample">When one does not hold: a counterexample<a class="headerlink" href="#when-one-does-not-hold-a-counterexample" title="Permanent link">&para;</a></h2>
+<p>With inputs free, <code>--mo-prove</code>, with <code>--induct</code> or without, runs the model's step 32 times from its start: 24 runs with its inputs changing at random, each at a rate of its own, and 8 with its Boolean inputs changing as an operator presses buttons, a few changes close together and then a long hold. It watches each requirement in them as a run does. A run that violates one is cut down: its input changes are left out as long as it stays violated, and those left are moved as early as they still violate it (checked in four Euler steps to an Interval, so that a change does not move to where one step is too coarse for the plant). Then fabelica runs the simulator with those inputs. Where that run violates the requirement too, the verdict is <code>violated</code>, and the JSON has its <code>counterexample</code>:</p>
+<ul>
+<li><code>changes</code>: each change of an input from the start, <code>at</code> (s), <code>input</code> and <code>value</code>.</li>
+<li><code>run</code>: the simulator's verdict with them, <code>confirmed</code> where it is violated there too, and its time.</li>
+<li><code>case</code>: a <a href="../reference/command-line.html#a-test-file">test file</a>'s case with these inputs as expressions of time, the requirement <code>"not violated"</code>, to keep as a test: it fails until the model keeps the requirement under these inputs, and then it guards against a change that brings the violation back. Its <code>stop</code> ends its run at the violation itself, which its last instant judges (past it the inputs stay as last set, and an assumption they break later would fail the case even after the model is fixed). The tab offers it only for a counterexample a run confirmed.</li>
+</ul>
+<p>Where the simulator's run does not confirm it, the verdict stays <code>not proven</code>, and the detail says that a run of the step violates it and the simulator's does not: an Interval too coarse for the plant's fastest parts. Up to three counterexamples are tried.</p>
+<p>BinLoading's emptyAfterStop as it was first worded, <em>after a stop or the full bin the belt is empty within 70 s, but after an emergency stop</em>, is refuted that way, in seconds:</p>
+<div class="highlight"><pre><span></span><code>requirement emptyAfterStop violated: no Response within 70 s of the Trigger at 9.5 s
+  counterexample, from the start with: 0.5 s BC302_START false, 8.5 s ES300 false, 9 s ES300 true, 9.5 s BC302_STOP false (confirmed by a run, violated at 79.5 s)
+</code></pre></div>
+<p>The emergency stop leaves the belt standing loaded, and a stop pressed after it starts no run-on: nothing ever empties the belt. A start during the run-on is another way, the stop withdrawn and the feeder running again. The requirement asked for more than the control is meant to do. Its wording now: <em>a stop of the running belt (its contactor on) leaves it empty within 70 s, unless a start withdraws it first or the emergency stop comes</em>.</p>
+<h2 id="when-one-is-not-proven-why">When one is not proven: why<a class="headerlink" href="#when-one-is-not-proven-why" title="Permanent link">&para;</a></h2>
+<p>A <code>not proven</code> comes with its reason in <code>detail</code>:</p>
+<ul>
+<li><em>A Settles: not proven by induction without a linear loop's certificate.</em> Its time window is not encoded for induction; a <a href="#a-linear-loop-stable-and-bounded-for-all-time">linear loop's certificate</a> proves it, and <code>--mo-prove</code> without <code>--induct</code> follows it over the experiment's time. The detail says why there is no certificate and whether one of the runs violated it. With one, <em>U − Reference lies between … from its Time on</em> says how far it may be.</li>
+<li><em>z3 found a state all the invariants found allow where its Trigger rises, and steps from there without its Response for its Time</em> (a Within). Its <code>step_counterexample</code> gives that state, its Trigger and its Response, whether the plant's exact steps from there with the same inputs miss the Response too (<code>exact_step</code>), and its values no run reached.</li>
+<li><em>z3 could not decide its window in 120 s</em> (a Within): its Time is many steps and its inputs many choices at each.</li>
+<li><em>its window is … steps …, more than the 1000 the induction unrolls</em> (a Within): its Time over the proof's step. The forward proof, without <code>--induct</code>, follows it over the experiment's time.</li>
+<li><em>z3 found a state all the invariants found allow from which one step breaks it.</em> That is z3's counterexample to the step, in the JSON as <code>step_counterexample</code>: the states, discrete values and inputs it starts <code>from</code>; the requirement's values after the step, <code>next</code>; whether the plant's exact step from there breaks it too, <code>exact_step</code> (<code>violates</code>; <code>keeps</code>, where z3's step, its products enclosed by their ranges, is coarser than the plant's; <code>unsolved</code>); and <code>unreached</code>, its values that no run reached, with the least and greatest the runs did. A state no run came near points to an invariant that is missing; where the runs reached each of its values, a violation no run has found yet is possible.</li>
+<li><em>z3 could not decide in 65 s whether one step keeps it.</em> The question was too hard for z3 in that time.</li>
+</ul>
+<p><code>FABELICA_PROGRESS=1</code> prints on the command line what a proof is doing, as the window shows it: its runs, z3's rounds and what each round's question came to.</p>
+<p>Where <a href="https://cvc5.github.io/">cvc5</a> is installed, fabelica asks it the long questions beside z3: the start, a requirement's step given 60 s, a Within's window. fabelica finds cvc5 on the PATH, or where <code>FABELICA_CVC5</code> names it (<code>off</code>: not at all). cvc5 gets z3's question as SMT-LIB 2 at the same moment and the same time. Where z3 gives no answer in it, cvc5's decides: <em>unsat</em> proves; <em>sat</em> breaks the requirement, but without the values z3 gives for a counterexample. A detail then says <em>z3 and cvc5 could not decide</em>, or <em>cvc5 found steps … (cvc5 gives no values)</em>. The JSON's <code>cvc5</code> gives how many questions it was asked and how many it decided where z3 did not.</p>
+<p>BinLoading with an added requirement <em>the bin never above 384 kg</em> is not proven: z3 shows the bin at 384 kg with 2.83 kg still on the belt, the plant's step from there breaks it, and no run got the bin above 382.98 kg. The invariant fabelica found for the material, at most 386.83 kg on its way and in the bin, is too loose to rule that state out.</p>
+<h2 id="prove-them-in-the-window">Prove them in the window<a class="headerlink" href="#prove-them-in-the-window" title="Permanent link">&para;</a></h2>
+<p>The <strong>Requirements</strong> tab of the bottom panel lists the diagram's requirement blocks. Each row shows the block's verdict in the last run (● holds, ✗ violated, ○ not tested) next to its proof's. A click on a row selects the block and opens what the verdicts say.</p>
+<p><img alt="CarPark in the Requirements tab, its two car inputs free, proven for all time: each requirement block marked ◆, countRight opened with the invariants a step needs for it" src="../img/requirements/prove.png" /></p>
+<ul>
+<li><strong>Prove</strong> proves them over one of four scopes:</li>
+<li><em>over the run as given</em>: the inputs as the diagram gives them, as <code>--mo-prove</code> alone;</li>
+<li><em>inputs free, over the run</em>: the inputs set below free, through the experiment's time;</li>
+<li><em>inputs free, for all time</em>: by induction, as <code>--induct</code>;</li>
+<li><em>the run, then for all time</em>: the run to the experiment's StopTime first, then the time after it by induction from where the run is there, as <code>--induct --until</code> with the StopTime: <a href="#a-plant-that-comes-to-rest-the-run-then-all-time">a plant that comes to rest</a>.</li>
+<li><strong>Inputs</strong> sets each input of the diagram: as given, or free. A Boolean is then true or false at every step. A Real is <em>free in</em> a range (a new value at every step; with <em>at most … per s</em>, by at most that change a second) or <em>constant in</em> one. The setup is kept in the folder's <code>fabelica.json</code> under the diagram's file name.</li>
+</ul>
+<p>While it proves, the tab says what it is doing (the run to the start, z3's rounds, a Within's window, a counterexample's run) and how long it has taken. <strong>Cancel</strong> stops it. The proof runs in a process of its own, so the window can be used meanwhile. By induction it can ask a language model for invariants and a Lyapunov function, where one is set and <strong>Ask the language model for invariants and a Lyapunov function</strong> is ticked (<a href="#let-a-language-model-propose-invariants">below</a>); otherwise nothing of the diagram leaves the computer.</p>
+<p>Afterwards each requirement block has a mark at its bottom left: ◆ proven, ✗ violated, ? not proven. A requirement proven, but <a href="#met-trivially-and-a-plc-that-does-nothing">trivially</a>, is marked ◇ in its row, and a run's trivial <em>holds</em> ◐. Below the counts the tab says whether a PLC that does nothing meets the requirements too. The marks turn grey when the diagram changes, until it is proven again. A violated requirement is listed in <strong>Problems</strong> too.</p>
+<p>A row opened says more:</p>
+<ul>
+<li><strong>Proven</strong> by induction: the invariants a step needs for it (<code>needs</code>).</li>
+<li><strong>Violated</strong>: its counterexample's input changes, and whether the simulator's run with them violates it too. Three buttons:</li>
+<li><strong>Show in plot</strong> runs the diagram with those inputs. The plot gets the inputs it changes and what the requirement reads, with the cursor at the violation.</li>
+<li><strong>Replay in Real time</strong> makes the same run in Real time, to watch the plant go wrong. The couplings stay off: the inputs are the counterexample's, not a PLC's.</li>
+<li><strong>Add to tests</strong> writes the case into <code>tests.json</code> beside the diagram, which is made where there is none. The Tests tab runs it: it fails until the model keeps the requirement under these inputs.</li>
+<li><strong>Not proven</strong>: the reason, and z3's state next to what the runs reached, each value no run reached marked. <strong>Select its parts</strong> selects the parts it names in the diagram.</li>
+</ul>
+<p>Invariant and Assumption blocks (<a href="#help-the-proof-invariants-and-assumptions">below</a>) have rows too, tagged so: an invariant with its verdicts as a requirement's, an assumption marked A, assumed. A <a href="#a-loop-that-is-not-linear-a-lyapunov-function">LyapunovFunction</a> block is listed as an invariant.</p>
+<h2 id="help-the-proof-invariants-and-assumptions">Help the proof: invariants and assumptions<a class="headerlink" href="#help-the-proof-invariants-and-assumptions" title="Permanent link">&para;</a></h2>
+<p>Two more blocks in Automation.Requirements say what a proof may use rather than what the model is to do.</p>
+<ul>
+<li><strong>Invariant</strong>: its Condition holds in every state the model can reach. It is a lemma: watched in every run like an Always, proven like one, and every requirement's proof by induction may use it. Where it does not hold, a run or the proof says so, and nothing that needed it is proven. The JSON lists it with <code>"kind": "Invariant"</code>; a requirement proven with its help names it under <code>needs</code>. By induction its Condition is also one of the guesses where it reads as one (bounds and implications as fabelica writes them, <code>not g or b</code> too, joined by <code>and</code>): its own bound then tightens the step that proves it.</li>
+<li><strong>Assumption</strong>: its Condition holds in every run the requirements are claimed for: what the plant's surroundings promise (two buttons never pressed at once, the reset only with the bore empty). The proof follows only the runs where it holds: the proof over the run drops the states where it does not, the induction assumes it at every step, the runs that look for a counterexample stop where it breaks, and a counterexample whose run breaks it first is not confirmed. A run is watched for it: where it does not hold, its verdict is <em>not met</em>, no violation but the run outside the claim (<code>--verify</code> and a test case's "not violated" fail on it: such a run is no check of the requirements): a requirement violated before then is violated, any other is <em>not tested</em>, judged until then only. Where the assumptions hold in no state the run reaches, the proof says so instead of proving anything after that. An assumption is judged at the samples, by a proof and by a run alike; its Condition must read the model's variables (one that is a constant is refused), and each assumption its own declaration. By induction the JSON's <code>assumptions</code> says how many of its point runs broke one and by when; where every one did, its <code>note</code> (and the tab) says the proof may be about runs that end there, a claim about few runs or none.</li>
+</ul>
+<p>Library parts can bring invariants of their own: <code>annotation(__fabelica(invariants = {"Angle &gt;= 0", "Angle &lt;= 90"}))</code> in a class (the Barrier's) gives each of its instances, at any depth and in a class that extends it too, those candidates for a proof by induction, its names prefixed (<code>barrier.Angle &gt;= 0</code>), in the words a language model's are written in (<a href="#let-a-language-model-propose-invariants">below</a>); a bound may be one of the class's parameters by its name (the Press's <code>Position &lt;= Stroke</code>), negated too (<code>Residual &gt;= -ResidualMax</code>). They are candidates like the guessed ones: z3 keeps those a step keeps. The JSON's <code>library_invariants</code> lists each with its part and its fate, and the Requirements tab shows them under its summary. Its limits where a run may not reach them help most: a feeder's or a belt's speed at most 100 %, the ram never past its bottom.</p>
+<p>In the library: Feeder and BeltConveyor (their speed 0 to 100 %, the chute never below empty), Bin (its mass), TunnelBore (its vehicles and its CO), Barrier (its arm between 0 and 90 degrees), CarParkLane (its cars, at least one while one goes out), Press (the ram between its top and its bottom) and MLPController (its correction within ±ResidualMax). The material's bounds hold while what flows in is never negative: the parts behind them deliver none negative.</p>
+<p><a href="../examples/sequences-and-interlocks.html#tunneltraffic">TunnelTraffic</a> has both: <code>Invariant countInRange(Condition = count.Count &gt;= 0 and count.Count &lt;= 91)</code> and <code>Assumption resetEmpty(Condition = not T0 or tunnel.Vehicles == 0)</code>, the operator's promise. With its reset T0 free too, all six requirements and the invariant are proven for all time, in seconds; without the assumption one press of T0 while vehicles are in the bore breaks the count. <a href="../examples/sequences-and-interlocks.html#carpark">CarPark</a> with <code>Invariant armRange(Condition = barrier.Angle &gt;= 0 and barrier.Angle &lt;= 90)</code> proves it; one that says the arm stays below 45 degrees is violated by its first run.</p>
+<p>In the JSON an invariant is listed with the requirements, its <code>kind</code> "Invariant"; an assumption with <code>"verdict": "assumed"</code>. A requirement not supported, an invariant not proven or violated makes the proof not proven (exit code 1); an assumption does not.</p>
+<h2 id="let-a-language-model-propose-invariants">Let a language model propose invariants<a class="headerlink" href="#let-a-language-model-propose-invariants" title="Permanent link">&para;</a></h2>
+<p>Where <code>--induct</code> leaves a requirement not proven, an invariant may be missing that fabelica did not guess. <code>--llm</code> asks a language model for some, with the diagram's text, the names an invariant may read, the invariants proven and z3's states that broke the step:</p>
+<div class="highlight"><pre><span></span><code>fabelica<span class="w"> </span>--mo-prove<span class="w"> </span>BinLoading.mo<span class="w"> </span>--induct<span class="w"> </span>--free<span class="w"> </span>ES300<span class="w"> </span>--llm<span class="w"> </span><span class="s1">'claude -p'</span>
+fabelica<span class="w"> </span>--mo-prove<span class="w"> </span>BinLoading.mo<span class="w"> </span>--induct<span class="w"> </span>--free<span class="w"> </span>ES300<span class="w"> </span>--llm<span class="w"> </span>openrouter:VENDOR/MODEL
+</code></pre></div>
+<ul>
+<li>A command: it gets the question on its standard input and answers on its standard output (<code>claude -p</code>, <code>codex exec -</code>, a script of one's own). It runs in <code>sh</code>; in the app with the PATH a terminal of the user's zsh or bash has, before the app's own, so it finds what a terminal finds also in an app started from the Finder; on the command line with the caller's PATH. <strong>Cancel</strong> stops it with the proof.</li>
+<li><code>openrouter:MODEL</code>: OpenRouter's API, the key in <code>OPENROUTER_API_KEY</code>.</li>
+<li><code>kiconnect:MODEL</code>: KI:connect.nrw's API, the key in <code>KICONNECT_API_KEY</code>, another address in <code>KICONNECT_BASE_URL</code>.</li>
+</ul>
+<p><code>FABELICA_LLM</code> gives the one <code>--llm</code> names where none is given (the command line's only: the window has its own). The model answers with invariants as fabelica writes them (<code>pre(stopping.Q) =&gt; sf301.Speed &lt;= 0</code>); fabelica reads each one, leaves out those a run breaks, and proves the requirements again with the rest beside its own guesses. It asks again while one is not proven, at most three times, until the model has nothing new. The JSON's <code>llm</code> lists each invariant proposed with its fate: <code>kept</code>, <code>a run breaks it</code>, <code>not kept by a step</code> (z3 dropped it) or <code>unreadable</code>. What the model proposes is proven or dropped like any guess: it can make a proof possible, never a wrong one.</p>
+<p>Where the loop is <a href="#a-loop-that-is-not-linear-a-lyapunov-function">not linear</a>, fabelica's own Lyapunov function is not kept and a requirement is still not proven, it asks the model once more, for a Lyapunov function, with why its own was not kept: up to three, each a line <code>V = EXPRESSION; Level = NUMBER</code>. Each is tried as a LyapunovFunction block beside the diagram, the invariants the model gave and the proof kept beside it as Invariant blocks, and the proof runs again with them; the first one kept answers, its note saying so, the blocks added not among its requirements. The JSON's <code>llm.lyapunov</code> lists each with its fate: <code>kept</code>, <code>unreadable</code> (a V only of names, numbers, operators and brackets is taken, since it goes into the block as written), or why its boxes do not keep it.</p>
+<p>In the window, <strong>Language Model…</strong> (in the <strong>fabelica</strong> menu on a Mac, the <strong>File</strong> menu on Windows and Linux) sets the one a proof asks: none, a command, or a model of OpenRouter or KI:connect.nrw. An API key typed there stays in the app's memory for the session and is never written to a file; without one, the key comes from the environment variable above. Another model, or a key typed, takes effect only once a second question of fabelica's confirms it, saying what will run (a command, one line, runs in a shell) or where the diagram's text will go; a command is asked about once more in each session, before it first runs. The Requirements tab, proving for all time, then offers <strong>Ask the language model for invariants and a Lyapunov function</strong>, off until it is ticked. Under the summary it shows how many times the model was asked, each invariant and each Lyapunov function it proposed with its fate, and any error. <strong>Copy the kept ones as blocks</strong> puts those the proof kept on the clipboard: invariants as <a href="#help-the-proof-invariants-and-assumptions">Invariant</a> blocks, written in Modelica (<code>g =&gt; b</code> as <code>not g or b</code>), a Lyapunov function as a LyapunovFunction block. Pasted into the diagram, a run watches each one and every proof uses them, with no model asked again. Like every requirement proven by induction they are proven at the samples: a run that watches one between two samples may see a value cross it there.</p>
+<h2 id="met-trivially-and-a-plc-that-does-nothing">Requirements met trivially, and a PLC that does nothing<a class="headerlink" href="#met-trivially-and-a-plc-that-does-nothing" title="Permanent link">&para;</a></h2>
+<p>A requirement can be proven and still say nothing. Where what it is about never comes, it holds whatever the design would do there. And requirements that only say what must never happen are all met by a PLC that does nothing: a ram never driven is never driven without both hands. After each proof fabelica looks for both, on a copy of the model of its own, so the proof's verdicts stay as they are.</p>
+<p><strong>Met trivially.</strong> For each proven requirement it looks at what the requirement is about:</p>
+<ul>
+<li>an Always' or an InRange's Active, where it is set;</li>
+<li>a Within's or a Settles' Trigger;</li>
+<li>each alternative of an Always' Condition, as with a run above: that the others are not always true.</li>
+</ul>
+<p>It first runs the model 32 times with the inputs free, as the proof has them, to find a run where each comes about. One that no run reaches is proven never to come, as the proof was: over the run, or by induction. The row then says <em>proven, trivially</em> and why: <code>press.Position &gt; 1000 never true, so GO never mattered (proven never to come over the run to 1 s)</code>. Such a requirement is most likely not what it was meant to say, or the design never gets to where it matters. Where that proof fails, nothing is said to be trivial: the row says <em>not reached in the runs</em> (<code>unexercised</code>), as a run not tried may still bring it about.</p>
+<p><strong>A PLC that does nothing.</strong> Every signal from the control's blocks into the plant is held at 0 or false: the valve stays closed, the pump and the heater off, the ram not driven. The control's blocks are Fabelica.Automation's and Modelica.Blocks', but not its sources; the plant's parts are all others but the diagram's connectors. The requirements are then judged in 32 runs with the inputs free. A requirement it violates rejects it, and the tab says which one and when. If none does, the requirements do not ask the plant to do anything, and one is missing that does: a Within whose Trigger is a command or the plant's state, and whose Response is what is to come of it.</p>
+<p><a href="../examples/sequences-and-interlocks.html#twohandpress">TwoHandPress</a> had five requirements of the kind that never ask: none rejected a PLC that never drives the ram. Its sixth, goesDown, does: <em>the ram is driven down within 0.05 s of both hands pressed within 0.5 s of each other, after both had let go, the foot switch pressed</em>. The PLC that does nothing breaks it after four button changes, and the PLC as built keeps it for all time. <a href="../examples/sequences-and-interlocks.html#batchsequence">BatchSequence</a>'s batchThrough does the same for a sequence that never starts: <em>heated to 60 °C and drained within 1100 s of the operator's start</em>.</p>
+<p><code>--mo-prove</code> writes both into its JSON:</p>
+<ul>
+<li><code>vacuity</code>: each requirement's premises and alternatives, each <code>reached</code> (with the run's input changes and when), <code>never</code> (proven), or <code>not reached</code>;</li>
+<li><code>do_nothing</code>: the signals held, the runs, <code>rejected_by</code>, each requirement with its time, why, and its input changes, and <code>unchecked</code>, those the proof does not take, which it was not judged by;</li>
+<li>each requirement's row: <code>trivially</code>, where it is so, and <code>unexercised</code>, where what it is about came about in no run and was not proven never to come.</li>
+</ul>
+<p>It also says them after the JSON:</p>
+<div class="highlight"><pre><span></span><code>requirement past proven, trivially: its Trigger never true (proven never to come over the run to 1 s)
+a PLC that does nothing (press.Down held at 0): rejected by goes at 0.06 s
+</code></pre></div>
+<p>The PLC that does nothing is judged by runs, not proven. Only the signals from the library's control blocks are held: an MCU's program or an FMU stay as they are. Only an Always' Condition written in the diagram itself is split into its alternatives, not one bound in a part's class.</p>
+<h2 id="what-a-verdict-is-worth">What a verdict does and does not prove<a class="headerlink" href="#what-a-verdict-is-worth" title="Permanent link">&para;</a></h2>
+<p>A Boolean's change, a Condition false, a Trigger or a Response, is judged at its very time: the blocks record it at its event, so a pulse shorter than the Interval counts too, even one that lasts no time, two switches on at once for the instant before the trip they cause takes effect. A value, InRange's and Settles' U, is watched at the run's start and at the end of each of its steps (its Interval): an excursion that comes and goes within one Interval is not seen. Watch a fast value with a shorter Interval, or through a limit switch, whose change is a Boolean's.</p>
+<p>A step whose facts allow no state at all would keep every invariant: the induction checks that the invariants it keeps and the step's facts allow some state, and refuses the proof where they do not. A run's verdict is evidence about the runs that were made, not a proof. <em>Holds</em> means it held in this run, with these inputs and parameters. Try the cases that matter: other set points, disturbances, parameters at their limits, or prove them for all inputs in a range with <code>--mo-prove</code>.</p>
+<p>The example <a href="../examples/tanks-and-levels.html#levelcontrolrequirements">Level control and its requirements</a> has three requirements. Two of them are violated until its controller is tuned. The example <a href="../examples/sequences-and-interlocks.html#pumpdryrunprotection">Pump dry-run protection</a> has a Within and an Always on its trip: one holds, the other is not tested until the trip comes too late. <a href="../examples/sequences-and-interlocks.html#heatertrip2oo3">Two-out-of-three heater trip</a> catches a trip that does not come and one that comes too early, and <a href="../examples/sequences-and-interlocks.html#dutystandbypumps">Three pumps, two on duty</a> states the rules of its duty and standby logic as requirements over the block's inputs and outputs.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    <script id="__config" type="application/json">{"base": "..", "features": ["navigation.sections", "navigation.top", "search.suggest", "content.code.copy"], "search": "../assets/javascripts/workers/search.6ce7567c.min.js", "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.525ec568.min.js"></script>
+      
+    
+  </body>
+</html>

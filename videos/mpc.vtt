@@ -1,0 +1,37 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:57.120
+Control a level with a model predictive controller. In this tutorial a model predictive controller takes over a tank's level from a PI controller. You linearize the tank where it runs, let nomosim make a linear MPC of that model, put it in the PI controller's place and compare the two. Then you make the controller a model of its own and export it as Structured Text for a PLC. It takes about twenty minutes. You should know how to analyze a level control loop. Open the example Level control loop, LevelControl, and save it in a folder of your own: the controller will become a model beside it. A PI controller, lic101, holds the tank's level by its feed valve v101. The orange L on the line from the controller to the valve is a linear analysis point, where nomosim opens the loop to measure the plant.
+
+2
+00:00:57.920 --> 00:01:21.360
+Switch to Real time, set Pacing to 50× and click Run. At some 300 seconds set LIC101 SP to 1.4 in the Signals tab. The PI controller opens the feed valve, and the level overshoots to 1.45 m before it settles at 1.4 m, within a centimetre after some ten minutes.
+
+3
+00:01:22.160 --> 00:02:03.360
+Open the Linear analysis tab, add tank.level as an output and click steady state: nomosim linearizes the model where the run has settled, at 1.4 m with the feed valve at 13 %. Choose the channel from the loop point to tank.level: this is the plant, from the valve's position to the level. Its step response rises by 0.215 m per percent with a time constant of some 45 minutes. Click LinearMPC. nomosim makes a model predictive controller of this channel, its model the linearization and its operating point where it was made, and copies it.
+
+4
+00:02:04.160 --> 00:03:02.720
+Stop the run and switch back to Design. Delete the PI controller, press Command V and click where it was. Press Control E to mirror the new controller, so that its inputs face the set point and the level, and connect it: LIC101 SP to its SP, the level indicator's PV to its PV, and its Y to the feed valve's Position. A right-click on the empty diagram and Route all connections tidies the lines. Its properties hold the model: A, B, C and D, and the operating point U0 and Y0. nomosim proposed a horizon of four of the plant's time constants and a cycle of a thirtieth of it, the rule for a controller that waits for the plant. This valve fills the tank far faster than the tank settles by itself, so set Horizon to 60 and Ts to 2: a minute ahead, every two seconds.
+
+5
+00:03:03.520 --> 00:03:42.000
+Run it in Real time again and raise the set point to 1.4 at 300 seconds. The model predictive controller opens the valve fully, eases it as its prediction comes near the set point, and brings the level to 1.4 m in two minutes without overshoot. It settles 3 mm above and creeps towards the set point at the tank's own pace: its model started at the point it was made, 1.4 m, while the tank started at 1 m, and the model is still on its way there. A linear model fits near its point; Linear model predictive level control shows more of that.
+
+6
+00:03:42.800 --> 00:04:07.600
+Code is exported from a diagram of the controller alone: the tank's fluid parts do not go onto a PLC. Right-click the controller and choose Create subsystem, name it LevelController and click OK. nomosim writes LevelController.mo beside the diagram, the controller with a connector for each of its lines, and puts it in the controller's place.
+
+7
+00:04:08.400 --> 00:04:19.440
+Open LevelController. It holds the controller and three connectors, which become the code's inputs and output. Mirror the controller back and route its lines as before.
+
+8
+00:04:20.240 --> 00:04:55.520
+Choose File, Export Code as Structured Text, enter the cycle time 2, the controller's Ts, and choose a folder. nomosim writes LevelController.st: a function block for a PLC, to be called once every two seconds by a cyclic task, and the functions it uses. Its parameters are inputs with their defaults, so the PLC can set the model and the limits; Error marks a cycle whose outputs are not to be trusted. File, Export Code as C makes the same controller for a microcontroller.
+
+9
+00:04:56.320 --> 00:05:37.760
+What you have done: watched a PI controller take a set point step; linearized the plant where it ran and made a model predictive controller of it at a button; put it in the loop, set its horizon and cycle, and compared it; made it a model of its own and exported it as Structured Text. How the exported controller is tested on a PLC against the plant in nomosim, over PROFINET: Test an exported controller on a PLC. A controller whose model is the plant's nonlinear one, and its tuning: Use a model predictive controller. Why there are two, and what runs where: Advanced process control.

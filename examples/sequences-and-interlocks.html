@@ -1,0 +1,3402 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Process simulation for virtual commissioning: Modelica diagrams of plants (tanks, valves, pumps, drives, reactors, columns) run in real time and coupled to a PLC over OPC UA; linear analysis; and circuit simulation with ngspice.">
+      
+      
+      
+        <link rel="canonical" href="https://fab21-hochschule-dusseldorf.github.io/fabelica/examples/sequences-and-interlocks.html">
+      
+      
+        <link rel="prev" href="mixtures-and-reactions.html">
+      
+      
+        <link rel="next" href="measurement-chains.html">
+      
+      
+      <link rel="icon" href="../img/logo.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.5.39">
+    
+    
+      
+        <title>Sequences and interlocks - fabelica</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.8c3ca2c6.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.06af60db.min.css">
+      
+      
+
+
+    
+    
+      
+        <script src="../assets/external/unpkg.com/iframe-worker/shim.js"></script>
+      
+    
+    
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="deep-orange">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#sequences-and-interlocks" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../index.html" title="fabelica" class="md-header__button md-logo" aria-label="fabelica" data-md-component="logo">
+      
+  <img src="../img/logo.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            fabelica
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Sequences and interlocks
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="deep-orange"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="deep-orange"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      <label class="md-header__button md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+      </label>
+      <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../index.html" title="fabelica" class="md-nav__button md-logo" aria-label="fabelica" data-md-component="logo">
+      
+  <img src="../img/logo.svg" alt="logo">
+
+    </a>
+    fabelica
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../install.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Install
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Tutorials
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            Tutorials
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Process simulation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            Process simulation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/process-first.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Your first process simulation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/process-build.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a tank system
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/level-loop.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Analyze a level control loop
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/mpc.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Control a level with a model predictive controller
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/io-link.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    IO-Link devices on a simulated master
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Circuit simulation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
+            Circuit simulation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/first-circuit.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Your first circuit
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/frequency-response.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Frequency response
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/sweeps.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sweeps and measurements
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/blocks.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Your own block
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    3D
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            3D
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/pendulum.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build an inverted pendulum
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Examples
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            Examples
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="tanks-and-levels.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Tanks and levels
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="flow-and-pressure.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Flow and pressure
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="heat-and-temperature.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Heat and temperature
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="heat-losses-and-buildings.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Heat losses and buildings
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="steam-gas-and-refrigeration.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Steam, gas and refrigeration
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="mixtures-and-reactions.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Mixtures and reactions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  <span class="md-ellipsis">
+    Sequences and interlocks
+  </span>
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="sequences-and-interlocks.html" class="md-nav__link md-nav__link--active">
+        
+  
+  <span class="md-ellipsis">
+    Sequences and interlocks
+  </span>
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#pumpdryrunprotection" class="md-nav__link">
+    <span class="md-ellipsis">
+      Pump dry-run protection
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#heatertrip2oo3" class="md-nav__link">
+    <span class="md-ellipsis">
+      Two-out-of-three heater trip
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#dutystandbypumps" class="md-nav__link">
+    <span class="md-ellipsis">
+      Three pumps, two on duty
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#batchsequence" class="md-nav__link">
+    <span class="md-ellipsis">
+      Batch by a step chain
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#batchbranches" class="md-nav__link">
+    <span class="md-ellipsis">
+      Batch by a sequence with branches
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#batchabort" class="md-nav__link">
+    <span class="md-ellipsis">
+      Batch with a superstate and an emergency stop
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtrationstation" class="md-nav__link">
+    <span class="md-ellipsis">
+      Filtration station with backwash
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#binloading" class="md-nav__link">
+    <span class="md-ellipsis">
+      Loading a bin with bulk solids
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tunneltraffic" class="md-nav__link">
+    <span class="md-ellipsis">
+      Traffic in a tunnel bore
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#twohandpress" class="md-nav__link">
+    <span class="md-ellipsis">
+      A press with a two-hand control
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#carpark" class="md-nav__link">
+    <span class="md-ellipsis">
+      A car park with one barrier and two loops
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#carparksequence" class="md-nav__link">
+    <span class="md-ellipsis">
+      The car park as a sequence
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="measurement-chains.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Measurement chains
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="mechanics.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Mechanics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="stations-in-3d.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Stations in 3D
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="pea.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Process equipment assemblies
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="microcontrollers.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Microcontrollers
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    How-to guides
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            How-to guides
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_2" id="__nav_5_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Process simulation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_2">
+            <span class="md-nav__icon md-icon"></span>
+            Process simulation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/place-components.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Place components
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/connect-and-media.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Connect parts and set the medium
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/parameters-and-inputs.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Set parameters and inputs
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/run-and-snapshots.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run, pace and take snapshots
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/operate-by-hand.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Operate a plant by hand
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/opc-ua.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Couple to a PLC over OPC UA
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/profinet.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Couple to a PLC over PROFINET
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/mqtt.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Exchange messages over MQTT
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/controllers.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a control loop
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/interlocks-and-sequences.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build interlocks and sequences
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/requirements.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Check what a model is to do
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/export-code.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Export a controller as code
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/export-fmu.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Export a diagram as an FMU
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/fmu-block.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use an FMU as a block
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/mtp.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Make a plant a process equipment assembly (MTP)
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/recipe-on-a-plc.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run a recipe against a PEA on a PLC
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/model-predictive-control.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use a model predictive controller
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/plc-in-the-loop.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Test an exported controller on a PLC
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/advanced-process-control.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run an APC beside a PLC
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/learn-a-controller.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Train a learned controller
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/measurement-chains.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a measurement chain
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/heat-and-buildings.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Model heat losses, walls, radiators and rooms
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/fittings.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use check valves, pressure reducers and filters
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/linear-analysis.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Analyze a loop linearly
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/estimate-parameters.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Estimate a diagram's parameters from measured data
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/mixtures-and-reactions.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Simulate mixtures and reactions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/spice-in-modelica.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use a circuit in a process diagram
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/microcontroller.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run a microcontroller in a diagram
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/modelica-libraries.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use Modelica libraries
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/draw-an-icon.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Draw a diagram's icon
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/machines-in-3d.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a machine in 3D
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/material-flow.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a material flow
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/cad-in-the-material-flow.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Bring a CAD part into the material flow
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_3" id="__nav_5_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Circuit simulation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_3">
+            <span class="md-nav__icon md-icon"></span>
+            Circuit simulation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/open-files.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Open schematics, symbols and netlists
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/model-libraries.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use model libraries
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/symbols.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Draw and edit symbols
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/analyses.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Choose an analysis
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/plot-and-measure.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Plot and measure
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/poles-and-zeros.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Find poles and zeros
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/laplace.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use a transfer function as a source
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_4" id="__nav_5_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Everywhere
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_4">
+            <span class="md-nav__icon md-icon"></span>
+            Everywhere
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/windows.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Work with several windows
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/version-history.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Keep a version history
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/recover-work.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Recover unsaved work
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/export.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Export diagrams, plots and results
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/ai-assistant.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Let an AI assistant use fabelica
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Reference
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            Reference
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/library.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    The Fabelica library
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/diagram-files.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Diagram files and annotations
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/modes-and-panels.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Modes, views and panels
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/opc-ua.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    OPC UA coupling
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/linear-analysis.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Linear analysis
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/keys-and-menus.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Keys and menus
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/analyses-and-directives.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Analyses and directives
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/plot-window.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    The plot window
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/parts.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Parts and symbols
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/files.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Files and folders
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/command-line.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Command line and MCP
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Explanation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            Explanation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/how-a-diagram-runs.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    How a diagram runs
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/library.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    The Fabelica library, an overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/linearization.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Linearization
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/advanced-process-control.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Advanced process control
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/mtp.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    MTP: a PEA, real or virtual
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/rumoca.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    rumoca, the Modelica engine
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/material-flow.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material flow beside Modelica
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/openmodelica.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Checked against OpenModelica
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/how-it-works.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    How a circuit simulation runs
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/hierarchy.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Hierarchy
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/windows-and-engine.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Several windows, one ngspice engine
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/compatibility.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Compatibility
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Project
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            Project
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../documentation.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    How this documentation is made
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Rechtliches
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            Rechtliches
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../legal/impressum.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Impressum
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../legal/datenschutz.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Datenschutz
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#pumpdryrunprotection" class="md-nav__link">
+    <span class="md-ellipsis">
+      Pump dry-run protection
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#heatertrip2oo3" class="md-nav__link">
+    <span class="md-ellipsis">
+      Two-out-of-three heater trip
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#dutystandbypumps" class="md-nav__link">
+    <span class="md-ellipsis">
+      Three pumps, two on duty
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#batchsequence" class="md-nav__link">
+    <span class="md-ellipsis">
+      Batch by a step chain
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#batchbranches" class="md-nav__link">
+    <span class="md-ellipsis">
+      Batch by a sequence with branches
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#batchabort" class="md-nav__link">
+    <span class="md-ellipsis">
+      Batch with a superstate and an emergency stop
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtrationstation" class="md-nav__link">
+    <span class="md-ellipsis">
+      Filtration station with backwash
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#binloading" class="md-nav__link">
+    <span class="md-ellipsis">
+      Loading a bin with bulk solids
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tunneltraffic" class="md-nav__link">
+    <span class="md-ellipsis">
+      Traffic in a tunnel bore
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#twohandpress" class="md-nav__link">
+    <span class="md-ellipsis">
+      A press with a two-hand control
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#carpark" class="md-nav__link">
+    <span class="md-ellipsis">
+      A car park with one barrier and two loops
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#carparksequence" class="md-nav__link">
+    <span class="md-ellipsis">
+      The car park as a sequence
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+<h1 id="sequences-and-interlocks">Sequences and interlocks<a class="headerlink" href="#sequences-and-interlocks" title="Permanent link">&para;</a></h1>
+<p>Plants with their protection and their sequence built in: a pump that must not run dry, a heater tripped by two of three temperature switches, a batch run by a step chain, a training plant's filtration station with its sequences and a pressure controller, a feeder and a belt loading a bin with bulk solids, the traffic in a tunnel bore, counted at its loops, and a press with a two-hand control. In a real plant these are the PLC's; here they stand beside the plant as blocks of <a href="../how-to/interlocks-and-sequences.html">Automation.Logic</a>, and every one of them is fail-safe: the actuator runs only while its command and its permissive are both 1.</p>
+<h2 id="pumpdryrunprotection">Pump dry-run protection<a class="headerlink" href="#pumpdryrunprotection" title="Permanent link">&para;</a></h2>
+<p><img alt="The PumpDryRunProtection diagram: the feed valve into tank T710, pump P710 with its motor to the header; the low level switch, the on delay, the permissive latch with its acknowledgement and the AND with the run command; on the right the requirements tripsInTime and neverDry, fed by the low level switch, the level indicator's Below and the pump not running" src="../img/examples/PumpDryRunProtection.png" /></p>
+<p><strong>The plant.</strong> Tank T710 (2 m, 1 m²) is fed through V710 and drained by the pump P710 into a header at 3 bar. The low level switch LSL710 switches below 0.3 m and back above 0.4 m; held for 5 s by an OnDelay against short dips, it resets the permissive P710_OK, a Latch whose reset wins over its set, the acknowledgement P710_ACK. The pump runs while P710_RUN and P710_OK are both 1. Two <a href="../how-to/requirements.html">requirements</a> watch the protection: tripsInTime, <em>the pump off within 10 s of a low level</em> (Within, its Trigger LSL710, its Response the pump not running), and neverDry, <em>the pump never runs with the level below 0.2 m</em> (Always, Active while the level indicator's Below says the level is under 0.2 m).</p>
+<p><strong>What it shows.</strong> A dry-run protection with the three things it needs: a switch with a hysteresis, a delay against short dips, and a trip that holds until it is acknowledged, and only once the cause is gone. Its requirements check the protection's timing, on logic: a response within a time, a condition while another one holds.</p>
+<p><strong>Try it.</strong> In Real time wait for the trip, then set P710_ACK while the level is still low: nothing happens. Set it again once the level is above 0.4 m: the pump runs again. Then set dly710's T to 90 s and run it again: the trip comes too late.</p>
+<p><strong>What you should see.</strong> The pump draws more (some 3 kg/s) than the feed brings (1.39 kg/s), so the level falls from 1 m and passes 0.3 m after some 410 s. 5 s later P710_OK and the pump go off, and the feed alone fills the tank again, 1.39 mm a second. Past 0.4 m LSL710 is off again, but the pump stays off to the end: nobody acknowledged. With P710_ACK held from the start the trip still wins while the level is low, and the pump runs again as the level passes 0.4 m. tripsInTime holds: LSL710 comes on at 411.1 s, the pump is off 5 s later. neverDry is not tested: the protection stops the pump at 0.29 m, so the level never gets below 0.2 m. With T 90 s both are violated: tripsInTime at 421.1 s, 10 s after the low level, and neverDry at 471.7 s, as the level passes 0.2 m with the pump still running.</p>
+<p><img alt="PumpDryRunProtection in the Requirements tab after its proof, over the run as given: each requirement's verdict, its blocks marked in the diagram above" src="../img/examples/PumpDryRunProtection-proof.png" /></p>
+<p><a download="PumpDryRunProtection.mo" href="PumpDryRunProtection.mo">Download PumpDryRunProtection.mo</a></p>
+<h2 id="heatertrip2oo3">Two-out-of-three heater trip<a class="headerlink" href="#heatertrip2oo3" title="Permanent link">&para;</a></h2>
+<p><img alt="The HeaterTrip2oo3 diagram: tank T715 with its electric heater, its heat loss and its drain valve, three temperature switches at three heights, the two-out-of-three voter, the permissive latch with its acknowledgement through an edge detector and the AND with the heater's command; below, its four requirement blocks" src="../img/examples/HeaterTrip2oo3.png" /></p>
+<p><strong>The plant.</strong> Tank T715 holds 1 m of water at 70 °C, heated by an electric heater of 50 kW while H715_ON, and losing heat to the surroundings at 20 °C, 100 W per K (its HeatLoss hl715). Three temperature switches, TSH715A, B and C, switch at 79, 80 and 81 °C, a degree apart as three real ones are. A Voter2oo3 trips the heater when two of them have switched, through a permissive latch that holds until acknowledged: the rise of H715_ACK sets it again (an EdgeDetector), so that a held acknowledgement cannot keep re-arming the heater. One switch alone only reports a discrepancy, H715_DISC. Four <a href="../how-to/requirements.html">requirements</a> watch the trip, each with its inputs expressions: notScalding, <em>the water never above 85 °C: the trip comes</em> (InRange on the temperature); heatsUp, <em>the water reaches 79.5 °C within 300 s: the trip does not come too early</em> (Within, its Response the temperature above 79.5 °C, its Trigger open: the start); tripsInTime, <em>the heater off within 1 s of two switches</em> (Within, its Trigger two or three switches on); noSingleTrip, <em>one switch alone never trips</em> (Always: the voter trips only with two switches on).</p>
+<p><strong>What it shows.</strong> Redundant sensors voted two out of three: a single switch that fails or switches early neither trips the plant nor keeps it from tripping. And a trip that holds after its cause has gone, until acknowledged. Its requirements catch both ways a trip goes wrong: one that does not come, and one that comes too early, at a single switch.</p>
+<p><strong>Try it.</strong> In Real time, once the switches are back (H715_DISC off, after 328 s), set H715_ACK: H715_OK comes back, the heater with it, and trips again as the water reaches 80 °C, within half a minute. Leave H715_ACK on or set it back: only its rise acknowledges. Make one switch fail high: in the design set tsh715c's UpperLimit to 20 °C. H715_DISC is on from the start, and the trip now comes with the first sound switch, at 79 °C, after 168 s. Make two switches fail low, tsh715b's and tsh715c's UpperLimit 200 °C: nothing trips.</p>
+<p><strong>What you should see.</strong> The water warms by 0.054 K a second at first: 50 kW less 5 kW of loss, on 199 kg. At 79 °C, after 168 s, the first switch: H715_DISC comes on, no trip. At 80 °C, after 187 s, the second: H715_OK goes off, the heater with it. Now the tank cools by its loss, 0.43 K a minute: below 80 °C at once, so the voter lets go, and below 79 °C after 327 s, where H715_DISC goes off with the last switch. The heater stays off all the same, to the end: the trip holds until acknowledged. The third switch never switches. All four requirements hold: the water passes 79.5 °C after 178 s, and tripsInTime sees the instant two switches are on, though it lasts no time, as the water falls below 80 °C at once. With two switches failed low notScalding is violated at 282.5 s, as the water passes 85 °C, and tripsInTime is not tested: two switches never come on. With one failed high the trip comes with the first sound switch, at 79 °C: heatsUp is violated at 300 s, the degraded trip told. A voter that trips on one switch (Y = U1 or U2 or U3) is caught twice: noSingleTrip at 168.3 s, the first switch's own time, and heatsUp at 300 s.</p>
+<p><img alt="HeaterTrip2oo3 in the Requirements tab after its proof, its switch-on and acknowledgement free over the run: each requirement's verdict, its blocks marked in the diagram above" src="../img/examples/HeaterTrip2oo3-proof.png" /></p>
+<p><a download="HeaterTrip2oo3.mo" href="HeaterTrip2oo3.mo">Download HeaterTrip2oo3.mo</a></p>
+<h2 id="dutystandbypumps">Three pumps, two on duty<a class="headerlink" href="#dutystandbypumps" title="Permanent link">&para;</a></h2>
+<p><img alt="The DutyStandbyPumps diagram: three pumps P1, P2 and P3 in parallel, each from its suction through its check valve into the header, each with its motor above it; the DutyStandby block on the left, its inputs P1_OK to P3_OK, its run commands to the motors; three requirement blocks on the right" src="../img/examples/DutyStandbyPumps.png" /></p>
+<p><strong>The plant.</strong> Three pumps in parallel, P1, P2 and P3, each from its suction at 1 bar through its check valve into a header at 3 bar, 2.64 kg/s each. A DutyStandby block runs as many of them as demanded, 1, from 120 s 2, from 300 s 1 again (its Demand, an expression in its properties), of those that are ready (P1_OK to P3_OK, the PLC's), those with the fewest run hours first: P2 with 800 h, P3 with 950 h, P1 with 1200 h (its Hours, as the PLC counts them). Three <a href="../how-to/requirements.html">requirements</a> say what that logic must do, each an Always with its Condition an expression over the block's inputs and outputs: asDemanded, <em>as many pumps run as demanded, as far as they are ready</em>; onlyReady, <em>only a ready pump runs</em>; fewestHours, <em>no pump runs that has more hours than a ready one standing</em>.</p>
+<p><strong>What it shows.</strong> Requirements of discrete logic, written as rules over its inputs and outputs, as a function block's contract is: what the logic must do, not how it does it. The rules hold for any demand and any faults; a run checks them for those it meets.</p>
+<p><strong>Try it.</strong> In Real time switch P2_OK off and on again. On the command line: <code>fabelica --mo-run DutyStandbyPumps.mo --verify --set "P2_OK=not (time &gt; 180 and time &lt; 240)"</code>. Then switch two pumps off, P1_OK and P3_OK: with a demand of 2 only P2 runs, and asDemanded still holds, as far as they are ready.</p>
+<p><strong>What you should see.</strong> P2 runs alone, 2.64 kg/s into the header; from 120 s P3 too, 5.28 kg/s; from 300 s P2 alone again. All three requirements hold. With P2 not ready from 180 to 240 s P1 runs in its place, and the header keeps its 5.28 kg/s; at 240 s P2 is back and P1 off. A selection that forgets Ok runs P2 while it is not ready: asDemanded and onlyReady are violated at 180 s.</p>
+<p><img alt="DutyStandbyPumps in the Requirements tab after its proof, over the run as given: each requirement's verdict, its blocks marked in the diagram above" src="../img/examples/DutyStandbyPumps-proof.png" /></p>
+<p><a download="DutyStandbyPumps.mo" href="DutyStandbyPumps.mo">Download DutyStandbyPumps.mo</a></p>
+<h2 id="batchsequence">Batch by a step chain<a class="headerlink" href="#batchsequence" title="Permanent link">&para;</a></h2>
+<p><img alt="The BatchSequence diagram: tank T720 with its stirrer and heater, the fill valve with its pulse drive above it, its line down to the tank's bottom, drain pump P722 with its pulse drive and a check valve behind it there too; the step chain with its transitions from the level and temperature switches, edge detectors, an off delay for the stirrer, the hold's on delay" src="../img/examples/BatchSequence.png" /></p>
+<p><strong>The plant.</strong> Tank T720 (2 m, 1 m²) is filled and drained at its bottom: through the valve V721, which shuts tight, and by the pump P722, 10 s up to full speed and down again, a check valve behind it that keeps the product header's 2 bar out of the tank while the pump stands. It has a stirrer and an electric heater of 150 kW. A StepChain of four steps runs the batch, started by an operator's start at 10 s: 1 fill to 0.5 m (LSH720), 2 heat to 60 °C (TSH720), 3 hold for 2 minutes, 4 drain to 0.1 m (LSL720). EdgeDetectors give the fill valve's and the pump's pulse drives their open and close, start and stop at their steps' edges; the heater keeps 60 °C in step 3 by TSH720's hysteresis; the stirrer runs from step 2 on and 60 s past the drain (an OffDelay). B720_STEP is the step, an Integer for the PLC.</p>
+<p><strong>What it shows.</strong> A <a href="../how-to/interlocks-and-sequences.html">sequence</a> as a step chain: transitions from switches and timers, actions from the active steps, and a hold that is timed only while the temperature is there.</p>
+<p><strong>Its requirements.</strong> Six <a href="../how-to/requirements.html">requirements</a> at the right. Five say what the PLC's sequence must never do: fillOrDrain, <em>the fill valve and the drain pump never open and running at once</em> (<code>v721_ACT.Y &lt; 1 or p722_ACT.Y &lt; 1</code>); heatOnlyFull, <em>the heater on only with the tank full</em>; heatWithStirrer, <em>the heater on only with the stirrer running</em>; notTooHot, <em>never above 65 °C</em>; drainedInTime, <em>drained (LSL720) within 3 minutes of the drain step's start</em>. They read the commands at the actuators, not the steps, so a step's action wired wrong breaks them. Those five alone are met by a PLC that does nothing, a sequence that never starts, and the proof <a href="../how-to/requirements.html#met-trivially-and-a-plc-that-does-nothing">says so</a>: drainedInTime's Trigger is the PLC's own step, and the other four never ask for anything. The sixth asks for the batch: batchThrough, <em>heated to 60 °C and drained (LSL720) within 1100 s of the operator's start</em>, the observer heated latched once the batch is at 60 °C. With the valve, the pump, the stirrer and the heater held still it is violated at 1110 s. The run holds all six, and the proof over the run (the Requirements tab, <em>the run as given</em>; <code>fabelica --mo-prove BatchSequence.mo</code>) proves them in some 60 s, the tank and its heater enclosed in sets along the whole run, the switches of the fluid net included. After the batch the tank rests: nothing flows, its level and its temperature stay as they are. <code>fabelica --mo-prove BatchSequence.mo --induct --until 1200</code> proves the run to 1200 s and then, <a href="../how-to/requirements.html#a-plant-that-comes-to-rest-the-run-then-all-time">by induction from where the run is there</a>, heatOnlyFull, heatWithStirrer and drainedInTime for all time, in some 70 minutes; fillOrDrain and notTooHot stay not proven, z3 not deciding in its time that a step keeps the drives' positions and the tank's mass and energy, the whole fluid net in each of its questions; batchThrough's window, 2200 steps of 0.5 s, is more than the induction unrolls, so it is proven over the run only.</p>
+<p><strong>Try it.</strong> Plot B720_STEP, <code>ti720.PV</code> and <code>lsh720.PV</code> (the level) together: each step's end is where its switch acts. Set hold720's T to 300 s in the design: the hold lasts 5 minutes.</p>
+<p><strong>What you should see.</strong> Step 1 from 11 s: the fill valve opens, the level rises 2.75 mm a second and passes 0.5 m at about 179 s. Step 2: the heater warms the tank's 512 kg by 45 K in some 640 s (512 kg × 4.184 kJ/(kg·K) × 45 K over 150 kW), and after the switch the water coasts on to 60.5 °C. Step 3 lasts exactly 120 s. Step 4: the pump drains to 0.1 m, the chain is done and the step back at 0, the pump running down drains on to 0.09 m, and the stirrer stops 60 s later. With a heat loss of 1 kW per K added, the heater keeps 59.5 to 60.5 °C through the hold, which still takes its 2 minutes once.</p>
+<p><img alt="BatchSequence in the Requirements tab after its proof over the run as given: its six requirements proven, and a PLC that does nothing rejected by batchThrough" src="../img/examples/BatchSequence-proof.png" /></p>
+<p><a download="BatchSequence.mo" href="BatchSequence.mo">Download BatchSequence.mo</a></p>
+<h2 id="batchbranches">Batch by a sequence with branches<a class="headerlink" href="#batchbranches" title="Permanent link">&para;</a></h2>
+<p><img alt="The BatchBranches diagram: on the left the sequence from top to bottom, Idle, the start, Fill with its two transitions (full, or the fill's timeout to Fault), the parallel branches Dwell and Heat, their join, Drain and the way back to Idle; on the right tank T730 with its stirrer and heater, the fill valve with its drive at its top, drain pump P732 with its drive at its bottom, the level and temperature switches" src="../img/examples/BatchBranches.png" /></p>
+<p><strong>The plant.</strong> Tank T730 as in the step chain's batch (2 m, 1 m², 150 kW, a stirrer), filled through V731 and drained by P732. The batch is a <a href="../how-to/interlocks-and-sequences.html#a-sequence-with-branches">sequence</a> of steps and transitions, drawn as an SFC from top to bottom. The operator's start at 10 s leaves Idle for Fill. Fill has two transitions: full (<code>lsh730.Above</code>), or not full within 10 minutes (WaitTime 600 s) to Fault, an end step. The full tank's is the step's first transition, so it wins should both hold at once. Full, the transition opens two parallel branches: Heat (the heater on until 60 °C, <code>ti730.Above</code>) and Dwell (at least 5 minutes). Their join waits for both, then Drain runs the pump down to 0.1 m (<code>lsl730.Below</code>), and the sequence is back in Idle. The conditions are written at the transitions; each step's Active drives its actuator.</p>
+<p><strong>What it shows.</strong> Branches as an SFC has them, a choice of two transitions and parallel branches with their join, in blocks that run as a PLC's cycle runs them, every 0.1 s. Export the sequence as code and it runs alike on the PLC. The Check tests its net: no branch lost, no join that never fires, no step it cannot reach.</p>
+<p><strong>Try it.</strong> Set t3's WaitTime to 100 s in the design: the fill takes longer, so the sequence ends in Fault and FAULT730 comes on. Set Drain's nOut to 2 and Check: Drain's second port is open, and the Check says which transition to connect there or which nOut to set.</p>
+<p><strong>What you should see.</strong> Fill from 10.1 s: the valve opens within 10 s, the level rises 2.78 mm a second and passes 0.5 m at 177 s. Heat and Dwell from then on. Dwell is done at 477 s and waits in Dwelt. The heater warms the 499 kg by 45 K in some 640 s (499 kg × 4.184 kJ/(kg·K) × 45 K over 150 kW is 626 s, the rest the valve's closing and the water's mixing). At 60 °C, at 820 s, Hot is passed in a cycle, as the join's other step has long been active: Drain, the pump drains 4.3 kg/s, and at 0.1 m, at 918 s, the sequence is back in Idle.</p>
+<p><a download="BatchBranches.mo" href="BatchBranches.mo">Download BatchBranches.mo</a></p>
+<h2 id="batchabort">Batch with a superstate and an emergency stop<a class="headerlink" href="#batchabort" title="Permanent link">&para;</a></h2>
+<p><img alt="The BatchAbort diagram: on the left the sequence from top to bottom, Idle, the start, the superstate Production drawn as a step with a small chain in it, Drained and the way back to Idle; beside Production the emergency stop's transition at its abort port, Stopped and the acknowledgement back to Idle; on the right tank T730 with its stirrer, heater, fill valve and drain pump as in BatchBranches" src="../img/examples/BatchAbort.png" /></p>
+<p><strong>The plant.</strong> BatchBranches' tank, valve, heater and pump. Its batch is a <a href="../how-to/interlocks-and-sequences.html#a-sequence-with-branches">superstate</a>: <strong>Create superstate…</strong> made Fill, the fill's timeout to Fault, Heat and Dwell in parallel, their join and Drain the class BatchProduction, one level deeper. Outside, Production is a step between the start and Drained. The transition at its abort port is the emergency stop, from <code>stop730</code>. The step after it is Stopped, and the acknowledgement <code>ack730</code> leads back to Idle.</p>
+<p><strong>What it shows.</strong> A superstate aborted as a whole. The emergency stop fires from whichever of Production's steps are active, here Heat and Dwell together, and goes before every transition inside it. In that cycle all of them are left: the heater, the valve and the pump are off at once, without a transition of their own to Stopped. Started again, Production begins at its first step.</p>
+<p><strong>Its requirements.</strong> Five requirements at the right, the batch's interlocks and its stop, read at the actuators (<code>v731_ACT.Open</code>, <code>q730.u</code>, <code>p732_ACT.Run</code>): fillOrDrain, <em>never filling and draining at once</em>; heatOnlyFull, <em>the heater on only with the tank full (LSH730)</em>; stopSafe, <em>stopped: the fill valve shut, the heater off, the drain pump off</em>, its condition drawn as two gates (anyOn, any of the three on; stopOff, not stopped with one of them on); stopAnswered, <em>the emergency stop in force within 0.5 s</em>; notTooHot, <em>never above 65 °C</em>. The proof over the run proves them in some 40 s; its Interval is the PLC's cycle, 0.1 s, which a proof of a sequence that runs every 0.1 s steps by (with a coarser Interval the proof says so and asks for it).</p>
+<p><strong>Try it.</strong> Open BatchProduction (its context menu, Open class): its steps each have Reset = Abort. Remove it from Heat and Check: the Check names Heat, which the stop would no longer leave. Set stop730 to <code>time &gt;= 100 and time &lt; 101</code>: the stop comes during the fill, and the valve shuts; prove it again, all five still hold. Remove Reset = Abort from Heat in BatchProduction and prove: stopSafe is violated, the heater still on in Stopped. Opening the example again writes its files afresh, BatchProduction's too: to keep a change, save the diagram and its class in a folder of your own.</p>
+<p><strong>What you should see.</strong> Fill from 10.1 s, Heat and Dwell from 176.6 s, as in BatchBranches. The stop at 400 s: Stopped from 400.1 s, heater, valve and pump off, the tank at 0.51 m and part warmed. The acknowledgement at 500 s: back to Idle. The start at 520 s: Production again, Fill passed at once (the tank is still full), Heat and Dwell, the drain from 940.1 s, Idle from 1037.6 s with the tank at 0.1 m.</p>
+<p><img alt="BatchAbort in the Requirements tab after its proof over the run as given: its five requirements proven" src="../img/examples/BatchAbort-proof.png" /></p>
+<p><a download="BatchAbort.mo" href="BatchAbort.mo">Download BatchAbort.mo</a> and its superstate, beside it: <a download="BatchProduction.mo" href="BatchProduction.mo">Download BatchProduction.mo</a></p>
+<h2 id="filtrationstation">Filtration station with backwash<a class="headerlink" href="#filtrationstation" title="Permanent link">&para;</a></h2>
+<p><img alt="The FiltrationStation diagram: in the middle the waste water tank VA1 with its stirrer, pump PL1, check valve VH4, the filter FL1, butterfly valve AF3 and the process water tank VE2, below it pump PL2 with the 3-way ball valve VV6, check valve VH5 and the hand valve VV7 to the downstream station; above it the compressed air through solenoid valve MB1, the proportional pressure regulator VC1, pressure sensor BP1 and check valve VH12 with the pressure controller PIC BP1; top left the rinse's step chain with its timers, bottom left the filtering's step chain, the overflow relay and the pumps' power" src="../img/examples/FiltrationStation.png" /></p>
+<p><strong>The plant.</strong> The filtration station of a process training plant, its P&amp;ID as built. Two tanks of 10 l: VA1 holds the dirty water (its stirrer AG4 keeps the dirt up), VE2 the filtered water. Filtering, the pump PL1 takes VA1's water through the check valve VH4 and the filter FL1, past the open butterfly valve AF3, into VE2; the filter's cake grows with each litre (FL1_DIRT, 40 per m³). Rinsing, the gate valve SM2 opens and AF3 closes (one relay, KF4), the 3-way ball valve VV6 turns to the filter, and the pump PL2 pushes VE2's water back through VH5 and the filter into VA1. Then compressed air knocks the cake off: the solenoid valve MB1 lets 6 bar onto the proportional pressure regulator VC1 (0 to 2 bar for 0 to 10 V), whose air goes through the check valve VH12 into the wet filter; its pressure, measured by BP1, is controlled by PIC BP1 with the operator panel's defaults, Kp 0.5 (% per % of 0 to 2 bar), Ti 2 s, Td 0. The capacitive sensors BG2 to BG5 (VA1 at 0.2 and 6 l, VE2 at 0.5 and 6 l), the float switches SG10 and SG11 that cut both pumps' power through the overflow relay KF10 above 9 l, and the valves' position switches SG6/BG7 (AF3 open, SM2 closed) and SG8/BG9 (AF3 closed, SM2 open) are the station's own. The operator's START, STOP and MODE_RINSE and the recipe's pressures are inputs.</p>
+<p>Two step chains are the program. Filtering: PL1 and the stirrer run until VA1 is empty (BG3) or VE2 full (BG4); while a downstream station reports ready (DOWNSTREAM_READY), PL2 pumps the filtered water on to it through VV6 and the hand valve VV7, as long as VE2 has any (BG5). Rinsing: 1 the valves switch over, until SG8/BG9; 2 PL2 fills the filter for 3 s; 3 air at the prerinse's 500 mbar for 10 s; 4 air at the recipe's pressure for its time (recipe A 600 mbar 30 s, B 800 mbar 50 s, C 1000 mbar 90 s); 5 air off, PL2 off, and 1 s later (an OffDelay on KF4: the pump stands before the valves move) the valves back, until SG6/BG7. PL2 stops early if VE2 falls below BG5, so it never runs dry.</p>
+<p><strong>What it shows.</strong> A whole training station as virtual commissioning needs it: the plant with its sensors and interlocks as wired, and the PLC program's sequences and controller beside it. The filter's <a href="../reference/library.html#filter">Backwash</a> input knocks the cake off as the air's flow says (10 per kg/s of air), so the recipes clean differently: the more pressure and time, the cleaner. The air's way through the wet filter back to VA1 is drawn as its own net (a nozzle against the filter's water); the tanks' size, the pumps' curves and the filter's Kvs are assumptions where the station's documentation gives none.</p>
+<p><strong>Try it.</strong> Plot PI_BP1, <code>pic_bp1.SP</code>, <code>pic_bp1.Y</code> and <code>fl1.Clogging</code> together. Set RECIPE_P to 1000 and t_recipe's T to 90 s (recipe C): the cake goes almost entirely. In Real time, after the rinse, switch MODE_RINSE off and START off and on again: the filter runs VA1's water back into VE2. Raise FL1_DIRT to 200: the filter clogs within a few litres and PL1 slows down. Switch DOWNSTREAM_READY on while it filters: PL2 takes the filtered water on, and VE2 stays near its lower sensor.</p>
+<p><strong>What you should see.</strong> The run rinses the half clogged filter (Clogging 0.5) once. The valves are switched over at 2 s, PL2 pushes VE2's water back through the filter from 2 s on (7.7 l/min at first, 9 l/min later, as the cake goes), and from 5 s the air blows. The pressure rises slowly, as a PI controller on a lag does: 402 mbar at the end of the prerinse (15 s), 571 mbar 10 s into the recipe, 600 mbar by 45 s, without overshoot, the controller then at 31 % (VC1 holds its set point: 600 of 2000 mbar). The cake comes off as e^-1.42: Clogging falls to 0.15. PL2 stops at 40 s, when VE2 is down to 0.5 l (BG5); at 45 s the air goes off, the valves follow 1 s later, and at 48 s they are back and the rinse is done: 5.6 l are in VA1 again. Filtering 6 l with a clean filter takes 34 s: PL1 starts at 10.7 l/min and slows to 9.7 l/min as the cake grows, and the filter is 21 % clogged after the 5.8 l (1 − e^(−40 × 0.00577)). With the filter half clogged PL1 manages 7.7 l/min. If BG4 failed, SG11 would cut PL1's power at 9 l in VE2, and nothing spills. With the downstream station ready, 5.5 of the 6 l go on to it while the filter runs: PL2 starts and stops around BG5's 0.5 l in VE2, and the filter ends after 35 s, with VA1 empty.</p>
+<p><a download="FiltrationStation.mo" href="FiltrationStation.mo">Download FiltrationStation.mo</a></p>
+<h2 id="binloading">Loading a bin with bulk solids<a class="headerlink" href="#binloading" title="Permanent link">&para;</a></h2>
+<p><img alt="The BinLoading diagram, the PLC's logic as a function block diagram: networks of &amp; and ≥1 boxes, the buttons and the bin's full switch written at their inputs, into the stop latch and its run-on timer, the belt's contactor and the feeder's; below, screw feeder SF301 onto belt conveyor BC302 into bin B303; on the right the six requirement blocks, each with its condition at its input" src="../img/examples/BinLoading.png" /></p>
+<p><strong>The plant.</strong> Screw feeder SF301 under a silo delivers 2 kg/s at full speed onto belt conveyor BC302, 10 m at 0.5 m/s, which drops what it carries into bin B303 of 400 kg, its full switch at 85 %. The parts are <a href="../reference/library.html#processbulk">Process.Bulk</a>'s: mass balances, each drive following its contactor as a first-order lag (the feeder's time constant 0.5 s, the belt's 1 s) and reporting full speed (IsRunning, at 99 %); the belt keeps what falls into its feed chute and draws it off as it runs. The control is four blocks of Automation.Logic: bcOn, the belt's contactor, a Latch set by its start button (its stop button not pressed, no emergency stop, the bin not full) and reset by the emergency stop or once the run-on is over; stopping, a stop asked for by the belt's stop button or the full bin, cleared by its start button (a Latch whose set wins: a stop still pressed holds it); runOn, an OnDelay of 60 s on it; sfOn, the feeder's contactor, set by its start button only while the belt runs at full speed and no stop is asked for, reset by its stop button, the emergency stop, a stop of the belt, the belt slowing down or the full bin. The buttons are the PLC's inputs, the stop buttons and the emergency stop break contacts (1: not pressed). Six <a href="../how-to/requirements.html">requirements</a>, three on the control and three on the plant: feederAtSpeed, <em>the feeder runs only while the belt runs at full speed</em>; emergencyStop, <em>both drives off at once</em>; fullStopsFeeder, <em>a full bin stops the feeder at once</em> (each an Always); noJam, <em>the feed chute never holds more than its 20 kg</em>, and noSpill, <em>the bin never spills</em> (InRange); emptyAfterStop, <em>a stop of the running belt leaves it empty within 70 s, unless a start withdraws it first or the emergency stop comes</em> (Within, its Trigger the stop button or the full bin while the belt's contactor is on, its Response less than 0.5 kg on the belt, the stop withdrawn or the emergency stop).</p>
+<p><strong>What it shows.</strong> An interlock in the order of the material flow: what is downstream starts first and stops last, so that nothing piles up where it is handed on, and a stop waits until the belt has carried off what is on it. The plant's requirements say what the interlock is for, a chute that never jams, a bin that never spills, a belt that stands empty, and whether they hold depends on the plant's numbers as much as on the logic: the full switch has to leave room for what is still on the belt, the run-on has to be long enough to empty it. <code>--mo-prove</code> proves all six for the run as given in a few seconds. With <code>--induct</code> and all five buttons free it proves the five Always and InRange ones for all time, by invariants it finds: the feeder at most 1.014 times the belt's speed, the chute at most 2.1 kg, a stretch of the belt 10.5 kg, the material on its way and in the bin together at most 387 kg (<a href="../how-to/requirements.html#prove-them-for-all-time-by-induction">by induction</a>). Its belt's flow is its speed times what it carries, not linear: the proof holds for Euler's step at its Interval (the JSON's <code>flow</code> says so). emptyAfterStop, a Within, is not proven: its window of 70 s, 140 steps with five buttons free at each, is more than z3 decides in 120 s; none of the 32 runs with free buttons violates it. As it was first worded, <em>after a stop or the full bin the belt is empty within 70 s</em>, it did not hold with free buttons, and <code>--mo-prove</code> gave a <a href="../how-to/requirements.html#when-one-does-not-hold-a-counterexample">counterexample</a> of four button changes that a run confirms: the emergency stop leaves the belt loaded, and a stop after it starts no run-on.</p>
+<p><strong>Try it.</strong> In Real time set BC302_STOP to 0 for a moment: the feeder stops at once, the belt runs on for a minute and stops empty; BC302_START starts it again, SF301_START the feeder once the belt is at full speed. Set b303's FullPercent to 95 %: noSpill is violated, the belt's load no longer fits in. Set runOn's T to 20 s: emptyAfterStop is violated, the belt stops loaded. Press the emergency stop while it runs: both stop, and the belt stands with what it carries, which emptyAfterStop allows.</p>
+<p><strong>What you should see.</strong> All buttons are held from the start. The belt is at full speed after 4.6 s, the feeder starts with it and delivers its 2 kg/s within 2.5 s more. While both run the chute holds 2 kg and the belt 40 kg, 20 s of the feed. At 196.1 s the bin's full switch comes on at 340 kg: the feeder stops, the belt runs on and stops at 256.1 s with 0.04 kg on it; the bin ends at 383 kg. All six requirements hold. With FullPercent 95 % the bin is full at 380 kg and spills at 226.5 s, noSpill violated there; it ends at 423 kg. With a run-on of 20 s the belt stops at 216.1 s with 8.3 kg on it, and emptyAfterStop is violated at 266.1 s, 70 s after the full switch.</p>
+<p><img alt="BinLoading in the Requirements tab after its proof, its five buttons free, for all time: each requirement's verdict, its blocks marked in the diagram above" src="../img/examples/BinLoading-proof.png" /></p>
+<p><a download="BinLoading.mo" href="BinLoading.mo">Download BinLoading.mo</a></p>
+<h2 id="tunneltraffic">Traffic in a tunnel bore<a class="headerlink" href="#tunneltraffic" title="Permanent link">&para;</a></h2>
+<p><img alt="The TunnelTraffic diagram: the PLC's up-down counter, the loops and T0 written at its inputs; fan group 1 from an &amp; and a ≥1 box on the count, the light and the speed limit as comparisons of the count at the bore's inputs; the jet fans blowing into the bore; on the right the eight requirement blocks, each with its condition at its input" src="../img/examples/TunnelTraffic.png" /></p>
+<p><strong>The plant.</strong> A one-way tunnel bore of one lane, 1 km long, 45 m² of air across (<a href="../reference/library.html#processtraffic">Process.Traffic</a>'s TunnelBore). A vehicle drives in over the entry loop where the portal light was green, and out over the exit loop; the bore knows how many are in it. Each vehicle in it gives off 20 cm³/s of CO, and the air the jet fans and the natural draft blow through carries it out (JetFans: the draft 10 m³/s, fan group 1 150 m³/s, group 2 250 m³/s). The bore's own traffic: 600 vehicles an hour at the portal, one every 6 s, and 450 an hour out, one every 8 s; CAR_IN and CAR_OUT send vehicles of their own, each rise one. The control: count, an <a href="../reference/library.html#updowncounter">UpDownCounter</a>, counts at the two loops, one vehicle in and one out at the same time leaving it as it was; T0 sets it to 0. By the count: up to 30 vehicles the fans off and 100 km/h, from 31 fan group 1 and 80 km/h, from 61 group 2 instead and 60 km/h, above 90 both groups, 40 km/h and the light red. Six <a href="../how-to/requirements.html">requirements</a>: countRight, <em>the count is the number of vehicles in the bore</em>; redWhenFull, fansAtFull and slowWhenBusy, the table's rows over the vehicles in the bore (each an Always); notOvercrowded, <em>never more than the 120 vehicles it holds in a queue</em>, and airQuality, <em>the CO never above 70 ppm</em> (InRange).</p>
+<p><strong>What it shows.</strong> The count is the PLC's picture of the plant: the requirements are about the vehicles in the bore, the PLC sees only its two loops. Whether the count stays right depends on the case a counter must not get wrong, a vehicle in and another out at the same time, and on the reset. Whether the air stays clean depends on the plant's numbers: with the fans off the CO settles at 2 ppm a vehicle (20 cm³/s over 10 m³/s), so at 30 vehicles, before fan group 1 comes on, at 60 ppm. <code>--mo-prove</code> proves all six for the run as given. With <code>--induct --free CAR_IN --free CAR_OUT</code> it proves them <a href="../how-to/requirements.html#prove-them-for-all-time-by-induction">for all time</a>, for any vehicles besides the bore's own at any time, in seconds. The invariants it finds: the count is the number of vehicles in the bore, between 0 and 91, red only with 91 in it, at most 90 while green, the CO not below 0; the requirement on the CO then keeps itself. The bore's air is linear in its CO for each of the fans' modes, so the proof's step is the <a href="../how-to/requirements.html#the-plant-between-the-samples">flow between two samples</a>, exact: the CO stays below 70 ppm between the samples too. With T0 free too, each of the six is violated, each by a <a href="../how-to/requirements.html#when-one-does-not-hold-a-counterexample">counterexample</a> of a single change that a run confirms: T0 pressed from 1 s on holds the count at 0, the light never turns red, more than 120 vehicles drive in, and the CO passes 70 ppm at 3060 s. T0 is for an empty bore.</p>
+<p><strong>Try it.</strong> In Real time send vehicles with CAR_IN: the count and the bore's number go up together. Press T0 while vehicles are in the bore: countRight is violated, and resetEmpty, the operator's promise to reset only with the bore empty, is not met. Its <a href="../how-to/requirements.html#help-the-proof-invariants-and-assumptions">Assumption</a> block is what lets the proof free T0 too (<code>--free T0</code>): all six requirements and its Invariant countInRange, the count between 0 and 91, are proven for all time. Delete resetEmpty and the proof gives the counterexample instead: one press of T0 while vehicles are in the bore. Let fan group 1 come on from 41 vehicles instead (fans' <code>Fan1 = count.Count &gt; 40 and count.Count &lt;= 60 or count.Count &gt; 90</code>): <code>--induct</code> no longer proves airQuality, and <a href="../how-to/requirements.html#when-one-is-not-proven-why">says why</a>: z3's state, 70 ppm with 39 vehicles in the bore and the fans off, from which the plant's step goes above, a state none of its runs reached. A run with 40 vehicles held in the bore shows it can be reached (its own traffic off, <code>--param tunnel.ArrivalsPerHour=0 --param tunnel.DeparturesPerHour=0</code>, and 40 vehicles sent with CAR_IN): the CO passes 70 ppm after 2.7 h.</p>
+<p><strong>What you should see.</strong> Vehicles come in faster than they leave: 25 after 10 min, 50 after 20, 75 after 30. Fan group 1 comes on at 726 s with the 31st vehicle, group 2 instead at 1446 s with the 61st, both at 2166 s with the 91st, the light red and the limit 40 km/h; from then on the count is 90 or 91, the light green again for each vehicle that leaves until the next one is in. The CO is at most 6.42 ppm, just before both groups run. All six requirements hold.</p>
+<p><img alt="TunnelTraffic in the Requirements tab after its proof, its two car inputs free, for all time: each requirement's verdict, its blocks marked in the diagram above" src="../img/examples/TunnelTraffic-proof.png" /></p>
+<p><a download="TunnelTraffic.mo" href="TunnelTraffic.mo">Download TunnelTraffic.mo</a></p>
+<h2 id="twohandpress">A press with a two-hand control<a class="headerlink" href="#twohandpress" title="Permanent link">&para;</a></h2>
+<p><img alt="The TwoHandPress diagram, the PLC's logic as a function block diagram: networks for the window and the hold timers, the latch armed set by both hands off, the release set by an &amp; of both hands, ready and in time and taken back by a ≥1, and an &amp; of the release and the foot switch driving the press down; below, the observers; on the right the six requirement blocks, each with its condition at its input" src="../img/examples/TwoHandPress.png" /></p>
+<p><strong>The plant.</strong> A press of 200 mm stroke (<a href="../reference/library.html#processmachines">Process.Machines</a>' Press): its valve open, the ram goes down, at first at 400 mm/s and slower towards the bottom; its valve closed, it stops and goes back up. Its valve and its own mass make it follow with a time constant of 0.05 s. The operator has a button for each hand, HAND_L and HAND_R, and a foot switch, FOOT. The PLC: release, a Latch, is set when both hands are on their buttons, the second within 0.5 s of the first (window, an OnDelay on either hand), and only once both hands had let go since the last release (armed, a Latch); it is reset as a hand lets go or when a hand has been on for more than 10 s (holdL, holdR). The valve opens while the release is set and the foot switch pressed. Five <a href="../how-to/requirements.html">requirements</a>: bothHands and footSwitch, <em>the ram driven down only while both hands, and the foot, are on their buttons</em>; together, <em>never after hands that came more than 0.5 s apart, until both have let go</em>; notHeldTooLong, <em>never with a hand held longer than 10 s</em> (each an Always); and stopsInTime, <em>the ram standing within 0.25 s of a hand leaving its button, unless both are back on</em> (a Within): a hand needs that long for the 0.4 m from its button to the tool at 1.6 m/s. The requirements read observers of their own, not the PLC's timers: watchL and watchR, a hand on for 0.5 s; apart, a Latch set by one hand on 0.5 s while the other is not, reset when both have let go; heldL and heldR, a hand on for more than 10 s.</p>
+<p><strong>What it shows.</strong> A safety function and its specification as two separate things: the PLC's blocks say how, the requirements and their observers say what, and the proof checks the one against the other for every way the buttons can be pressed. <code>--mo-prove</code> proves all six for the run as given, but five of them <a href="../how-to/requirements.html#met-trivially-and-a-plc-that-does-nothing">only trivially</a>: in that run the hands never leave their buttons and no new try comes, so the proof says little about them. With <code>--induct --free HAND_L --free HAND_R --free FOOT</code> it proves all six <a href="../how-to/requirements.html#prove-them-for-all-time-by-induction">for all time</a>; among its invariants, <em>apart set: the PLC's window started at least 0.51 s before</em> (0.5 s and one step of the run), what keeps a release from coming after hands too far apart. stopsInTime, a Within, is proven <a href="../how-to/requirements.html#prove-them-for-all-time-by-induction">by its window</a>: from every state the invariants allow where a hand leaves, the ram stands within 0.25 s, by invariants along the directions its lag decays in (<em>2.25·Position + Speed</em> and <em>17.75·Position + Speed</em> not below 0: no ram fast near its top). All six are proven in about a minute, for the ram as it flows: its lag is linear, the proof's step is its <a href="../how-to/requirements.html#the-plant-between-the-samples">flow between two samples</a>, exact. The forward proof with the buttons free stops at 0.5 s, where the timers' states make too many combinations. Two of the PLC's first versions did not hold: without armed, a hand let go and pressed again within the first 0.5 s started the press again, and stopsInTime was violated, a run confirming it; and the hold limit as one timer on both hands (<code>holdL(U = HAND_L and HAND_R)</code>) violates notHeldTooLong, by a <a href="../how-to/requirements.html#when-one-does-not-hold-a-counterexample">counterexample</a> of four presses: the right hand 0.01 s after the left, both held, and the release lasts 0.01 s longer than the left hand may be held. The first five requirements only say what the press must never do, and a PLC that never drives the ram meets them all. goesDown asks for the ram: <em>driven down within 0.05 s of both hands pressed within 0.5 s of each other, after both had let go, the foot switch pressed</em>. Its observers say when a try is due, written apart from the PLC's window and armed: first, a hand on for 0.5 s, and rested, both hands off since both were last on. The PLC that does nothing breaks it after four button changes, both hands off at 0.01 s and 0.02 s and on again at 0.03 s and 0.04 s, with no ram by 0.09 s.</p>
+<p><strong>Try it.</strong> In Real time let go of one hand while the ram goes down: it stops and goes back up. Press one button and the other a second later: nothing moves; let go of both and press them together: it runs. Hold both: after 10 s the release lapses. Change holdL to <code>U = HAND_L and HAND_R</code> and leave holdR out of the release: <code>--induct</code> gives the counterexample above.</p>
+<p><strong>What you should see.</strong> All three buttons are held from the start. The ram goes down at once, at most at 334 mm/s, and is at the bottom at 2.42 s. At 10 s the hands have been on for 10 s: the release lapses, the valve closes, and the ram is back at the top at 12.42 s. Four requirements hold, three of them trivially (◐): the hands and the foot stay on their buttons and no hand comes late, so <code>not press.Down</code> never had to hold them. stopsInTime and goesDown are not tested: no hand lets go, and none is pressed again.</p>
+<p><img alt="TwoHandPress in the Requirements tab after its proof, both hands and the foot switch free, for all time: each requirement's verdict, its blocks marked in the diagram above" src="../img/examples/TwoHandPress-proof.png" /></p>
+<p><a download="TwoHandPress.mo" href="TwoHandPress.mo">Download TwoHandPress.mo</a></p>
+<h2 id="carpark">A car park with one barrier and two loops<a class="headerlink" href="#carpark" title="Permanent link">&para;</a></h2>
+<p><img alt="The CarPark diagram, the PLC's logic as a function block diagram: &amp; boxes on the loops into the latches entering and leaving, both loops free as a box of its own, the counter's up and down boxes, a ≥1 for OPEN and an &amp; of four negated inputs for CLOSE; the lane and the barrier with OPEN and CLOSE at their inputs; on the right the six requirement blocks, each with its condition at its input" src="../img/examples/CarPark.png" /></p>
+<p><strong>The plant.</strong> A car park of 20 places with one lane in and out through one barrier (<a href="../reference/library.html#processtraffic">Process.Traffic</a>' CarParkLane and Barrier). An induction loop lies on either side of the barrier, S1 outside and S2 inside. A car coming in stands on S1 until the arm is up, then drives under it over both loops for 2 s and on over S2 for 1 s. A car the arm does not let in drives away after 15 s. A car going out waits until the lane has been free for 1 s, stands on S2 until the arm is up, and leaves over S1. The lane's own cars come every 20 s and go every 50 s; CAR_IN and CAR_OUT add more. The barrier's own control runs its arm to its end, up or down, within 1 degree of it in 4.5 s. A driver goes under the arm only while it is up and was not coming down.</p>
+<p>The PLC tells the directions apart by the loop a car reaches first. entering, a Latch, is set by a car on S1 and not on S2, where no car is going out and there is a place; leaving is set by a car on S2 and not on S1. Both are reset once both loops are free. OPEN is on while one of them is set, CLOSE while neither is and both loops are free. count, an UpDownCounter, goes up where a car coming in has left S2 and down where a car going out has left S1; FULL lights at 20.</p>
+<p>Six <a href="../how-to/requirements.html">requirements</a>:</p>
+<ul>
+<li>countRight: <em>whenever the lane is free, the count is the number of cars inside</em>.</li>
+<li>notOverfull: <em>never more than 20 cars inside</em> (an InRange).</li>
+<li>lampWhenFull: <em>the full lamp on with all places taken</em>.</li>
+<li>noHit: <em>a car under the arm has it up above it</em>.</li>
+<li>notBoth: <em>the barrier never told up and down at once</em>.</li>
+<li>outInTime: <em>a car going out is under the arm within 25 s</em> (a Within). That holds even with the car park full and a car waiting in vain on S1, until that car drives away after 15 s.</li>
+</ul>
+<p><strong>What it shows.</strong> A direction told from the order of two loops, a count that has to agree with the plant, and a barrier that must never come down on a car, proven for every way cars can come and go. <code>--mo-prove</code> proves all six for the run as given. With <code>--induct --free CAR_IN --free CAR_OUT</code> it proves all six <a href="../how-to/requirements.html#prove-them-for-all-time-by-induction">for all time</a>, in some 40 s. Among its invariants are implications of two discrete values, such as <em>a car before the arm and the arm going up: entering is set</em>. That is what keeps a car from driving in uncounted. outInTime is proven by its window: 50 steps from every state the invariants allow where a car asks to go out. The arm is linear in each mode of its drive, so the proof's step is its <a href="../how-to/requirements.html#the-plant-between-the-samples">exact flow</a>.</p>
+<p>Three versions did not hold:</p>
+<ul>
+<li>Without the check for a place in entering's Set, the forward proof shows the 21st car inside at 646 s.</li>
+<li>With CLOSE only until the lower end switch (<code>and not barrier.Down</code>), countRight, notOverfull and lampWhenFull are not proven by induction. z3 finds a car coming in past the arm with no latch set for it, a state no run reaches. Ruling it out takes what fabelica does not guess: that the arm never goes up below 1 degree with the lane free, which CLOSE no longer ensures. The barrier's own control stops the arm at its ends, so the PLC needs no end switches.</li>
+<li>With a patience of 30 s and a Within of 45 s, its window of 90 steps is more than z3 decides in its time.</li>
+</ul>
+<p><strong>Try it.</strong> In Real time press CAR_IN while the lane is free: the arm goes up, a car passes, and the count goes up by one. Run it on to 11 minutes: the car park is full, the lamp is on, and the lane's own cars wait on S1 and drive away, while cars going out still get out. Remove <code>and count.Count &lt; 20</code> from entering's Set: the forward proof shows the 21st car.</p>
+<p><strong>What you should see.</strong> The first car comes at the start. The arm is up at 4.5 s, the car is counted at 7.5 s, and the arm is down again at 12 s. At 607 s all 20 places are taken and FULL lights. From then on a car going out goes first: at 608 s one drives onto S2 with the car park full. The lane's own cars coming in wait on S1 and drive away, the first at 654.5 s, five by the end. All six requirements hold; the car that asks to go out at 899.5 s is not under the arm before the run ends.</p>
+<p><img alt="CarPark in the Requirements tab after its proof, its two car inputs free, for all time: each requirement's verdict, its blocks marked in the diagram above" src="../img/examples/CarPark-proof.png" /></p>
+<p><a download="CarPark.mo" href="CarPark.mo">Download CarPark.mo</a></p>
+<h2 id="carparksequence">The car park as a sequence<a class="headerlink" href="#carparksequence" title="Permanent link">&para;</a></h2>
+<p><img alt="The CarParkSequence diagram: on the left the PLC as a sequence, closed at the top, the way in down its left branch (on S1, on S2) and the way out down its right (on S2, on S1), each transition with its condition, a transition from either branch's first step back to closed for a car that does not drive through, and the four ways back into closed around the outside; below it the three &amp; gates the conditions come from, s1First, loopsFree and s2First, and the counter on the transitions that end the ways; the lane and the barrier; on the right the six requirement blocks" src="../img/examples/CarParkSequence.png" /></p>
+<p><strong>The plant</strong> is <a href="#carpark">CarPark</a>'s, its lane and barrier as they are there.</p>
+<p><strong>The PLC</strong> is a sequence of <a href="../reference/library.html#automationsequence">Automation.Sequence</a>'s steps and transitions, a task of 0.5 s. closed, its initial step, holds the arm down. A car on S1 and not on S2, with a place free (s1First, an &amp; gate), moves it into the way in: inOnS1 (the arm up), then, the car on S2, inOnS2. A car on S2 and not on S1 (s2First) moves it into the way out: outOnS2, then outOnS1. With both loops free (loopsFree, an &amp; of the two loops negated) it is back in closed. The transition that ends the way in counts up, the one that ends the way out counts down. A car that drives away from S1, or goes back from S2, takes the transition from the branch's first step back to closed, and is not counted. OPEN is on in every step but closed, CLOSE in closed. The directions are told apart by the step the chart is in, where CarPark needs latches and a check of the other latch in each set.</p>
+<p>Six requirements, five of them CarPark's:</p>
+<ul>
+<li>countRight: <em>whenever the sequence rests in closed, the count is the number of cars inside</em>.</li>
+<li>notOverfull, noHit and outInTime as in CarPark.</li>
+<li>lampWhenFull: <em>with all 20 places taken and the sequence in closed, the full lamp is on</em>.</li>
+<li>oneStep: <em>the sequence always in exactly one step</em>, its steps' Active summed.</li>
+</ul>
+<p>A sequence counts in its cycle: a car inside at 7.9998 s is counted by the cycle at 8 s. CarPark's latches count at the instant the lane is free; here <em>whenever the lane is free</em> would be violated in the sliver between the two. countRight and lampWhenFull are therefore said of the chart at rest, in closed, where the count has caught up. CarPark's notBoth, OPEN and CLOSE never at once, needs no proof here: they are one step's Active and its negation.</p>
+<p><strong>What it shows.</strong> A sequence, fabelica's own state graph, proven for all time with the plant it runs. <code>--mo-prove</code> proves all six for the run as given, in some 20 s. With <code>--induct --free CAR_IN --free CAR_OUT</code> it proves all six <a href="../how-to/requirements.html#prove-them-for-all-time-by-induction">for all time</a>, in some 4 minutes, longer than CarPark's 40 s: each step keeps its state, the steps it may fire and each transition's count of cycles, and fabelica guesses and checks some 34 000 candidates over them. oneStep is among them: no order of cars brings the chart into two steps at once or into none.</p>
+<p><strong>Try it.</strong> In Real time press CAR_IN while the lane is free and watch the chart: closed hands on to inOnS1, the arm goes up, the car reaches S2 (inOnS2) and is counted as the chart returns to closed. Take s1First's check for a place away (N = 2, its U3 gone): the forward proof shows the 21st car inside at 646.5 s.</p>
+<p><strong>What you should see.</strong> The first car comes at the start: the chart is in inOnS1 at 0.5 s, in inOnS2 at 5.5 s with the arm up, and back in closed at 8.5 s with the count at 1. Cars going out take the right branch, the first at 50.5 s. At 607.5 s all 20 places are taken and FULL lights; from then on cars coming in wait on S1 and drive away while the chart stays in closed. All six requirements hold, the count 20 at the end as the cars inside.</p>
+<p><img alt="CarParkSequence in the Requirements tab after its proof, its two car inputs free, for all time" src="../img/examples/CarParkSequence-proof.png" /></p>
+<p><a download="CarParkSequence.mo" href="CarParkSequence.mo">Download CarParkSequence.mo</a></p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    <script id="__config" type="application/json">{"base": "..", "features": ["navigation.sections", "navigation.top", "search.suggest", "content.code.copy"], "search": "../assets/javascripts/workers/search.6ce7567c.min.js", "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.525ec568.min.js"></script>
+      
+    
+  </body>
+</html>

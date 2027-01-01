@@ -1,0 +1,8 @@
+{
+  "board": "Pico 2",
+  "firmware": "MicroPython",
+  "program": "opendrain/main.py",
+  "network": "none",
+  "in": ["GP14", "GP15"],
+  "out": []
+}

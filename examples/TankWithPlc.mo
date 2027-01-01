@@ -1,0 +1,38 @@
+model TankWithPlc "Tank: feed valve V101 with its positioner, the tank heated, its level indicated, pump P101 with its motor, outlet valve V102 with its positioner; coupled to a PLC"
+  inner Modelica.Fluid.System system "Gravity, ambient: for Modelica.Fluid" annotation(Placement(transformation(origin = {-100, 66}, extent = {{-4, -4}, {4, 4}})));
+  Fabelica.Process.Net.PressureBoundary feed(Pressure = 3, Temperature = 60, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Feed at 3 bar, 60 degC" annotation(Placement(transformation(origin = {-100, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.ControlValve v101(Kvs = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) annotation(Placement(transformation(origin = {-70, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Drives.ValvePositioner v101_ACT "Its positioner" annotation(Placement(transformation(origin = {-70, 48}, extent = {{-7, -7}, {7, 7}})));
+  Fabelica.Process.Vessels.StorageTank tank(Volume = 2, ShellLength = 2, NumberOfPorts = 2, PortHeights = {1.5, 0}, LevelStart = 25, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "2 m tank: the feed at 1.5 m, the outlet at its bottom" annotation(Placement(transformation(origin = {-20, 21}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Process.Measurements.LevelIndicator lt101 annotation(Placement(transformation(origin = {12, 13}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Pumps.Pump pump(ShutoffPressure = 3, NominalPressure = 2, NominalMassFlow = 5, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) annotation(Placement(transformation(origin = {20, -30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Drives.PumpDrive pump_ACT "Its motor" annotation(Placement(transformation(origin = {20, -10}, extent = {{-7, -7}, {7, 7}})));
+  Fabelica.Process.Valves.ControlValve v102(Kvs = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) annotation(Placement(transformation(origin = {75, -30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Drives.ValvePositioner v102_ACT "Its positioner" annotation(Placement(transformation(origin = {75, -12}, extent = {{-7, -7}, {7, 7}})));
+  Fabelica.Process.Net.PressureBoundary sink(Pressure = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet at the ambient 1 bar" annotation(Placement(transformation(origin = {115, -30}, extent = {{10, -10}, {-10, 10}})));
+  Fabelica.Process.Net.NetMedium water(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "The fluid net's medium: written into each of its components" annotation(Placement(transformation(origin = {95, -18}, extent = {{-6, -6}, {6, 6}})));
+  Fabelica.Interfaces.RealInput V101_Y(start = 100, min = 0, max = 100) "PLC: V101 position set point in %" annotation(Placement(transformation(origin = {-87.75, 51.125}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealInput H101_Q(start = 20, min = 0, max = 50) "PLC: heating power in kW" annotation(Placement(transformation(origin = {-20, -14}, extent = {{-2, -2}, {2, 2}}, rotation = 90)));
+  Fabelica.Interfaces.BooleanInput P101_ON(start = true) "PLC: pump on" annotation(Placement(transformation(origin = {2.25, -6.875}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.BooleanOutput P101_RUNNING "PLC: pump running" annotation(Placement(transformation(origin = {35.75, 1.125}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealInput V102_Y(start = 50, min = 0, max = 100) "PLC: V102 position set point in %" annotation(Placement(transformation(origin = {57.25, -8.875}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealOutput LT101_PV "PLC: level in m" annotation(Placement(transformation(origin = {31, 17}, extent = {{-2, -2}, {2, 2}})));
+equation
+  connect(feed.A, v101.A) annotation(Line(points = {{-90, 30}, {-80, 30}}, color = {168, 123, 0}, thickness = 1));
+  connect(v101.B, tank.N[1]) annotation(Line(points = {{-60, 30}, {-38, 30}}, color = {168, 123, 0}, thickness = 1));
+  connect(tank.N[2], pump.A) annotation(Line(points = {{-38, 3}, {-38, -30}, {10, -30}}, color = {168, 123, 0}, thickness = 1));
+  connect(pump.B, v102.A) annotation(Line(points = {{30, -30}, {65, -30}}, color = {168, 123, 0}, thickness = 1));
+  connect(v102.B, sink.A) annotation(Line(points = {{85, -30}, {105, -30}}, color = {168, 123, 0}, thickness = 1));
+  connect(water.A, sink.A) annotation(Line(points = {{95, -24}, {95, -30}, {105, -30}}, color = {168, 123, 0}, thickness = 1));
+  connect(tank.M[1], lt101.Measure) annotation(Line(points = {{-2, 3}, {12, 3}}, color = {37, 99, 235}));
+  connect(lt101.PV, LT101_PV) annotation(Line(points = {{23, 17}, {31, 17}}, color = {37, 99, 235}));
+  connect(V101_Y, v101_ACT.Value) annotation(Line(points = {{-87.75, 51.125}, {-77.75, 51.125}}, color = {37, 99, 235}));
+  connect(v101_ACT.Y, v101.Position) annotation(Line(points = {{-70, 43.125}, {-70, 38}}, color = {37, 99, 235}));
+  connect(V102_Y, v102_ACT.Value) annotation(Line(points = {{57.25, -8.875}, {67.25, -8.875}}, color = {37, 99, 235}));
+  connect(v102_ACT.Y, v102.Position) annotation(Line(points = {{75, -16.875}, {75, -22}}, color = {37, 99, 235}));
+  connect(H101_Q, tank.Q) annotation(Line(points = {{-20, -14}, {-20, -1}}, color = {37, 99, 235}));
+  connect(P101_ON, pump_ACT.Run) annotation(Line(points = {{2.25, -6.875}, {12.25, -6.875}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(pump_ACT.Y, pump.Speed) annotation(Line(points = {{20, -14.875}, {20, -20}}, color = {37, 99, 235}));
+  connect(pump_ACT.IsRunning, P101_RUNNING) annotation(Line(points = {{27.75, -6.875}, {30.75, -6.875}, {30.75, 1.125}, {35.75, 1.125}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  annotation(experiment(StopTime = 600, Interval = 0.1));
+end TankWithPlc;

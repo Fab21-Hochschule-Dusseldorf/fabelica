@@ -1,0 +1,8 @@
+{
+  "board": "Pico 2",
+  "firmware": "MicroPython",
+  "program": "bus/main.py",
+  "network": "none",
+  "in": [],
+  "out": ["GP4", "GP5", "GP10", "GP11", "GP13", "GP16"]
+}

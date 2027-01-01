@@ -1,0 +1,8 @@
+{
+  "board": "Pico 2",
+  "firmware": "MicroPython",
+  "program": "greenhouse/main.py",
+  "network": "none",
+  "in": [],
+  "out": ["GP16", "GP17", "GP18", "GP26", "GP27"]
+}

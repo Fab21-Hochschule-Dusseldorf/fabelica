@@ -1,0 +1,8 @@
+{
+  "board": "Pico 2",
+  "firmware": "MicroPython",
+  "program": "bounce/main.py",
+  "network": "none",
+  "in": ["GP14"],
+  "out": ["GP15"]
+}

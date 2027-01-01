@@ -1,0 +1,35 @@
+model LevelMPCPlant "LevelMPC's tank T201 for its controller on a PLC: its level and the test's set point out as 4-20 mA (0..2 m), its feed valve's position in as 4-20 mA (closed to open); the MPC, exported, runs on the PLC, coupled by its analog input and output channels (PROFINET or OPC UA)"
+  inner Modelica.Fluid.System system "Gravity, ambient: for Modelica.Fluid" annotation(Placement(transformation(origin = {-130, 45}, extent = {{-4, -4}, {4, 4}})));
+  Fabelica.Process.Net.NetMedium water(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "The fluid net's medium: written into each of its components" annotation(Placement(transformation(origin = {110, 40}, extent = {{-6, -6}, {6, 6}})));
+  Modelica.Blocks.Sources.TimeTable lic_sp(table = [0, 1.0; 60, 1.0; 60, 1.7; 420, 1.7; 420, 1.2; 720, 1.2]) "Level set point in m: 1.0; from 60 s 1.7, near the limit; from 420 s 1.2" annotation(Placement(transformation(origin = {-130, 20}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Sources.Step outlet(height = 40, offset = 50, startTime = 300) "The outlet valve's position in %: 50; from 300 s 90, a disturbance the controller is not told of" annotation(Placement(transformation(origin = {130, 0}, extent = {{10, -10}, {-10, 10}})));
+  Fabelica.Process.Net.PressureBoundary feed2(Pressure = 3, Temperature = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Feed at 3 bar" annotation(Placement(transformation(origin = {-110, -60}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.ControlValve v201(Kvs = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Feed valve" annotation(Placement(transformation(origin = {-80, -60}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Vessels.StorageTank t201(Volume = 2, ShellLength = 2, NumberOfPorts = 2, PortHeights = {1.5, 0}, LevelStart = 50, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "2 m tank of 1 m2: the feed at 1.5 m, the outlet at its bottom" annotation(Placement(transformation(origin = {-30, -70}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Process.Measurements.LevelIndicator lt201 "Its level in m" annotation(Placement(transformation(origin = {20, -70}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.ControlValve v202(Kvs = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet valve" annotation(Placement(transformation(origin = {40, -100}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Net.PressureBoundary sink2(Pressure = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet at the ambient 1 bar" annotation(Placement(transformation(origin = {80, -100}, extent = {{10, -10}, {-10, 10}})));
+  Fabelica.Automation.Instrumentation.Transmitter lt201_tx(RangeLow = 0, RangeHigh = 2) "Level transmitter: 4 mA at 0 m, 20 mA at 2 m" annotation(Placement(transformation(origin = {60, -66}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Instrumentation.Transmitter sp_tx(RangeLow = 0, RangeHigh = 2) "The test's set point as 4-20 mA, 0..2 m (in a plant the operator sets it at the PLC)" annotation(Placement(transformation(origin = {-100, 20}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Control.RatioStation v201_pos(Ratio(start = 6.25), Bias = -25) "The positioner's input: 4 mA closed, 20 mA open, Y = 6.25*U - 25 in %" annotation(Placement(transformation(origin = {-100, -25}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Interfaces.RealOutput LT201_MA "The level, 4-20 mA: the PLC's analog input" annotation(Placement(transformation(origin = {85, -62}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealOutput SP201_MA "The set point, 4-20 mA: the PLC's analog input" annotation(Placement(transformation(origin = {-80, 24}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealInput V201_MA(start = 4, min = 4, max = 20) "The feed valve's position, 4-20 mA: the PLC's analog output (uncoupled: 4 mA, closed)" annotation(Placement(transformation(origin = {-125, -25}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealOutput LT201_PV "The level in m" annotation(Placement(transformation(origin = {45, -50}, extent = {{-2, -2}, {2, 2}})));
+equation
+  connect(feed2.A, v201.A) annotation(Line(points = {{-100, -60}, {-90, -60}}));
+  connect(v201.B, t201.N[1]) annotation(Line(points = {{-70, -60}, {-50, -60}, {-50, -61}, {-48, -61}}));
+  connect(t201.N[2], v202.A) annotation(Line(points = {{-48, -88}, {-50, -88}, {-50, -100}, {30, -100}}));
+  connect(v202.B, sink2.A) annotation(Line(points = {{50, -100}, {70, -100}}));
+  connect(water.A, sink2.A) annotation(Line(points = {{110, 34}, {110, -94}, {68, -94}, {68, -100}, {70, -100}}));
+  connect(t201.M[1], lt201.Measure) annotation(Line(points = {{-12, -88}, {20, -88}, {20, -80}}));
+  connect(outlet.y, v202.Position) annotation(Line(points = {{119, 0}, {40, 0}, {40, -92}}));
+  connect(lt201.PV, lt201_tx.U) annotation(Line(points = {{31, -66}, {49, -66}}));
+  connect(lt201_tx.Current, LT201_MA) annotation(Line(points = {{71, -62}, {82.5, -62}, {82.5, -64.5}, {87.5, -64.5}, {87.5, -62}, {85, -62}}));
+  connect(lt201.PV, LT201_PV) annotation(Line(points = {{31, -66}, {47.25, -66}, {47.25, -52.5}, {47.5, -52.5}, {47.5, -50}, {45, -50}}));
+  connect(lic_sp.y, sp_tx.U) annotation(Line(points = {{-119, 20}, {-111, 20}}));
+  connect(sp_tx.Current, SP201_MA) annotation(Line(points = {{-89, 24}, {-82.5, 24}, {-82.5, 21.5}, {-77.5, 21.5}, {-77.5, 24}, {-80, 24}}));
+  connect(V201_MA, v201_pos.U) annotation(Line(points = {{-125, -25}, {-111, -25}}));
+  connect(v201_pos.Y, v201.Position) annotation(Line(points = {{-89, -25}, {-80, -25}, {-80, -52}}));
+  annotation(experiment(StopTime = 720, Interval = 1));
+end LevelMPCPlant;

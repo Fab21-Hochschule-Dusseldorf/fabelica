@@ -1,0 +1,30 @@
+model IdentTankTwin "The plant for IdentTank, as a real one would be: its valves' Kvs 17 and 22, its level measured 8 s late and with noise (1 mm); its feed valve stepped 15, 25, 10, 20 % (V201_POS, recorded), its level LT201_PV: run it, save the run as CSV, fit IdentTank to it"
+  inner Modelica.Fluid.System system "Gravity, ambient: for Modelica.Fluid" annotation(Placement(transformation(origin = {-130, 110}, extent = {{-4, -4}, {4, 4}})));
+  Fabelica.Process.Net.NetMedium water(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "The fluid net's medium: written into each of its components" annotation(Placement(transformation(origin = {110, 40}, extent = {{-6, -6}, {6, 6}})));
+  Fabelica.Process.Net.PressureBoundary feed2(Pressure = 3, Temperature = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Feed at 3 bar" annotation(Placement(transformation(origin = {-110, -60}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.ControlValve v201(Kvs = 17, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Feed valve, positioned by the APC" annotation(Placement(transformation(origin = {-80, -60}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Vessels.StorageTank t201(Volume = 2, ShellLength = 2, NumberOfPorts = 2, PortHeights = {1.5, 0}, LevelStart = 50, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "The same tank" annotation(Placement(transformation(origin = {-30, -70}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Process.Measurements.LevelIndicator lt201 "Its level in m" annotation(Placement(transformation(origin = {20, -70}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.ControlValve v202(Kvs = 22, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet valve" annotation(Placement(transformation(origin = {40, -100}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Net.PressureBoundary sink2(Pressure = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet at the ambient 1 bar" annotation(Placement(transformation(origin = {80, -100}, extent = {{10, -10}, {-10, 10}})));
+  Modelica.Blocks.Sources.TimeTable steps(table = [0, 15; 1200, 15; 1200, 25; 3000, 25; 3000, 10; 4800, 10; 4800, 20; 6600, 20]) "The test: the feed valve stepped" annotation(Placement(transformation(origin = {-150, -30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Interfaces.RealOutput V201_POS "Feed valve position in %, as the test sets it" annotation(Placement(transformation(origin = {-110, -30}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealInput V202_POS(start = 50, min = 0, max = 100) "Outlet valve position in %: a disturbance, measured" annotation(Placement(transformation(origin = {110, -80}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Automation.Control.DeadTime d201(T = 8) "The measurement's transport: 8 s late" annotation(Placement(transformation(origin = {60, -66}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Instrumentation.Noise n201(Sigma = 0.001, Tc = 5, Seed = 7) "The measurement's noise, 1 mm" annotation(Placement(transformation(origin = {95, -66}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Interfaces.RealOutput LT201_PV "Tank T201's level in m, as measured" annotation(Placement(transformation(origin = {125, -66}, extent = {{-2, -2}, {2, 2}})));
+equation
+  connect(water.A, sink2.A) annotation(Line(points = {{110, 34}, {110, -100}, {70, -100}}));
+  connect(steps.y, V201_POS);
+  connect(V201_POS, v201.Position) annotation(Line(points = {{-110, -30}, {-80, -30}, {-80, -52}}));
+  connect(V202_POS, v202.Position) annotation(Line(points = {{110, -80}, {40, -80}, {40, -92}}));
+  connect(feed2.A, v201.A) annotation(Line(points = {{-100, -60}, {-90, -60}}));
+  connect(v201.B, t201.N[1]) annotation(Line(points = {{-70, -60}, {-52, -60}, {-52, -61}, {-48, -61}}));
+  connect(t201.N[2], v202.A) annotation(Line(points = {{-48, -88}, {-50, -88}, {-50, -100}, {30, -100}}));
+  connect(v202.B, sink2.A) annotation(Line(points = {{50, -100}, {70, -100}}));
+  connect(t201.M[1], lt201.Measure) annotation(Line(points = {{-12, -88}, {20, -88}, {20, -80}}));
+  connect(lt201.PV, d201.U);
+  connect(d201.Y, n201.U);
+  connect(n201.Y, LT201_PV);
+  annotation(experiment(StopTime = 6600, Interval = 5));
+end IdentTankTwin;
