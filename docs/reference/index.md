@@ -8,7 +8,7 @@
 - [OPC UA coupling](opc-ua.md): server and client, signals, node ids, security.
 - [Linear analysis](linear-analysis.md): analysis points, operating points, the results and how they are computed, the export.
 
-## Also
+## More reference pages {#also}
 
 - [Keys and menus](keys-and-menus.md): every shortcut and menu item, a Modelica diagram's too.
 - [Analyses and directives](analyses-and-directives.md): the SPICE analyses fabelica runs with ngspice, the forms that write them, numbers and expressions.

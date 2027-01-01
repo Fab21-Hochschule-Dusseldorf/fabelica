@@ -2,7 +2,7 @@
 
 A model predictive controller predicts its plant with a model of it. fabelica has the plant's model, and the question is where that model runs and in what form. fabelica's answer splits the work into two layers, as APC in the process industries usually does.
 
-## Two layers
+## Two layers: the PLC's MPC and the APC process {#two-layers}
 
 ```
 fabelica (window)        control system / HMI

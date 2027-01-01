@@ -41,7 +41,7 @@ One more commit belongs here in effect: the implicit BDF solver depends on corre
 
 An unbalanced model used to report only its counts of equations and unknowns. It now names the unknowns left without an equation, or the equations left over, at most eight, each with its place in the source; an input of a part that is neither connected nor given a value is named as such, `` `col.RefluxSpeed` is an input of `col` with no connection and no binding``. A failure of the compiler's own bookkeeping says that it is a defect of rumoca, not of the model, and names the part of the model it was building. In fabelica these messages appear in the Check and mark the parts they name.
 
-### Results that were wrong without a word
+### Wrong results without an error message {#results-that-were-wrong-without-a-word}
 
 Two errors gave a run that looked right and was not. fabelica's regression corpus found the first: one build ran the same example with one of two results.
 

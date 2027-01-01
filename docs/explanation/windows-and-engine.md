@@ -1,4 +1,4 @@
-# One ngspice, many windows
+# Several windows, one ngspice engine
 
 Each window of fabelica is its own document: its schematic, its undo history, its results, zoom and cursors. Some things are shared by all windows of the app.
 

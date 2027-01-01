@@ -128,7 +128,7 @@ models come from. It ships no files of other simulation or automation products.
 - **Laplace sources, behavioral sources, transmission lines, logic gates**, and SPICE circuits as
   blocks of a Modelica diagram.
 
-### Both
+### Common to both
 
 One document per window, a menu bar that shows the items of what the window holds, version history
 with git, crash recovery for unsaved work, light and dark theme, automatic updates, and an MCP

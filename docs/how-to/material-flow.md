@@ -97,7 +97,7 @@ Where each frame goes:
 Open the 3D view (the cube in the toolbar) before the first run: every part stands where its frame puts it, and a part out of place shows at once.
 A part of Fabelica.Handling or a Fixture with `Show3D = false` is not drawn there, all else the same: a source and a sink show nothing of the station, and a CAD look may show the belts, the axes and the grippers already.
 
-## What the material flow takes
+## Which parts belong to the material flow {#what-the-material-flow-takes}
 
 - The parts **at any depth of the model**: those the diagram places itself, those inside a placed model (a station of its own class), inherited (`extends`) or in an array (`line[2]`, `bins[3]`), each by its path (`a5.filler`, `line[2].barrier`); all of them in one world, so that a workpiece rides from one station's belt onto the next one's. A factory is a model of its stations:
 
@@ -149,7 +149,7 @@ A buffer's `level` is how many were on it on average, `max_level` the most at on
 
 A RotaryTable stops where a workpiece holds its turn: when a part on its plate (a star wheel, a Fixture) is in a workpiece deeper than a tenth of the narrowest workpiece's width (6 mm for a bottle of 60), its `Blocked` is true and it stands, as its drive would at its torque limit, until the part is free again. A squeeze of a few millimetres, a workpiece only half in a pocket pushed into a guide ring, passes. The log says when. Without it, the wheel would turn through the workpiece.
 
-## When it does not do what you expect
+## Troubleshooting {#when-it-does-not-do-what-you-expect}
 
 | You see | Look at |
 |---|---|

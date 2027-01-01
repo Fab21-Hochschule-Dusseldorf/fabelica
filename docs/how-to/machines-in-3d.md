@@ -94,7 +94,7 @@ A part whose look changes, a bottle filled, a lamp lit, has a node for each look
 
 After writing, fabelica reads the file back and checks it. For a video it compares the frames and the length; for a glTF it plays the animation and compares each part's pose and size at each frame with what the view drew. The result shows below the button, for example *checked: … as drawn, to 0.00006 mm*. A system whose web view cannot encode H.264 video says so before it starts; a glTF can be exported there all the same.
 
-## When something cannot be drawn
+## Stand-ins for shapes that cannot be drawn {#when-something-cannot-be-drawn}
 
 The 3D view says why below it, and draws a stand-in:
 

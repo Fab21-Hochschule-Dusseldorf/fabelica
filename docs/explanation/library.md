@@ -107,7 +107,7 @@ A part that needs a mixture, a reactor or a column, declares its medium as a mix
 - **Self-acting fittings have no time of their own.** A check valve's and a pressure reducer's opening follow the pressure at once, without the lag of a spring and a diaphragm; a filter is cleaned within a second of its Clean.
 - **Drives move at a constant rate.** A valve drive opens within TOpen and closes within TClose; ValvePositioner follows its set point with a lag of 0.1 s, at most as fast as those times allow. That has consequences for [linear analysis](linearization.md#why-a-drive-can-linearize-to-nothing).
 
-## What follows from Modelica
+## Consequences of building on Modelica {#what-follows-from-modelica}
 
 - **One equation system.** fabelica compiles the whole diagram (process, drives, controllers, signals) into one system of equations, and flows, pressures and enthalpies follow from Modelica.Fluid's balances and stream connectors. There is no flow-network solver beside it. What stores mass and energy is what does so in Modelica.Fluid: tanks and volumes, not pipes. The price is that the diagram is an ordinary model, stiff or not, so the choice of [solver](how-a-diagram-runs.md#the-solvers) matters.
 - **Initial values are start values.** The library's components start from their start values rather than fixed initial equations, so a [snapshot](how-a-diagram-runs.md#snapshots) can restore them. The boiler drum is the exception.

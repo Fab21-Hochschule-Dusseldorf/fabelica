@@ -1,4 +1,4 @@
-model PicoLedDimmer "Hello Pico: a Raspberry Pi Pico 2 running MicroPython (dimmer/main.py) dims a red LED on GP15 by PWM, as a potentiometer on GP26 sets it, and switches it on and off by a push button on GP14; in Real time the knob is a slider, the button a switch"
+model PicoLedDimmer "A Raspberry Pi Pico 2 running MicroPython (dimmer/main.py) dims a red LED on GP15 by PWM, as a potentiometer on GP26 sets it, and switches it on and off by a push button on GP14; in Real time the knob is a slider, the button a switch"
   DimmerPico pico "The Pico 2: DimmerPico.mcu.json, its program dimmer/main.py" annotation(Placement(transformation(origin = {0, 0}, extent = {{-20, -20}, {20, 20}})));
   Fabelica.Electronics.Potentiometer knob "Potentiometer between 3V3 and GND, its wiper at GP26" annotation(Placement(transformation(origin = {-60, 20}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Electronics.PushButton button "Push button from GP14 to GND (the pin pulled up)" annotation(Placement(transformation(origin = {-60, -20}, extent = {{-10, -10}, {10, 10}})));

@@ -68,7 +68,7 @@ A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658, the Module Type Pac
 
 [Download LevelLoopPEA.mo](LevelLoopPEA.mo){ download="LevelLoopPEA.mo" }
 
-## A filling station: what the POL gives its logic {#fillingstationpea}
+## A filling station: operation elements set by the POL {#fillingstationpea}
 
 ![The FillingStationPEA diagram: the feed, the feed valve with its positioner and HC401 beside it, the tank with LT401 and LS401, the outlet valve with its drive and XV402 beside it, the sink; below them HS400, NB401, QC401, the PEA's logic fill and count, and the monitor NB402](../img/examples/FillingStationPEA.png)
 

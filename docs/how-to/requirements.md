@@ -305,7 +305,7 @@ Where the loop is [not linear](#a-loop-that-is-not-linear-a-lyapunov-function), 
 
 In the window, **Language Model…** (in the **fabelica** menu on a Mac, the **File** menu on Windows and Linux) sets the one a proof asks: none, a command, or a model of OpenRouter or KI:connect.nrw. An API key typed there stays in the app's memory for the session and is never written to a file; without one, the key comes from the environment variable above. Another model, or a key typed, takes effect only once a second question of fabelica's confirms it, saying what will run (a command, one line, runs in a shell) or where the diagram's text will go; a command is asked about once more in each session, before it first runs. The Requirements tab, proving for all time, then offers **Ask the language model for invariants and a Lyapunov function**, off until it is ticked. Under the summary it shows how many times the model was asked, each invariant and each Lyapunov function it proposed with its fate, and any error. **Copy the kept ones as blocks** puts those the proof kept on the clipboard: invariants as [Invariant](#help-the-proof-invariants-and-assumptions) blocks, written in Modelica (`g => b` as `not g or b`), a Lyapunov function as a LyapunovFunction block. Pasted into the diagram, a run watches each one and every proof uses them, with no model asked again. Like every requirement proven by induction they are proven at the samples: a run that watches one between two samples may see a value cross it there.
 
-## Met trivially, and a PLC that does nothing
+## Requirements met trivially, and a PLC that does nothing {#met-trivially-and-a-plc-that-does-nothing}
 
 A requirement can be proven and still say nothing. Where what it is about never comes, it holds whatever the design would do there. And requirements that only say what must never happen are all met by a PLC that does nothing: a ram never driven is never driven without both hands. After each proof fabelica looks for both, on a copy of the model of its own, so the proof's verdicts stay as they are.
 
@@ -336,7 +336,7 @@ a PLC that does nothing (press.Down held at 0): rejected by goes at 0.06 s
 
 The PLC that does nothing is judged by runs, not proven. Only the signals from the library's control blocks are held: an MCU's program or an FMU stay as they are. Only an Always' Condition written in the diagram itself is split into its alternatives, not one bound in a part's class.
 
-## What a verdict is worth
+## What a verdict does and does not prove {#what-a-verdict-is-worth}
 
 A Boolean's change, a Condition false, a Trigger or a Response, is judged at its very time: the blocks record it at its event, so a pulse shorter than the Interval counts too, even one that lasts no time, two switches on at once for the instant before the trip they cause takes effect. A value, InRange's and Settles' U, is watched at the run's start and at the end of each of its steps (its Interval): an excursion that comes and goes within one Interval is not seen. Watch a fast value with a shorter Interval, or through a limit switch, whose change is a Boolean's.
 

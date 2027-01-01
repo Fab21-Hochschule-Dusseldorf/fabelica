@@ -167,7 +167,7 @@ nav:
       - Checked against OpenModelica: explanation/openmodelica.md
       - How a circuit simulation runs: explanation/how-it-works.md
       - Hierarchy: explanation/hierarchy.md
-      - One ngspice, many windows: explanation/windows-and-engine.md
+      - Several windows, one ngspice engine: explanation/windows-and-engine.md
       - Compatibility: explanation/compatibility.md
   - Project:
       - How this documentation is made: documentation.md

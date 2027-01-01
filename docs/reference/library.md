@@ -2775,7 +2775,7 @@ Preview (`Fabelica.Previews.LeadLag`): A step through a lead (TLead 10 s, TLag 5
 
 `Fabelica.Automation.Control.DeadTime`: Dead time: Y(t) = U(t - T), a transport's delay (what a pipe's end sees of its inlet); until T has passed, U as it was at the start.
 
-See the examples [A tank to measure](../examples/tanks-and-levels.md#identtanktwin), [A tank whose parameters are estimated](../examples/tanks-and-levels.md#identtank), [A laboratory rig for flow and level](../examples/tanks-and-levels.md#levelflowrig), [Two-point control with dead time](../examples/heat-and-temperature.md#twopointtemperature).
+See the examples [A tank that produces measured data](../examples/tanks-and-levels.md#identtanktwin), [A tank whose parameters are estimated](../examples/tanks-and-levels.md#identtank), [A laboratory rig for flow and level](../examples/tanks-and-levels.md#levelflowrig), [Two-point control with dead time](../examples/heat-and-temperature.md#twopointtemperature).
 
 Preview (`Fabelica.Previews.DeadTime`): A step and a ramp, 3 s later.
 
@@ -2923,7 +2923,7 @@ Preview (`Fabelica.Previews.LimitSwitch`): U up to 100 and back down: Above on a
 
 `Fabelica.Automation.Logic.Latch`: Latch: Set sets Q, Reset resets it, neither leaves it as it is. Both at once: with ResetPriority Reset wins (a run latch: stop before start), else Set (a trip latch whose Set is the trip). Q starts at InitialState.
 
-See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [A press with a two-hand control](../examples/sequences-and-interlocks.md#twohandpress), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
+See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Loading a bin with bulk solids](../examples/sequences-and-interlocks.md#binloading), [A press with a two-hand control](../examples/sequences-and-interlocks.md#twohandpress), [A car park with one barrier and two loops](../examples/sequences-and-interlocks.md#carpark), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [A filling station: operation elements set by the POL](../examples/pea.md#fillingstationpea).
 
 Preview (`Fabelica.Previews.Latch`): Set and Reset, twice both at once: with ResetPriority Reset wins, without it Set.
 
@@ -3436,7 +3436,7 @@ Preview (`Fabelica.Previews.Transmitter`): A measured value rising past both end
 
 `Fabelica.Automation.Instrumentation.Noise`: Noise: U plus random noise of standard deviation Sigma and correlation time Tc, band-limited: white noise through a lag of Tc, its band up to 1/(2 pi Tc). Its mean 0; it starts at 0 (Y at U) and has its full Sigma after a few Tc. The same Seed, the same noise in every run; another Seed, another noise: give each Noise its own. A new random number every Ts, an event each.
 
-See the examples [A tank to measure](../examples/tanks-and-levels.md#identtanktwin), [Noisy level, filtered](../examples/measurement-chains.md#levelcontrolnoisy), [Noisy level, filtered by a circuit](../examples/measurement-chains.md#levelcontrolanalogfilter).
+See the examples [A tank that produces measured data](../examples/tanks-and-levels.md#identtanktwin), [Noisy level, filtered](../examples/measurement-chains.md#levelcontrolnoisy), [Noisy level, filtered by a circuit](../examples/measurement-chains.md#levelcontrolanalogfilter).
 
 Preview (`Fabelica.Previews.Noise`): Noise of a standard deviation of 1 and a correlation time of 1 s, by two seeds.
 
@@ -4455,7 +4455,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 `Fabelica.Automation.MTP.DIntMon`: An integer indicator with limit monitoring (DIntMon, a DIntView): as AnaMon, its value and limits whole numbers.
 
-See example [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
+See example [A filling station: operation elements set by the POL](../examples/pea.md#fillingstationpea).
 
 **Connectors**
 
@@ -5475,7 +5475,7 @@ See example [A level control loop of a PEA](../examples/pea.md#levellooppea).
 
 `Fabelica.Automation.MTP.AnaMan`: An analog operation element (AnaMan, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VMan, the POL's value within VMin..VMax; VRbk the value as given. VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it.
 
-See example [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
+See example [A filling station: operation elements set by the POL](../examples/pea.md#fillingstationpea).
 
 **Connectors**
 
@@ -5516,7 +5516,7 @@ See example [A filling station: what the POL gives its logic](../examples/pea.md
 
 `Fabelica.Automation.MTP.AnaManInt`: An analog operation element (AnaManInt, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VInt from the PEA's logic or VMan from the POL, as its source says (Internal, Manual) within VMin..VMax; VRbk the value as given. VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it.
 
-See example [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
+See example [A filling station: operation elements set by the POL](../examples/pea.md#fillingstationpea).
 
 **Connectors**
 
@@ -5565,7 +5565,7 @@ See example [A filling station: what the POL gives its logic](../examples/pea.md
 
 `Fabelica.Automation.MTP.DIntMan`: An integer operation element (DIntMan, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VMan, the POL's value within VMin..VMax; VRbk the value as given. VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it.
 
-See example [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
+See example [A filling station: operation elements set by the POL](../examples/pea.md#fillingstationpea).
 
 **Connectors**
 
@@ -5606,7 +5606,7 @@ See example [A filling station: what the POL gives its logic](../examples/pea.md
 
 `Fabelica.Automation.MTP.DIntManInt`: An integer operation element (DIntManInt, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VInt from the PEA's logic or VMan from the POL, as its source says (Internal, Manual) within VMin..VMax; VRbk the value as given. VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it.
 
-See example [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
+See example [A filling station: operation elements set by the POL](../examples/pea.md#fillingstationpea).
 
 **Connectors**
 
@@ -5655,7 +5655,7 @@ See example [A filling station: what the POL gives its logic](../examples/pea.md
 
 `Fabelica.Automation.MTP.BinMan`: A binary operation element (BinMan, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VMan, the POL's value. VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it.
 
-See example [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
+See example [A filling station: operation elements set by the POL](../examples/pea.md#fillingstationpea).
 
 **Connectors**
 
@@ -5689,7 +5689,7 @@ See example [A filling station: what the POL gives its logic](../examples/pea.md
 
 `Fabelica.Automation.MTP.BinManInt`: A binary operation element (BinManInt, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VInt from the PEA's logic or VMan from the POL, as its source says (Internal, Manual). VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it.
 
-See example [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
+See example [A filling station: operation elements set by the POL](../examples/pea.md#fillingstationpea).
 
 **Connectors**
 
@@ -7522,7 +7522,7 @@ See example [PWM into an RC low pass: ripple and frequency](../examples/microcon
 
 `Fabelica.Electronics.GPIOPin`: Pin of an MCU block as its circuit sees it, its pad as its program sets it: the voltage between p and n (n the circuit's ground) goes to Pin, an MCU block's input pin (GPn, in V; above VDD/2 the chip reads high); its pull resistor to VDD or ground (Pin.PULL_UP, Pin.PULL_DOWN); while the program drives it (Pin.OUT, an open drain's 0) its push-pull stage, behind the output resistance of its drive strength (2, 4, 8, 12 mA: 100, 50, 25, 17 Ohm); its clamp diodes; on an RP2350 A2 its leakage (erratum E9: once high, a pin with its pull-down stays at 2.2 V). At an MCU block's input pin the pad is the chip's, no wire needed; elsewhere Pull says the pull, and it drives nothing. A circuit of Modelica.Electrical.Analog's parts at it: a button, a LED without a resistor, a line two pins share.
 
-See the examples [Pull resistors: the pin's own, one on the board, one forgotten](../examples/microcontrollers.md#picopull), [Two outputs on one line: open drain](../examples/microcontrollers.md#picoopendrain).
+See the examples [Pull resistors: internal, on the board, and missing](../examples/microcontrollers.md#picopull), [Two outputs on one line: open drain](../examples/microcontrollers.md#picoopendrain).
 
 **Connectors**
 
@@ -7567,7 +7567,7 @@ See the examples [A bouncing push button: edges, interrupts, debouncing](../exam
 
 `Fabelica.Electronics.BouncingSwitch`: Switch or push button whose contact bounces, as a mechanical one does: after each change of Closed it opens and closes again Bounces times within BounceTime, ever faster as the bounces die away, then holds; between p and n, Ron closed, Goff open. At a GPIOInput an interrupt on its edges counts each bounce (debouncing, exercises with Pin.irq).
 
-See the examples [A bouncing push button: edges, interrupts, debouncing](../examples/microcontrollers.md#picobounce), [Pull resistors: the pin's own, one on the board, one forgotten](../examples/microcontrollers.md#picopull).
+See the examples [A bouncing push button: edges, interrupts, debouncing](../examples/microcontrollers.md#picobounce), [Pull resistors: internal, on the board, and missing](../examples/microcontrollers.md#picopull).
 
 **Connectors**
 
@@ -7801,7 +7801,7 @@ Preview (`Fabelica.Previews.NTC`): A 10 kOhm NTC (B 3950) at a room warmed from 
 
 `Fabelica.Electronics.Potentiometer`: Potentiometer as a set point knob, between VDD and ground, its wiper at an ADC pin: Pin = VDD\*Position/100 (linear). Position from a diagram's input: in Real time a slider.
 
-See the examples [Hello Pico: a LED, a knob, a button](../examples/microcontrollers.md#picoleddimmer), [Level control: PWM pump and pressure sensor](../examples/microcontrollers.md#picolevelcontrol), [Room temperature: a servo on the radiator's valve](../examples/microcontrollers.md#picoroomtemperature).
+See the examples [A LED dimmed by a knob, switched by a button](../examples/microcontrollers.md#picoleddimmer), [Level control: PWM pump and pressure sensor](../examples/microcontrollers.md#picolevelcontrol), [Room temperature: a servo on the radiator's valve](../examples/microcontrollers.md#picoroomtemperature).
 
 Preview (`Fabelica.Previews.Potentiometer`): The knob turned from 0 to 100 % in 10 s: the wiper's voltage from 0 to VDD.
 
@@ -7824,7 +7824,7 @@ Preview (`Fabelica.Previews.Potentiometer`): The knob turned from 0 to 100 % in 
 
 `Fabelica.Electronics.PushButton`: Push button at a GPIO pin with its pull resistor: with PullUp (the RP2350's own, or a resistor to VDD) the button pulls the pin to ground, Pin VDD while released and 0 while pressed (active low, the usual way); without, a pull-down and the button to VDD (active high). At an MCU block's input pin the pull is the one its program sets (Pin.PULL_UP, Pin.PULL_DOWN): with none, the released button leaves the pin floating, and it picks up the mains. Pressed from a diagram's Boolean input: in Real time a switch.
 
-See example [Hello Pico: a LED, a knob, a button](../examples/microcontrollers.md#picoleddimmer).
+See example [A LED dimmed by a knob, switched by a button](../examples/microcontrollers.md#picoleddimmer).
 
 Preview (`Fabelica.Previews.PushButton`): Pressed from 1 to 3 s: with a pull-up the pin goes low, with a pull-down high.
 
@@ -7912,7 +7912,7 @@ Preview (`Fabelica.Previews.CurrentShunt`): A transmitter's 4 to 20 mA across 15
 
 `Fabelica.Electronics.LED`: LED with its series resistor R at an output pin, the pin a 3.3 V push-pull source with the source resistance ROut of its drive strength: its mean current = duty\*(VDD - Vf)/(R + ROut), the duty its pin's mean voltage over VDD (a PWM dims it so); Brightness that current over NominalCurrent, in %. Without a resistor (R 0) only ROut holds the current: more than the pin should give (its drive strength, 4 mA by default, 12 mA at most).
 
-See the examples [Hello Pico: a LED, a knob, a button](../examples/microcontrollers.md#picoleddimmer), [Hot water: two-point control by relay and PT1000](../examples/microcontrollers.md#picohotwater), [A bouncing push button: edges, interrupts, debouncing](../examples/microcontrollers.md#picobounce).
+See the examples [A LED dimmed by a knob, switched by a button](../examples/microcontrollers.md#picoleddimmer), [Hot water: two-point control by relay and PT1000](../examples/microcontrollers.md#picohotwater), [A bouncing push button: edges, interrupts, debouncing](../examples/microcontrollers.md#picobounce).
 
 Preview (`Fabelica.Previews.LED`): A red LED with 330 Ohm, its pin's duty from 0 to 100 %: its mean current rises with the duty, linearly (a PWM's), to 3.4 mA.
 
@@ -8222,7 +8222,7 @@ See example [A greenhouse monitor: 1-Wire, a DHT22, a character LCD and a LED ba
 
 `Fabelica.Electronics.SevenSegment`: A seven-segment digit with its decimal point at output pins, a segment at each (a to g, dp), each through its resistor: lit as bright as its pin's duty (its mean voltage over VDD: a multiplexed digit lit a quarter of the time shows a quarter as bright), common cathode (a pin high lights its segment) or common anode (CommonAnode: a pin low lights it). Its symbol shows it while a run goes. Digit: the digit its lit segments make (0 to 9; -1 for none).
 
-See example [A seven-segment digit: a countdown, a point at a quarter of its duty](../examples/microcontrollers.md#picosevensegment).
+See example [A seven-segment digit: a countdown and a dimmed decimal point](../examples/microcontrollers.md#picosevensegment).
 
 **Connectors**
 

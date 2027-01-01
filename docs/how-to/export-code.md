@@ -62,7 +62,7 @@ Without a window: `fabelica --mo-export Model.mo --to st --cycle 0.1` (`--to c`,
 !!! warning "No warranty"
     The exported code is generated from a model and provided as it is, without warranty of any kind. It is not verified or certified, and not made for safety functions. Review and test it before it controls anything; whoever uses it is responsible for that use. Every exported file says so at its head.
 
-## Whose the code is
+## License of the exported code {#whose-the-code-is}
 
 fabelica is under the AGPL; the code it exports is not. An additional permission to the license, the *code export exception* (`EXPORT-EXCEPTION.md` beside the license, and under About), lets you use the exported code and pass it on under terms of your choice, as source or compiled, in a product too: what it holds of the Fabelica library, translated, and of fabelica's own helper code puts no conditions on it. Two parts keep their makers' terms, both permissive: the code of rumoca's C target with its helper files `rumoca_galec_kernels` (Apache-2.0), and what is translated from the Modelica Standard Library's classes (BSD-3-Clause). The model itself is yours.
 
@@ -223,7 +223,7 @@ The device configuration is not in the file: the PLC, its fieldbus, the modules 
 
 [Test an exported controller on a PLC](plc-in-the-loop.md) goes through it with a model predictive controller: exported, run on a PLC, holding a tank in fabelica through the PLC's analog channels.
 
-## How it is made
+## How the code is generated {#how-it-is-made}
 
 fabelica translates the diagram with rumoca into eFMI's **GALEC** algorithm code: a block with its methods Startup, Recalibrate and DoStep, no recursion, no dynamic memory, every loop bounded. The C is rumoca's own from it; the Structured Text is fabelica's, and the PLCopen XML is that Structured Text unit by unit. fabelica's tests compile the C, drive it and the diagram's run with the same inputs and compare their outputs cycle by cycle: of Fabelica's sampled blocks, and of a controller of the MSL's continuous blocks, discretized. The Structured Text of controllers, logic, a model predictive controller, a sequence and a PEA with its frame is compiled by an independent IEC 61131-3 compiler, matiec's iec2c, in each build of the repository's workflow. Its C is compiled and run too: the Structured Text of a controller, a linear model predictive controller, a sequence and a PEA's logic, driven like the diagram's run, gives the same outputs cycle by cycle (to 1e-7 and closer, as it reckons in LREAL), and a failed call is taken back as though it had not been made. So the Structured Text also runs on the PLC runtimes built on matiec.
 

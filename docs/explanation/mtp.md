@@ -2,7 +2,7 @@
 
 A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 is a plant module with its own control, which a process orchestration layer (POL) runs through services. What the POL knows of the PEA is in its Module Type Package (MTP): the services, procedures, parameters and values, and for each of their attributes the OPC UA node to read or write. fabelica makes a PEA of a diagram, in two ways, from the same blocks.
 
-## Two ways, one MTP
+## A real PEA on a PLC, a virtual PEA in fabelica {#two-ways-one-mtp}
 
 ```
                        POL (recipe)
@@ -34,7 +34,7 @@ What the POL runs, a recipe, can be drawn in fabelica too: in the PEA's diagram,
 
 The library's [MTP](../reference/library.md#automationmtp) blocks are the guideline's data objects: Service (the state machine of sheet 4), Procedure, the service parameters, the views and the monitors (AnaMon, DIntMon, BinMon), and the operation elements, values the POL gives the PEA's logic (AnaMan, DIntMan, BinMan and their Int variants). Each block's variables are named as its attributes are: `CommandExt`, `StateCur`, `VExt`, `ApplyExt`, `VAHLim`. They are written for a PLC: services, procedures, parameters and BinMon run once a cycle `Ts`, as a PLC task does, and they go through fabelica's code export like any sampled block. Their C export gives cycle for cycle what the run gives.
 
-## One table
+## The attribute table {#one-table}
 
 What the guideline says about each attribute is in one table in fabelica: its type in the MTP (a command a DWORD, a value a REAL), and how it behaves:
 
@@ -45,7 +45,7 @@ What the guideline says about each attribute is in one table in fabelica: its ty
 
 Everything that has to know the attributes reads this table: the MTP writer, the lifting of the attributes to the exported function block's inputs and outputs, the PLC's frame program, and fabelica's OPC UA server in a virtual PEA. The two ways cannot drift apart. The table's test holds it against the library's blocks.
 
-## The acknowledgement
+## Acknowledging a command {#the-acknowledgement}
 
 Sheet 4 has the POL send a command only once `CommandEn` enables it, and has the PEA acknowledge it by setting the command back to 0. That acknowledgement is not the block's but the job of whatever runs the block. On a PLC, the frame program does it after each call that went through. In a virtual PEA, fabelica's server does it after the cycle that took the command. Both do it after the same rule from the table. A POL that waits for the acknowledgement before its next command sees the same PEA either way.
 

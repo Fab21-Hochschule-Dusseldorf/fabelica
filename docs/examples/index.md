@@ -22,7 +22,7 @@ Tanks filled, pumped and drained, their levels switched and controlled.
 - [**Linear model predictive level control**](tanks-and-levels.md#levellinearmpc) (`LevelLinearMPC`): a LinearMPC, its model the linear analysis's, beside the nonlinear MPC.
 - [**A tank for a controller on a PLC**](tanks-and-levels.md#levelmpcplant) (`LevelMPCPlant`): LevelMPC's tank with 4-20 mA signals, its MPC exported to a PLC.
 - [**A tank for an APC**](tanks-and-levels.md#apctank) (`ApcTank`): a tank without a controller and an APC file beside it: an APC process holds its level.
-- [**A tank to measure**](tanks-and-levels.md#identtanktwin) (`IdentTankTwin`): the plant for IdentTank, its feed valve stepped, its level measured late and with noise.
+- [**A tank that produces measured data**](tanks-and-levels.md#identtanktwin) (`IdentTankTwin`): the plant for IdentTank, its feed valve stepped, its level measured late and with noise.
 - [**A tank whose parameters are estimated**](tanks-and-levels.md#identtank) (`IdentTank`): its valves' Kvs and its measurement's dead time marked to estimate, fitted to the twin's run.
 - [**A laboratory rig for flow and level**](tanks-and-levels.md#levelflowrig) (`LevelFlowRig`): a gear pump with a dead zone, hysteresis and a measured curve fills a measuring tank; its drive fitted to a step test measured on such a rig.
 - [**Flow control, level override**](tanks-and-levels.md#flowcontrolwithoverride) (`FlowControlWithOverride`): a level controller takes the valve over from a flow controller at the lowest level.
@@ -137,21 +137,21 @@ A plant as a process equipment assembly (PEA) after VDI/VDE/NAMUR 2658, its serv
 - [**A dosing tank with its recipe**](pea.md#dosingrecipe) (`DosingRecipe`): DosingPEA with a recipe in its diagram, ServiceSteps that fill and drain in the POL's place, exported as BatchML.
 - [**Valves, a pump and an agitator as active elements**](pea.md#stirredtankpea) (`StirredTankPEA`): on/off valves and drives of sheet 3, their Interlock, Permit and Protect, a reset, and a valve whose monitoring finds it too slow.
 - [**A level control loop of a PEA**](pea.md#levellooppea) (`LevelLoopPEA`): a PIDCtrl on an analog valve, its set point, manual mode and integral time set by the POL.
-- [**A filling station: what the POL gives its logic**](pea.md#fillingstationpea) (`FillingStationPEA`): a tank filled and drained in batches, its release, fill level, product, number of batches and drain as operation elements, the batches counted in a DIntMon.
+- [**A filling station: operation elements set by the POL**](pea.md#fillingstationpea) (`FillingStationPEA`): a tank filled and drained in batches, its release, fill level, product, number of batches and drain as operation elements, the batches counted in a DIntMon.
 - [**A transfer to receiving PEAs: the service level**](pea.md#transferpea) (`TransferPEA`): a service pumping to one of two receivers, their level, readiness and route given by the POL as process values in, a parameter applied service-wide, a report value frozen, Completing held until the valves are closed.
 
 ## Microcontrollers
 
 A Raspberry Pi Pico 2 running MicroPython in the diagram, its circuit of the library's Electronics.
 
-- [**Hello Pico: a LED, a knob, a button**](microcontrollers.md#picoleddimmer) (`PicoLedDimmer`): an ADC, a digital input with its pull-up, a LED dimmed by PWM.
+- [**A LED dimmed by a knob, switched by a button**](microcontrollers.md#picoleddimmer) (`PicoLedDimmer`): an ADC, a digital input with its pull-up, a LED dimmed by PWM.
 - [**Hot water: two-point control by relay and PT1000**](microcontrollers.md#picohotwater) (`PicoHotWater`): a PT1000 in a divider, its resolution at the ADC, a heater on a relay.
 - [**Level control: PWM pump and pressure sensor**](microcontrollers.md#picolevelcontrol) (`PicoLevelControl`): a PI controller in MicroPython, a pump on a MOSFET stage, the level from a pressure.
 - [**Room temperature: a servo on the radiator's valve**](microcontrollers.md#picoroomtemperature) (`PicoRoomTemperature`): a servo as a drive, an NTC, a 4-20 mA signal, a feedforward.
 - [**A bouncing push button: edges, interrupts, debouncing**](microcontrollers.md#picobounce) (`PicoBounce`): a contact's bounces as electrical parts, each an edge at an interrupt, a model step of 5 µs.
 - [**PWM into an RC low pass: ripple and frequency**](microcontrollers.md#picopwmrc) (`PicoPwmRc`): an output pin as an electrical source, its PWM's edges, the ripple against the time constant.
 - [**Solenoid valves on 24 V: the freewheeling diode**](microcontrollers.md#picosolenoid) (`PicoSolenoid`): 24-V outputs and inputs, a PNP sensor, a coil switched off into a clamp or a diode.
-- [**Pull resistors: the pin's own, one on the board, one forgotten**](microcontrollers.md#picopull) (`PicoPull`): `Pin.PULL_UP` and `Pin.PULL_DOWN` as the program sets them, a floating pin picking up the mains.
+- [**Pull resistors: internal, on the board, and missing**](microcontrollers.md#picopull) (`PicoPull`): `Pin.PULL_UP` and `Pin.PULL_DOWN` as the program sets them, a floating pin picking up the mains.
 - [**Two outputs on one line: open drain**](microcontrollers.md#picoopendrain) (`PicoOpenDrain`): `Pin.OPEN_DRAIN`, a pull-up on the board, a wired AND as on an I2C line.
 - [**Latency and jitter of a pin interrupt: a logic analyzer**](microcontrollers.md#picolatency) (`PicoLatency`): a hard and a soft interrupt routine, the garbage collector, the pins recorded as a VCD for PulseView.
 - [**A stepper motor at STEP and DIR: each pulse counted, steps lost**](microcontrollers.md#picostepper) (`PicoStepper`): a stepper and its driver at two pins of a Pico 2, every pulse counted to the nanosecond: a turn at 400 steps a second, one at 2000 without a ramp that loses its steps, one with a ramp that does not.
@@ -159,4 +159,4 @@ A Raspberry Pi Pico 2 running MicroPython in the diagram, its circuit of the lib
 - [**Sensors on I2C and SPI: two buses, two drivers, a plausibility check**](microcontrollers.md#picobussensors) (`PicoBusSensors`): a BMP280 on I2C and a PT1000 through a MAX31865 on SPI, read by drivers beside the program, both in a room a PI controller heats; where they disagree, the heater goes off.
 - [**A pendulum's angle on an OLED: accelerometer, gyroscope, a complementary filter**](microcontrollers.md#picopendulumdisplay) (`PicoPendulumDisplay`): an MPU6050 at a pendulum's tip and an SSD1306 OLED on two I2C buses; the accelerometer's angle wrong while it swings, a complementary filter's right.
 - [**A greenhouse monitor: 1-Wire, a DHT22, a character LCD and a LED bar**](microcontrollers.md#picogreenhouse) (`PicoGreenhouse`): a DS18B20 probe and a DHT22 read with MicroPython's own modules, shown on an LCD1602 and as a bar of WS2812 LEDs.
-- [**A seven-segment digit: a countdown, a point at a quarter of its duty**](microcontrollers.md#picosevensegment) (`PicoSevenSegment`): a common-cathode digit at eight pins counting down; its decimal point a PWM, as bright as its duty.
+- [**A seven-segment digit: a countdown and a dimmed decimal point**](microcontrollers.md#picosevensegment) (`PicoSevenSegment`): a common-cathode digit at eight pins counting down; its decimal point a PWM, as bright as its duty.

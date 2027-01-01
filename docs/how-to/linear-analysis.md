@@ -80,7 +80,7 @@ The text, with the names of the states, inputs and outputs, is on the clipboard;
 
 Choose a channel, from the manipulated variable to the controlled one, and click **LinearMPC** at the top. In a loop opened at an L point that is the channel from the L point to the controlled variable (… (L) → `tank.level`), not the first one listed, L to L, which runs through the controller back to its own output: that one the button refuses. Then a [LinearMPC](model-predictive-control.md#a-linear-mpc) with this linearization as its model is on the clipboard. Paste it into the diagram (⌘V) and connect its SP, PV and Y. It keeps the states between the channel's input and output (those the input moves and the output sees), its operating point is where you linearized, its horizon four times its slowest time constant. Shorten the horizon for a faster response.
 
-## Give the analysis room
+## Enlarge the charts {#give-the-analysis-room}
 
 ![The side column hidden: in the low, wide panel the magnitude and the phase side by side](../img/linear/6-wide.png)
 

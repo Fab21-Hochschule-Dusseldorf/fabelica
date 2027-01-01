@@ -39,7 +39,7 @@ The result:
 
 ## Try it with the examples
 
-1. Open the example **A tank to measure**, IdentTankTwin, choose **Simulate** and run it: its feed valve is stepped 15, 25, 10 and 20 %, its level measured 8 s late and with 1 mm of noise.
+1. Open the example **A tank that produces measured data**, IdentTankTwin, choose **Simulate** and run it: its feed valve is stepped 15, 25, 10 and 20 %, its level measured 8 s late and with 1 mm of noise.
 2. In the **Identification** tab, **Save this run as CSV…**.
 3. Open the example **A tank whose parameters are estimated**, IdentTank: the same tank, its valves' Kvs at 20 and its measurement's dead time at 2 s, all three marked ≈.
 4. **Load CSV…** the file, then **Fit**.

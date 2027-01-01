@@ -1,4 +1,4 @@
-model FillingStationPEA "A tank filled and drained in batches by a PEA: what the POL gives its logic as operation elements (VDI/VDE/NAMUR 2658-3)"
+model FillingStationPEA "A tank filled and drained in batches by a PEA: the values the POL gives its logic as operation elements (VDI/VDE/NAMUR 2658-3)"
   inner Modelica.Fluid.System system "Gravity, ambient: for Modelica.Fluid" annotation(Placement(transformation(origin = {-100, 66}, extent = {{-4, -4}, {4, 4}})));
   Fabelica.Process.Net.NetMedium water(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "The fluid net's medium: written into each of its components" annotation(Placement(transformation(origin = {95, 42}, extent = {{-6, -6}, {6, 6}})));
   Fabelica.Process.Net.PressureBoundary feed(Pressure = 3, Temperature = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Feed at 3 bar" annotation(Placement(transformation(origin = {-100, 30}, extent = {{-10, -10}, {10, 10}})));

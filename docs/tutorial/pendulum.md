@@ -28,7 +28,7 @@ Click each part and set in its properties, pressing ++enter++ after each value:
 
 Press ++w++ and connect world's **frame_b** to prismatic1's **frame_a**; prismatic1's **frame_b** to body1's frame_a and to revolute1's frame_a; revolute1's **frame_b** to body2's frame_a; and force1's **flange** to prismatic1's **axis**. MultiBody frames connect as black lines, a flange as a green one, a mechanical one.
 
-## A push by hand
+## Add an input for a push {#a-push-by-hand}
 
 ![The pendulum built: in the diagram push, an input of the diagram's own, to force1's f; on the right the 3D view, the pendulum upright on the cart, as it is at its start](../img/pendulum/03-built.png)
 
@@ -36,7 +36,7 @@ Double-click to the left of the force, type `real input` and take the **RealInpu
 
 Click the cube in the toolbar. The **3D view** opens beside the diagram and shows the pendulum as it is at its start, before any run: MultiBody's own looks, a cylinder and a sphere for each Body, the cart's sphere at the bottom.
 
-## Push it
+## Push it and watch it fall {#push-it}
 
 ![Real time, two and a half seconds in: the plot of revolute1.phi running away from 0 after the push, the 3D view with the pendulum fallen beside the cart, which the push and the fall have driven to the right; the Signals tab below with push](../img/pendulum/04-falls.png)
 
@@ -62,7 +62,7 @@ Its note says how fast the loop it closes settles: its slowest mode decays at 0.
 
 The force is to be the feedback plus your push. Click the line from push to force1's f and press ++delete++. Place an **Add** (`add`, of Blocks.Math) where it was, then press ++cmd+v++ and click left of the Add to paste the feedback, **stateFeedback**. Connect stateFeedback's **y** to add1's **u1**, push to add1's **u2**, and add1's **y** to force1's **f**.
 
-## Push it again
+## Push it with the loop closed {#push-it-again}
 
 ![Real time with the loop closed, three seconds in: the plot of revolute1.phi and prismatic1.s, both back near 0 after the push; the 3D view with the pendulum upright on the cart again](../img/pendulum/07-catches.png)
 

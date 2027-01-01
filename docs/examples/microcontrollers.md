@@ -4,7 +4,7 @@ A Raspberry Pi Pico 2 in the diagram, running MicroPython: each example's Pico i
 
 Open one, and its program comes with it into fabelica's own examples folder (on a Mac `~/Library/Application Support/de.fabelica.app/examples`, on Windows `%APPDATA%\de.fabelica.app\examples`): edit it there in VS Code while the run goes on in **Real time**, save, and the Pico restarts with it (see [Develop in VS Code](../how-to/microcontroller.md#develop-in-vs-code)). It is written there once: opened again, the example keeps your edits (delete the program's folder for the example's own). Saving the diagram elsewhere (**Save As**) takes neither the `.mcu.json` nor the program along: copy them beside it. What the program prints is in the **Log**.
 
-## Hello Pico: a LED, a knob, a button {#picoleddimmer}
+## A LED dimmed by a knob, switched by a button {#picoleddimmer}
 
 ![The PicoLedDimmer diagram: the potentiometer and the push button into the Pico's GP26 and GP14, the LED at its GP15](../img/examples/PicoLedDimmer.png)
 
@@ -120,7 +120,7 @@ So the diode protects the output, and the valve closes later.
 
 [Download PicoSolenoid.mo](PicoSolenoid.mo){ download="PicoSolenoid.mo" }, its [ValvePico.mcu.json](ValvePico.mcu.json){ download="ValvePico.mcu.json" } and its program [valves/main.py](valves/main.py){ download="main.py" }: the program in a folder `valves` beside the other two.
 
-## Pull resistors: the pin's own, one on the board, one forgotten {#picopull}
+## Pull resistors: internal, on the board, and missing {#picopull}
 
 ![The PicoPull diagram: four push buttons at GP10 to GP13, three of them to ground, one to 3.3 V, and a 10 kOhm resistor from GP13 to 3.3 V](../img/examples/PicoPull.png)
 
@@ -251,7 +251,7 @@ Twenty times a second it draws both and the pendulum at the filter's angle.
 
 [Download PicoGreenhouse.zip](PicoGreenhouse.zip){ download="PicoGreenhouse.zip" }: the diagram, [PicoGreenhouse.mo](PicoGreenhouse.mo){ download="PicoGreenhouse.mo" }, its [GreenhousePico.mcu.json](GreenhousePico.mcu.json){ download="GreenhousePico.mcu.json" } and the folder `greenhouse` with the program and its LCD driver.
 
-## A seven-segment digit: a countdown, a point at a quarter of its duty {#picosevensegment}
+## A seven-segment digit: a countdown and a dimmed decimal point {#picosevensegment}
 
 ![The PicoSevenSegment diagram: a Pico 2 whose GP0 to GP7 go to a seven-segment digit's a to g and its decimal point; on the right the output Digit](../img/examples/PicoSevenSegment.png)
 

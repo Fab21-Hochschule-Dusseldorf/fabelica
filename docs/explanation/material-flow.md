@@ -20,7 +20,7 @@ Some of the Fabelica library's classes are parts of the material flow as well: c
 
 The workpieces themselves are not in the Modelica model. Their classes are Modelica classes, Bottle and Cap or one's own, whose parameters give their shape, mass, friction, material and what they hold, and whose annotation gives their look. A source makes them in the Rapier world while the run goes, a sink takes them out.
 
-## What follows
+## Consequences for a run {#what-follows}
 
 - What the physics decides can happen in a run as at a real station: a bottle that does not quite reach a pocket, a queue that jams at a corner, a part that tips. Where a simulator of rules needs a workaround, an invisible belt or a scripted hand-over, this one needs the right shapes.
 - The shapes matter, down to a millimetre. A channel only as wide as the workpiece wedges it; a moving part that leaves less than its contact tolerance under it catches the workpieces' edges. A CAD model taken over as it is ([Bring a CAD part into the material flow](../how-to/cad-in-the-material-flow.md)) may need such things set right.

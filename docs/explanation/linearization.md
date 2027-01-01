@@ -47,7 +47,7 @@ The operating point is always found with every loop closed, as the plant runs. O
 
 From L follow the loop's robustness measures. The **gain margin** is how much the loop gain could grow before the loop becomes unstable, read where the phase crosses −180°; the **phase margin** is how much phase lag it could take, read where |L| crosses 1. The **sensitivity** S = 1/(1 + L) says how much of a disturbance at that point remains with the loop closed; the **complementary sensitivity** T = L/(1 + L) = 1 − S says how much of a set point, or of measurement noise, passes through. Where |S| peaks, the loop amplifies disturbances instead of rejecting them. fabelica reports that peak, Ms: up to about 2 counts as robust, and it is also the reciprocal of the smallest distance of the Nyquist curve from the critical point −1. T is not shown on its own; a u point with both ends of its signal added as outputs gives both: the signal after the point responds as S, the one before it as −T.
 
-## Why a drive can linearize to nothing
+## Why a moving drive linearizes to zero {#why-a-drive-can-linearize-to-nothing}
 
 The Fabelica library's drives move a valve or a pump at a constant rate: a valve drive opens within TOpen and closes within TClose, a pump drive runs up within TUp. While a drive is moving, its position changes at that rate whatever its set point and wherever it is. The derivative of a constant is zero, so the exact linear model has no path through a drive that is moving at its limit, nor through one at its end position, nor through a valve at its stop. Its response is zero at every frequency, and fabelica says *no effect at this operating point* instead of drawing a flat line at −400 dB.
 

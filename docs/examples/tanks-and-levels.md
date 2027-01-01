@@ -146,7 +146,7 @@ Tanks filled, pumped and drained, their levels measured, switched and held by co
 
 [Download ApcTank.mo](ApcTank.mo){ download="ApcTank.mo" } · [Download ApcTank.apc](ApcTank.apc){ download="ApcTank.apc" }
 
-## A tank to measure {#identtanktwin}
+## A tank that produces measured data {#identtanktwin}
 
 ![The IdentTankTwin diagram: ApcTank's tank with a time table stepping the feed valve, the level indicator's output through a dead time and a noise to LT201_PV, and the feed valve's position out as V201_POS](../img/examples/IdentTankTwin.png)
 

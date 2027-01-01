@@ -2,11 +2,11 @@
 
 A **block** is a part that stands for a schematic. It lets you draw a circuit once and use it many times, and keeps large circuits readable.
 
-## What makes a block
+## When a symbol is a block {#what-makes-a-block}
 
 A symbol is a block when a schematic of the same name lies beside it, and the symbol calls for one: its type is *block*, or it is a subcircuit call (prefix X) without a model of its own. *Create block symbol* makes such a symbol from a schematic. The pins are the schematic's labels marked as ports, matched by name: inputs on the left, outputs on the right.
 
-## What runs
+## How a block is netlisted {#what-runs}
 
 When a schematic uses a block, fabelica netlists the block's schematic as a subcircuit, `.subckt`, with the ports as its connections, and places it with an `X` line. A block inside a block works the same way. Nets inside a block are its own: a label `mid` inside does not connect to a `mid` outside, except through a port. The ground `0` is everywhere the same ground.
 
@@ -22,6 +22,6 @@ A block can take parameters, as a part takes its value:
 
 So a block can be configured where it is placed, have a sensible default, or simply follow the circuit around it.
 
-## What is refused
+## What cannot be a block {#what-is-refused}
 
 Some things cannot be a subcircuit, and fabelica says so in the warnings instead of netlisting something wrong: a block that places itself (directly or through others), a schematic that lacks a label for one of the symbol's pins, a port on ground, two ports on the same net, or a schematic that cannot be read.

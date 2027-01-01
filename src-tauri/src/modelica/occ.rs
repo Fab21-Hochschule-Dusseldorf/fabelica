@@ -443,7 +443,7 @@ pub fn step_stl(path: &std::path::Path) -> Result<Vec<u8>, String> {
             let said = std::fs::read_to_string(&said).unwrap_or_default().trim().to_string();
             match (status.success(), said.is_empty()) {
                 (true, _) => Ok(()),
-                (false, true) => Err(format!("{}: its meshing ended without a word ({status})", path.display())),
+                (false, true) => Err(format!("{}: its meshing ended without an error message ({status})", path.display())),
                 (false, false) => {
                     said_so = true;
                     Err(said)

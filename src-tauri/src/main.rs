@@ -1274,7 +1274,7 @@ async fn mo_shape_export(file: String, defines: Vec<String>, out: String, dir: O
             let said = std::fs::read_to_string(&said).unwrap_or_default().trim().to_string();
             match (status.success(), said.is_empty()) {
                 (true, _) => Ok(said),
-                (false, true) => Err(format!("{}: its export ended without a word ({status}): a shape OpenCascade could not make", path.display())),
+                (false, true) => Err(format!("{}: its export ended without an error message ({status}): a shape OpenCascade could not make", path.display())),
                 (false, false) => Err(said),
             }
         })();

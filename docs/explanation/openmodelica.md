@@ -16,7 +16,7 @@ fabelica's results were compared with those of [OpenModelica](https://openmodeli
 
 The level rig's chatter had another cause than first thought. An explicit step's later stages landed past the overflow's edge while the edge's relation was still held as before it; there the held branch drained the tank within milliseconds, so the step came back below the edge and passed its error test, and neither end of the step showed the crossing. The fork's solver now retakes such a step shorter until its end is past the edge, where the event is found: the level rises to 7.567 as in OpenModelica (7.532, 7.559, 7.565 at 18.75, 19 and 19.25 s against 7.528, 7.559, 7.565). The implicit solver (BDF) found the event, but restarted after it with a Jacobian taken at the edge itself, where the just-opened overflow carries no flow, and kept it for 0.7 s: each Newton correction against it was small and accepted, and the level rose 1.7 mm past the edge, within the tolerance of the tank's volume. The fork's BDF takes its Jacobian once more at the first accepted point after an event's restart; the level rises to 7.567 there too (7.533, 7.558, 7.564).
 
-## In short
+## Summary {#in-short}
 
 The Fabelica library loads in OpenModelica as it is, and all 38 example diagrams translate there; 36
 build and simulate with nothing added, the other two (the two with noise) once one C header of the
