@@ -1,8 +1,9 @@
 //! A PEA's operator picture (VDI/VDE/NAMUR 2658-2, its classes as the draft of 2018-01 has them): the
 //! diagram is the P&ID. Its process parts are the picture's objects at their places, the net's boundaries
 //! its terminations, a joint a junction; a connection of two fluid ports a pipe, an indicator's to what it
-//! measures a measurement line. The rest (drives, controllers, the MTP blocks, the net's medium) is not in
-//! the picture. A valve, a pump or an agitator shows the active element that drives it (through its drive),
+//! measures a measurement line. A controller (PIDCtrl) is an object at its place, with a function line to
+//! the indicator it takes its value from and to the actuator it drives. The rest (drives, the other MTP
+//! blocks, the net's medium) is not in the picture. A valve, a pump or an agitator shows the active element that drives it (through its drive),
 //! an indicator the view or monitor its value goes to; `__fabelica(hmi = "LevelLimits")` on a part says
 //! which, where there are more. Coordinates in pixels, from the top left, y down; an object's X, Y the top left of its
 //! symbol unturned, turned about its centre by Rotation (counter-clockwise, 0: its flow left to right).
@@ -19,11 +20,13 @@ pub enum Shape {
     Termination,
 }
 
-/// A port of an object: its connector's name, a measuring point (else a nozzle), where it is.
+/// A port of an object: its connector's name, a measuring point (else a nozzle), a logical port (a
+/// function line's), where it is.
 #[derive(Debug, Serialize)]
 pub struct Port {
     pub name: String,
     pub measure: bool,
+    pub function: bool,
     pub x: f64,
     pub y: f64,
 }
@@ -44,12 +47,14 @@ pub struct Obj {
     pub ports: Vec<Port>,
 }
 
-/// A line: a pipe or a measurement line, from (object, port) to (object, port), its corners (ends
-/// included), the connection it is (its ends as written). A measurement line from what is measured to
-/// the indicator.
+/// A line: a pipe, a measurement line or a function line, from (object, port) to (object, port), its
+/// corners (ends included), the connection it is (its ends as written; none, a function line through the
+/// data assembly a symbol shows). A measurement line from what is measured to the indicator, a function
+/// line as the signal goes, to the controller or from it.
 #[derive(Debug, Serialize)]
 pub struct Line {
     pub measure: bool,
+    pub function: bool,
     pub ends: (String, String),
     pub a: (usize, usize),
     pub b: (usize, usize),
@@ -249,7 +254,7 @@ pub fn picture(items: &[Item], lib: &MoLib, scope: &str, mtp: &[(&str, &str)]) -
             };
             let ports = &mut objects[o].ports;
             ports.iter().position(|q| q.name == name).unwrap_or_else(|| {
-                ports.push(Port { name, measure: !fluid, x, y });
+                ports.push(Port { name, measure: !fluid, function: false, x, y });
                 ports.len() - 1
             })
         };
@@ -259,7 +264,51 @@ pub fn picture(items: &[Item], lib: &MoLib, scope: &str, mtp: &[(&str, &str)]) -
         if lines.iter().any(|l: &Line| (l.a, l.b) == (a, b) || (l.a, l.b) == (b, a)) {
             continue;
         }
-        lines.push(Line { measure: !fluid, ends: (a_end.clone(), b_end.clone()), a, b, path });
+        lines.push(Line { measure: !fluid, function: false, ends: (a_end.clone(), b_end.clone()), a, b, path });
+    }
+    // (a controller: an object at its place, and a function line to each symbol it is wired to, the part
+    // itself or the one that shows the data assembly at the other end; from an indicator to it, from it to
+    // an actuator, as its pin is an input or an output: sheet 2, table 3, rules 20 and 24)
+    for p in parts.iter().filter(|p| mtp_class(&p.inst) == Some("PIDCtrl")) {
+        let c = objects.len();
+        let (w, h) = (20.0 * p.kx, 20.0 * p.ky);
+        objects.push(Obj { part: p.inst.clone(), tag: p.inst.clone(), shape: Shape::Visual, x: p.x - w / 2.0, y: p.y - h / 2.0, w, h, rot: 0.0, link: Some(p.inst.clone()), ports: vec![] });
+        let outs: Vec<String> = lib.symbol_in("", &p.class).map_or(vec![], |s| s.pins.into_iter().filter(|q| q.dir == "out").map(|q| q.name).collect());
+        let centre = |o: &Obj| (o.x + o.w / 2.0, o.y + o.h / 2.0);
+        for it in items {
+            let Item::Conn { a: a_end, b: b_end, p: drawn, .. } = it else { continue };
+            for (mine, other, forward) in [(a_end, b_end, true), (b_end, a_end, false)] {
+                let (Some((ic, pc)), Some((io, po))) = (mine.split_once('.'), other.split_once('.')) else { continue };
+                let Some(o) = objects[..c].iter().position(|o| o.shape == Shape::Visual && (o.part == io || o.link.as_deref() == Some(io))).filter(|_| ic == p.inst) else { continue };
+                let direct = objects[o].part == io;
+                // (its line as drawn where it joins the two, from the controller; else from centre to centre)
+                let mut path: Vec<(f64, f64)> = drawn.chunks(2).filter(|k| k.len() == 2).map(|k| (k[0] as f64 / K, k[1] as f64 / K)).collect();
+                if !forward {
+                    path.reverse();
+                }
+                if !direct || path.len() < 2 {
+                    path = vec![centre(&objects[c]), centre(&objects[o])];
+                }
+                let out = outs.iter().any(|n| n == pc.split('[').next().unwrap_or(pc));
+                let (from, to) = if out { ((c, pc), (o, po)) } else {
+                    path.reverse();
+                    ((o, po), (c, pc))
+                };
+                let mut port = |(o, name): (usize, &str), (x, y): (f64, f64)| {
+                    let ports = &mut objects[o].ports;
+                    ports.iter().position(|q| q.function && q.name == name).unwrap_or_else(|| {
+                        ports.push(Port { name: name.to_string(), measure: false, function: true, x, y });
+                        ports.len() - 1
+                    })
+                };
+                let (start, end) = (path[0], path[path.len() - 1]);
+                let (a, b) = ((from.0, port(from, start)), (to.0, port(to, end)));
+                if !lines.iter().any(|l: &Line| (l.a, l.b) == (a, b) || (l.a, l.b) == (b, a)) {
+                    let ends = if direct { (a_end.clone(), b_end.clone()) } else { (String::new(), String::new()) };
+                    lines.push(Line { measure: false, function: true, ends, a, b, path });
+                }
+            }
+        }
     }
     // (a junction's three nozzles and a termination's one, whether connected or not: their classes have them)
     for o in objects.iter_mut() {
@@ -271,7 +320,7 @@ pub fn picture(items: &[Item], lib: &MoLib, scope: &str, mtp: &[(&str, &str)]) -
         for n in names {
             if !o.ports.iter().any(|q| q.name == *n) {
                 let (x, y) = (o.x + o.w / 2.0, o.y + o.h / 2.0);
-                o.ports.push(Port { name: n.to_string(), measure: false, x, y });
+                o.ports.push(Port { name: n.to_string(), measure: false, function: false, x, y });
             }
         }
     }
@@ -337,4 +386,32 @@ fn hmi_of(decl: &str) -> Option<String> {
     let tx = |k: usize| t.get(k).map_or("", |x| &decl[x.s..x.e]);
     let from = (0..t.len()).find(|&k| tx(k) == "__fabelica")?;
     (from..t.len()).find(|&k| tx(k) == "hmi" && tx(k + 1) == "=" && t.get(k + 2).is_some_and(|x| x.k == Kind::Str)).map(|k| tx(k + 2).trim_matches('"').to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::modelica::{mtp, EXAMPLES};
+
+    /// LevelLoopPEA's controller in its picture (sheet 2, table 3, rules 20 and 24): LIC301 an object that
+    /// shows its PIDCtrl, a function line from the level indicator to it and one from it to the feed valve
+    /// (through the AnaVlv the valve's symbol shows); in the MTP FunctionLines between logical ports, each
+    /// end linked to its object's port.
+    #[test]
+    fn a_controller_is_in_the_picture_with_its_function_lines() {
+        let text = EXAMPLES.iter().find(|e| e.0 == "LevelLoopPEA").unwrap().1;
+        let pea = mtp::pea_of(text, None, &[]).unwrap_or_else(|e| panic!("{e}"));
+        let pic = pea.picture.as_ref().unwrap();
+        assert_eq!(pic.objects.iter().find(|o| o.part == "LIC301").and_then(|o| o.link.as_deref()), Some("LIC301"));
+        let f: Vec<(&str, &str, &str)> = pic.lines.iter().filter(|l| l.function).map(|l| (pic.objects[l.a.0].part.as_str(), pic.objects[l.b.0].part.as_str(), l.ends.0.as_str())).collect();
+        assert_eq!(f, [("lt301", "LIC301", "lt301.PV"), ("LIC301", "v301", "")], "as the signal goes; the one through V301 no connection of the diagram");
+        for l in &pic.lines {
+            let (a, b) = (&pic.objects[l.a.0].ports[l.a.1], &pic.objects[l.b.0].ports[l.b.1]);
+            assert_eq!(((a.x, a.y), (b.x, b.y)), (l.path[0], *l.path.last().unwrap()), "{l:?}");
+        }
+        let aml = mtp::aml(&pea, &mtp::MtpTarget::default(), "2027-01-01T00:00:00Z");
+        assert_eq!(aml.matches("RefBaseSystemUnitPath=\"MTPHMISUCLib/Connection/FunctionLine\"").count(), 2);
+        assert_eq!(aml.matches("RefBaseSystemUnitPath=\"MTPHMISUCLib/PortObject/LogicalPort\"").count(), 8, "two on each line, one at each end's object");
+        let links: Vec<&str> = aml.split("RefPartnerSide").skip(1).map(|s| s.split('"').nth(1).unwrap().split(':').next().unwrap()).collect();
+        assert!(links.iter().all(|id| aml.contains(&format!(" ID=\"{id}\""))), "every link between ports of the picture");
+    }
 }

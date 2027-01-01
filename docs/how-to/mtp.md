@@ -51,8 +51,8 @@ The MTP describes the PEA's interface; a POL drives it through the OPC UA server
 
 The diagram is the PEA's P&ID, and the MTP carries it as the PEA's operator picture (VDI/VDE/NAMUR 2658-2), which a POL draws with its own symbols:
 
-- **What is in it:** the plant's parts from **Fabelica › Process** at their places in the diagram: vessels, valves, pumps, heat exchangers, indicators and the rest; the net's boundaries as its ends, a joint as a branch. Drives, controllers, logic, the MTP blocks and the net's medium are not.
-- **Its lines:** a connection of two fluid ports is a pipe, an indicator's connection to what it measures a measurement line. Other connections are not in it.
+- **What is in it:** the plant's parts from **Fabelica › Process** at their places in the diagram: vessels, valves, pumps, heat exchangers, indicators and the rest; the net's boundaries as its ends, a joint as a branch; a controller (a PIDCtrl) at its place, showing its block. Drives, logic, the other MTP blocks and the net's medium are not.
+- **Its lines:** a connection of two fluid ports is a pipe, an indicator's connection to what it measures a measurement line. A controller has a function line to each symbol it is wired to: to the indicator whose value it takes, to the valve or pump whose block it drives (LevelLoopPEA's LIC301: from lt301, to v301 through V301), the way the signal goes. Other connections are not in it.
 - **What a symbol shows:** a valve or a pump shows the active element that drives it, found through its drive (V101, a MonAnaVlv, through v101's ValvePositioner); an indicator shows the view or monitor its value goes to, a monitor before a view (DosingPEA's lt101: LevelLimits, not Level). Such a symbol is named as its block (V101), the others as their part (tank).
 - **Where the diagram leaves it open,** two monitors on one indicator's value, **Problems** says so; the part's annotation says which: `__fabelica(hmi = "LevelLimits")`, in the Text tab after its placement: `annotation(Placement(…), __fabelica(hmi = "LevelLimits"))`.
 
@@ -60,7 +60,7 @@ The diagram is the PEA's P&ID, and the MTP carries it as the PEA's operator pict
 
 ![DosingPEA in Real time with Operator picture on: the feed, V101, the tank with its level, lt101 with its value, the pump and V102 with their states, the sink; no drives, logic or MTP blocks](../img/mtp/03-picture.png)
 
-The picture keeps the diagram's proportions, scaled into 1920 by 1080 pixels. Not in it yet: the symbols' eCl@ss classes (which sheet 2 asks for a static symbol, a tank), controllers and their function lines, and more than one picture.
+The picture keeps the diagram's proportions, scaled into 1920 by 1080 pixels. Not in it yet: the symbols' eCl@ss classes (which sheet 2 asks for a static symbol, a tank) and more than one picture.
 
 ## Run its logic on a PLC
 

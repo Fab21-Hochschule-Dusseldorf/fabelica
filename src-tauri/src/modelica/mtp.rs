@@ -1003,8 +1003,8 @@ fn picture_ih(pic: &super::hmi::Picture, p: &str) -> String {
     use super::hmi::Shape;
     let attr = |name: &str, ty: &str, value: &str, ind: &str| format!("{ind}<Attribute Name=\"{name}\" AttributeDataType=\"{ty}\">\n{ind}  <Value>{}</Value>\n{ind}</Attribute>\n", esc(value));
     let num = |v: f64| format!("{}", (v * 10.0).round() / 10.0 + 0.0);
-    let port = |id: &str, name: &str, measure: bool, (px, py): (f64, f64), ind: &str| {
-        let (cls, ic) = if measure { ("MeasurementPoint", "InformationFlowConnector") } else { ("Nozzle", "MassFlowConnector") };
+    let port = |id: &str, name: &str, (measure, function): (bool, bool), (px, py): (f64, f64), ind: &str| {
+        let (cls, ic) = if function { ("LogicalPort", "InformationFlowConnector") } else if measure { ("MeasurementPoint", "InformationFlowConnector") } else { ("Nozzle", "MassFlowConnector") };
         format!("{ind}<InternalElement Name=\"{}\" ID=\"{id}\" RefBaseSystemUnitPath=\"MTPHMISUCLib/PortObject/{cls}\">\n{}{}{ind}  <ExternalInterface Name=\"Connector\" ID=\"{}\" RefBaseClassPath=\"MTPHMIICLib/ConnectorInterface/{ic}\" />\n{ind}</InternalElement>\n",
             esc(name), attr("X", "xs:double", &num(px), &format!("{ind}  ")), attr("Y", "xs:double", &num(py), &format!("{ind}  ")), gid(&[id, "Connector"]))
     };
@@ -1046,26 +1046,26 @@ fn picture_ih(pic: &super::hmi::Picture, p: &str) -> String {
             x += &attr("RefID", "xs:string", &o.link.as_ref().map_or(String::new(), |l| gid(&[p, l])), ind);
         }
         for (k, q) in o.ports.iter().enumerate() {
-            x += &port(&port_id(o, k), &q.name, q.measure, (q.x, q.y), ind);
+            x += &port(&port_id(o, k), &q.name, (q.measure, q.function), (q.x, q.y), ind);
         }
         x += "      </InternalElement>\n";
     }
     for l in &pic.lines {
         let (a, b) = (&pic.objects[l.a.0], &pic.objects[l.b.0]);
         let name = format!("{}.{} {}.{}", named(a), a.ports[l.a.1].name, named(b), b.ports[l.b.1].name);
-        let (cls, ends) = if l.measure { ("MeasurementLine", ["Start", "End"]) } else { ("Pipe", ["Nozzle1", "Nozzle2"]) };
+        let (cls, ends) = if l.function { ("FunctionLine", ["Start", "End"]) } else if l.measure { ("MeasurementLine", ["Start", "End"]) } else { ("Pipe", ["Nozzle1", "Nozzle2"]) };
         let id = line_id(l);
         x += &format!("      <InternalElement Name=\"{}\" ID=\"{id}\" RefBaseSystemUnitPath=\"MTPHMISUCLib/Connection/{cls}\">\n", esc(&name));
         x += &attr("Edgepath", "xs:string", &l.path.iter().map(|(u, v)| format!("{},{}", num(*u), num(*v))).collect::<Vec<_>>().join(";"), "        ");
         let (first, last) = (l.path[0], l.path[l.path.len() - 1]);
-        x += &port(&gid(&[&id, ends[0]]), ends[0], l.measure, first, "        ");
-        x += &port(&gid(&[&id, ends[1]]), ends[1], l.measure, last, "        ");
+        x += &port(&gid(&[&id, ends[0]]), ends[0], (l.measure, l.function), first, "        ");
+        x += &port(&gid(&[&id, ends[1]]), ends[1], (l.measure, l.function), last, "        ");
         x += "      </InternalElement>\n";
     }
     // (the links: each line's ends to the ports they meet, at the picture, sheet 2, table 2)
     for (k, l) in pic.lines.iter().enumerate() {
         let id = line_id(l);
-        let ends = if l.measure { ["Start", "End"] } else { ["Nozzle1", "Nozzle2"] };
+        let ends = if l.measure || l.function { ["Start", "End"] } else { ["Nozzle1", "Nozzle2"] };
         for (j, (o, q)) in [l.a, l.b].into_iter().enumerate() {
             x += &format!("      <InternalLink Name=\"Link{}\" ID=\"{}\" RefPartnerSideA=\"{}:Connector\" RefPartnerSideB=\"{}:Connector\" />\n",
                 2 * k + j + 1, gid(&[&id, "link", ends[j]]), port_id(&pic.objects[o], q), gid(&[&id, ends[j]]));
