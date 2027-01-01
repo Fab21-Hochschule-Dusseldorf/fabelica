@@ -630,8 +630,10 @@ function McuSettings({ cls }: { cls: string }) {
           {!micro && !debug && browse("Another firmware file", () => void pick("Firmware", ["uf2", "hex"]).then((f) => f && save({ firmware: f })))}
         </span>
       </Row>
-      {debug && (
-        <Row label="VS Code" hint="installs the debugger's extension (Fab21's) and MicroPico in VS Code, and writes the two ports into the folder's .vscode/settings.json; then in VS Code: MicroPico: Initialize MicroPico project once, run in Real time, a breakpoint, F5">
+      {(debug || !micro) && (
+        <Row label="VS Code" hint={debug
+          ? "installs the debugger's extension (Fab21's) and MicroPico in VS Code, and writes the two ports into the folder's .vscode/settings.json; then in VS Code: MicroPico: Initialize MicroPico project once, run in Real time, a breakpoint, F5"
+          : "a C firmware: installs Cortex-Debug in VS Code and writes a launch.json that attaches it to the chip's GDB server (the port after its USB serial's), the ELF beside the .uf2 for its symbols; then run in Real time and F5 in VS Code"}>
           <button type="button" className="h-6 rounded-control border border-border-control px-2 text-2xs text-text hover:bg-surface-hover" onClick={() => {
             setErr("setting up VS Code…");
             void invoke<string>("mcu_setup_vscode", { dir, class: cls }).then((done) => (setErr(""), void message(done, { title: "VS Code set up for debugging" })), (e) => setErr(String(e)));

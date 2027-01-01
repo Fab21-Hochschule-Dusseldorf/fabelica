@@ -22,7 +22,8 @@
 // The chip's USB serial is served on localhost by RFC 2217 (FABELICA_MCU_PORT, else 2217 or the next
 // free port): `pyserial-miniterm --raw rfc2217://localhost:2217` (mpremote's repl needs an fd on POSIX); while a terminal is on it, what the
 // chip sends there goes to it, not to stderr. A firmware of two USB serial ports (a debugger's
-// build: GHI's, its debug channel the second) has the second served at the next port. Without a script, a board: its flash is kept in
+// build: GHI's, its debug channel the second) has the second served at the next port; a C firmware
+// (FABELICA_MCU_GDB) a GDB server there instead, for its source-level debugging. Without a script, a board: its flash is kept in
 // FABELICA_MCU_FLASH, the sectors a run changed, and the next run with the same firmware starts with
 // them (its file system, a main.py copied on with mpremote).
 // (an error ends it with one line, its message and where: fabelica's log shows its last words)
@@ -505,6 +506,8 @@ ins.forEach((p, k) => mcu.gpio[p].addListener((st) => (driven(k, mcu.clock.nanos
 // the drive's release at the next step, as any change of the output stage (one ending the step
 // too would end it at each bit of an open drain)
 let repull = false, told = 0;
+// (how far the chip's clock is behind the model's: the time GDB held it, fabelica#15)
+let behind = 0;
 ins.forEach((p, k) => {
   const g = mcu.gpio[p];
   let pad = g.padValue;
@@ -1108,6 +1111,7 @@ const serve = () => {
     served = port;
     said.push(...Buffer.from(`USB serial on rfc2217://localhost:${port} (REPL: pyserial-miniterm --raw rfc2217://localhost:${port})\n`));
     if (host.count > 1) serveDebug();
+    if (process.env.FABELICA_MCU_GDB) serveGdb();
   });
 };
 // The chip's second CDC, a debugger's channel (GHI's debugger build of MicroPython: the REPL on the
@@ -1142,6 +1146,65 @@ const serveDebug = () => {
   const server = require('net').createServer((sock) => (sock.on('error', () => {}), take(sock, 10)));
   server.on('error', (e) => said.push(...Buffer.from(`its debug channel not served on port ${debug.port}: ${e.code || e.message}\n`)));
   server.listen(debug.port, '127.0.0.1', () => said.push(...Buffer.from(`debug channel (USB CDC 2) on rfc2217://localhost:${debug.port}\n`)));
+};
+// A C firmware's debugger (fabelica#15): rp2350js's GDB server for the Arm cores, on the port after
+// the USB serial's, for arm-none-eabi-gdb or VS Code's Cortex-Debug (servertype external):
+// breakpoints, single steps, registers and memory of the running firmware. The chip stops when GDB
+// connects, as on a debug probe, and runs on once the last one has gone. This bridge's step loop runs
+// it, checking the breakpoints at each instruction while there are any. While the chip stands, its
+// clock does too (the RP2350's timer pauses while a core is halted, its DBGPAUSE), and the model runs
+// on: the plant does not wait for a breakpoint, and the outputs stay as they were.
+let gdb = null;
+const serveGdb = () => {
+  if (gdb || !served) return;
+  const { ArmGDBServer, GDBConnection } = require(lib);
+  // (run and stop only marked: this bridge's loop runs the chip, not the server's own timer)
+  class Server extends ArmGDBServer {
+    execute() {
+      this.stopped = false;
+      this.executing = true;
+    }
+    stop() {
+      this.stopped = true;
+      this.executing = false;
+    }
+  }
+  const server = new Server({ rpchip: mcu, executing: false, execute() {}, stop() {} });
+  const quiet = () => {};
+  server.logger = { debug: quiet, info: quiet, warn: quiet, error: quiet };
+  gdb = { server, clients: 0, port: served + 1 };
+  const srv = require('net').createServer((sock) => {
+    sock.on('error', () => {});
+    sock.setNoDelay(true);
+    gdb.clients++;
+    server.stop();
+    server.haltedCore = 0;
+    const conn = new GDBConnection(server, (d) => !sock.destroyed && sock.write(d, 'latin1'));
+    // (bytes as they are: an X packet's binary data is no UTF-8)
+    sock.on('data', (b) => conn.feedData(b.toString('latin1')));
+    sock.on('close', () => {
+      server.removeConnection(conn);
+      if (--gdb.clients > 0) return;
+      // (the last one gone: no breakpoint left, a BKPT in the firmware passed over as without a debugger)
+      server.breakpoints.clear();
+      mcu.core.forEach((c) => (c.onBreak = undefined));
+      server.execute();
+    });
+  });
+  srv.on('error', (e) => said.push(...Buffer.from(`its GDB server not served on port ${gdb.port}: ${e.code || e.message}\n`)));
+  srv.listen(gdb.port, '127.0.0.1', () => said.push(...Buffer.from(`GDB server on localhost:${gdb.port} (arm-none-eabi-gdb: target extended-remote localhost:${gdb.port})\n`)));
+};
+const halted = () => gdb !== null && gdb.clients > 0 && gdb.server.stopped;
+// One instruction while GDB has breakpoints set, the core it halts at said to it (both cores in
+// turn, the one behind first; or the one GDB continued alone)
+const gdbStep = () => {
+  const s = gdb.server;
+  if (s.singleCore < 0) return s.stepLowestCycleCore();
+  const core = mcu.core[s.singleCore];
+  mcu.currentCore = s.singleCore;
+  const elapsed = core.executeInstruction();
+  if (s.singleCore === 0) mcu.stepThings(elapsed);
+  return s.checkBreakpoints();
 };
 // (not served: FABELICA_MCU_PORT `-`, a program's block that names no port, a preview's chip)
 if (process.env.FABELICA_MCU_PORT !== '-') serve();
@@ -1274,7 +1337,9 @@ async function step(line) {
     since[k] = from;
   });
   ins.forEach((_, k) => ((high_in[k] = 0), (low_in[k] = 0), (since_in[k] = from)));
-  const target = Number(w[1]);
+  // (the chip's time: the model's, less the time GDB held it; held still, it is where it stands)
+  if (halted()) behind = Number(w[1]) - mcu.clock.nanos;
+  const target = Number(w[1]) - behind;
   // (with a network, each millisecond of the chip's: its timeouts, and the event loop's turn,
   // so that the host's answers and a resend reach the chip while a long step goes on; fabelica
   // sends the next step only once this one is answered)
@@ -1282,8 +1347,11 @@ async function step(line) {
   const lag = Math.max(50e6, 2 * (target - told));
   told = target;
   repull = false;
-  while (mcu.clock.nanos < target && !(repull && target - mcu.clock.nanos <= lag)) {
-    if (!idleSkip(vnet ? Math.min(target, tickAt) : target)) mcu.step();
+  while (mcu.clock.nanos < target && !(repull && target - mcu.clock.nanos <= lag) && !halted()) {
+    const until = vnet ? Math.min(target, tickAt) : target;
+    // (both cores asleep: no breakpoint to reach, the idle jump as without GDB)
+    if (gdb && gdb.clients && gdb.server.breakpoints.size && !(mcu.armCore0.waiting && mcu.armCore1.waiting)) gdbStep();
+    else if (!idleSkip(until)) mcu.step();
     if (head < pending.length) pump();
     if (debug && debug.head < debug.pending.length) debug.pump();
     if (vnet && mcu.clock.nanos >= tickAt) {
@@ -1293,6 +1361,8 @@ async function step(line) {
     }
   }
   if (vnet) vnet.tick();
+  // (stopped at a breakpoint within the step: the rest of it the chip stands)
+  if (halted()) behind += target - mcu.clock.nanos;
   if (!ran && mcu.clock.nanos > 2e9) {
     ran = true; // (said once)
     said.push(...Buffer.from(`no MicroPython prompt after 2 s: ${script} has not run (is ${fw} MicroPython for the Pico 2, RPI_PICO2 or RPI_PICO2_W?)\n`));

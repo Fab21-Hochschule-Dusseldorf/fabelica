@@ -18,6 +18,20 @@ Open one, and its program comes with it into fabelica's own examples folder (on 
 
 [Download PicoLedDimmer.mo](PicoLedDimmer.mo){ download="PicoLedDimmer.mo" }, its [DimmerPico.mcu.json](DimmerPico.mcu.json){ download="DimmerPico.mcu.json" } and its program [dimmer/main.py](dimmer/main.py){ download="main.py" }: the program in a folder `dimmer` beside the other two.
 
+## The LED dimmer in C: a pico-sdk firmware, printf over USB, a debugger {#picoleddimmerc}
+
+![The PicoLedDimmerC diagram: the circuit of PicoLedDimmer, its Pico running a C firmware](../img/examples/PicoLedDimmerC.png)
+
+**The plant.** The circuit of [PicoLedDimmer](#picoleddimmer). The Pico runs a C firmware of the pico-sdk in place of MicroPython: `dimmer_c/main.c`, built into `dimmer_c/dimmer_c.uf2`, which comes built. Every 20 ms it reads the knob (ADC0, 12 bits) and sets the LED's PWM to it (1 kHz: 150 MHz / 3 / 50 000); a press of the button switches the LED off and on.
+
+**What it shows.** A C firmware in an MCU block: the block's `"firmware"` is the `.uf2`, it has no program. What the firmware prints with `printf` goes out over USB (`pico_enable_stdio_usb`) into the Log. Its chip is debugged at its source from VS Code: a GDB server beside its USB serial, VS Code's Cortex-Debug attached to it ([Debug a C firmware](../how-to/microcontroller.md#debug-a-c-firmware-gdb-and-cortex-debug)).
+
+**Try it.** Run it in **Real time**: the Log says *dimmer in C: the knob on GP26, …*; click `Button`: *LED off*. Build it yourself: open the folder `dimmer_c` in VS Code with the *Raspberry Pi Pico* extension (*Import Project*) and build; each build copies `dimmer_c.uf2` and `dimmer_c.elf` beside the sources, and the block restarts its chip with the new firmware. Debug it: select the block, **Set up VS Code for debugging** in its Properties, run the diagram in Real time and press F5 in VS Code. The chip stops; set a breakpoint on `on = !on;`, continue (F5) and click `Button`: it stops there. While it stands the LED keeps its level, and fabelica's time runs on.
+
+**What you should see.** The knob at 50 %: 1.65 V at GP15 (its mean over a step), a brightness of 48 %, as with MicroPython.
+
+[Download PicoLedDimmerC.zip](PicoLedDimmerC.zip){ download="PicoLedDimmerC.zip" }: the diagram, [PicoLedDimmerC.mo](PicoLedDimmerC.mo){ download="PicoLedDimmerC.mo" }, its [DimmerCPico.mcu.json](DimmerCPico.mcu.json){ download="DimmerCPico.mcu.json" } and the folder `dimmer_c` with the firmware, its sources and its `CMakeLists.txt`.
+
 ## Hot water: two-point control by relay and PT1000 {#picohotwater}
 
 ![The PicoHotWater diagram: the tank with its heater and its heat loss, the PT1000 at the tank into GP26, the relay and the LED at GP16 and GP15](../img/examples/PicoHotWater.png)

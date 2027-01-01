@@ -138,7 +138,7 @@ pub fn fabelica_files() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 93] = [
+pub const EXAMPLES: [(&str, &str); 94] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -232,6 +232,7 @@ pub const EXAMPLES: [(&str, &str); 93] = [
     ("LearnedDrainingTank", include_str!("../../examples/LearnedDrainingTank.mo")),
     ("CarParkSequence", include_str!("../../examples/CarParkSequence.mo")),
     ("DrainingTankLinearMPC", include_str!("../../examples/DrainingTankLinearMPC.mo")),
+    ("PicoLedDimmerC", include_str!("../../examples/PicoLedDimmerC.mo")),
 ];
 
 /// The files an example needs beside it, (example, file, text) each, written to the folder it
@@ -239,7 +240,7 @@ pub const EXAMPLES: [(&str, &str); 93] = [
 /// project's settings (a learned controller's training task), its MCU blocks' descriptions and
 /// programs (a program in a folder of its own: the other .py files of its folder go onto the chip),
 /// its superstate's class (a class of the diagram's folder).
-pub const EXAMPLE_FILES: [(&str, &str, &str); 61] = [
+pub const EXAMPLE_FILES: [(&str, &str, &str); 66] = [
     ("SortingLine", "chute.stl", include_str!("../../examples/chute.stl")),
     ("PipeTemperature", "Pipe.mo", include_str!("../../examples/Pipe.mo")),
     ("PipeTemperature", "PipeCell.scad", include_str!("../../examples/PipeCell.scad")),
@@ -301,10 +302,19 @@ pub const EXAMPLE_FILES: [(&str, &str, &str); 61] = [
     ("PicoGreenhouse", "greenhouse/lcd1602.py", include_str!("../../examples/greenhouse/lcd1602.py")),
     ("PicoSevenSegment", "SevenSegmentPico.mcu.json", include_str!("../../examples/SevenSegmentPico.mcu.json")),
     ("PicoSevenSegment", "sevenseg/main.py", include_str!("../../examples/sevenseg/main.py")),
+    ("PicoLedDimmerC", "DimmerCPico.mcu.json", include_str!("../../examples/DimmerCPico.mcu.json")),
+    ("PicoLedDimmerC", "dimmer_c/main.c", include_str!("../../examples/dimmer_c/main.c")),
+    ("PicoLedDimmerC", "dimmer_c/CMakeLists.txt", include_str!("../../examples/dimmer_c/CMakeLists.txt")),
+    ("PicoLedDimmerC", "dimmer_c/pico_sdk_import.cmake", include_str!("../../examples/dimmer_c/pico_sdk_import.cmake")),
+    ("PicoLedDimmerC", "dimmer_c/LICENSES.txt", include_str!("../../examples/dimmer_c/LICENSES.txt")),
 ];
 
-/// The files an example needs beside it that are no text, as [EXAMPLE_FILES]: its FMU blocks' FMUs.
-pub const EXAMPLE_BLOBS: [(&str, &str, &[u8]); 1] = [("LabRigFilling", "LabRig.fmu", include_bytes!("../../examples/LabRig.fmu"))];
+/// The files an example needs beside it that are no text, as [EXAMPLE_FILES]: its FMU blocks' FMUs, an
+/// MCU block's C firmware as built.
+pub const EXAMPLE_BLOBS: [(&str, &str, &[u8]); 2] = [
+    ("LabRigFilling", "LabRig.fmu", include_bytes!("../../examples/LabRig.fmu")),
+    ("PicoLedDimmerC", "dimmer_c/dimmer_c.uf2", include_bytes!("../../examples/dimmer_c/dimmer_c.uf2")),
+];
 
 /// Example `name`'s entry in the manual (docs/examples/): its theme's page, its name as the anchor.
 pub fn example_page(name: &str) -> Option<String> {

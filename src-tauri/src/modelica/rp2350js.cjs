@@ -5,2199 +5,379 @@ var __commonJS = (cb, mod) => function __require() {
   return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
 };
 
-// dist/cjs/gpio-pin.js
-var require_gpio_pin = __commonJS({
-  "dist/cjs/gpio-pin.js"(exports2) {
+// dist/cjs/utils/time.js
+var require_time = __commonJS({
+  "dist/cjs/utils/time.js"(exports, module) {
     "use strict";
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.GPIOPin = exports2.FUNCTION_PIO2 = exports2.FUNCTION_PIO1 = exports2.FUNCTION_PIO0 = exports2.FUNCTION_SIO = exports2.FUNCTION_PWM = exports2.GPIOPinState = void 0;
-    var GPIOPinState;
-    (function(GPIOPinState2) {
-      GPIOPinState2[GPIOPinState2["Low"] = 0] = "Low";
-      GPIOPinState2[GPIOPinState2["High"] = 1] = "High";
-      GPIOPinState2[GPIOPinState2["Input"] = 2] = "Input";
-      GPIOPinState2[GPIOPinState2["InputPullUp"] = 3] = "InputPullUp";
-      GPIOPinState2[GPIOPinState2["InputPullDown"] = 4] = "InputPullDown";
-    })(GPIOPinState || (exports2.GPIOPinState = GPIOPinState = {}));
-    exports2.FUNCTION_PWM = 4;
-    exports2.FUNCTION_SIO = 5;
-    exports2.FUNCTION_PIO0 = 6;
-    exports2.FUNCTION_PIO1 = 7;
-    exports2.FUNCTION_PIO2 = 8;
-    function applyOverride(value, overrideType) {
-      switch (overrideType) {
-        case 0:
-          return value;
-        case 1:
-          return !value;
-        case 2:
-          return false;
-        case 3:
-          return true;
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.getCurrentMicroseconds = getCurrentMicroseconds;
+    exports.formatTime = formatTime;
+    function getCurrentMicroseconds() {
+      if (typeof performance != "undefined") {
+        return Math.floor(performance.now() * 1e3);
+      } else {
+        return Math.floor(eval("require")("perf_hooks").performance.now() * 1e3);
       }
-      console.error("applyOverride received invalid override type", overrideType);
+    }
+    function leftPad(value, minLength, padChar = " ") {
+      if (value.length < minLength) {
+        value = padChar + value;
+      }
       return value;
     }
-    var IRQ_EDGE_HIGH = 1 << 3;
-    var IRQ_EDGE_LOW = 1 << 2;
-    var IRQ_LEVEL_HIGH = 1 << 1;
-    var IRQ_LEVEL_LOW = 1 << 0;
-    var GPIOPin = class {
-      constructor(rpchip, index, name = index.toString()) {
-        this.rpchip = rpchip;
-        this.index = index;
-        this.name = name;
-        this.rawInputValue = false;
-        this.lastValue = GPIOPinState.Input;
-        this.ctrl = 31;
-        this.padValue = 54;
-        this.irqEnableMask = 0;
-        this.irqForceMask = 0;
-        this.irqStatus = 0;
-        this.listeners = [];
-        this.padLevel = false;
+    function rightPad(value, minLength, padChar = " ") {
+      if (value.length < minLength) {
+        value += padChar;
       }
-      get rawInterrupt() {
-        return !!(this.irqStatus & this.irqEnableMask | this.irqForceMask);
-      }
-      get isSlewFast() {
-        return !!(this.padValue & 1);
-      }
-      get schmittEnabled() {
-        return !!(this.padValue & 2);
-      }
-      get pulldownEnabled() {
-        return !!(this.padValue & 4);
-      }
-      get pullupEnabled() {
-        return !!(this.padValue & 8);
-      }
-      get driveStrength() {
-        return this.padValue >> 4 & 3;
-      }
-      get inputEnable() {
-        return !!(this.padValue & 64);
-      }
-      get outputDisable() {
-        return !!(this.padValue & 128);
-      }
-      get functionSelect() {
-        return this.ctrl & 31;
-      }
-      get outputOverride() {
-        return this.ctrl >> 8 & 3;
-      }
-      get outputEnableOverride() {
-        return this.ctrl >> 12 & 3;
-      }
-      get inputOverride() {
-        return this.ctrl >> 16 & 3;
-      }
-      get irqOverride() {
-        return this.ctrl >> 28 & 3;
-      }
-      get inputValue() {
-        const sio = this.name === String(this.index) && this.functionSelect === exports2.FUNCTION_SIO;
-        const pad = sio && this.outputEnable ? this.outputValue : this.rawInputValue;
-        return applyOverride(pad && this.inputEnable, this.inputOverride);
-      }
-      get irqValue() {
-        return applyOverride(this.rawInterrupt, this.irqOverride);
-      }
-      get outputEnable() {
-        return applyOverride(this.rpchip.gpioRawOutputEnable(this.index), this.outputEnableOverride);
-      }
-      get outputValue() {
-        return applyOverride(this.rpchip.gpioRawOutputValue(this.index), this.outputOverride);
-      }
-      /**
-       * Returns the STATUS register value for the pin, as outlined in section 2.19.6 of the datasheet
-       */
-      get status() {
-        const irqToProc = this.irqValue ? 1 << 26 : 0;
-        const irqFromPad = this.rawInterrupt ? 1 << 24 : 0;
-        const inToPeri = this.inputValue ? 1 << 19 : 0;
-        const inFromPad = this.rawInputValue ? 1 << 17 : 0;
-        const oeToPad = this.outputEnable ? 1 << 13 : 0;
-        const oeFromPeri = this.rpchip.gpioRawOutputEnable(this.index) ? 1 << 12 : 0;
-        const outToPad = this.outputValue ? 1 << 9 : 0;
-        const outFromPeri = this.rpchip.gpioRawOutputValue(this.index) ? 1 << 8 : 0;
-        return irqToProc | irqFromPad | inToPeri | inFromPad | oeToPad | oeFromPeri | outToPad | outFromPeri;
-      }
-      get value() {
-        if (this.outputEnable) {
-          return this.outputValue ? GPIOPinState.High : GPIOPinState.Low;
-        } else {
-          if (this.pulldownEnabled) {
-            return GPIOPinState.InputPullDown;
-          }
-          if (this.pullupEnabled) {
-            return GPIOPinState.InputPullUp;
-          }
-          return GPIOPinState.Input;
-        }
-      }
-      updatePad() {
-        const sio = this.name === String(this.index) && this.functionSelect === exports2.FUNCTION_SIO;
-        const level = (sio && this.outputEnable ? this.outputValue : this.rawInputValue) && this.inputEnable;
-        const prevIrqValue = this.irqValue;
-        if (level) {
-          if (!this.padLevel)
-            this.irqStatus |= IRQ_EDGE_HIGH;
-          this.irqStatus |= IRQ_LEVEL_HIGH;
-          this.irqStatus &= ~IRQ_LEVEL_LOW;
-        } else {
-          if (this.padLevel)
-            this.irqStatus |= IRQ_EDGE_LOW;
-          this.irqStatus |= IRQ_LEVEL_LOW;
-          this.irqStatus &= ~IRQ_LEVEL_HIGH;
-        }
-        this.padLevel = level;
-        if (this.irqValue !== prevIrqValue) {
-          this.rpchip.updateIOInterrupt();
-        }
-      }
-      setInputValue(value) {
-        this.rawInputValue = value;
-        this.updatePad();
-        this.rpchip.gpioInputValueHasBeenSet(this.index);
-      }
-      checkForUpdates() {
-        this.updatePad();
-        const { lastValue, value } = this;
-        if (value !== lastValue) {
-          this.lastValue = value;
-          for (const listener of this.listeners) {
-            listener(value, lastValue);
-          }
-        }
-      }
-      refreshInput() {
-        this.setInputValue(this.rawInputValue);
-      }
-      updateIRQValue(value) {
-        if (value & IRQ_EDGE_LOW && this.irqStatus & IRQ_EDGE_LOW) {
-          this.irqStatus &= ~IRQ_EDGE_LOW;
-          this.rpchip.updateIOInterrupt();
-        }
-        if (value & IRQ_EDGE_HIGH && this.irqStatus & IRQ_EDGE_HIGH) {
-          this.irqStatus &= ~IRQ_EDGE_HIGH;
-          this.rpchip.updateIOInterrupt();
-        }
-      }
-      // Returns nothing: the unsubscribe closure this used to return was unused by every
-      // caller, and both it and the nullable slots it needed were untranslatable to C.
-      addListener(callback) {
-        this.listeners.push(callback);
-      }
-      transferState(s) {
-        this.rawInputValue = s.bool(this.rawInputValue);
-        this.lastValue = s.i32(this.lastValue);
-        this.ctrl = s.i32(this.ctrl);
-        this.padValue = s.i32(this.padValue);
-        this.irqEnableMask = s.i32(this.irqEnableMask);
-        this.irqForceMask = s.i32(this.irqForceMask);
-        this.irqStatus = s.i32(this.irqStatus);
-        this.padLevel = s.bool(this.padLevel);
-      }
-    };
-    exports2.GPIOPin = GPIOPin;
+      return value;
+    }
+    function formatTime(date) {
+      const hours = leftPad(date.getHours().toString(), 2, "0");
+      const minutes = leftPad(date.getMinutes().toString(), 2, "0");
+      const seconds = leftPad(date.getSeconds().toString(), 2, "0");
+      const milliseconds = rightPad(date.getMilliseconds().toString(), 3);
+      return `${hours}:${minutes}:${seconds}.${milliseconds}`;
+    }
   }
 });
 
-// dist/cjs/peripherals/peripheral.js
-var require_peripheral = __commonJS({
-  "dist/cjs/peripherals/peripheral.js"(exports2) {
+// dist/cjs/utils/logging.js
+var require_logging = __commonJS({
+  "dist/cjs/utils/logging.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.UnimplementedPeripheral = exports2.BasePeripheral = void 0;
-    exports2.atomicUpdate = atomicUpdate;
-    var ATOMIC_NORMAL = 0;
-    var ATOMIC_XOR = 1;
-    var ATOMIC_SET = 2;
-    var ATOMIC_CLEAR = 3;
-    function atomicUpdate(currentValue, atomicType, newValue) {
-      switch (atomicType) {
-        case ATOMIC_XOR:
-          return currentValue ^ newValue;
-        case ATOMIC_SET:
-          return currentValue | newValue;
-        case ATOMIC_CLEAR:
-          return currentValue & ~newValue;
-        default:
-          console.warn("Atomic update called with invalid writeType", atomicType);
-          return newValue;
+    exports2.ConsoleLogger = exports2.LogLevel = void 0;
+    var time_1 = require_time();
+    var LogLevel;
+    (function(LogLevel2) {
+      LogLevel2[LogLevel2["Debug"] = 0] = "Debug";
+      LogLevel2[LogLevel2["Info"] = 1] = "Info";
+      LogLevel2[LogLevel2["Warn"] = 2] = "Warn";
+      LogLevel2[LogLevel2["Error"] = 3] = "Error";
+    })(LogLevel || (exports2.LogLevel = LogLevel = {}));
+    var ConsoleLogger = class {
+      constructor(currentLogLevel, throwOnError = true) {
+        this.currentLogLevel = currentLogLevel;
+        this.throwOnError = throwOnError;
       }
-    }
-    var BasePeripheral = class {
-      constructor(rpchip, name) {
-        this.rpchip = rpchip;
-        this.name = name;
-        this.rawWriteValue = 0;
+      aboveLogLevel(logLevel) {
+        return logLevel >= this.currentLogLevel ? true : false;
       }
-      byteAddressable() {
-        return false;
+      formatMessage(componentName, message) {
+        const currentTime = (0, time_1.formatTime)(/* @__PURE__ */ new Date());
+        return `${currentTime} [${componentName}] ${message}`;
       }
-      readUint32(offset) {
-        this.warn(`Unimplemented peripheral read from ${offset.toString(16)}`);
-        if (offset > 4096) {
-          this.warn("Unimplemented read from peripheral in the atomic operation region");
+      debug(componetName, message) {
+        if (this.aboveLogLevel(LogLevel.Debug)) {
+          console.debug(this.formatMessage(componetName, message));
         }
-        return 4294967295;
       }
-      readUint32ViaCore(offset, core) {
-        this.warn(`Unimplemented peripheral readvia ${core} from 0x${offset.toString(16)}`);
-        return 4294967295;
+      warn(componetName, message) {
+        if (this.aboveLogLevel(LogLevel.Warn)) {
+          console.warn(this.formatMessage(componetName, message));
+        }
       }
-      writeUint32(offset, value) {
-        this.warn(`Unimplemented peripheral write to 0x${offset.toString(16)}: ${value}`);
+      error(componentName, message) {
+        if (this.aboveLogLevel(LogLevel.Error)) {
+          console.error(this.formatMessage(componentName, message));
+          if (this.throwOnError) {
+            throw new Error(`[${componentName}] ${message}`);
+          }
+        }
       }
-      writeUint32ViaCore(offset, value, core) {
-        this.warn(`Unimplemented peripheral write via ${core} to 0x${offset.toString(16)}: ${value}`);
+      info(componentName, message) {
+        if (this.aboveLogLevel(LogLevel.Info)) {
+          console.info(this.formatMessage(componentName, message));
+        }
       }
-      writeUint32Atomic(offset, value, atomicType) {
-        this.rawWriteValue = value;
-        const newValue = atomicType != ATOMIC_NORMAL ? atomicUpdate(this.readUint32(offset), atomicType, value) : value;
-        this.writeUint32(offset, newValue);
+    };
+    exports2.ConsoleLogger = ConsoleLogger;
+  }
+});
+
+// dist/cjs/gdb/gdb-server.js
+var require_gdb_server = __commonJS({
+  "dist/cjs/gdb/gdb-server.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.GDBServer = exports2.STOP_REPLY_SIGINT = void 0;
+    var logging_12 = require_logging();
+    var LOG_NAME = "GDBServer";
+    exports2.STOP_REPLY_SIGINT = "S02";
+    var GDBServer = class {
+      constructor(chip, stopTarget) {
+        this.logger = new logging_12.ConsoleLogger(logging_12.LogLevel.Warn, true);
+        this.connections = /* @__PURE__ */ new Set();
+        this.executeTimer = null;
+        this.stopped = true;
+        this.currentThread = 1;
+        this.haltedCore = 0;
+        this.breakpoints = /* @__PURE__ */ new Set();
+        this.executing = false;
+        this.singleCore = -1;
+        this.chip = chip;
+        this.stopTarget = stopTarget;
+        this.onInterrupt = () => this.stop();
+      }
+      addConnection(connection) {
+        this.connections.add(connection);
+      }
+      removeConnection(connection) {
+        this.connections.delete(connection);
+      }
+      /** Called when a breakpoint/halt is hit during execution. */
+      notifyBreakpoint(threadId = 1) {
+        for (const connection of this.connections) {
+          connection.onBreakpoint(threadId);
+        }
+      }
+      execute() {
+        this.stopped = false;
+        this.executing = true;
+        const run = () => {
+          if (this.stopped)
+            return;
+          for (let i = 0; i < 1e5 && !this.stopped; i++) {
+            if (this.singleCore >= 0) {
+              const core = this.chip.core[this.singleCore];
+              this.chip.currentCore = this.singleCore;
+              const elapsed = core.executeInstruction();
+              if (this.singleCore === 0)
+                this.chip.stepThings(elapsed);
+              if (this.checkBreakpoints())
+                return;
+            } else {
+              if (this.stepLowestCycleCore())
+                return;
+            }
+          }
+          if (!this.stopped) {
+            this.executeTimer = setTimeout(run, 0);
+          }
+        };
+        run();
+      }
+      stop() {
+        var _a;
+        this.stopped = true;
+        this.executing = false;
+        (_a = this.stopTarget) === null || _a === void 0 ? void 0 : _a.call(this);
+        if (this.executeTimer != null) {
+          clearTimeout(this.executeTimer);
+          this.executeTimer = null;
+        }
+      }
+      // Step whichever core has fewer cycles, then advance peripherals by the
+      // core0 cycle delta only (core1 is catching up, not advancing wall-clock).
+      stepLowestCycleCore() {
+        const [core0, core1] = this.chip.core;
+        this.chip.currentCore = core0.getCycles() <= core1.getCycles() ? 0 : 1;
+        const core = this.chip.core[this.chip.currentCore];
+        const elapsed = core.executeInstruction();
+        if (this.chip.currentCore === 0)
+          this.chip.stepThings(elapsed);
+        return this.hitBreakpoint(core) ? this.halt(this.chip.currentCore) : false;
+      }
+      // A parked (WFI) core isn't executing, so its PC sitting on a breakpoint
+      // address must not count as a hit (it would spuriously halt the session).
+      hitBreakpoint(core) {
+        return !core.waiting && this.breakpoints.has(core.PC);
+      }
+      halt(core) {
+        this.haltedCore = core;
+        this.stopped = true;
+        this.executing = false;
+        this.singleCore = -1;
+        this.notifyBreakpoint(core + 1);
+        return true;
+      }
+      // Breakpoint check for the single-core continue path (vCont;c:N). The
+      // both-cores path checks breakpoints itself, per instruction, in
+      // stepLowestCycleCore.
+      checkBreakpoints() {
+        const core = this.chip.core[this.singleCore];
+        if (this.hitBreakpoint(core)) {
+          return this.halt(this.singleCore);
+        }
+        return false;
       }
       debug(msg) {
-        this.rpchip.logger.debug(this.name, msg);
+        this.logger.debug(LOG_NAME, msg);
       }
       info(msg) {
-        this.rpchip.logger.info(this.name, msg);
+        this.logger.info(LOG_NAME, msg);
       }
       warn(msg) {
-        this.rpchip.logger.warn(this.name, msg);
+        this.logger.warn(LOG_NAME, msg);
       }
       error(msg) {
-        this.rpchip.logger.error(this.name, msg);
+        this.logger.error(LOG_NAME, msg);
       }
     };
-    exports2.BasePeripheral = BasePeripheral;
-    var UnimplementedPeripheral = class extends BasePeripheral {
-    };
-    exports2.UnimplementedPeripheral = UnimplementedPeripheral;
+    exports2.GDBServer = GDBServer;
   }
 });
 
-// dist/cjs/utils/fifo.js
-var require_fifo = __commonJS({
-  "dist/cjs/utils/fifo.js"(exports2) {
+// dist/cjs/gdb/gdb-utils.js
+var require_gdb_utils = __commonJS({
+  "dist/cjs/gdb/gdb-utils.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.FIFO = void 0;
-    var FIFO = class {
-      constructor(size) {
-        this.start = 0;
-        this.used = 0;
-        this.buffer = new Uint32Array(size);
-        this.capacity = size;
+    exports2.encodeHexByte = encodeHexByte;
+    exports2.encodeHexBuf = encodeHexBuf;
+    exports2.encodeHexUint32BE = encodeHexUint32BE;
+    exports2.encodeHexUint32 = encodeHexUint32;
+    exports2.decodeHexBuf = decodeHexBuf;
+    exports2.decodeHexUint32Array = decodeHexUint32Array;
+    exports2.decodeHexUint32 = decodeHexUint32;
+    exports2.unescapeBinary = unescapeBinary;
+    exports2.gdbChecksum = gdbChecksum;
+    exports2.gdbMessage = gdbMessage;
+    function encodeHexByte(value) {
+      return (value >> 4).toString(16) + (value & 15).toString(16);
+    }
+    function encodeHexBuf(buf) {
+      return Array.from(buf).map(encodeHexByte).join("");
+    }
+    function encodeHexUint32BE(value) {
+      return encodeHexBuf(new Uint8Array([value >> 24 & 255, value >> 16 & 255, value >> 8 & 255, value & 255]));
+    }
+    function encodeHexUint32(value) {
+      const buf = new Uint32Array([value]);
+      return encodeHexBuf(new Uint8Array(buf.buffer));
+    }
+    function decodeHexBuf(encoded) {
+      const result = new Uint8Array(encoded.length / 2);
+      for (let i = 0; i < result.length; i++) {
+        result[i] = parseInt(encoded.substring(i * 2, i * 2 + 2), 16);
       }
-      get size() {
-        return this.capacity;
-      }
-      get itemCount() {
-        return this.used;
-      }
-      push(value) {
-        const { capacity } = this;
-        const { start, used } = this;
-        if (this.used < capacity) {
-          this.buffer[(start + used) % capacity] = value;
-          this.used++;
+      return result;
+    }
+    function decodeHexUint32Array(encoded) {
+      return new Uint32Array(decodeHexBuf(encoded).buffer);
+    }
+    function decodeHexUint32(encoded) {
+      return decodeHexUint32Array(encoded)[0];
+    }
+    function unescapeBinary(escaped) {
+      const result = [];
+      for (let i = 0; i < escaped.length; i++) {
+        const c = escaped.charCodeAt(i);
+        if (c === 125 && i + 1 < escaped.length) {
+          result.push(escaped.charCodeAt(++i) ^ 32);
+        } else {
+          result.push(c);
         }
       }
-      pull() {
-        const { start, used, capacity } = this;
-        if (used) {
-          this.start = (start + 1) % capacity;
-          this.used--;
-          return this.buffer[start];
-        }
-        return 0;
-      }
-      peek() {
-        return this.used ? this.buffer[this.start] : 0;
-      }
-      reset() {
-        this.used = 0;
-      }
-      transferState(s) {
-        this.start = s.i32(this.start);
-        this.used = s.i32(this.used);
-        s.u32array(this.buffer, this.capacity);
-        if (this.used > this.capacity || this.capacity > 0 && this.start >= this.capacity) {
-          s.ok = false;
-        }
-      }
-      get empty() {
-        return this.used == 0;
-      }
-      get full() {
-        return this.used === this.capacity;
-      }
-      get items() {
-        const { start, used, buffer, capacity } = this;
-        const result = [];
-        for (let i = 0; i < used; i++) {
-          result[i] = buffer[(start + i) % capacity];
-        }
-        return result;
-      }
-    };
-    exports2.FIFO = FIFO;
+      return new Uint8Array(result);
+    }
+    function gdbChecksum(text) {
+      const value = text.split("").map((c) => c.charCodeAt(0)).reduce((a, b) => a + b, 0) & 255;
+      return encodeHexByte(value);
+    }
+    function gdbMessage(value) {
+      return `$${value}#${gdbChecksum(value)}`;
+    }
   }
 });
 
-// dist/cjs/peripherals/i2c.js
-var require_i2c = __commonJS({
-  "dist/cjs/peripherals/i2c.js"(exports2) {
+// dist/cjs/gdb/gdb-connection.js
+var require_gdb_connection = __commonJS({
+  "dist/cjs/gdb/gdb-connection.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.RPI2C = exports2.I2CSpeed = exports2.I2CMode = void 0;
-    var fifo_1 = require_fifo();
-    var peripheral_12 = require_peripheral();
-    var IC_CON = 0;
-    var IC_TAR = 4;
-    var IC_SAR = 8;
-    var IC_DATA_CMD = 16;
-    var IC_SS_SCL_HCNT = 20;
-    var IC_SS_SCL_LCNT = 24;
-    var IC_FS_SCL_HCNT = 28;
-    var IC_FS_SCL_LCNT = 32;
-    var IC_INTR_STAT = 44;
-    var IC_INTR_MASK = 48;
-    var IC_RAW_INTR_STAT = 52;
-    var IC_RX_TL = 56;
-    var IC_TX_TL = 60;
-    var IC_CLR_INTR = 64;
-    var IC_CLR_RX_UNDER = 68;
-    var IC_CLR_RX_OVER = 72;
-    var IC_CLR_TX_OVER = 76;
-    var IC_CLR_RD_REQ = 80;
-    var IC_CLR_TX_ABRT = 84;
-    var IC_CLR_RX_DONE = 88;
-    var IC_CLR_ACTIVITY = 92;
-    var IC_CLR_STOP_DET = 96;
-    var IC_CLR_START_DET = 100;
-    var IC_CLR_GEN_CALL = 104;
-    var IC_ENABLE = 108;
-    var IC_STATUS = 112;
-    var IC_TXFLR = 116;
-    var IC_RXFLR = 120;
-    var IC_TX_ABRT_SOURCE = 128;
-    var IC_COMP_PARAM_1 = 244;
-    var IC_COMP_VERSION = 248;
-    var IC_COMP_TYPE = 252;
-    var STOP_DET_IF_MASTER_ACTIVE = 1 << 10;
-    var RX_FIFO_FULL_HLD_CTRL = 1 << 9;
-    var TX_EMPTY_CTRL = 1 << 8;
-    var STOP_DET_IFADDRESSED = 1 << 7;
-    var IC_SLAVE_DISABLE = 1 << 6;
-    var IC_RESTART_EN = 1 << 5;
-    var IC_10BITADDR_MASTER = 1 << 4;
-    var IC_10BITADDR_SLAVE = 1 << 3;
-    var SPEED_SHIFT = 1;
-    var SPEED_MASK = 3;
-    var MASTER_MODE = 1 << 0;
-    var SPECIAL = 1 << 11;
-    var GC_OR_START = 1 << 10;
-    var SLV_ACTIVITY = 1 << 6;
-    var MST_ACTIVITY = 1 << 5;
-    var RFF = 1 << 4;
-    var RFNE = 1 << 3;
-    var TFE = 1 << 2;
-    var TFNF = 1 << 1;
-    var ACTIVITY = 1 << 0;
-    var TX_CMD_BLOCK = 1 << 2;
-    var ABORT = 1 << 1;
-    var ENABLE = 1 << 0;
-    var TX_FLUSH_CNT_MASK = 511;
-    var TX_FLUSH_CNT_SHIFT = 23;
-    var ABRT_USER_ABRT = 1 << 16;
-    var ABRT_SLVRD_INT = 1 << 15;
-    var ABRT_SLV_ARBLOST = 1 << 14;
-    var ABRT_SLVFLUSH_TXFIFO = 1 << 13;
-    var ARB_LOST = 1 << 12;
-    var ABRT_MASTER_DIS = 1 << 11;
-    var ABRT_10B_RD_NORSTRT = 1 << 10;
-    var ABRT_SBYTE_NORSTRT = 1 << 9;
-    var ABRT_HS_NORSTRT = 1 << 8;
-    var ABRT_SBYTE_ACKDET = 1 << 7;
-    var ABRT_HS_ACKDET = 1 << 6;
-    var ABRT_GCALL_READ = 1 << 5;
-    var ABRT_GCALL_NOACK = 1 << 4;
-    var ABRT_TXDATA_NOACK = 1 << 3;
-    var ABRT_10ADDR2_NOACK = 1 << 2;
-    var ABRT_10ADDR1_NOACK = 1 << 1;
-    var ABRT_7B_ADDR_NOACK = 1 << 0;
-    var I2CMode;
-    (function(I2CMode2) {
-      I2CMode2[I2CMode2["Write"] = 0] = "Write";
-      I2CMode2[I2CMode2["Read"] = 1] = "Read";
-    })(I2CMode || (exports2.I2CMode = I2CMode = {}));
-    var I2CSpeed;
-    (function(I2CSpeed2) {
-      I2CSpeed2[I2CSpeed2["Invalid"] = 0] = "Invalid";
-      I2CSpeed2[I2CSpeed2["Standard"] = 1] = "Standard";
-      I2CSpeed2[I2CSpeed2["FastMode"] = 2] = "FastMode";
-      I2CSpeed2[I2CSpeed2["HighSpeedMode"] = 3] = "HighSpeedMode";
-    })(I2CSpeed || (exports2.I2CSpeed = I2CSpeed = {}));
-    var I2CState;
-    (function(I2CState2) {
-      I2CState2[I2CState2["Idle"] = 0] = "Idle";
-      I2CState2[I2CState2["Start"] = 1] = "Start";
-      I2CState2[I2CState2["Connect"] = 2] = "Connect";
-      I2CState2[I2CState2["Connected"] = 3] = "Connected";
-      I2CState2[I2CState2["Stop"] = 4] = "Stop";
-    })(I2CState || (I2CState = {}));
-    var R_RESTART_DET = 1 << 12;
-    var R_GEN_CALL = 1 << 11;
-    var R_START_DET = 1 << 10;
-    var R_STOP_DET = 1 << 9;
-    var R_ACTIVITY = 1 << 8;
-    var R_RX_DONE = 1 << 7;
-    var R_TX_ABRT = 1 << 6;
-    var R_RD_REQ = 1 << 5;
-    var R_TX_EMPTY = 1 << 4;
-    var R_TX_OVER = 1 << 3;
-    var R_RX_FULL = 1 << 2;
-    var R_RX_OVER = 1 << 1;
-    var R_RX_UNDER = 1 << 0;
-    var FIRST_DATA_BYTE = 1 << 10;
-    var RESTART = 1 << 10;
-    var STOP = 1 << 9;
-    var CMD = 1 << 8;
-    var RPI2C = class extends peripheral_12.BasePeripheral {
-      get intStatus() {
-        return this.intRaw & this.intEnable;
+    exports2.GDBConnection = void 0;
+    var gdb_server_12 = require_gdb_server();
+    var gdb_utils_1 = require_gdb_utils();
+    var GDBConnection = class {
+      constructor(server, onResponse) {
+        this.server = server;
+        this.onResponse = onResponse;
+        this.buf = "";
+        server.addConnection(this);
+        onResponse("+");
       }
-      get speed() {
-        return this.control >> SPEED_SHIFT & SPEED_MASK;
-      }
-      get sclLowPeriod() {
-        return this.speed === I2CSpeed.Standard ? this.ssClockLowPeriod : this.fsClockLowPeriod;
-      }
-      get sclHighPeriod() {
-        return this.speed === I2CSpeed.Standard ? this.ssClockHighPeriod : this.fsClockHighPeriod;
-      }
-      get masterBits() {
-        return this.control & IC_10BITADDR_MASTER ? 10 : 7;
-      }
-      constructor(rpchip, name, irq) {
-        super(rpchip, name);
-        this.irq = irq;
-        this.state = I2CState.Idle;
-        this.busy = false;
-        this.stop = false;
-        this.pendingRestart = false;
-        this.firstByte = false;
-        this.rxFIFO = new fifo_1.FIFO(16);
-        this.txFIFO = new fifo_1.FIFO(16);
-        this.onStart = () => this.completeStart();
-        this.onConnect = () => this.completeConnect(false);
-        this.onWriteByte = () => this.completeWrite(false);
-        this.onReadByte = () => this.completeRead(255);
-        this.onStop = () => this.completeStop();
-        this.enable = 0;
-        this.rxThreshold = 0;
-        this.txThreshold = 0;
-        this.control = IC_SLAVE_DISABLE | IC_RESTART_EN | I2CSpeed.FastMode << SPEED_SHIFT | MASTER_MODE;
-        this.ssClockHighPeriod = 40;
-        this.ssClockLowPeriod = 47;
-        this.fsClockHighPeriod = 6;
-        this.fsClockLowPeriod = 13;
-        this.targetAddress = 85;
-        this.slaveAddress = 85;
-        this.abortSource = 0;
-        this.intRaw = 0;
-        this.intEnable = 0;
-      }
-      checkInterrupts() {
-        this.rpchip.setInterrupt(this.irq, !!this.intStatus);
-      }
-      clearInterrupts(mask) {
-        if (this.intRaw & mask) {
-          this.intRaw &= ~mask;
-          this.checkInterrupts();
-          return 1;
-        } else {
-          return 0;
-        }
-      }
-      setInterrupts(mask) {
-        if (!(this.intRaw & mask)) {
-          this.intRaw |= mask;
-          this.checkInterrupts();
-        }
-      }
-      abort(reason) {
-        this.abortSource &= ~TX_FLUSH_CNT_MASK;
-        this.abortSource |= reason | this.txFIFO.itemCount << TX_FLUSH_CNT_SHIFT;
-        this.txFIFO.reset();
-        this.setInterrupts(R_TX_ABRT | R_TX_EMPTY);
-      }
-      nextCommand() {
-        const enabled = this.enable & ENABLE;
-        const blocked = this.enable & TX_CMD_BLOCK;
-        if (this.txFIFO.empty || this.busy || blocked || !enabled) {
-          return;
-        }
-        this.busy = true;
-        const restart = !!(this.txFIFO.peek() & RESTART) && !this.pendingRestart && !this.stop;
-        if (this.state === I2CState.Idle || restart) {
-          this.pendingRestart = restart;
-          this.stop = false;
-          this.state = I2CState.Start;
-          this.onStart(restart);
-          return;
-        }
-        this.pendingRestart = false;
-        const cmd = this.txFIFO.pull();
-        const readMode = !!(cmd & CMD);
-        this.stop = !!(cmd & STOP);
-        if (readMode) {
-          this.onReadByte(!this.stop);
-        } else {
-          this.onWriteByte(cmd & 255);
-        }
-        if (this.txFIFO.itemCount <= this.txThreshold) {
-          this.setInterrupts(R_TX_EMPTY);
-        }
-      }
-      pushRX(value) {
-        if (this.rxFIFO.full) {
-          this.setInterrupts(R_RX_OVER);
-          return;
-        }
-        this.rxFIFO.push(value);
-        if (this.rxFIFO.itemCount > this.rxThreshold) {
-          this.setInterrupts(R_RX_FULL);
-        }
-      }
-      completeStart() {
-        if (this.txFIFO.empty || this.state !== I2CState.Start || this.stop) {
-          this.onStop();
-          return;
-        }
-        const mode = this.txFIFO.peek() & CMD ? I2CMode.Read : I2CMode.Write;
-        this.state = I2CState.Connect;
-        this.setInterrupts(R_START_DET);
-        const addressMask = this.masterBits === 10 ? 1023 : 255;
-        this.onConnect(this.targetAddress & addressMask, mode);
-      }
-      completeConnect(ack, nackByte = 0) {
-        if (!ack || this.stop) {
-          if (!ack) {
-            if (!this.targetAddress) {
-              this.abort(ABRT_GCALL_NOACK);
-            } else if (this.control & IC_10BITADDR_MASTER) {
-              this.abort(nackByte === 0 ? ABRT_10ADDR1_NOACK : ABRT_10ADDR2_NOACK);
-            } else {
-              this.abort(ABRT_7B_ADDR_NOACK);
-            }
-          }
-          this.state = I2CState.Stop;
-          this.onStop();
-          return;
-        }
-        this.state = I2CState.Connected;
-        this.busy = false;
-        this.firstByte = true;
-        this.nextCommand();
-      }
-      completeWrite(ack) {
-        if (!ack || this.stop) {
-          if (!ack) {
-            this.abort(ABRT_TXDATA_NOACK);
-          }
-          this.state = I2CState.Stop;
-          this.onStop();
-          return;
-        }
-        this.busy = false;
-        this.nextCommand();
-      }
-      completeRead(value) {
-        this.pushRX(value | (this.firstByte ? FIRST_DATA_BYTE : 0));
-        if (this.stop) {
-          this.state = I2CState.Stop;
-          this.onStop();
-          return;
-        }
-        this.firstByte = false;
-        this.busy = false;
-        this.nextCommand();
-      }
-      completeStop() {
-        this.state = I2CState.Idle;
-        this.setInterrupts(R_STOP_DET);
-        this.busy = false;
-        this.pendingRestart = false;
-        if (this.enable & ABORT) {
-          this.enable &= ~ABORT;
-        } else {
-          this.nextCommand();
-        }
-      }
-      arbitrationLost() {
-        this.state = I2CState.Idle;
-        this.busy = false;
-        this.abort(ARB_LOST);
-      }
-      readUint32(offset) {
-        switch (offset) {
-          case IC_CON:
-            return this.control;
-          case IC_TAR:
-            return this.targetAddress;
-          case IC_SAR:
-            return this.slaveAddress;
-          case IC_DATA_CMD:
-            if (this.rxFIFO.empty) {
-              this.setInterrupts(R_RX_UNDER);
-              return 0;
-            }
-            this.clearInterrupts(R_RX_FULL);
-            return this.rxFIFO.pull();
-          case IC_SS_SCL_HCNT:
-            return this.ssClockHighPeriod;
-          case IC_SS_SCL_LCNT:
-            return this.ssClockLowPeriod;
-          case IC_FS_SCL_HCNT:
-            return this.fsClockHighPeriod;
-          case IC_FS_SCL_LCNT:
-            return this.fsClockLowPeriod;
-          case IC_INTR_STAT:
-            return this.intStatus;
-          case IC_INTR_MASK:
-            return this.intEnable;
-          case IC_RAW_INTR_STAT:
-            return this.intRaw;
-          case IC_RX_TL:
-            return this.rxThreshold;
-          case IC_TX_TL:
-            return this.txThreshold;
-          case IC_CLR_INTR:
-            this.abortSource &= ABRT_SBYTE_NORSTRT;
-            return this.clearInterrupts(R_RX_UNDER | R_RX_OVER | R_TX_OVER | R_RD_REQ | R_TX_ABRT | R_RX_DONE | R_ACTIVITY | R_STOP_DET | R_START_DET | R_GEN_CALL);
-          case IC_CLR_RX_UNDER:
-            return this.clearInterrupts(R_RX_UNDER);
-          case IC_CLR_RX_OVER:
-            return this.clearInterrupts(R_RX_OVER);
-          case IC_CLR_TX_OVER:
-            return this.clearInterrupts(R_TX_OVER);
-          case IC_CLR_RD_REQ:
-            return this.clearInterrupts(R_RD_REQ);
-          case IC_CLR_TX_ABRT:
-            this.abortSource &= ABRT_SBYTE_NORSTRT;
-            return this.clearInterrupts(R_TX_ABRT);
-          case IC_CLR_RX_DONE:
-            return this.clearInterrupts(R_RX_DONE);
-          case IC_CLR_ACTIVITY:
-            return this.clearInterrupts(R_ACTIVITY);
-          case IC_CLR_STOP_DET:
-            return this.clearInterrupts(R_STOP_DET);
-          case IC_CLR_START_DET:
-            return this.clearInterrupts(R_START_DET);
-          case IC_CLR_GEN_CALL:
-            return this.clearInterrupts(R_GEN_CALL);
-          case IC_ENABLE:
-            return this.enable;
-          case IC_STATUS:
-            return (this.state !== I2CState.Idle ? MST_ACTIVITY | ACTIVITY : 0) | (this.rxFIFO.full ? RFF : 0) | (!this.rxFIFO.empty ? RFNE : 0) | (this.txFIFO.empty ? TFE : 0) | (!this.txFIFO.full ? TFNF : 0);
-          case IC_TXFLR:
-            return this.txFIFO.itemCount;
-          case IC_RXFLR:
-            return this.rxFIFO.itemCount;
-          case IC_TX_ABRT_SOURCE: {
-            const value = this.abortSource;
-            this.abortSource &= ABRT_SBYTE_NORSTRT;
-            return value;
-          }
-          case IC_COMP_PARAM_1:
-            return 0;
-          case IC_COMP_VERSION:
-            return 842019114;
-          case IC_COMP_TYPE:
-            return 1146552640;
-        }
-        return super.readUint32(offset);
-      }
-      writeUint32(offset, value) {
-        switch (offset) {
-          case IC_CON:
-            if ((value >> SPEED_SHIFT & SPEED_MASK) === I2CSpeed.Invalid) {
-              value = value & ~(SPEED_MASK << SPEED_SHIFT) | I2CSpeed.HighSpeedMode << SPEED_SHIFT;
-            }
-            this.control = value;
-            return;
-          case IC_TAR:
-            this.targetAddress = value & 1023;
-            return;
-          case IC_SAR:
-            this.slaveAddress = value & 1023;
-            return;
-          case IC_DATA_CMD:
-            if (this.txFIFO.full) {
-              this.setInterrupts(R_TX_OVER);
-            } else {
-              this.txFIFO.push(value);
-              this.clearInterrupts(R_TX_EMPTY);
-              this.nextCommand();
-            }
-            return;
-          case IC_SS_SCL_HCNT:
-            this.ssClockHighPeriod = value & 65535;
-            return;
-          case IC_SS_SCL_LCNT:
-            this.ssClockLowPeriod = value & 65535;
-            return;
-          case IC_FS_SCL_HCNT:
-            this.fsClockHighPeriod = value & 65535;
-            return;
-          case IC_FS_SCL_LCNT:
-            this.fsClockLowPeriod = value & 65535;
-            return;
-          case IC_RX_TL:
-            this.rxThreshold = value & 255;
-            if (this.rxThreshold > this.rxFIFO.size) {
-              this.rxThreshold = this.rxFIFO.size;
-            }
-            return;
-          case IC_TX_TL:
-            this.txThreshold = value & 255;
-            if (this.txThreshold > this.txFIFO.size) {
-              this.txThreshold = this.txFIFO.size;
-            }
-            return;
-          case IC_ENABLE:
-            value |= this.enable & ABORT;
-            if (value & ABORT) {
-              if (this.state === I2CState.Idle) {
-                value &= ~ABORT;
-              } else {
-                this.abort(ABRT_USER_ABRT);
-                this.stop = true;
-              }
-            }
-            if (!(value & ENABLE)) {
-              this.txFIFO.reset();
-              this.rxFIFO.reset();
-            }
-            this.enable = value;
-            this.nextCommand();
-            return;
-          default:
-            super.writeUint32(offset, value);
-        }
-      }
-      transferState(s) {
-        this.state = s.i32(this.state);
-        this.busy = s.bool(this.busy);
-        this.stop = s.bool(this.stop);
-        this.pendingRestart = s.bool(this.pendingRestart);
-        this.firstByte = s.bool(this.firstByte);
-        this.enable = s.i32(this.enable);
-        this.rxThreshold = s.i32(this.rxThreshold);
-        this.txThreshold = s.i32(this.txThreshold);
-        this.control = s.i32(this.control);
-        this.ssClockHighPeriod = s.i32(this.ssClockHighPeriod);
-        this.ssClockLowPeriod = s.i32(this.ssClockLowPeriod);
-        this.fsClockHighPeriod = s.i32(this.fsClockHighPeriod);
-        this.fsClockLowPeriod = s.i32(this.fsClockLowPeriod);
-        this.targetAddress = s.i32(this.targetAddress);
-        this.slaveAddress = s.i32(this.slaveAddress);
-        this.abortSource = s.i32(this.abortSource);
-        this.intRaw = s.i32(this.intRaw);
-        this.intEnable = s.i32(this.intEnable);
-        this.rxFIFO.transferState(s);
-        this.txFIFO.transferState(s);
-      }
-    };
-    exports2.RPI2C = RPI2C;
-  }
-});
-
-// dist/cjs/peripherals/usb.js
-var require_usb = __commonJS({
-  "dist/cjs/peripherals/usb.js"(exports2) {
-    "use strict";
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.RPUSBController = void 0;
-    var peripheral_12 = require_peripheral();
-    var ENDPOINT_COUNT = 16;
-    var EP1_IN_CONTROL = 8;
-    var EP0_IN_BUFFER_CONTROL = 128;
-    var EP0_OUT_BUFFER_CONTROL = 132;
-    var EP15_OUT_BUFFER_CONTROL = 252;
-    var USB_CTRL_DOUBLE_BUF = 1 << 30;
-    var USB_CTRL_INTERRUPT_PER_TRANSFER = 1 << 29;
-    var USB_BUF_CTRL_AVAILABLE = 1 << 10;
-    var USB_BUF_CTRL_FULL = 1 << 15;
-    var USB_BUF_CTRL_LEN_MASK = 1023;
-    var USB_BUF1_SHIFT = 16;
-    var USB_BUF1_OFFSET = 64;
-    var MAIN_CTRL = 64;
-    var SIE_STATUS = 80;
-    var BUFF_STATUS = 88;
-    var BUFF_CPU_SHOULD_HANDLE = 92;
-    var USB_MUXING = 116;
-    var INTR = 140;
-    var INTE = 144;
-    var INTF = 148;
-    var INTS = 152;
-    var SIM_TIMING = 1 << 31;
-    var HOST_NDEVICE = 1 << 1;
-    var CONTROLLER_EN = 1 << 0;
-    var SIE_DATA_SEQ_ERROR = 1 << 31;
-    var SIE_ACK_REC = 1 << 30;
-    var SIE_STALL_REC = 1 << 29;
-    var SIE_NAK_REC = 1 << 28;
-    var SIE_RX_TIMEOUT = 1 << 27;
-    var SIE_RX_OVERFLOW = 1 << 26;
-    var SIE_BIT_STUFF_ERROR = 1 << 25;
-    var SIE_CRC_ERROR = 1 << 24;
-    var SIE_BUS_RESET = 1 << 19;
-    var SIE_TRANS_COMPLETE = 1 << 18;
-    var SIE_SETUP_REC = 1 << 17;
-    var SIE_CONNECTED = 1 << 16;
-    var SIE_RESUME = 1 << 11;
-    var SIE_VBUS_OVER_CURR = 1 << 10;
-    var SIE_SPEED = 1 << 9;
-    var SIE_SUSPENDED = 1 << 4;
-    var SIE_LINE_STATE_MASK = 3;
-    var SIE_LINE_STATE_SHIFT = 2;
-    var SIE_VBUS_DETECTED = 1 << 0;
-    var SOFTCON = 1 << 3;
-    var TO_DIGITAL_PAD = 1 << 2;
-    var TO_EXTPHY = 1 << 1;
-    var TO_PHY = 1 << 0;
-    var INTR_BUFF_STATUS = 1 << 4;
-    var SIELineState;
-    (function(SIELineState2) {
-      SIELineState2[SIELineState2["SE0"] = 0] = "SE0";
-      SIELineState2[SIELineState2["J"] = 1] = "J";
-      SIELineState2[SIELineState2["K"] = 2] = "K";
-      SIELineState2[SIELineState2["SE1"] = 3] = "SE1";
-    })(SIELineState || (SIELineState = {}));
-    var SIE_WRITECLEAR_MASK = SIE_DATA_SEQ_ERROR | SIE_ACK_REC | SIE_STALL_REC | SIE_NAK_REC | SIE_RX_TIMEOUT | SIE_RX_OVERFLOW | SIE_BIT_STUFF_ERROR | SIE_CONNECTED | SIE_CRC_ERROR | SIE_BUS_RESET | SIE_TRANS_COMPLETE | SIE_SETUP_REC | SIE_RESUME;
-    var MAX_PENDING_BUFFERS = 8;
-    var MAX_BUFFER_SIZE = 1024;
-    var USBEndpointAlarm = class {
-      constructor(usb, endpoint, isWrite) {
-        this.usb = usb;
-        this.endpoint = endpoint;
-        this.isWrite = isWrite;
-        this.buffers = new Array(MAX_PENDING_BUFFERS);
-        this.lengths = new Int32Array(MAX_PENDING_BUFFERS);
-        this.bufferCount = 0;
-      }
-      bufferSlot(index) {
-        let buffer = this.buffers[index];
-        if (!buffer) {
-          buffer = new Uint8Array(MAX_BUFFER_SIZE);
-          this.buffers[index] = buffer;
-        }
-        return buffer;
-      }
-      schedule(src, srcOffset, length, delayNanos) {
-        if (this.bufferCount >= MAX_PENDING_BUFFERS) {
-          throw new Error(`USBEndpointAlarm: pending buffer queue full (> ${MAX_PENDING_BUFFERS})`);
-        }
-        const slot = this.bufferSlot(this.bufferCount);
-        for (let i = 0; i < length; i++) {
-          slot[i] = src[srcOffset + i];
-        }
-        this.lengths[this.bufferCount] = length;
-        this.bufferCount++;
-        this.clockAlarm.schedule(delayNanos);
-      }
-      fire() {
+      feedData(data) {
         var _a, _b;
-        if (this.isWrite) {
-          for (let i = 0; i < this.bufferCount; i++) {
-            (_b = (_a = this.usb).onEndpointWrite) === null || _b === void 0 ? void 0 : _b.call(_a, this.endpoint, this.buffers[i], this.lengths[i]);
-          }
-          this.bufferCount = 0;
-        } else if (this.bufferCount > 0) {
-          const buffer = this.buffers[0];
-          const length = this.lengths[0];
-          for (let i = 0; i < this.bufferCount - 1; i++) {
-            this.buffers[i] = this.buffers[i + 1];
-            this.lengths[i] = this.lengths[i + 1];
-          }
-          this.bufferCount--;
-          this.buffers[this.bufferCount] = buffer;
-          this.lengths[this.bufferCount] = length;
-          this.usb.finishRead(this.endpoint, buffer, length);
+        const { onResponse } = this;
+        if (data.charCodeAt(0) === 3) {
+          this.server.info("BREAK");
+          (_b = (_a = this.server).onInterrupt) === null || _b === void 0 ? void 0 : _b.call(_a);
+          onResponse((0, gdb_utils_1.gdbMessage)(gdb_server_12.STOP_REPLY_SIGINT));
+          data = data.slice(1);
         }
-      }
-      // Only the queued buffers are state; the rest of each slot, and the slots behind
-      // the queue, are scratch left over from earlier transfers.
-      transferState(s) {
-        if (s.measuring) {
-          s.skip(MAX_PENDING_BUFFERS * (1 + MAX_BUFFER_SIZE / 4));
-          return;
-        }
-        this.bufferCount = s.i32(this.bufferCount);
-        s.i32array(this.lengths, MAX_PENDING_BUFFERS);
-        for (let i = 0; i < this.bufferCount && i < MAX_PENDING_BUFFERS; i++) {
-          const length = this.lengths[i];
-          if (length < 0) {
-            s.ok = false;
+        this.buf += data;
+        for (; ; ) {
+          const dolla = this.buf.indexOf("$");
+          const hash = this.buf.indexOf("#", dolla + 1);
+          if (dolla < 0 || hash < 0 || hash + 2 > this.buf.length) {
             return;
           }
-          s.u8array(this.bufferSlot(i), Math.min(length, MAX_BUFFER_SIZE));
-        }
-        if (this.bufferCount < 0 || this.bufferCount > MAX_PENDING_BUFFERS) {
-          s.ok = false;
-        }
-      }
-    };
-    var RPUSBController = class extends peripheral_12.BasePeripheral {
-      get intStatus() {
-        return this.intRaw & this.intEnable | this.intForce;
-      }
-      constructor(rpchip, name, usbctrl_irq) {
-        super(rpchip, name);
-        this.rpchip = rpchip;
-        this.usbctrl_irq = usbctrl_irq;
-        this.mainCtrl = 0;
-        this.intRaw = 0;
-        this.intEnable = 0;
-        this.intForce = 0;
-        this.sieStatus = 0;
-        this.buffStatus = 0;
-        this.endpointReadAlarms = new Array(ENDPOINT_COUNT);
-        this.endpointWriteAlarms = new Array(ENDPOINT_COUNT);
-        this.readDelayMicroseconds = 10;
-        this.writeDelayMicroseconds = 10;
-        const clock = rpchip.clock;
-        for (let i = 0; i < ENDPOINT_COUNT; ++i) {
-          const readAlarm = new USBEndpointAlarm(this, i, false);
-          readAlarm.clockAlarm = clock.createAlarm(readAlarm);
-          this.endpointReadAlarms[i] = readAlarm;
-          const writeAlarm = new USBEndpointAlarm(this, i, true);
-          writeAlarm.clockAlarm = clock.createAlarm(writeAlarm);
-          this.endpointWriteAlarms[i] = writeAlarm;
-        }
-        this.resetAlarm = clock.createAlarm(this);
-      }
-      fire() {
-        this.sieStatus |= SIE_BUS_RESET;
-        this.sieStatusUpdated();
-      }
-      readUint32(offset) {
-        switch (offset) {
-          case MAIN_CTRL:
-            return this.mainCtrl;
-          case SIE_STATUS:
-            return this.sieStatus;
-          case BUFF_STATUS:
-            return this.buffStatus;
-          case BUFF_CPU_SHOULD_HANDLE:
-            return 0;
-          case INTR:
-            return this.intRaw;
-          case INTE:
-            return this.intEnable;
-          case INTF:
-            return this.intForce;
-          case INTS:
-            return this.intStatus;
-        }
-        return super.readUint32(offset);
-      }
-      writeUint32(offset, value) {
-        var _a, _b;
-        switch (offset) {
-          case MAIN_CTRL:
-            this.mainCtrl = value & (SIM_TIMING | CONTROLLER_EN | HOST_NDEVICE);
-            if (value & CONTROLLER_EN && !(value & HOST_NDEVICE)) {
-              (_a = this.onUSBEnabled) === null || _a === void 0 ? void 0 : _a.call(this);
-            }
-            break;
-          case BUFF_STATUS:
-            this.buffStatus &= ~this.rawWriteValue;
-            this.buffStatusUpdated();
-            break;
-          case USB_MUXING:
-            if (value & TO_DIGITAL_PAD && !(value & TO_PHY)) {
-              this.sieStatus |= SIE_CONNECTED;
-            }
-            break;
-          case SIE_STATUS:
-            this.sieStatus &= ~(this.rawWriteValue & SIE_WRITECLEAR_MASK);
-            if (this.rawWriteValue & SIE_BUS_RESET) {
-              (_b = this.onResetReceived) === null || _b === void 0 ? void 0 : _b.call(this);
-              this.sieStatus &= ~(SIE_LINE_STATE_MASK << SIE_LINE_STATE_SHIFT);
-              this.sieStatus |= SIELineState.J << SIE_LINE_STATE_SHIFT | SIE_CONNECTED;
-            }
-            this.sieStatusUpdated();
-            break;
-          case INTE:
-            this.intEnable = value & 1048575;
-            this.checkInterrupts();
-            break;
-          case INTF:
-            this.intForce = value & 1048575;
-            this.checkInterrupts();
-            break;
-          default:
-            super.writeUint32(offset, value);
-        }
-      }
-      readEndpointControlReg(endpoint, out) {
-        const controlRegOffset = EP1_IN_CONTROL + 8 * (endpoint - 1) + (out ? 4 : 0);
-        return this.rpchip.usbDPRAMView.getUint32(controlRegOffset, true);
-      }
-      getEndpointBufferOffset(endpoint, out) {
-        if (endpoint === 0) {
-          return 256;
-        }
-        return this.readEndpointControlReg(endpoint, out) & 65472;
-      }
-      DPRAMUpdated(offset, value) {
-        var _a, _b;
-        if (value & USB_BUF_CTRL_AVAILABLE && offset >= EP0_IN_BUFFER_CONTROL && offset <= EP15_OUT_BUFFER_CONTROL) {
-          const endpoint = offset - EP0_IN_BUFFER_CONTROL >> 3;
-          const bufferOut = offset & 4 ? true : false;
-          let doubleBuffer = false;
-          let interrupt = true;
-          if (endpoint != 0) {
-            const control = this.readEndpointControlReg(endpoint, bufferOut);
-            doubleBuffer = !!(control & USB_CTRL_DOUBLE_BUF);
-            interrupt = !!(control & USB_CTRL_INTERRUPT_PER_TRANSFER);
-          }
-          if (doubleBuffer && value >> USB_BUF1_SHIFT & USB_BUF_CTRL_AVAILABLE) {
-            const bufferLength2 = value >> USB_BUF1_SHIFT & USB_BUF_CTRL_LEN_MASK;
-            const bufferOffset2 = this.getEndpointBufferOffset(endpoint, bufferOut) + USB_BUF1_OFFSET;
-            this.debug(`Start USB transfer, endPoint=${endpoint}, direction=${bufferOut ? "out" : "in"} buffer=${bufferOffset2.toString(16)} length=${bufferLength2}`);
-            value &= ~(USB_BUF_CTRL_AVAILABLE << USB_BUF1_SHIFT);
-            this.rpchip.usbDPRAMView.setUint32(offset, value, true);
-            if (bufferOut) {
-              (_a = this.onEndpointRead) === null || _a === void 0 ? void 0 : _a.call(this, endpoint, bufferLength2);
-            } else {
-              value &= ~(USB_BUF_CTRL_FULL << USB_BUF1_SHIFT);
-              this.rpchip.usbDPRAMView.setUint32(offset, value, true);
-              this.indicateBufferReady(endpoint, false);
-              this.endpointWriteAlarms[endpoint].schedule(this.rpchip.usbDPRAM, bufferOffset2, bufferLength2, this.writeDelayMicroseconds * 1e3);
-            }
-          }
-          const bufferLength = value & USB_BUF_CTRL_LEN_MASK;
-          const bufferOffset = this.getEndpointBufferOffset(endpoint, bufferOut);
-          this.debug(`Start USB transfer, endPoint=${endpoint}, direction=${bufferOut ? "out" : "in"} buffer=${bufferOffset.toString(16)} length=${bufferLength}`);
-          value &= ~USB_BUF_CTRL_AVAILABLE;
-          this.rpchip.usbDPRAMView.setUint32(offset, value, true);
-          if (bufferOut) {
-            (_b = this.onEndpointRead) === null || _b === void 0 ? void 0 : _b.call(this, endpoint, bufferLength);
+          const cmd = this.buf.substring(dolla + 1, hash);
+          const cksum = this.buf.substring(hash + 1, hash + 3);
+          this.buf = this.buf.substring(hash + 2);
+          if ((0, gdb_utils_1.gdbChecksum)(cmd) !== cksum) {
+            this.server.warn(`GDB checksum error in message: ${cmd}`);
+            onResponse("-");
           } else {
-            value &= ~USB_BUF_CTRL_FULL;
-            this.rpchip.usbDPRAMView.setUint32(offset, value, true);
-            if (interrupt || !doubleBuffer) {
-              this.indicateBufferReady(endpoint, false);
+            onResponse("+");
+            this.server.debug(`>${cmd}`);
+            const response = this.server.processGDBMessage(cmd);
+            if (response) {
+              this.server.debug(`<${response}`);
+              onResponse(response);
             }
-            this.endpointWriteAlarms[endpoint].schedule(this.rpchip.usbDPRAM, bufferOffset, bufferLength, this.writeDelayMicroseconds * 1e3);
           }
         }
       }
-      endpointReadDone(endpoint, src, length, delay = this.readDelayMicroseconds) {
-        this.endpointReadAlarms[endpoint].schedule(src, 0, length, delay * 1e3);
-      }
-      finishRead(endpoint, buffer, length) {
-        const bufferOffset = this.getEndpointBufferOffset(endpoint, true);
-        const bufControlReg = EP0_OUT_BUFFER_CONTROL + endpoint * 8;
-        let bufControl = this.rpchip.usbDPRAMView.getUint32(bufControlReg, true);
-        const requestedLength = bufControl & USB_BUF_CTRL_LEN_MASK;
-        const newLength = Math.min(length, requestedLength);
-        bufControl |= USB_BUF_CTRL_FULL;
-        bufControl = bufControl & ~USB_BUF_CTRL_LEN_MASK | newLength & USB_BUF_CTRL_LEN_MASK;
-        this.rpchip.usbDPRAMView.setUint32(bufControlReg, bufControl, true);
-        for (let i = 0; i < newLength; i++) {
-          this.rpchip.usbDPRAMView.setUint8(bufferOffset + i, buffer[i]);
-        }
-        this.indicateBufferReady(endpoint, true);
-      }
-      checkInterrupts() {
-        const { intStatus } = this;
-        this.rpchip.setInterrupt(this.usbctrl_irq, !!intStatus);
-      }
-      resetDevice() {
-        this.resetAlarm.schedule(1e7);
-      }
-      sendSetupPacket(setupPacket) {
-        for (let i = 0; i < 8; i++) {
-          this.rpchip.usbDPRAMView.setUint8(i, setupPacket[i]);
-        }
-        this.sieStatus |= SIE_SETUP_REC;
-        this.sieStatusUpdated();
-      }
-      indicateBufferReady(endpoint, out) {
-        this.buffStatus |= 1 << endpoint * 2 + (out ? 1 : 0);
-        this.buffStatusUpdated();
-      }
-      buffStatusUpdated() {
-        if (this.buffStatus) {
-          this.intRaw |= INTR_BUFF_STATUS;
-        } else {
-          this.intRaw &= ~INTR_BUFF_STATUS;
-        }
-        this.checkInterrupts();
-      }
-      mirrorSieBit(sieBit, intRawBit) {
-        if (this.sieStatus & sieBit) {
-          this.intRaw |= intRawBit;
-        } else {
-          this.intRaw &= ~intRawBit;
-        }
-      }
-      sieStatusUpdated() {
-        this.mirrorSieBit(SIE_SETUP_REC, 1 << 16);
-        this.mirrorSieBit(SIE_RESUME, 1 << 15);
-        this.mirrorSieBit(SIE_SUSPENDED, 1 << 14);
-        this.mirrorSieBit(SIE_CONNECTED, 1 << 13);
-        this.mirrorSieBit(SIE_BUS_RESET, 1 << 12);
-        this.mirrorSieBit(SIE_VBUS_DETECTED, 1 << 11);
-        this.mirrorSieBit(SIE_STALL_REC, 1 << 10);
-        this.mirrorSieBit(SIE_CRC_ERROR, 1 << 9);
-        this.mirrorSieBit(SIE_BIT_STUFF_ERROR, 1 << 8);
-        this.mirrorSieBit(SIE_RX_OVERFLOW, 1 << 7);
-        this.mirrorSieBit(SIE_RX_TIMEOUT, 1 << 6);
-        this.mirrorSieBit(SIE_DATA_SEQ_ERROR, 1 << 5);
-        this.checkInterrupts();
-      }
-      transferState(s) {
-        this.mainCtrl = s.i32(this.mainCtrl);
-        this.intRaw = s.i32(this.intRaw);
-        this.intEnable = s.i32(this.intEnable);
-        this.intForce = s.i32(this.intForce);
-        this.sieStatus = s.i32(this.sieStatus);
-        this.buffStatus = s.i32(this.buffStatus);
-        this.readDelayMicroseconds = s.i32(this.readDelayMicroseconds);
-        this.writeDelayMicroseconds = s.i32(this.writeDelayMicroseconds);
-        for (let i = 0; i < ENDPOINT_COUNT; i++) {
-          this.endpointReadAlarms[i].transferState(s);
-          this.endpointWriteAlarms[i].transferState(s);
+      onBreakpoint(threadId = 1) {
+        try {
+          this.onResponse((0, gdb_utils_1.gdbMessage)(`T05thread:${threadId};`));
+        } catch (e) {
+          this.server.removeConnection(this);
         }
       }
     };
-    exports2.RPUSBController = RPUSBController;
+    exports2.GDBConnection = GDBConnection;
   }
 });
 
-// dist/cjs/peripherals/cyw43.js
-var require_cyw43 = __commonJS({
-  "dist/cjs/peripherals/cyw43.js"(exports2) {
+// dist/cjs/irq.js
+var require_irq = __commonJS({
+  "dist/cjs/irq.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.Cyw43 = void 0;
-    var gpio_pin_12 = require_gpio_pin();
-    var WL_REG_ON = 23;
-    var WL_HOST_WAKE = 24;
-    var WL_CLK = 29;
-    var FUNC_BUS = 0;
-    var FUNC_BACKPLANE = 1;
-    var FUNC_WLAN = 2;
-    var CHIP_ID = 11118247;
-    var HT_AVAIL = 128;
-    var ALP_AVAIL = 64;
-    var AIRC_RESET = 1;
-    var BP_CHIPCLKCSR = 65550;
-    var BP_F2_WATERMARK = 65544;
-    var BP_SLEEPCSR = 65567;
-    var WLAN_RESETCTRL = 403716096;
-    var WLAN_IOCTRL = 403715080;
-    var SOCRAM_RESETCTRL = 403720192;
-    var SOCRAM_IOCTRL = 403719176;
-    var BUS_INT_F2_PKT_AVAIL = 32;
-    var STATUS_F2_RX_READY = 32;
-    var STATUS_F2_PKT_AVAILABLE = 256;
-    var STATUS_F2_PKT_LEN_SHIFT = 9;
-    var CONTROL_CHANNEL = 0;
-    var EVENT_CHANNEL = 1;
-    var DATA_CHANNEL = 2;
-    var WLC_DOWN = 3;
-    var WLC_GET_BSSID = 23;
-    var WLC_GET_SSID = 25;
-    var WLC_SET_SSID = 26;
-    var WLC_DISASSOC = 52;
-    var WLC_SET_WPA_AUTH = 165;
-    var WLC_GET_VAR = 262;
-    var WLC_SET_VAR = 263;
-    var EV_SET_SSID = 0;
-    var EV_AUTH = 3;
-    var EV_LINK = 16;
-    var EV_PSK_SUP = 46;
-    var EV_ESCAN_RESULT = 69;
-    var STATUS_SUCCESS = 0;
-    var STATUS_PARTIAL = 8;
-    var SUP_KEYED = 6;
-    var MAX_FRAME = 2048;
-    var RX_QUEUE = 32;
-    var RX_DATA_SLOTS = RX_QUEUE - 5;
-    var MAX_PENDING = 1536;
-    var RESP_WORDS = 512;
-    var BACKPLANE_PAD_WORDS = 4;
-    var PHASE_IDLE = 0;
-    var PHASE_WRITE = 1;
-    var PHASE_READ = 2;
-    var DEFAULT_MAC = [222, 173, 190, 239, 202, 254];
-    var FAKE_BSSID = [2, 202, 254, 186, 190, 1];
-    var FAKE_GW_MAC = [2, 18, 52, 86, 120, 1];
-    var GW_IP = [192, 168, 4, 1];
-    var CLIENT_IP = [192, 168, 4, 2];
-    var SUBNET = [255, 255, 255, 0];
-    var LEASE_TIME = [0, 0, 14, 16];
-    var RSN_IE = [
-      48,
-      20,
-      1,
-      0,
-      0,
-      15,
-      172,
-      4,
-      1,
-      0,
-      0,
-      15,
-      172,
-      4,
-      1,
-      0,
-      0,
-      15,
-      172,
-      2,
-      0,
-      0
-    ];
-    var VERSION = "wl0: rp2350js CYW43 model\n";
-    var scratch = new Uint8Array(MAX_FRAME);
-    function bswap32(x) {
-      return ((x & 255) << 24 | (x & 65280) << 8 | x >>> 8 & 65280 | x >>> 24) >>> 0;
-    }
-    function rev16(x) {
-      return ((x & 4278255360) >>> 8 | (x & 16711935) << 8) >>> 0;
-    }
-    function decodeTxf(val, isSwap) {
-      const b = bswap32(val);
-      return isSwap ? rev16(b) : b;
-    }
-    function encodeResp(expected, isSwap) {
-      return isSwap ? bswap32(rev16(expected)) : bswap32(expected);
-    }
-    function le32(b, o) {
-      return (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
-    }
-    function put32le(b, o, v) {
-      b[o] = v & 255;
-      b[o + 1] = v >>> 8 & 255;
-      b[o + 2] = v >>> 16 & 255;
-      b[o + 3] = v >>> 24 & 255;
-    }
-    function put32be(b, o, v) {
-      b[o] = v >>> 24 & 255;
-      b[o + 1] = v >>> 16 & 255;
-      b[o + 2] = v >>> 8 & 255;
-      b[o + 3] = v & 255;
-    }
-    function putBytes(b, o, src, len) {
-      for (let i = 0; i < len; i++) {
-        b[o + i] = src[i];
-      }
-    }
-    function ipChecksum(b, o, len) {
-      let sum = 0;
-      for (let i = 0; i < len; i += 2) {
-        sum += b[o + i] << 8 | b[o + i + 1];
-      }
-      while (sum >>> 16) {
-        sum = (sum & 65535) + (sum >>> 16);
-      }
-      return ~sum & 65535;
-    }
-    function isIovar(b, o, len, name) {
-      if (len <= name.length || b[o + name.length] !== 0) {
-        return false;
-      }
-      for (let i = 0; i < name.length; i++) {
-        if (b[o + i] !== name.charCodeAt(i)) {
-          return false;
-        }
-      }
-      return true;
-    }
-    var Cyw43 = class {
-      constructor(rpchip) {
-        this.rpchip = rpchip;
-        this.network = null;
-        this.ssid = "fabelica";
-        this.macAddress = new Uint8Array(DEFAULT_MAC);
-        this.fakeDhcp = true;
-        this.pioNum = -1;
-        this.smNum = -1;
-        this.phase = PHASE_IDLE;
-        this.cmdFunction = 0;
-        this.cmdAddress = 0;
-        this.cmdSize = 0;
-        this.cmdIsSwap = false;
-        this.wordsRemaining = 0;
-        this.preDmaSkip = 0;
-        this.initSwapRemaining = 2;
-        this.respBuf = new Uint32Array(RESP_WORDS);
-        this.respCount = 0;
-        this.respIdx = 0;
-        this.busCtrl = 0;
-        this.busInt = 0;
-        this.busIntMask = 0;
-        this.busTestReg = 0;
-        this.bpWindow = 0;
-        this.chipClkCsr = HT_AVAIL | ALP_AVAIL;
-        this.sleepCsr = 3;
-        this.f2Watermark = 0;
-        this.wlanResetCtrl = AIRC_RESET;
-        this.wlanIoCtrl = 0;
-        this.socramResetCtrl = AIRC_RESET;
-        this.socramIoCtrl = 0;
-        this.wlanTxBuf = new Uint8Array(MAX_FRAME);
-        this.wlanTxOffset = 0;
-        this.rxFrames = new Array(RX_QUEUE);
-        this.rxLens = new Int32Array(RX_QUEUE);
-        this.rxCount = 0;
-        this.txSeq = 0;
-        this.lastFwSeq = 0;
-        this.creditGiven = 0;
-        this.connected = false;
-        this.connectPendingId = -1;
-        this.lastWpaAuth = 0;
-        this.joinedSsid = new Uint8Array(32);
-        this.joinedSsidLen = 0;
-        for (const pio of rpchip.pio) {
-          pio.cyw43 = this;
-        }
-        rpchip.gpio[WL_REG_ON].addListener((state) => {
-          if (state === gpio_pin_12.GPIOPinState.Low) {
-            this.powerOff();
-          }
-        });
-      }
-      /** Queues an Ethernet frame for the firmware. Dropped while not joined or the queue is full. */
-      receiveFrame(frame) {
-        if (this.connected) {
-          this.queueData(frame, frame.length);
-        }
-      }
-      /** Chip-side state back to power-on. The PIO wiring (pioNum/smNum) is the host's and stays. */
-      powerOff() {
-        this.phase = PHASE_IDLE;
-        this.wordsRemaining = 0;
-        this.preDmaSkip = 0;
-        this.initSwapRemaining = 2;
-        this.cmdIsSwap = false;
-        this.respCount = 0;
-        this.respIdx = 0;
-        this.busCtrl = 0;
-        this.busInt = 0;
-        this.busIntMask = 0;
-        this.busTestReg = 0;
-        this.bpWindow = 0;
-        this.chipClkCsr = HT_AVAIL | ALP_AVAIL;
-        this.sleepCsr = 3;
-        this.f2Watermark = 0;
-        this.wlanResetCtrl = AIRC_RESET;
-        this.wlanIoCtrl = 0;
-        this.socramResetCtrl = AIRC_RESET;
-        this.socramIoCtrl = 0;
-        this.wlanTxOffset = 0;
-        this.rxCount = 0;
-        this.txSeq = 0;
-        this.lastFwSeq = 0;
-        this.creditGiven = 0;
-        this.connected = false;
-        this.connectPendingId = -1;
-        this.lastWpaAuth = 0;
-        this.joinedSsidLen = 0;
-        this.updateRxDreq();
-        this.updateHostWake();
-      }
-      /* ---------------------------------------------------------------- */
-      /* PIO glue (called by RPPIO for the detected state machine)        */
-      /* ---------------------------------------------------------------- */
-      /** A PINCTRL write: the state machine whose sideset base is WL_CLK runs the gSPI program. */
-      pinctrlWritten(pio, sm, value) {
-        const isClk = (value >>> 10 & 31) + pio.gpiobase === WL_CLK;
-        if (isClk && (this.pioNum !== pio.index || this.smNum !== sm)) {
-          this.pioNum = pio.index;
-          this.smNum = sm;
-          this.rpchip.updatePioActiveLists();
-        }
-      }
-      get rxReady() {
-        return this.phase === PHASE_READ && this.respIdx < this.respCount;
-      }
-      get idle() {
-        return this.phase === PHASE_IDLE;
-      }
-      /** SM restart: the driver restarts the SM, then puts the X/Y bit counts, before every transfer. */
-      smRestart() {
-        this.preDmaSkip = 2;
-        this.phase = PHASE_IDLE;
-        this.wordsRemaining = 0;
-        this.respCount = 0;
-        this.respIdx = 0;
-        this.updateRxDreq();
-        this.updateHostWake();
-      }
-      txWrite(val) {
-        if (this.preDmaSkip > 0) {
-          this.preDmaSkip--;
-          return;
-        }
-        switch (this.phase) {
-          case PHASE_IDLE:
-            this.startCommand(val);
-            break;
-          case PHASE_WRITE: {
-            const decoded = decodeTxf(val, this.cmdIsSwap);
-            switch (this.cmdFunction) {
-              case FUNC_BUS:
-                this.busWrite(this.cmdAddress, decoded);
-                break;
-              case FUNC_BACKPLANE:
-                this.backplaneWrite(this.cmdAddress, decoded);
-                break;
-              case FUNC_WLAN:
-                if (this.wlanTxOffset + 4 <= MAX_FRAME) {
-                  put32le(this.wlanTxBuf, this.wlanTxOffset, decoded);
-                  this.wlanTxOffset += 4;
-                }
-                break;
-            }
-            this.cmdAddress += 4;
-            if (--this.wordsRemaining <= 0) {
-              if (this.cmdFunction === FUNC_WLAN) {
-                this.wlanTxComplete();
-              }
-              this.phase = PHASE_IDLE;
-              this.updateHostWake();
-            }
-            break;
-          }
-          case PHASE_READ:
-            this.phase = PHASE_IDLE;
-            this.updateRxDreq();
-            this.txWrite(val);
-            break;
-        }
-      }
-      rxRead() {
-        if (!this.rxReady) {
-          return 0;
-        }
-        const val = this.respBuf[this.respIdx++];
-        if (this.respIdx >= this.respCount) {
-          this.phase = PHASE_IDLE;
-          this.updateRxDreq();
-          this.updateHostWake();
-        }
-        return val;
-      }
-      startCommand(val) {
-        this.cmdIsSwap = this.initSwapRemaining > 0;
-        if (this.cmdIsSwap) {
-          this.initSwapRemaining--;
-        }
-        const cmd = decodeTxf(val, this.cmdIsSwap);
-        this.cmdFunction = cmd >>> 28 & 3;
-        this.cmdAddress = cmd >>> 11 & 131071;
-        this.cmdSize = cmd & 2047;
-        if (cmd >>> 31) {
-          this.phase = PHASE_WRITE;
-          this.wordsRemaining = Math.max(1, this.cmdSize + 3 >>> 2);
-          if (this.cmdFunction === FUNC_WLAN) {
-            this.wlanTxOffset = 0;
-          }
-          return;
-        }
-        const { respBuf, cmdIsSwap } = this;
-        const words = Math.min(Math.max(1, this.cmdSize + 3 >>> 2), RESP_WORDS);
-        respBuf.fill(0, 0, Math.min(words + BACKPLANE_PAD_WORDS, RESP_WORDS));
-        this.respIdx = 0;
-        this.respCount = words;
-        switch (this.cmdFunction) {
-          case FUNC_BUS:
-            respBuf[0] = encodeResp(this.busRead(this.cmdAddress), cmdIsSwap);
-            break;
-          case FUNC_BACKPLANE:
-            for (let j = 0; j < words && BACKPLANE_PAD_WORDS + j < RESP_WORDS; j++) {
-              const v = this.backplaneRead(this.cmdAddress + j * 4);
-              respBuf[BACKPLANE_PAD_WORDS + j] = encodeResp(v, cmdIsSwap);
-            }
-            this.respCount = Math.min(words + BACKPLANE_PAD_WORDS, RESP_WORDS);
-            break;
-          case FUNC_WLAN:
-            if (this.rxCount > 0) {
-              const f = this.rxFrames[0];
-              const len = Math.min(this.rxLens[0], this.cmdSize, RESP_WORDS * 4);
-              for (let j = 0; j < len; j += 4) {
-                const b1 = j + 1 < len ? f[j + 1] : 0;
-                const b2 = j + 2 < len ? f[j + 2] : 0;
-                const b3 = j + 3 < len ? f[j + 3] : 0;
-                respBuf[j >>> 2] = (f[j] << 24 | b1 << 16 | b2 << 8 | b3) >>> 0;
-              }
-              if (this.connectPendingId >= 0 && (f[5] & 15) === CONTROL_CHANNEL && this.rxLens[0] >= 24 && (f[22] | f[23] << 8) === this.connectPendingId) {
-                this.connectPendingId = -1;
-                this.queueConnectEvents();
-              }
-              this.rxPop();
-            }
-            break;
-        }
-        this.phase = PHASE_READ;
-        this.updateRxDreq();
-      }
-      // The RX DREQ tracks whether a response word is waiting; TX always accepts, and its
-      // DREQ stays up through the state machine's own (always empty) TX FIFO.
-      updateRxDreq() {
-        if (this.pioNum < 0) {
-          return;
-        }
-        const dreq = this.rpchip.pio[this.pioNum].machines[this.smNum].dreqRx;
-        if (this.rxReady) {
-          this.rpchip.dma_setDREQ(dreq);
-        } else {
-          this.rpchip.dma_clearDREQ(dreq);
-        }
-      }
-      // WL_HOST_WAKE (GPIO 24, shared with DIO) is high while a frame waits; it's level-
-      // triggered in the driver. Only driven between transfers, when the pin is an input.
-      updateHostWake() {
-        if (this.phase === PHASE_IDLE && this.pioNum >= 0) {
-          this.rpchip.gpio[WL_HOST_WAKE].setInputValue(this.rxCount > 0);
-        }
-      }
-      /* ---------------------------------------------------------------- */
-      /* Registers                                                        */
-      /* ---------------------------------------------------------------- */
-      busRead(addr) {
-        switch (addr & 255) {
-          case 0:
-            return this.busCtrl;
-          case 4:
-            return this.rxCount > 0 ? this.busInt | BUS_INT_F2_PKT_AVAIL : this.busInt;
-          case 8: {
-            let val = STATUS_F2_RX_READY;
-            if (this.rxCount > 0 && this.rxLens[0] > 0) {
-              val |= STATUS_F2_PKT_AVAILABLE | (this.rxLens[0] & 2047) << STATUS_F2_PKT_LEN_SHIFT;
-            }
-            return val;
-          }
-          case 20:
-            return 4276993709;
-          case 24:
-            return this.busTestReg;
-        }
-        return 0;
-      }
-      busWrite(addr, val) {
-        switch (addr & 255) {
-          case 0:
-            this.busCtrl = val;
-            break;
-          case 4:
-            this.busInt &= ~val;
-            break;
-          case 8:
-            this.busIntMask = val;
-            break;
-          case 24:
-            this.busTestReg = val;
-            break;
-        }
-      }
-      backplaneRead(addr) {
-        addr &= ~32768;
-        switch (addr) {
-          case BP_CHIPCLKCSR:
-            return this.chipClkCsr;
-          case 65546:
-            return this.bpWindow >>> 8 & 255;
-          case 65547:
-            return this.bpWindow >>> 16 & 255;
-          case 65548:
-            return this.bpWindow >>> 24 & 255;
-          case BP_F2_WATERMARK:
-            return this.f2Watermark;
-          case BP_SLEEPCSR:
-            return this.sleepCsr;
-        }
-        switch ((this.bpWindow | addr & 32767) >>> 0) {
-          case 402653184:
-            return CHIP_ID;
-          case WLAN_RESETCTRL:
-            return this.wlanResetCtrl;
-          case WLAN_IOCTRL:
-            return this.wlanIoCtrl;
-          case SOCRAM_RESETCTRL:
-            return this.socramResetCtrl;
-          case SOCRAM_IOCTRL:
-            return this.socramIoCtrl;
-        }
-        return 0;
-      }
-      backplaneWrite(addr, val) {
-        addr &= ~32768;
-        switch (addr) {
-          case 65546:
-            this.bpWindow = this.bpWindow & 4294902015 | (val & 255) << 8;
-            return;
-          case 65547:
-            this.bpWindow = this.bpWindow & 4278255615 | (val & 255) << 16;
-            return;
-          case 65548:
-            this.bpWindow = this.bpWindow & 16777215 | (val & 255) << 24;
-            return;
-          case 65549:
-            if (val & 1 && this.rxCount > 0) {
-              this.rxPop();
-            }
-            return;
-          case BP_CHIPCLKCSR:
-            this.chipClkCsr = val | HT_AVAIL | ALP_AVAIL;
-            return;
-          case BP_SLEEPCSR:
-            this.sleepCsr = val & 1 | 2;
-            return;
-          case BP_F2_WATERMARK:
-            this.f2Watermark = val & 255;
-            return;
-        }
-        switch ((this.bpWindow | addr & 32767) >>> 0) {
-          case WLAN_RESETCTRL:
-            this.wlanResetCtrl = val & 255;
-            break;
-          case WLAN_IOCTRL:
-            this.wlanIoCtrl = val & 255;
-            break;
-          case SOCRAM_RESETCTRL:
-            this.socramResetCtrl = val & 255;
-            break;
-          case SOCRAM_IOCTRL:
-            this.socramIoCtrl = val & 255;
-            break;
-        }
-      }
-      /* ---------------------------------------------------------------- */
-      /* SDPCM                                                            */
-      /* ---------------------------------------------------------------- */
-      rxPush(frame, len) {
-        const limit = (frame[5] & 15) === DATA_CHANNEL ? RX_DATA_SLOTS : RX_QUEUE - 1;
-        if (this.rxCount >= limit || len > MAX_FRAME) {
-          return;
-        }
-        let slot = this.rxFrames[this.rxCount];
-        if (!slot) {
-          slot = new Uint8Array(MAX_FRAME);
-          this.rxFrames[this.rxCount] = slot;
-        }
-        for (let i = 0; i < len; i++) {
-          slot[i] = frame[i];
-        }
-        this.rxLens[this.rxCount] = len;
-        this.rxCount++;
-        this.creditGiven = frame[9];
-        this.updateHostWake();
-      }
-      rxPop() {
-        const head = this.rxFrames[0];
-        for (let i = 0; i < this.rxCount - 1; i++) {
-          this.rxFrames[i] = this.rxFrames[i + 1];
-          this.rxLens[i] = this.rxLens[i + 1];
-        }
-        this.rxCount--;
-        this.rxFrames[this.rxCount] = head;
-        this.updateHostWake();
-      }
-      sdpcmHeader(b, size, channel, headerLen) {
-        b[0] = size & 255;
-        b[1] = size >>> 8 & 255;
-        b[2] = ~size & 255;
-        b[3] = ~size >>> 8 & 255;
-        b[4] = this.txSeq;
-        this.txSeq = this.txSeq + 1 & 255;
-        b[5] = channel;
-        b[6] = 0;
-        b[7] = headerLen;
-        b[8] = 0;
-        b[9] = this.lastFwSeq + 20 & 255;
-        b[10] = 0;
-        b[11] = 0;
-      }
-      // SDPCM (12) + pad (2) + BDC (4), around a payload already at b[18..len).
-      bdcFrame(b, len, channel) {
-        this.sdpcmHeader(b, len, channel, 14);
-        b[12] = 0;
-        b[13] = 0;
-        b[14] = 32;
-        b[15] = 0;
-        b[16] = 0;
-        b[17] = 0;
-        this.rxPush(b, len);
-      }
-      queueIoctlResponse(cmd, id, payloadLen) {
-        const b = scratch;
-        this.sdpcmHeader(b, 28 + payloadLen, CONTROL_CHANNEL, 12);
-        put32le(b, 12, cmd);
-        put32le(b, 16, payloadLen);
-        put32le(b, 20, id << 16 | 1);
-        put32le(b, 24, 0);
-        this.rxPush(b, 28 + payloadLen);
-      }
-      // Ethernet + bcmilcp header + event message at scratch[18..]; returns the offset past it.
-      eventHeader(type, status, flags) {
-        const b = scratch;
-        let o = 18;
-        b.fill(255, o, o + 6);
-        putBytes(b, o + 6, this.macAddress, 6);
-        b[o + 12] = 136;
-        b[o + 13] = 108;
-        o += 14;
-        b[o++] = 0;
-        b[o++] = 1;
-        o += 2;
-        b[o++] = 0;
-        b[o++] = 0;
-        b[o++] = 16;
-        b[o++] = 24;
-        b[o++] = 128;
-        b[o++] = 2;
-        b[o++] = 0;
-        b[o++] = 2;
-        b[o++] = flags >>> 8 & 255;
-        b[o++] = flags & 255;
-        put32be(b, o, type);
-        put32be(b, o + 4, status);
-        put32be(b, o + 8, 0);
-        put32be(b, o + 12, 0);
-        put32be(b, o + 16, 0);
-        o += 20;
-        putBytes(b, o, this.macAddress, 6);
-        o += 6;
-        b.fill(0, o, o + 16);
-        b[o] = 119;
-        b[o + 1] = 108;
-        b[o + 2] = 48;
-        o += 16;
-        b[o++] = 0;
-        b[o++] = 0;
-        return o;
-      }
-      finishEvent(end) {
-        const evLen = end - 18 - 14 - 4;
-        scratch[18 + 16] = evLen >>> 8 & 255;
-        scratch[18 + 17] = evLen & 255;
-        this.bdcFrame(scratch, end, EVENT_CHANNEL);
-      }
-      queueEvent(type, status, flags) {
-        this.finishEvent(this.eventHeader(type, status, flags));
-      }
-      // One escan PARTIAL result: a wl_bss_info blob (driver struct offsets, LE) after the event.
-      queueEscanResult() {
-        const b = scratch;
-        let o = this.eventHeader(EV_ESCAN_RESULT, STATUS_PARTIAL, 0);
-        const ieLen = RSN_IE.length;
-        put32le(b, o, 140 + ieLen);
-        put32le(b, o + 4, 107);
-        b[o + 8] = 0;
-        b[o + 9] = 0;
-        b[o + 10] = 1;
-        b[o + 11] = 0;
-        o += 12;
-        const bss = o;
-        b.fill(0, bss, bss + 128);
-        put32le(b, bss, 107);
-        put32le(b, bss + 4, 128 + ieLen);
-        let hash = 305419896;
-        const { ssid } = this;
-        for (let i = 0; i < ssid.length; i++) {
-          hash = Math.imul(hash, 31) + ssid.charCodeAt(i) >>> 0;
-        }
-        b[bss + 8] = 2;
-        put32be(b, bss + 9, hash);
-        b[bss + 13] = 0;
-        b[bss + 14] = 100;
-        b[bss + 16] = 49;
-        b[bss + 17] = 4;
-        const ssidLen = Math.min(ssid.length, 32);
-        b[bss + 18] = ssidLen;
-        for (let i = 0; i < ssidLen; i++) {
-          b[bss + 19 + i] = ssid.charCodeAt(i);
-        }
-        b[bss + 52] = 8;
-        b[bss + 56] = 130;
-        b[bss + 57] = 132;
-        b[bss + 58] = 139;
-        b[bss + 59] = 150;
-        b[bss + 72] = 6;
-        b[bss + 76] = 1;
-        b[bss + 78] = -45 & 255;
-        b[bss + 79] = 255;
-        b[bss + 80] = 176;
-        b[bss + 88] = 6;
-        b[bss + 116] = 128;
-        b[bss + 120] = ieLen;
-        o = bss + 128;
-        putBytes(b, o, RSN_IE, ieLen);
-        this.finishEvent(o + ieLen);
-      }
-      queueConnectEvents() {
-        this.queueEvent(EV_AUTH, STATUS_SUCCESS, 0);
-        this.queueEvent(EV_LINK, STATUS_SUCCESS, 1);
-        this.queueEvent(EV_SET_SSID, STATUS_SUCCESS, 0);
-        if (this.lastWpaAuth !== 0) {
-          this.queueEvent(EV_PSK_SUP, SUP_KEYED, 0);
-        }
-        this.connected = true;
-      }
-      queueData(eth, len) {
-        if (18 + len > MAX_PENDING) {
-          return;
-        }
-        putBytes(scratch, 18, eth, len);
-        this.bdcFrame(scratch, 18 + len, DATA_CHANNEL);
-      }
-      wlanTxComplete() {
-        const buf = this.wlanTxBuf;
-        const len = Math.min(this.wlanTxOffset, buf[0] | buf[1] << 8);
-        this.wlanTxOffset = 0;
-        if (len < 12) {
-          return;
-        }
-        this.lastFwSeq = buf[4];
-        this.handleTx(buf, len);
-        if ((this.creditGiven - this.lastFwSeq & 255) <= 4) {
-          const b = new Uint8Array(12);
-          this.sdpcmHeader(b, 12, CONTROL_CHANNEL, 12);
-          this.rxPush(b, 12);
-        }
-      }
-      handleTx(buf, len) {
-        switch (buf[5] & 15) {
-          case CONTROL_CHANNEL:
-            this.handleIoctl(buf, len);
-            break;
-          case DATA_CHANNEL: {
-            const ethOffset = 18 + buf[17] * 4;
-            if (len <= ethOffset) {
-              break;
-            }
-            const eth = buf.subarray(ethOffset, len);
-            if (this.fakeDhcp && (this.handleDhcp(eth) || this.handleArp(eth))) {
-              break;
-            }
-            if (this.network) {
-              this.network.onFrame(eth);
-            }
-            break;
-          }
-        }
-      }
-      handleIoctl(buf, len) {
-        if (len < 28) {
-          return;
-        }
-        const cmd = le32(buf, 12);
-        const flags = le32(buf, 20);
-        const id = flags >>> 16;
-        const isSet = (flags & 2) !== 0;
-        const p = 28;
-        const payloadLen = len - 28;
-        const out = scratch;
-        const resp = 28;
-        switch (cmd) {
-          case WLC_SET_VAR:
-            if (isIovar(buf, p, payloadLen, "escan")) {
-              this.queueEscanResult();
-              this.queueEvent(EV_ESCAN_RESULT, STATUS_SUCCESS, 0);
-            }
-            this.queueIoctlResponse(cmd, id, 0);
-            if (isIovar(buf, p, payloadLen, "join") && payloadLen >= 5 + 36) {
-              this.joinedSsidLen = Math.min(le32(buf, p + 5), 32);
-              for (let i = 0; i < this.joinedSsidLen; i++) {
-                this.joinedSsid[i] = buf[p + 9 + i];
-              }
-              this.connectPendingId = id;
-            }
-            return;
-          case WLC_GET_VAR:
-            if (isIovar(buf, p, payloadLen, "cur_etheraddr")) {
-              putBytes(out, resp, this.macAddress, 6);
-              this.queueIoctlResponse(cmd, id, 6);
-              return;
-            }
-            if (isIovar(buf, p, payloadLen, "ver")) {
-              for (let i = 0; i < VERSION.length; i++) {
-                out[resp + i] = VERSION.charCodeAt(i);
-              }
-              out[resp + VERSION.length] = 0;
-              this.queueIoctlResponse(cmd, id, VERSION.length + 1);
-              return;
-            }
-            break;
-          case WLC_SET_SSID:
-            if (payloadLen >= 36) {
-              this.joinedSsidLen = Math.min(le32(buf, p), 32);
-              for (let i = 0; i < this.joinedSsidLen; i++) {
-                this.joinedSsid[i] = buf[p + 4 + i];
-              }
-            }
-            this.queueIoctlResponse(cmd, id, 0);
-            this.connectPendingId = id;
-            return;
-          case WLC_GET_SSID:
-            out.fill(0, resp, resp + 36);
-            put32le(out, resp, this.joinedSsidLen);
-            putBytes(out, resp + 4, this.joinedSsid, this.joinedSsidLen);
-            this.queueIoctlResponse(cmd, id, 36);
-            return;
-          case WLC_GET_BSSID:
-            putBytes(out, resp, FAKE_BSSID, 6);
-            this.queueIoctlResponse(cmd, id, 6);
-            return;
-          case WLC_SET_WPA_AUTH:
-            if (payloadLen >= 4) {
-              this.lastWpaAuth = le32(buf, p);
-            }
-            break;
-          case WLC_DISASSOC:
-          case WLC_DOWN:
-            this.connected = false;
-            break;
-        }
-        if (isSet) {
-          this.queueIoctlResponse(cmd, id, 0);
-        } else {
-          const n = Math.min(payloadLen > 0 ? payloadLen : 4, 256);
-          out.fill(0, resp, resp + n);
-          this.queueIoctlResponse(cmd, id, n);
-        }
-      }
-      /* ---------------------------------------------------------------- */
-      /* Fake DHCP server and gateway ARP (fakeDhcp)                      */
-      /* ---------------------------------------------------------------- */
-      handleDhcp(eth) {
-        const len = eth.length;
-        if (len < 14 + 20 + 8 + 240 || eth[12] !== 8 || eth[13] !== 0) {
-          return false;
-        }
-        const ip = 14;
-        const ipHlen = (eth[ip] & 15) * 4;
-        if (eth[ip] >>> 4 !== 4 || ipHlen < 20 || ipHlen > 60 || eth[ip + 9] !== 17) {
-          return false;
-        }
-        const udp = ip + ipHlen;
-        if ((eth[udp] << 8 | eth[udp + 1]) !== 68 || (eth[udp + 2] << 8 | eth[udp + 3]) !== 67) {
-          return false;
-        }
-        const dhcp = udp + 8;
-        if (len - dhcp < 240 || eth[dhcp + 236] !== 99 || eth[dhcp + 237] !== 130 || eth[dhcp + 238] !== 83 || eth[dhcp + 239] !== 99) {
-          return false;
-        }
-        let msgType = 0;
-        for (let i = dhcp + 240; i < len; ) {
-          const opt = eth[i++];
-          if (opt === 255)
-            break;
-          if (opt === 0)
-            continue;
-          if (i >= len)
-            break;
-          const olen = eth[i++];
-          if (opt === 53 && olen === 1 && i < len)
-            msgType = eth[i];
-          i += olen;
-        }
-        if (msgType !== 1 && msgType !== 3) {
-          return false;
-        }
-        this.sendDhcpReply(eth, dhcp, msgType === 1 ? 2 : 5);
-        return true;
-      }
-      sendDhcpReply(req, dhcp, replyType) {
-        const b = scratch;
-        const base = 18;
-        b.fill(0, base, base + 512);
-        let o = base;
-        b.fill(255, o, o + 6);
-        putBytes(b, o + 6, this.macAddress, 6);
-        b[o + 12] = 8;
-        b[o + 13] = 0;
-        o += 14;
-        const ipOff = o;
-        b[o] = 69;
-        b[o + 5] = 1;
-        b[o + 8] = 128;
-        b[o + 9] = 17;
-        putBytes(b, o + 12, GW_IP, 4);
-        b.fill(255, o + 16, o + 20);
-        o += 20;
-        const udpOff = o;
-        b[o + 1] = 67;
-        b[o + 3] = 68;
-        o += 8;
-        b[o] = 2;
-        b[o + 1] = 1;
-        b[o + 2] = 6;
-        for (let i = 0; i < 4; i++)
-          b[o + 4 + i] = req[dhcp + 4 + i];
-        b[o + 10] = 128;
-        putBytes(b, o + 16, CLIENT_IP, 4);
-        putBytes(b, o + 20, GW_IP, 4);
-        for (let i = 0; i < 16; i++)
-          b[o + 28 + i] = req[dhcp + 28 + i];
-        o += 236;
-        b[o++] = 99;
-        b[o++] = 130;
-        b[o++] = 83;
-        b[o++] = 99;
-        b[o++] = 53;
-        b[o++] = 1;
-        b[o++] = replyType;
-        const options = [
-          [54, GW_IP],
-          // server id
-          [51, LEASE_TIME],
-          [1, SUBNET],
-          [3, GW_IP],
-          // router
-          [6, GW_IP]
-          // DNS
-        ];
-        for (const [code, value] of options) {
-          b[o++] = code;
-          b[o++] = 4;
-          putBytes(b, o, value, 4);
-          o += 4;
-        }
-        b[o++] = 255;
-        const ipTotal = o - ipOff;
-        const udpTotal = o - udpOff;
-        b[ipOff + 2] = ipTotal >>> 8;
-        b[ipOff + 3] = ipTotal & 255;
-        b[udpOff + 4] = udpTotal >>> 8;
-        b[udpOff + 5] = udpTotal & 255;
-        const csum = ipChecksum(b, ipOff, 20);
-        b[ipOff + 10] = csum >>> 8;
-        b[ipOff + 11] = csum & 255;
-        this.bdcFrame(b, o, DATA_CHANNEL);
-      }
-      // who-has 192.168.4.1 -> is-at FAKE_GW_MAC
-      handleArp(eth) {
-        if (eth.length < 14 + 28 || eth[12] !== 8 || eth[13] !== 6) {
-          return false;
-        }
-        const a = 14;
-        if (eth[a] !== 0 || eth[a + 1] !== 1 || eth[a + 2] !== 8 || eth[a + 3] !== 0 || eth[a + 4] !== 6 || eth[a + 5] !== 4 || eth[a + 6] !== 0 || eth[a + 7] !== 1) {
-          return false;
-        }
-        for (let i = 0; i < 4; i++) {
-          if (eth[a + 24 + i] !== GW_IP[i])
-            return false;
-        }
-        const b = scratch;
-        const o = 18;
-        b.fill(0, o, o + 60);
-        for (let i = 0; i < 6; i++)
-          b[o + i] = eth[a + 8 + i];
-        putBytes(b, o + 6, FAKE_GW_MAC, 6);
-        b[o + 12] = 8;
-        b[o + 13] = 6;
-        b[o + 15] = 1;
-        b[o + 16] = 8;
-        b[o + 18] = 6;
-        b[o + 19] = 4;
-        b[o + 21] = 2;
-        putBytes(b, o + 22, FAKE_GW_MAC, 6);
-        putBytes(b, o + 28, GW_IP, 4);
-        for (let i = 0; i < 10; i++)
-          b[o + 32 + i] = eth[a + 8 + i];
-        this.bdcFrame(b, o + 60, DATA_CHANNEL);
-        return true;
-      }
-      /* ---------------------------------------------------------------- */
-      // `network`, `ssid` and `fakeDhcp` are host configuration, not saved.
-      transferState(s) {
-        this.pioNum = s.i32(this.pioNum);
-        this.smNum = s.i32(this.smNum);
-        if (this.pioNum < -1 || this.pioNum >= this.rpchip.pio.length || this.smNum < -1 || this.smNum > 3 || this.pioNum === -1 !== (this.smNum === -1)) {
-          s.ok = false;
-          return;
-        }
-        this.phase = s.i32(this.phase);
-        this.cmdFunction = s.i32(this.cmdFunction);
-        this.cmdAddress = s.i32(this.cmdAddress);
-        this.cmdSize = s.i32(this.cmdSize);
-        this.cmdIsSwap = s.bool(this.cmdIsSwap);
-        this.wordsRemaining = s.i32(this.wordsRemaining);
-        this.preDmaSkip = s.i32(this.preDmaSkip);
-        this.initSwapRemaining = s.i32(this.initSwapRemaining);
-        s.u32array(this.respBuf, RESP_WORDS);
-        this.respCount = s.i32(this.respCount);
-        this.respIdx = s.i32(this.respIdx);
-        this.busCtrl = s.i32(this.busCtrl);
-        this.busInt = s.i32(this.busInt);
-        this.busIntMask = s.i32(this.busIntMask);
-        this.busTestReg = s.i32(this.busTestReg);
-        this.bpWindow = s.i32(this.bpWindow);
-        this.chipClkCsr = s.i32(this.chipClkCsr);
-        this.sleepCsr = s.i32(this.sleepCsr);
-        this.f2Watermark = s.i32(this.f2Watermark);
-        this.wlanResetCtrl = s.i32(this.wlanResetCtrl);
-        this.wlanIoCtrl = s.i32(this.wlanIoCtrl);
-        this.socramResetCtrl = s.i32(this.socramResetCtrl);
-        this.socramIoCtrl = s.i32(this.socramIoCtrl);
-        s.u8array(this.wlanTxBuf, MAX_FRAME);
-        this.wlanTxOffset = s.i32(this.wlanTxOffset);
-        this.txSeq = s.i32(this.txSeq);
-        this.lastFwSeq = s.i32(this.lastFwSeq);
-        this.creditGiven = s.i32(this.creditGiven);
-        this.connected = s.bool(this.connected);
-        this.connectPendingId = s.i32(this.connectPendingId);
-        this.lastWpaAuth = s.i32(this.lastWpaAuth);
-        s.u8array(this.joinedSsid, 32);
-        this.joinedSsidLen = s.i32(this.joinedSsidLen);
-        const bad = (v, hi) => v < 0 || v > hi;
-        if (bad(this.phase, PHASE_READ) || bad(this.respCount, RESP_WORDS) || bad(this.respIdx, this.respCount) || bad(this.wlanTxOffset, MAX_FRAME) || bad(this.joinedSsidLen, 32)) {
-          s.ok = false;
-          return;
-        }
-        s.u8array(this.macAddress, 6);
-        if (s.measuring) {
-          s.skip(1 + RX_QUEUE + RX_QUEUE * (MAX_FRAME / 4));
-          return;
-        }
-        this.rxCount = s.i32(this.rxCount);
-        s.i32array(this.rxLens, RX_QUEUE);
-        if (this.rxCount < 0 || this.rxCount >= RX_QUEUE) {
-          s.ok = false;
-          return;
-        }
-        for (let i = 0; i < this.rxCount; i++) {
-          const len = this.rxLens[i];
-          if (len < 0 || len > MAX_FRAME) {
-            s.ok = false;
-            return;
-          }
-          if (!this.rxFrames[i]) {
-            this.rxFrames[i] = new Uint8Array(MAX_FRAME);
-          }
-          s.u8array(this.rxFrames[i], len);
-        }
-      }
-    };
-    exports2.Cyw43 = Cyw43;
+    exports2.MAX_HARDWARE_IRQ = exports2.IRQ = void 0;
+    var IRQ;
+    (function(IRQ2) {
+      IRQ2[IRQ2["TIMER_0"] = 0] = "TIMER_0";
+      IRQ2[IRQ2["TIMER_1"] = 1] = "TIMER_1";
+      IRQ2[IRQ2["TIMER_2"] = 2] = "TIMER_2";
+      IRQ2[IRQ2["TIMER_3"] = 3] = "TIMER_3";
+      IRQ2[IRQ2["PWM_WRAP"] = 4] = "PWM_WRAP";
+      IRQ2[IRQ2["USBCTRL"] = 5] = "USBCTRL";
+      IRQ2[IRQ2["XIP"] = 6] = "XIP";
+      IRQ2[IRQ2["PIO0_IRQ0"] = 7] = "PIO0_IRQ0";
+      IRQ2[IRQ2["PIO0_IRQ1"] = 8] = "PIO0_IRQ1";
+      IRQ2[IRQ2["PIO1_IRQ0"] = 9] = "PIO1_IRQ0";
+      IRQ2[IRQ2["PIO1_IRQ1"] = 10] = "PIO1_IRQ1";
+      IRQ2[IRQ2["DMA_IRQ0"] = 11] = "DMA_IRQ0";
+      IRQ2[IRQ2["DMA_IRQ1"] = 12] = "DMA_IRQ1";
+      IRQ2[IRQ2["IO_BANK0"] = 13] = "IO_BANK0";
+      IRQ2[IRQ2["IO_QSPI"] = 14] = "IO_QSPI";
+      IRQ2[IRQ2["SIO_PROC0"] = 15] = "SIO_PROC0";
+      IRQ2[IRQ2["SIO_PROC1"] = 16] = "SIO_PROC1";
+      IRQ2[IRQ2["CLOCKS"] = 17] = "CLOCKS";
+      IRQ2[IRQ2["SPI0"] = 18] = "SPI0";
+      IRQ2[IRQ2["SPI1"] = 19] = "SPI1";
+      IRQ2[IRQ2["UART0"] = 20] = "UART0";
+      IRQ2[IRQ2["UART1"] = 21] = "UART1";
+      IRQ2[IRQ2["ADC_FIFO"] = 22] = "ADC_FIFO";
+      IRQ2[IRQ2["I2C0"] = 23] = "I2C0";
+      IRQ2[IRQ2["I2C1"] = 24] = "I2C1";
+      IRQ2[IRQ2["RTC"] = 25] = "RTC";
+    })(IRQ || (exports2.IRQ = IRQ = {}));
+    exports2.MAX_HARDWARE_IRQ = IRQ.RTC;
   }
 });
 
@@ -2403,1153 +583,347 @@ var require_simulation_clock = __commonJS({
   }
 });
 
-// dist/cjs/irq.js
-var require_irq = __commonJS({
-  "dist/cjs/irq.js"(exports2) {
+// dist/cjs/gpio-pin.js
+var require_gpio_pin = __commonJS({
+  "dist/cjs/gpio-pin.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.MAX_HARDWARE_IRQ = exports2.IRQ = void 0;
-    var IRQ;
-    (function(IRQ2) {
-      IRQ2[IRQ2["TIMER_0"] = 0] = "TIMER_0";
-      IRQ2[IRQ2["TIMER_1"] = 1] = "TIMER_1";
-      IRQ2[IRQ2["TIMER_2"] = 2] = "TIMER_2";
-      IRQ2[IRQ2["TIMER_3"] = 3] = "TIMER_3";
-      IRQ2[IRQ2["PWM_WRAP"] = 4] = "PWM_WRAP";
-      IRQ2[IRQ2["USBCTRL"] = 5] = "USBCTRL";
-      IRQ2[IRQ2["XIP"] = 6] = "XIP";
-      IRQ2[IRQ2["PIO0_IRQ0"] = 7] = "PIO0_IRQ0";
-      IRQ2[IRQ2["PIO0_IRQ1"] = 8] = "PIO0_IRQ1";
-      IRQ2[IRQ2["PIO1_IRQ0"] = 9] = "PIO1_IRQ0";
-      IRQ2[IRQ2["PIO1_IRQ1"] = 10] = "PIO1_IRQ1";
-      IRQ2[IRQ2["DMA_IRQ0"] = 11] = "DMA_IRQ0";
-      IRQ2[IRQ2["DMA_IRQ1"] = 12] = "DMA_IRQ1";
-      IRQ2[IRQ2["IO_BANK0"] = 13] = "IO_BANK0";
-      IRQ2[IRQ2["IO_QSPI"] = 14] = "IO_QSPI";
-      IRQ2[IRQ2["SIO_PROC0"] = 15] = "SIO_PROC0";
-      IRQ2[IRQ2["SIO_PROC1"] = 16] = "SIO_PROC1";
-      IRQ2[IRQ2["CLOCKS"] = 17] = "CLOCKS";
-      IRQ2[IRQ2["SPI0"] = 18] = "SPI0";
-      IRQ2[IRQ2["SPI1"] = 19] = "SPI1";
-      IRQ2[IRQ2["UART0"] = 20] = "UART0";
-      IRQ2[IRQ2["UART1"] = 21] = "UART1";
-      IRQ2[IRQ2["ADC_FIFO"] = 22] = "ADC_FIFO";
-      IRQ2[IRQ2["I2C0"] = 23] = "I2C0";
-      IRQ2[IRQ2["I2C1"] = 24] = "I2C1";
-      IRQ2[IRQ2["RTC"] = 25] = "RTC";
-    })(IRQ || (exports2.IRQ = IRQ = {}));
-    exports2.MAX_HARDWARE_IRQ = IRQ.RTC;
+    exports2.GPIOPin = exports2.FUNCTION_PIO2 = exports2.FUNCTION_PIO1 = exports2.FUNCTION_PIO0 = exports2.FUNCTION_SIO = exports2.FUNCTION_PWM = exports2.GPIOPinState = void 0;
+    var GPIOPinState;
+    (function(GPIOPinState2) {
+      GPIOPinState2[GPIOPinState2["Low"] = 0] = "Low";
+      GPIOPinState2[GPIOPinState2["High"] = 1] = "High";
+      GPIOPinState2[GPIOPinState2["Input"] = 2] = "Input";
+      GPIOPinState2[GPIOPinState2["InputPullUp"] = 3] = "InputPullUp";
+      GPIOPinState2[GPIOPinState2["InputPullDown"] = 4] = "InputPullDown";
+    })(GPIOPinState || (exports2.GPIOPinState = GPIOPinState = {}));
+    exports2.FUNCTION_PWM = 4;
+    exports2.FUNCTION_SIO = 5;
+    exports2.FUNCTION_PIO0 = 6;
+    exports2.FUNCTION_PIO1 = 7;
+    exports2.FUNCTION_PIO2 = 8;
+    function applyOverride(value, overrideType) {
+      switch (overrideType) {
+        case 0:
+          return value;
+        case 1:
+          return !value;
+        case 2:
+          return false;
+        case 3:
+          return true;
+      }
+      console.error("applyOverride received invalid override type", overrideType);
+      return value;
+    }
+    var IRQ_EDGE_HIGH = 1 << 3;
+    var IRQ_EDGE_LOW = 1 << 2;
+    var IRQ_LEVEL_HIGH = 1 << 1;
+    var IRQ_LEVEL_LOW = 1 << 0;
+    var GPIOPin = class {
+      constructor(rpchip, index, name = index.toString()) {
+        this.rpchip = rpchip;
+        this.index = index;
+        this.name = name;
+        this.rawInputValue = false;
+        this.lastValue = GPIOPinState.Input;
+        this.ctrl = 31;
+        this.padValue = 54;
+        this.irqEnableMask = 0;
+        this.irqForceMask = 0;
+        this.irqStatus = 0;
+        this.listeners = [];
+        this.padLevel = false;
+      }
+      get rawInterrupt() {
+        return !!(this.irqStatus & this.irqEnableMask | this.irqForceMask);
+      }
+      get isSlewFast() {
+        return !!(this.padValue & 1);
+      }
+      get schmittEnabled() {
+        return !!(this.padValue & 2);
+      }
+      get pulldownEnabled() {
+        return !!(this.padValue & 4);
+      }
+      get pullupEnabled() {
+        return !!(this.padValue & 8);
+      }
+      get driveStrength() {
+        return this.padValue >> 4 & 3;
+      }
+      get inputEnable() {
+        return !!(this.padValue & 64);
+      }
+      get outputDisable() {
+        return !!(this.padValue & 128);
+      }
+      get functionSelect() {
+        return this.ctrl & 31;
+      }
+      get outputOverride() {
+        return this.ctrl >> 8 & 3;
+      }
+      get outputEnableOverride() {
+        return this.ctrl >> 12 & 3;
+      }
+      get inputOverride() {
+        return this.ctrl >> 16 & 3;
+      }
+      get irqOverride() {
+        return this.ctrl >> 28 & 3;
+      }
+      get inputValue() {
+        const sio = this.name === String(this.index) && this.functionSelect === exports2.FUNCTION_SIO;
+        const pad = sio && this.outputEnable ? this.outputValue : this.rawInputValue;
+        return applyOverride(pad && this.inputEnable, this.inputOverride);
+      }
+      get irqValue() {
+        return applyOverride(this.rawInterrupt, this.irqOverride);
+      }
+      get outputEnable() {
+        return applyOverride(this.rpchip.gpioRawOutputEnable(this.index), this.outputEnableOverride);
+      }
+      get outputValue() {
+        return applyOverride(this.rpchip.gpioRawOutputValue(this.index), this.outputOverride);
+      }
+      /**
+       * Returns the STATUS register value for the pin, as outlined in section 2.19.6 of the datasheet
+       */
+      get status() {
+        const irqToProc = this.irqValue ? 1 << 26 : 0;
+        const irqFromPad = this.rawInterrupt ? 1 << 24 : 0;
+        const inToPeri = this.inputValue ? 1 << 19 : 0;
+        const inFromPad = this.rawInputValue ? 1 << 17 : 0;
+        const oeToPad = this.outputEnable ? 1 << 13 : 0;
+        const oeFromPeri = this.rpchip.gpioRawOutputEnable(this.index) ? 1 << 12 : 0;
+        const outToPad = this.outputValue ? 1 << 9 : 0;
+        const outFromPeri = this.rpchip.gpioRawOutputValue(this.index) ? 1 << 8 : 0;
+        return irqToProc | irqFromPad | inToPeri | inFromPad | oeToPad | oeFromPeri | outToPad | outFromPeri;
+      }
+      get value() {
+        if (this.outputEnable) {
+          return this.outputValue ? GPIOPinState.High : GPIOPinState.Low;
+        } else {
+          if (this.pulldownEnabled) {
+            return GPIOPinState.InputPullDown;
+          }
+          if (this.pullupEnabled) {
+            return GPIOPinState.InputPullUp;
+          }
+          return GPIOPinState.Input;
+        }
+      }
+      updatePad() {
+        const sio = this.name === String(this.index) && this.functionSelect === exports2.FUNCTION_SIO;
+        const level = (sio && this.outputEnable ? this.outputValue : this.rawInputValue) && this.inputEnable;
+        const prevIrqValue = this.irqValue;
+        if (level) {
+          if (!this.padLevel)
+            this.irqStatus |= IRQ_EDGE_HIGH;
+          this.irqStatus |= IRQ_LEVEL_HIGH;
+          this.irqStatus &= ~IRQ_LEVEL_LOW;
+        } else {
+          if (this.padLevel)
+            this.irqStatus |= IRQ_EDGE_LOW;
+          this.irqStatus |= IRQ_LEVEL_LOW;
+          this.irqStatus &= ~IRQ_LEVEL_HIGH;
+        }
+        this.padLevel = level;
+        if (this.irqValue !== prevIrqValue) {
+          this.rpchip.updateIOInterrupt();
+        }
+      }
+      setInputValue(value) {
+        this.rawInputValue = value;
+        this.updatePad();
+        this.rpchip.gpioInputValueHasBeenSet(this.index);
+      }
+      checkForUpdates() {
+        this.updatePad();
+        const { lastValue, value } = this;
+        if (value !== lastValue) {
+          this.lastValue = value;
+          for (const listener of this.listeners) {
+            listener(value, lastValue);
+          }
+        }
+      }
+      refreshInput() {
+        this.setInputValue(this.rawInputValue);
+      }
+      updateIRQValue(value) {
+        if (value & IRQ_EDGE_LOW && this.irqStatus & IRQ_EDGE_LOW) {
+          this.irqStatus &= ~IRQ_EDGE_LOW;
+          this.rpchip.updateIOInterrupt();
+        }
+        if (value & IRQ_EDGE_HIGH && this.irqStatus & IRQ_EDGE_HIGH) {
+          this.irqStatus &= ~IRQ_EDGE_HIGH;
+          this.rpchip.updateIOInterrupt();
+        }
+      }
+      // Returns nothing: the unsubscribe closure this used to return was unused by every
+      // caller, and both it and the nullable slots it needed were untranslatable to C.
+      addListener(callback) {
+        this.listeners.push(callback);
+      }
+      transferState(s) {
+        this.rawInputValue = s.bool(this.rawInputValue);
+        this.lastValue = s.i32(this.lastValue);
+        this.ctrl = s.i32(this.ctrl);
+        this.padValue = s.i32(this.padValue);
+        this.irqEnableMask = s.i32(this.irqEnableMask);
+        this.irqForceMask = s.i32(this.irqForceMask);
+        this.irqStatus = s.i32(this.irqStatus);
+        this.padLevel = s.bool(this.padLevel);
+      }
+    };
+    exports2.GPIOPin = GPIOPin;
   }
 });
 
-// dist/cjs/cortex-m0-core.js
-var require_cortex_m0_core = __commonJS({
-  "dist/cjs/cortex-m0-core.js"(exports2) {
+// dist/cjs/utils/fifo.js
+var require_fifo = __commonJS({
+  "dist/cjs/utils/fifo.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.CortexM0Core = exports2.SYSM_CONTROL = exports2.SYSM_PRIMASK = exports2.SYSM_PSP = exports2.SYSM_MSP = void 0;
-    exports2.checkTraceMagicM0 = checkTraceMagicM0;
-    var irq_1 = require_irq();
-    var rp2040_12 = require_rp2040();
-    var EXC_RESET = 1;
-    var EXC_NMI = 2;
-    var EXC_HARDFAULT = 3;
-    var EXC_SVCALL = 11;
-    var EXC_PENDSV = 14;
-    var EXC_SYSTICK = 15;
-    var SYSM_APSR = 0;
-    var SYSM_XPSR = 3;
-    var SYSM_IPSR = 5;
-    exports2.SYSM_MSP = 8;
-    exports2.SYSM_PSP = 9;
-    exports2.SYSM_PRIMASK = 16;
-    exports2.SYSM_CONTROL = 20;
-    var LOWEST_PRIORITY = 4;
-    var ExecutionModeM0;
-    (function(ExecutionModeM02) {
-      ExecutionModeM02[ExecutionModeM02["Mode_Thread"] = 0] = "Mode_Thread";
-      ExecutionModeM02[ExecutionModeM02["Mode_Handler"] = 1] = "Mode_Handler";
-    })(ExecutionModeM0 || (ExecutionModeM0 = {}));
-    function signExtend8(value) {
-      return value << 24 >> 24;
-    }
-    function signExtend16(value) {
-      return value << 16 >> 16;
-    }
-    var spRegister = 13;
-    var pcRegister = 15;
-    var StackPointerBank;
-    (function(StackPointerBank2) {
-      StackPointerBank2[StackPointerBank2["SPmain"] = 0] = "SPmain";
-      StackPointerBank2[StackPointerBank2["SPprocess"] = 1] = "SPprocess";
-    })(StackPointerBank || (StackPointerBank = {}));
-    var CortexM0Core = class {
-      getCycles() {
-        return this.cycles;
+    exports2.FIFO = void 0;
+    var FIFO = class {
+      constructor(size) {
+        this.start = 0;
+        this.used = 0;
+        this.buffer = new Uint32Array(size);
+        this.capacity = size;
       }
-      addCycles(delta) {
-        this.cycles += delta;
+      get size() {
+        return this.capacity;
       }
-      setOtherCore(other) {
-        this.otherCore = other;
+      get itemCount() {
+        return this.used;
       }
-      constructor(rpchip, coreLabel, coreNumber) {
-        this.rpchip = rpchip;
-        this.coreLabel = coreLabel;
-        this.coreNumber = coreNumber;
-        this.registers = new Uint32Array(16);
-        this.bankedSP = 0;
-        this.cycles = 0;
-        this.eventRegistered = false;
-        this.waiting = false;
-        this.N = false;
-        this.C = false;
-        this.Z = false;
-        this.V = false;
-        this.breakRewind = 0;
-        this.PM = false;
-        this.SPSEL = StackPointerBank.SPmain;
-        this.nPRIV = false;
-        this.currentMode = ExecutionModeM0.Mode_Thread;
-        this.IPSR = 0;
-        this.interruptNMIMask = 0;
-        this.pendingInterrupts = 0;
-        this.enabledInterrupts = 0;
-        this.interruptPriorities = [4294967295, 0, 0, 0];
-        this.pendingNMI = false;
-        this.pendingPendSV = false;
-        this.pendingSVCall = false;
-        this.pendingSystick = false;
-        this.interruptsUpdated = false;
-        this.VTOR = 0;
-        this.SHPR2 = 0;
-        this.SHPR3 = 0;
-        this.blTaken = (core, blx) => {
-        };
-        this.SP = 4294967292;
-        this.bankedSP = 4294967292;
-      }
-      get logger() {
-        return this.rpchip.logger;
-      }
-      get coreIndex() {
-        return this.coreNumber;
-      }
-      // SEV (send-event): wake the sibling core if it's sleeping, otherwise latch
-      // a pending event so its next WFE returns immediately.
-      fireSEV() {
-        if (this.otherCore.waiting) {
-          this.otherCore.waiting = false;
-        } else {
-          this.otherCore.eventRegistered = true;
+      push(value) {
+        const { capacity } = this;
+        const { start, used } = this;
+        if (this.used < capacity) {
+          this.buffer[(start + used) % capacity] = value;
+          this.used++;
         }
       }
-      reset() {
-        this.SP = this.rpchip.readUint32(this.VTOR);
-        this.PC = this.rpchip.readUint32(this.VTOR + 4) & 4294967294;
-        this.cycles = 0;
-      }
-      transferState(s) {
-        s.u32array(this.registers, 16);
-        this.bankedSP = s.u32(this.bankedSP);
-        this.cycles = s.i53(this.cycles);
-        this.eventRegistered = s.bool(this.eventRegistered);
-        this.waiting = s.bool(this.waiting);
-        this.N = s.bool(this.N);
-        this.C = s.bool(this.C);
-        this.Z = s.bool(this.Z);
-        this.V = s.bool(this.V);
-        this.breakRewind = s.i32(this.breakRewind);
-        this.PM = s.bool(this.PM);
-        this.SPSEL = s.i32(this.SPSEL);
-        this.nPRIV = s.bool(this.nPRIV);
-        this.currentMode = s.i32(this.currentMode);
-        this.IPSR = s.i32(this.IPSR);
-        this.interruptNMIMask = s.i32(this.interruptNMIMask);
-        this.pendingInterrupts = s.i32(this.pendingInterrupts);
-        this.enabledInterrupts = s.i32(this.enabledInterrupts);
-        s.i32array(this.interruptPriorities, 4);
-        this.pendingNMI = s.bool(this.pendingNMI);
-        this.pendingPendSV = s.bool(this.pendingPendSV);
-        this.pendingSVCall = s.bool(this.pendingSVCall);
-        this.pendingSystick = s.bool(this.pendingSystick);
-        this.interruptsUpdated = s.bool(this.interruptsUpdated);
-        this.VTOR = s.i32(this.VTOR);
-        this.SHPR2 = s.i32(this.SHPR2);
-        this.SHPR3 = s.i32(this.SHPR3);
-      }
-      get SP() {
-        return this.registers[13];
-      }
-      set SP(value) {
-        this.registers[13] = value & ~3;
-      }
-      get LR() {
-        return this.registers[14];
-      }
-      set LR(value) {
-        this.registers[14] = value;
-      }
-      get PC() {
-        return this.registers[15];
-      }
-      set PC(value) {
-        this.registers[15] = value;
-      }
-      get APSR() {
-        return (this.N ? 2147483648 : 0) | (this.Z ? 1073741824 : 0) | (this.C ? 536870912 : 0) | (this.V ? 268435456 : 0);
-      }
-      set APSR(value) {
-        this.N = !!(value & 2147483648);
-        this.Z = !!(value & 1073741824);
-        this.C = !!(value & 536870912);
-        this.V = !!(value & 268435456);
-      }
-      get xPSR() {
-        return this.APSR | this.IPSR | 1 << 24;
-      }
-      set xPSR(value) {
-        this.APSR = value;
-        this.IPSR = value & 63;
-      }
-      checkCondition(cond) {
-        let result = false;
-        switch (cond >> 1) {
-          case 0:
-            result = this.Z;
-            break;
-          case 1:
-            result = this.C;
-            break;
-          case 2:
-            result = this.N;
-            break;
-          case 3:
-            result = this.V;
-            break;
-          case 4:
-            result = this.C && !this.Z;
-            break;
-          case 5:
-            result = this.N === this.V;
-            break;
-          case 6:
-            result = this.N === this.V && !this.Z;
-            break;
-          case 7:
-            result = true;
-            break;
-        }
-        return cond & 1 && cond != 15 ? !result : result;
-      }
-      readUint32(address) {
-        return this.rpchip.readUint32(address);
-      }
-      readUint16(address) {
-        return this.rpchip.readUint16(address);
-      }
-      readUint8(address) {
-        return this.rpchip.readUint8(address);
-      }
-      writeUint32(address, value) {
-        this.rpchip.writeUint32(address, value);
-      }
-      writeUint16(address, value) {
-        this.rpchip.writeUint16(address, value);
-      }
-      writeUint8(address, value) {
-        this.rpchip.writeUint8(address, value);
-      }
-      switchStack(stack) {
-        if (this.SPSEL !== stack) {
-          const temp = this.SP;
-          this.SP = this.bankedSP;
-          this.bankedSP = temp;
-          this.SPSEL = stack;
-        }
-      }
-      get SPprocess() {
-        return this.SPSEL === StackPointerBank.SPprocess ? this.SP : this.bankedSP;
-      }
-      set SPprocess(value) {
-        if (this.SPSEL === StackPointerBank.SPprocess) {
-          this.SP = value;
-        } else {
-          this.bankedSP = value >>> 0;
-        }
-      }
-      get SPmain() {
-        return this.SPSEL === StackPointerBank.SPmain ? this.SP : this.bankedSP;
-      }
-      set SPmain(value) {
-        if (this.SPSEL === StackPointerBank.SPmain) {
-          this.SP = value;
-        } else {
-          this.bankedSP = value >>> 0;
-        }
-      }
-      exceptionEntry(exceptionNumber) {
-        let framePtr = 0;
-        let framePtrAlign = 0;
-        if (this.SPSEL && this.currentMode === ExecutionModeM0.Mode_Thread) {
-          framePtrAlign = this.SPprocess & 4 ? 1 : 0;
-          this.SPprocess = this.SPprocess - 32 & ~4;
-          framePtr = this.SPprocess;
-        } else {
-          framePtrAlign = this.SPmain & 4 ? 1 : 0;
-          this.SPmain = this.SPmain - 32 & ~4;
-          framePtr = this.SPmain;
-        }
-        this.writeUint32(framePtr, this.registers[0]);
-        this.writeUint32(framePtr + 4, this.registers[1]);
-        this.writeUint32(framePtr + 8, this.registers[2]);
-        this.writeUint32(framePtr + 12, this.registers[3]);
-        this.writeUint32(framePtr + 16, this.registers[12]);
-        this.writeUint32(framePtr + 20, this.LR);
-        this.writeUint32(framePtr + 24, this.PC & ~1);
-        this.writeUint32(framePtr + 28, this.xPSR & ~(1 << 9) | framePtrAlign << 9);
-        if (this.currentMode == ExecutionModeM0.Mode_Handler) {
-          this.LR = 4294967281;
-        } else {
-          if (!this.SPSEL) {
-            this.LR = 4294967289;
-          } else {
-            this.LR = 4294967293;
-          }
-        }
-        this.currentMode = ExecutionModeM0.Mode_Handler;
-        this.IPSR = exceptionNumber;
-        this.switchStack(StackPointerBank.SPmain);
-        this.eventRegistered = true;
-        const vectorTable = this.VTOR;
-        this.PC = this.readUint32(vectorTable + 4 * exceptionNumber);
-      }
-      exceptionReturn(excReturn) {
-        let framePtr = this.SPmain;
-        switch (excReturn & 15) {
-          case 1:
-            this.currentMode = ExecutionModeM0.Mode_Handler;
-            this.switchStack(StackPointerBank.SPmain);
-            break;
-          case 9:
-            this.currentMode = ExecutionModeM0.Mode_Thread;
-            this.switchStack(StackPointerBank.SPmain);
-            break;
-          case 13:
-            framePtr = this.SPprocess;
-            this.currentMode = ExecutionModeM0.Mode_Thread;
-            this.switchStack(StackPointerBank.SPprocess);
-            break;
-        }
-        this.registers[0] = this.readUint32(framePtr);
-        this.registers[1] = this.readUint32(framePtr + 4);
-        this.registers[2] = this.readUint32(framePtr + 8);
-        this.registers[3] = this.readUint32(framePtr + 12);
-        this.registers[12] = this.readUint32(framePtr + 16);
-        this.LR = this.readUint32(framePtr + 20);
-        this.PC = this.readUint32(framePtr + 24);
-        const psr = this.readUint32(framePtr + 28);
-        const framePtrAlign = psr & 1 << 9 ? 4 : 0;
-        switch (excReturn & 15) {
-          case 1:
-            this.SPmain = this.SPmain + 32 | framePtrAlign;
-            break;
-          case 9:
-            this.SPmain = this.SPmain + 32 | framePtrAlign;
-            break;
-          case 13:
-            this.SPprocess = this.SPprocess + 32 | framePtrAlign;
-            break;
-        }
-        this.APSR = psr & 4026531840;
-        const forceThread = this.currentMode == ExecutionModeM0.Mode_Thread && this.nPRIV;
-        this.IPSR = forceThread ? 0 : psr & 63;
-        this.interruptsUpdated = true;
-        this.eventRegistered = true;
-      }
-      get pendSVPriority() {
-        return this.SHPR3 >> 22 & 3;
-      }
-      get svCallPriority() {
-        return this.SHPR2 >>> 30;
-      }
-      get systickPriority() {
-        return this.SHPR3 >>> 30;
-      }
-      exceptionPriority(n) {
-        switch (n) {
-          case EXC_RESET:
-            return -3;
-          case EXC_NMI:
-            return -2;
-          case EXC_HARDFAULT:
-            return -1;
-          case EXC_SVCALL:
-            return this.svCallPriority;
-          case EXC_PENDSV:
-            return this.pendSVPriority;
-          case EXC_SYSTICK:
-            return this.systickPriority;
-          default: {
-            if (n < 16) {
-              return LOWEST_PRIORITY;
-            }
-            const intNum = n - 16;
-            for (let priority = 0; priority < 4; priority++) {
-              if (this.interruptPriorities[priority] & 1 << intNum) {
-                return priority;
-              }
-            }
-            return LOWEST_PRIORITY;
-          }
-        }
-      }
-      get vectPending() {
-        if (this.pendingNMI) {
-          return EXC_NMI;
-        }
-        const { svCallPriority, systickPriority, pendSVPriority, pendingInterrupts } = this;
-        for (let priority = 0; priority < LOWEST_PRIORITY; priority++) {
-          const levelInterrupts = pendingInterrupts & this.interruptPriorities[priority];
-          if (this.pendingSVCall && priority === svCallPriority) {
-            return EXC_SVCALL;
-          }
-          if (this.pendingPendSV && priority === pendSVPriority) {
-            return EXC_PENDSV;
-          }
-          if (this.pendingSystick && priority === systickPriority) {
-            return EXC_SYSTICK;
-          }
-          if (levelInterrupts) {
-            for (let interruptNumber = 0; interruptNumber < 32; interruptNumber++) {
-              if (levelInterrupts & 1 << interruptNumber) {
-                return 16 + interruptNumber;
-              }
-            }
-          }
+      pull() {
+        const { start, used, capacity } = this;
+        if (used) {
+          this.start = (start + 1) % capacity;
+          this.used--;
+          return this.buffer[start];
         }
         return 0;
       }
-      setTimerInterrupt(value) {
+      peek() {
+        return this.used ? this.buffer[this.start] : 0;
       }
-      setInterrupt(irq, value) {
-        const irqBit = 1 << irq;
-        if (value && !(this.pendingInterrupts & irqBit)) {
-          this.pendingInterrupts |= irqBit;
-          this.interruptsUpdated = true;
-          if (this.waiting && this.checkForInterrupts()) {
-            this.waiting = false;
-          }
-        } else if (!value) {
-          this.pendingInterrupts &= ~irqBit;
+      reset() {
+        this.used = 0;
+      }
+      transferState(s) {
+        this.start = s.i32(this.start);
+        this.used = s.i32(this.used);
+        s.u32array(this.buffer, this.capacity);
+        if (this.used > this.capacity || this.capacity > 0 && this.start >= this.capacity) {
+          s.ok = false;
         }
       }
-      checkForInterrupts() {
-        const currentPriority = this.waiting ? this.PM ? this.exceptionPriority(this.IPSR) : LOWEST_PRIORITY : Math.min(this.exceptionPriority(this.IPSR), this.PM ? 0 : LOWEST_PRIORITY);
-        const interruptSet = this.pendingInterrupts & this.enabledInterrupts;
-        const { svCallPriority, systickPriority, pendSVPriority } = this;
-        if (this.pendingNMI) {
-          this.pendingNMI = false;
-          this.exceptionEntry(EXC_NMI);
-          return true;
-        }
-        for (let priority = 0; priority < currentPriority; priority++) {
-          const levelInterrupts = interruptSet & this.interruptPriorities[priority];
-          if (this.pendingSVCall && priority === svCallPriority) {
-            this.pendingSVCall = false;
-            this.exceptionEntry(EXC_SVCALL);
-            return true;
-          }
-          if (this.pendingPendSV && priority === pendSVPriority) {
-            this.pendingPendSV = false;
-            this.exceptionEntry(EXC_PENDSV);
-            return true;
-          }
-          if (this.pendingSystick && priority === systickPriority) {
-            this.pendingSystick = false;
-            this.exceptionEntry(EXC_SYSTICK);
-            return true;
-          }
-          if (levelInterrupts) {
-            for (let interruptNumber = 0; interruptNumber < 32; interruptNumber++) {
-              if (levelInterrupts & 1 << interruptNumber) {
-                if (interruptNumber > irq_1.MAX_HARDWARE_IRQ) {
-                  this.pendingInterrupts &= ~(1 << interruptNumber);
-                }
-                this.exceptionEntry(16 + interruptNumber);
-                return true;
-              }
-            }
-          }
-        }
-        this.interruptsUpdated = false;
-        return false;
+      get empty() {
+        return this.used == 0;
       }
-      readSpecialRegister(sysm) {
-        switch (sysm) {
-          case SYSM_APSR:
-            return this.APSR;
-          case SYSM_XPSR:
-            return this.xPSR;
-          case SYSM_IPSR:
-            return this.IPSR;
-          case exports2.SYSM_PRIMASK:
-            return this.PM ? 1 : 0;
-          case exports2.SYSM_MSP:
-            return this.SPmain;
-          case exports2.SYSM_PSP:
-            return this.SPprocess;
-          case exports2.SYSM_CONTROL:
-            return (this.SPSEL === StackPointerBank.SPprocess ? 2 : 0) | (this.nPRIV ? 1 : 0);
-          default:
-            this.logger.warn(this.coreLabel, `MRS with unimplemented SYSm value: ${sysm}`);
-            return 0;
-        }
+      get full() {
+        return this.used === this.capacity;
       }
-      writeSpecialRegister(sysm, value) {
-        switch (sysm) {
-          case SYSM_APSR:
-            this.APSR = value;
-            break;
-          case SYSM_XPSR:
-            this.xPSR = value;
-            break;
-          case SYSM_IPSR:
-            this.IPSR = value;
-            break;
-          case exports2.SYSM_PRIMASK:
-            this.PM = !!(value & 1);
-            this.interruptsUpdated = true;
-            break;
-          case exports2.SYSM_MSP:
-            this.SPmain = value;
-            break;
-          case exports2.SYSM_PSP:
-            this.SPprocess = value;
-            break;
-          case exports2.SYSM_CONTROL:
-            this.nPRIV = !!(value & 1);
-            if (this.currentMode === ExecutionModeM0.Mode_Thread) {
-              this.switchStack(value & 2 ? StackPointerBank.SPprocess : StackPointerBank.SPmain);
-            }
-            break;
-          default:
-            this.logger.warn(this.coreLabel, `MRS with unimplemented SYSm value: ${sysm}`);
-            return 0;
+      get items() {
+        const { start, used, buffer, capacity } = this;
+        const result = [];
+        for (let i = 0; i < used; i++) {
+          result[i] = buffer[(start + i) % capacity];
         }
-      }
-      BXWritePC(address) {
-        if (this.currentMode == ExecutionModeM0.Mode_Handler && address >>> 28 == 15) {
-          this.exceptionReturn(address & 268435455);
-        } else {
-          this.PC = address & ~1;
-        }
-      }
-      substractUpdateFlags(minuend, subtrahend) {
-        const result = minuend - subtrahend >>> 0;
-        this.N = !!(result & 2147483648);
-        this.Z = result === 0;
-        this.C = minuend >= subtrahend;
-        this.V = ((minuend ^ subtrahend) & (minuend ^ result)) < 0;
         return result;
-      }
-      addUpdateFlags(addend1, addend2) {
-        const result = addend1 + addend2 >>> 0;
-        this.N = !!(result & 2147483648);
-        this.Z = result === 0;
-        this.C = addend1 >>> 0 > 4294967295 - (addend2 >>> 0);
-        this.V = (~(addend1 ^ addend2) & (addend1 ^ result)) < 0;
-        return result;
-      }
-      cyclesIO(addr, write = false) {
-        addr = addr >>> 0;
-        if (addr >= rp2040_12.SIO_START_ADDRESS && addr < rp2040_12.SIO_START_ADDRESS + 268435456) {
-          return 0;
-        }
-        if (addr >= rp2040_12.APB_START_ADDRESS && addr < rp2040_12.APB_START_ADDRESS + 268435456) {
-          return write ? 4 : 3;
-        }
-        return 1;
-      }
-      executeInstructionsUpTo(cycle) {
-        if (this.waiting) {
-          if (this.cycles < cycle) {
-            this.cycles = cycle;
-          }
-          return;
-        }
-        while (this.cycles < cycle) {
-          this.executeInstruction();
-        }
-      }
-      executeInstruction() {
-        var _a, _b, _c;
-        if (this.waiting) {
-          this.cycles++;
-          return 1;
-        }
-        if (this.interruptsUpdated) {
-          if (this.checkForInterrupts()) {
-            this.waiting = false;
-          }
-        }
-        const opcodePC = this.PC & ~1;
-        const opcode = this.readUint16(opcodePC);
-        const wideInstruction = opcode >> 12 === 15 || opcode >> 11 === 29;
-        const opcode2 = wideInstruction ? this.readUint16(opcodePC + 2) : 0;
-        this.PC += 2;
-        let deltaCycles = 1;
-        if (opcode >> 6 === 261) {
-          const Rm = opcode >> 3 & 7;
-          const Rdn = opcode & 7;
-          this.registers[Rdn] = this.addUpdateFlags(this.registers[Rm], this.registers[Rdn] + (this.C ? 1 : 0));
-        } else if (opcode >> 11 === 21) {
-          const imm8 = opcode & 255;
-          const Rd = opcode >> 8 & 7;
-          this.registers[Rd] = this.SP + (imm8 << 2);
-        } else if (opcode >> 7 === 352) {
-          const imm32 = (opcode & 127) << 2;
-          this.SP += imm32;
-        } else if (opcode >> 9 === 14) {
-          const imm3 = opcode >> 6 & 7;
-          const Rn = opcode >> 3 & 7;
-          const Rd = opcode & 7;
-          this.registers[Rd] = this.addUpdateFlags(this.registers[Rn], imm3);
-        } else if (opcode >> 11 === 6) {
-          const imm8 = opcode & 255;
-          const Rdn = opcode >> 8 & 7;
-          this.registers[Rdn] = this.addUpdateFlags(this.registers[Rdn], imm8);
-        } else if (opcode >> 9 === 12) {
-          const Rm = opcode >> 6 & 7;
-          const Rn = opcode >> 3 & 7;
-          const Rd = opcode & 7;
-          this.registers[Rd] = this.addUpdateFlags(this.registers[Rn], this.registers[Rm]);
-        } else if (opcode >> 8 === 68) {
-          const Rm = opcode >> 3 & 15;
-          const Rdn = (opcode & 128) >> 4 | opcode & 7;
-          const leftValue = Rdn === pcRegister ? this.PC + 2 : this.registers[Rdn];
-          const rightValue = this.registers[Rm];
-          const result = leftValue + rightValue;
-          if (Rdn !== spRegister && Rdn !== pcRegister) {
-            this.registers[Rdn] = result;
-          } else if (Rdn === pcRegister) {
-            this.registers[Rdn] = result & ~1;
-            deltaCycles++;
-          } else if (Rdn === spRegister) {
-            this.registers[Rdn] = result & ~3;
-          }
-        } else if (opcode >> 11 === 20) {
-          const imm8 = opcode & 255;
-          const Rd = opcode >> 8 & 7;
-          this.registers[Rd] = (opcodePC & 4294967292) + 4 + (imm8 << 2);
-        } else if (opcode >> 6 === 256) {
-          const Rm = opcode >> 3 & 7;
-          const Rdn = opcode & 7;
-          const result = this.registers[Rdn] & this.registers[Rm];
-          this.registers[Rdn] = result;
-          this.N = !!(result & 2147483648);
-          this.Z = (result & 4294967295) === 0;
-        } else if (opcode >> 11 === 2) {
-          const imm5 = opcode >> 6 & 31;
-          const Rm = opcode >> 3 & 7;
-          const Rd = opcode & 7;
-          const input = this.registers[Rm];
-          const shiftN = imm5 ? imm5 : 32;
-          const result = shiftN < 32 ? input >> shiftN : (input & 2147483648) >> 31;
-          this.registers[Rd] = result;
-          this.N = !!(result & 2147483648);
-          this.Z = (result & 4294967295) === 0;
-          this.C = input & 1 << shiftN - 1 ? true : false;
-        } else if (opcode >> 6 === 260) {
-          const Rm = opcode >> 3 & 7;
-          const Rdn = opcode & 7;
-          const input = this.registers[Rdn];
-          const shiftN = (this.registers[Rm] & 255) < 32 ? this.registers[Rm] & 255 : 32;
-          const result = shiftN < 32 ? input >> shiftN : (input & 2147483648) >> 31;
-          this.registers[Rdn] = result;
-          this.N = !!(result & 2147483648);
-          this.Z = (result & 4294967295) === 0;
-          this.C = input & 1 << shiftN - 1 ? true : false;
-        } else if (opcode >> 12 === 13 && (opcode >> 9 & 7) !== 7) {
-          let imm8 = (opcode & 255) << 1;
-          const cond = opcode >> 8 & 15;
-          if (imm8 & 1 << 8) {
-            imm8 = (imm8 & 511) - 512;
-          }
-          if (this.checkCondition(cond)) {
-            this.PC += imm8 + 2;
-            deltaCycles++;
-          }
-        } else if (opcode >> 11 === 28) {
-          checkTraceMagicM0(this, opcodePC);
-          let imm11 = (opcode & 2047) << 1;
-          if (imm11 & 1 << 11) {
-            imm11 = (imm11 & 2047) - 2048;
-          }
-          this.PC += imm11 + 2;
-          deltaCycles++;
-        } else if (opcode >> 6 === 270) {
-          const Rm = opcode >> 3 & 7;
-          const Rdn = opcode & 7;
-          const result = this.registers[Rdn] &= ~this.registers[Rm];
-          this.N = !!(result & 2147483648);
-          this.Z = result === 0;
-        } else if (opcode >> 8 === 190) {
-          const imm8 = opcode & 255;
-          this.breakRewind = 2;
-          (_a = this.onBreak) === null || _a === void 0 ? void 0 : _a.call(this, imm8);
-        } else if (opcode >> 11 === 30 && opcode2 >> 14 === 3 && (opcode2 >> 12 & 1) == 1) {
-          const imm11 = opcode2 & 2047;
-          const J2 = opcode2 >> 11 & 1;
-          const J1 = opcode2 >> 13 & 1;
-          const imm10 = opcode & 1023;
-          const S = opcode >> 10 & 1;
-          const I1 = 1 - (S ^ J1);
-          const I2 = 1 - (S ^ J2);
-          const imm32 = (S ? 255 : 0) << 24 | (I1 << 23 | I2 << 22 | imm10 << 12 | imm11 << 1);
-          this.LR = this.PC + 2 | 1;
-          this.PC += 2 + imm32;
-          deltaCycles += 2;
-          this.blTaken(this, false);
-        } else if (opcode >> 7 === 143 && (opcode & 7) === 0) {
-          const Rm = opcode >> 3 & 15;
-          this.LR = this.PC | 1;
-          this.PC = this.registers[Rm] & ~1;
-          deltaCycles++;
-          this.blTaken(this, true);
-        } else if (opcode >> 7 === 142 && (opcode & 7) === 0) {
-          const Rm = opcode >> 3 & 15;
-          this.BXWritePC(this.registers[Rm]);
-          deltaCycles++;
-        } else if (opcode >> 6 === 267) {
-          const Rm = opcode >> 3 & 7;
-          const Rn = opcode & 7;
-          this.addUpdateFlags(this.registers[Rn], this.registers[Rm]);
-        } else if (opcode >> 11 === 5) {
-          const Rn = opcode >> 8 & 7;
-          const imm8 = opcode & 255;
-          this.substractUpdateFlags(this.registers[Rn], imm8);
-        } else if (opcode >> 6 === 266) {
-          const Rm = opcode >> 3 & 7;
-          const Rn = opcode & 7;
-          this.substractUpdateFlags(this.registers[Rn], this.registers[Rm]);
-        } else if (opcode >> 8 === 69) {
-          const Rm = opcode >> 3 & 15;
-          const Rn = opcode >> 4 & 8 | opcode & 7;
-          this.substractUpdateFlags(this.registers[Rn], this.registers[Rm]);
-        } else if (opcode === 46706) {
-          this.PM = true;
-        } else if (opcode === 46690) {
-          this.PM = false;
-          this.interruptsUpdated = true;
-        } else if (opcode === 62399 && (opcode2 & 65520) === 36688) {
-          this.PC += 2;
-          deltaCycles += 2;
-        } else if (opcode === 62399 && (opcode2 & 65520) === 36672) {
-          this.PC += 2;
-          deltaCycles += 2;
-        } else if (opcode >> 6 === 257) {
-          const Rm = opcode >> 3 & 7;
-          const Rdn = opcode & 7;
-          const result = this.registers[Rm] ^ this.registers[Rdn];
-          this.registers[Rdn] = result;
-          this.N = !!(result & 2147483648);
-          this.Z = result === 0;
-        } else if (opcode === 62399 && (opcode2 & 65520) === 36704) {
-          this.PC += 2;
-          deltaCycles += 2;
-        } else if (opcode >> 11 === 25) {
-          const Rn = opcode >> 8 & 7;
-          const registers = opcode & 255;
-          let address = this.registers[Rn];
-          for (let i = 0; i < 8; i++) {
-            if (registers & 1 << i) {
-              this.registers[i] = this.readUint32(address);
-              address += 4;
-              deltaCycles++;
-            }
-          }
-          if (!(registers & 1 << Rn)) {
-            this.registers[Rn] = address;
-          }
-        } else if (opcode >> 11 === 13) {
-          const imm5 = (opcode >> 6 & 31) << 2;
-          const Rn = opcode >> 3 & 7;
-          const Rt = opcode & 7;
-          const addr = this.registers[Rn] + imm5;
-          deltaCycles += this.cyclesIO(addr);
-          this.registers[Rt] = this.readUint32(addr);
-        } else if (opcode >> 11 === 19) {
-          const Rt = opcode >> 8 & 7;
-          const imm8 = opcode & 255;
-          const addr = this.SP + (imm8 << 2);
-          deltaCycles += this.cyclesIO(addr);
-          this.registers[Rt] = this.readUint32(addr);
-        } else if (opcode >> 11 === 9) {
-          const imm8 = (opcode & 255) << 2;
-          const Rt = opcode >> 8 & 7;
-          const nextPC = this.PC + 2;
-          const addr = (nextPC & 4294967292) + imm8;
-          deltaCycles += this.cyclesIO(addr);
-          this.registers[Rt] = this.readUint32(addr);
-        } else if (opcode >> 9 === 44) {
-          const Rm = opcode >> 6 & 7;
-          const Rn = opcode >> 3 & 7;
-          const Rt = opcode & 7;
-          const addr = this.registers[Rm] + this.registers[Rn];
-          deltaCycles += this.cyclesIO(addr);
-          this.registers[Rt] = this.readUint32(addr);
-        } else if (opcode >> 11 === 15) {
-          const imm5 = opcode >> 6 & 31;
-          const Rn = opcode >> 3 & 7;
-          const Rt = opcode & 7;
-          const addr = this.registers[Rn] + imm5;
-          deltaCycles += this.cyclesIO(addr);
-          this.registers[Rt] = this.readUint8(addr);
-        } else if (opcode >> 9 === 46) {
-          const Rm = opcode >> 6 & 7;
-          const Rn = opcode >> 3 & 7;
-          const Rt = opcode & 7;
-          const addr = this.registers[Rm] + this.registers[Rn];
-          deltaCycles += this.cyclesIO(addr);
-          this.registers[Rt] = this.readUint8(addr);
-        } else if (opcode >> 11 === 17) {
-          const imm5 = opcode >> 6 & 31;
-          const Rn = opcode >> 3 & 7;
-          const Rt = opcode & 7;
-          const addr = this.registers[Rn] + (imm5 << 1);
-          deltaCycles += this.cyclesIO(addr);
-          this.registers[Rt] = this.readUint16(addr);
-        } else if (opcode >> 9 === 45) {
-          const Rm = opcode >> 6 & 7;
-          const Rn = opcode >> 3 & 7;
-          const Rt = opcode & 7;
-          const addr = this.registers[Rm] + this.registers[Rn];
-          deltaCycles += this.cyclesIO(addr);
-          this.registers[Rt] = this.readUint16(addr);
-        } else if (opcode >> 9 === 43) {
-          const Rm = opcode >> 6 & 7;
-          const Rn = opcode >> 3 & 7;
-          const Rt = opcode & 7;
-          const addr = this.registers[Rm] + this.registers[Rn];
-          deltaCycles += this.cyclesIO(addr);
-          this.registers[Rt] = signExtend8(this.readUint8(addr));
-        } else if (opcode >> 9 === 47) {
-          const Rm = opcode >> 6 & 7;
-          const Rn = opcode >> 3 & 7;
-          const Rt = opcode & 7;
-          const addr = this.registers[Rm] + this.registers[Rn];
-          deltaCycles += this.cyclesIO(addr);
-          this.registers[Rt] = signExtend16(this.readUint16(addr));
-        } else if (opcode >> 11 === 0) {
-          const imm5 = opcode >> 6 & 31;
-          const Rm = opcode >> 3 & 7;
-          const Rd = opcode & 7;
-          const input = this.registers[Rm];
-          const result = input << imm5;
-          this.registers[Rd] = result;
-          this.N = !!(result & 2147483648);
-          this.Z = result === 0;
-          this.C = imm5 ? !!(input & 1 << 32 - imm5) : this.C;
-        } else if (opcode >> 6 === 258) {
-          const Rm = opcode >> 3 & 7;
-          const Rdn = opcode & 7;
-          const input = this.registers[Rdn];
-          const shiftCount = this.registers[Rm] & 255;
-          const result = shiftCount >= 32 ? 0 : input << shiftCount;
-          this.registers[Rdn] = result;
-          this.N = !!(result & 2147483648);
-          this.Z = result === 0;
-          this.C = shiftCount ? !!(input & 1 << 32 - shiftCount) : this.C;
-        } else if (opcode >> 11 === 1) {
-          const imm5 = opcode >> 6 & 31;
-          const Rm = opcode >> 3 & 7;
-          const Rd = opcode & 7;
-          const input = this.registers[Rm];
-          const result = imm5 ? input >>> imm5 : 0;
-          this.registers[Rd] = result;
-          this.N = !!(result & 2147483648);
-          this.Z = result === 0;
-          this.C = !!(input >>> (imm5 ? imm5 - 1 : 31) & 1);
-        } else if (opcode >> 6 === 259) {
-          const Rm = opcode >> 3 & 7;
-          const Rdn = opcode & 7;
-          const shiftAmount = this.registers[Rm] & 255;
-          const input = this.registers[Rdn];
-          const result = shiftAmount < 32 ? input >>> shiftAmount : 0;
-          this.registers[Rdn] = result;
-          this.N = !!(result & 2147483648);
-          this.Z = result === 0;
-          this.C = shiftAmount <= 32 ? !!(input >>> shiftAmount - 1 & 1) : false;
-        } else if (opcode >> 8 === 70) {
-          const Rm = opcode >> 3 & 15;
-          const Rd = opcode >> 4 & 8 | opcode & 7;
-          let value = Rm === pcRegister ? this.PC + 2 : this.registers[Rm];
-          if (Rd === pcRegister) {
-            deltaCycles++;
-            value &= ~1;
-          } else if (Rd === spRegister) {
-            value &= ~3;
-          }
-          this.registers[Rd] = value;
-        } else if (opcode >> 11 === 4) {
-          const value = opcode & 255;
-          const Rd = opcode >> 8 & 7;
-          this.registers[Rd] = value;
-          this.N = !!(value & 2147483648);
-          this.Z = value === 0;
-        } else if (opcode === 62447 && opcode2 >> 12 == 8) {
-          const SYSm = opcode2 & 255;
-          const Rd = opcode2 >> 8 & 15;
-          this.registers[Rd] = this.readSpecialRegister(SYSm);
-          this.PC += 2;
-          deltaCycles += 2;
-        } else if (opcode >> 4 === 3896 && opcode2 >> 8 == 136) {
-          const SYSm = opcode2 & 255;
-          const Rn = opcode & 15;
-          this.writeSpecialRegister(SYSm, this.registers[Rn]);
-          this.PC += 2;
-          deltaCycles += 2;
-        } else if (opcode >> 6 === 269) {
-          const Rn = opcode >> 3 & 7;
-          const Rdm = opcode & 7;
-          const result = Math.imul(this.registers[Rn], this.registers[Rdm]);
-          this.registers[Rdm] = result;
-          this.N = !!(result & 2147483648);
-          this.Z = (result & 4294967295) === 0;
-        } else if (opcode >> 6 === 271) {
-          const Rm = opcode >> 3 & 7;
-          const Rd = opcode & 7;
-          const result = ~this.registers[Rm];
-          this.registers[Rd] = result;
-          this.N = !!(result & 2147483648);
-          this.Z = result === 0;
-        } else if (opcode >> 6 === 268) {
-          const Rm = opcode >> 3 & 7;
-          const Rdn = opcode & 7;
-          const result = this.registers[Rdn] | this.registers[Rm];
-          this.registers[Rdn] = result;
-          this.N = !!(result & 2147483648);
-          this.Z = (result & 4294967295) === 0;
-        } else if (opcode >> 9 === 94) {
-          const P = opcode >> 8 & 1;
-          let address = this.SP;
-          for (let i = 0; i <= 7; i++) {
-            if (opcode & 1 << i) {
-              this.registers[i] = this.readUint32(address);
-              address += 4;
-              deltaCycles++;
-            }
-          }
-          if (P) {
-            this.SP = address + 4;
-            this.BXWritePC(this.readUint32(address));
-            deltaCycles += 2;
-          } else {
-            this.SP = address;
-          }
-        } else if (opcode >> 9 === 90) {
-          let bitCount = 0;
-          for (let i = 0; i <= 8; i++) {
-            if (opcode & 1 << i) {
-              bitCount++;
-            }
-          }
-          let address = this.SP - 4 * bitCount;
-          for (let i = 0; i <= 7; i++) {
-            if (opcode & 1 << i) {
-              this.writeUint32(address, this.registers[i]);
-              deltaCycles++;
-              address += 4;
-            }
-          }
-          if (opcode & 1 << 8) {
-            this.writeUint32(address, this.registers[14]);
-          }
-          this.SP -= 4 * bitCount;
-        } else if (opcode >> 6 === 744) {
-          const Rm = opcode >> 3 & 7;
-          const Rd = opcode & 7;
-          const input = this.registers[Rm];
-          this.registers[Rd] = (input & 255) << 24 | (input >> 8 & 255) << 16 | (input >> 16 & 255) << 8 | input >> 24 & 255;
-        } else if (opcode >> 6 === 745) {
-          const Rm = opcode >> 3 & 7;
-          const Rd = opcode & 7;
-          const input = this.registers[Rm];
-          this.registers[Rd] = (input >> 16 & 255) << 24 | (input >> 24 & 255) << 16 | (input & 255) << 8 | input >> 8 & 255;
-        } else if (opcode >> 6 === 747) {
-          const Rm = opcode >> 3 & 7;
-          const Rd = opcode & 7;
-          const input = this.registers[Rm];
-          this.registers[Rd] = signExtend16((input & 255) << 8 | input >> 8 & 255);
-        } else if (opcode >> 6 === 263) {
-          const Rm = opcode >> 3 & 7;
-          const Rdn = opcode & 7;
-          const input = this.registers[Rdn];
-          const shift = (this.registers[Rm] & 255) % 32;
-          const result = input >>> shift | input << 32 - shift;
-          this.registers[Rdn] = result;
-          this.N = !!(result & 2147483648);
-          this.Z = result === 0;
-          this.C = !!(result & 2147483648);
-        } else if (opcode >> 6 === 265) {
-          const Rn = opcode >> 3 & 7;
-          const Rd = opcode & 7;
-          this.registers[Rd] = this.substractUpdateFlags(0, this.registers[Rn]);
-        } else if (opcode === 48896) {
-        } else if (opcode >> 6 === 262) {
-          const Rm = opcode >> 3 & 7;
-          const Rdn = opcode & 7;
-          this.registers[Rdn] = this.substractUpdateFlags(this.registers[Rdn], this.registers[Rm] + (1 - (this.C ? 1 : 0)));
-        } else if (opcode === 48960) {
-          this.fireSEV();
-        } else if (opcode >> 11 === 24) {
-          const Rn = opcode >> 8 & 7;
-          const registers = opcode & 255;
-          let address = this.registers[Rn];
-          for (let i = 0; i < 8; i++) {
-            if (registers & 1 << i) {
-              this.writeUint32(address, this.registers[i]);
-              address += 4;
-              deltaCycles++;
-            }
-          }
-          if (!(registers & 1 << Rn)) {
-            this.registers[Rn] = address;
-          }
-        } else if (opcode >> 11 === 12) {
-          const imm5 = (opcode >> 6 & 31) << 2;
-          const Rn = opcode >> 3 & 7;
-          const Rt = opcode & 7;
-          const address = this.registers[Rn] + imm5;
-          deltaCycles += this.cyclesIO(address, true);
-          this.writeUint32(address, this.registers[Rt]);
-        } else if (opcode >> 11 === 18) {
-          const Rt = opcode >> 8 & 7;
-          const imm8 = opcode & 255;
-          const address = this.SP + (imm8 << 2);
-          deltaCycles += this.cyclesIO(address, true);
-          this.writeUint32(address, this.registers[Rt]);
-        } else if (opcode >> 9 === 40) {
-          const Rm = opcode >> 6 & 7;
-          const Rn = opcode >> 3 & 7;
-          const Rt = opcode & 7;
-          const address = this.registers[Rm] + this.registers[Rn];
-          deltaCycles += this.cyclesIO(address, true);
-          this.writeUint32(address, this.registers[Rt]);
-        } else if (opcode >> 11 === 14) {
-          const imm5 = opcode >> 6 & 31;
-          const Rn = opcode >> 3 & 7;
-          const Rt = opcode & 7;
-          const address = this.registers[Rn] + imm5;
-          deltaCycles += this.cyclesIO(address, true);
-          this.writeUint8(address, this.registers[Rt]);
-        } else if (opcode >> 9 === 42) {
-          const Rm = opcode >> 6 & 7;
-          const Rn = opcode >> 3 & 7;
-          const Rt = opcode & 7;
-          const address = this.registers[Rm] + this.registers[Rn];
-          deltaCycles += this.cyclesIO(address, true);
-          this.writeUint8(address, this.registers[Rt]);
-        } else if (opcode >> 11 === 16) {
-          const imm5 = (opcode >> 6 & 31) << 1;
-          const Rn = opcode >> 3 & 7;
-          const Rt = opcode & 7;
-          const address = this.registers[Rn] + imm5;
-          deltaCycles += this.cyclesIO(address, true);
-          this.writeUint16(address, this.registers[Rt]);
-        } else if (opcode >> 9 === 41) {
-          const Rm = opcode >> 6 & 7;
-          const Rn = opcode >> 3 & 7;
-          const Rt = opcode & 7;
-          const address = this.registers[Rm] + this.registers[Rn];
-          deltaCycles += this.cyclesIO(address, true);
-          this.writeUint16(address, this.registers[Rt]);
-        } else if (opcode >> 7 === 353) {
-          const imm32 = (opcode & 127) << 2;
-          this.SP -= imm32;
-        } else if (opcode >> 9 === 15) {
-          const imm3 = opcode >> 6 & 7;
-          const Rn = opcode >> 3 & 7;
-          const Rd = opcode & 7;
-          this.registers[Rd] = this.substractUpdateFlags(this.registers[Rn], imm3);
-        } else if (opcode >> 11 === 7) {
-          const imm8 = opcode & 255;
-          const Rdn = opcode >> 8 & 7;
-          this.registers[Rdn] = this.substractUpdateFlags(this.registers[Rdn], imm8);
-        } else if (opcode >> 9 === 13) {
-          const Rm = opcode >> 6 & 7;
-          const Rn = opcode >> 3 & 7;
-          const Rd = opcode & 7;
-          this.registers[Rd] = this.substractUpdateFlags(this.registers[Rn], this.registers[Rm]);
-        } else if (opcode >> 8 === 223) {
-          this.pendingSVCall = true;
-          this.interruptsUpdated = true;
-        } else if (opcode >> 6 === 713) {
-          const Rm = opcode >> 3 & 7;
-          const Rd = opcode & 7;
-          this.registers[Rd] = signExtend8(this.registers[Rm]);
-        } else if (opcode >> 6 === 712) {
-          const Rm = opcode >> 3 & 7;
-          const Rd = opcode & 7;
-          this.registers[Rd] = signExtend16(this.registers[Rm]);
-        } else if (opcode >> 6 == 264) {
-          const Rm = opcode >> 3 & 7;
-          const Rn = opcode & 7;
-          const result = this.registers[Rn] & this.registers[Rm];
-          this.N = !!(result & 2147483648);
-          this.Z = result === 0;
-        } else if (opcode >> 8 == 222) {
-          const imm8 = opcode & 255;
-          this.breakRewind = 2;
-          (_b = this.onBreak) === null || _b === void 0 ? void 0 : _b.call(this, imm8);
-        } else if (opcode >> 4 === 3967 && opcode2 >> 12 === 10) {
-          const imm4 = opcode & 15;
-          const imm12 = opcode2 & 4095;
-          this.breakRewind = 4;
-          (_c = this.onBreak) === null || _c === void 0 ? void 0 : _c.call(this, imm4 << 12 | imm12);
-          this.PC += 2;
-        } else if (opcode >> 6 == 715) {
-          const Rm = opcode >> 3 & 7;
-          const Rd = opcode & 7;
-          this.registers[Rd] = this.registers[Rm] & 255;
-        } else if (opcode >> 6 == 714) {
-          const Rm = opcode >> 3 & 7;
-          const Rd = opcode & 7;
-          this.registers[Rd] = this.registers[Rm] & 65535;
-        } else if (opcode === 48928) {
-          deltaCycles++;
-          if (this.eventRegistered) {
-            this.eventRegistered = false;
-          } else {
-            this.waiting = true;
-          }
-        } else if (opcode === 48944) {
-          deltaCycles++;
-          this.waiting = true;
-        } else if (opcode === 48912) {
-          this.logger.info(this.coreLabel, "Yield");
-        } else {
-          this.logger.warn(this.coreLabel, `Warning: Instruction at ${opcodePC.toString(16)} is not implemented yet!`);
-          this.logger.warn(this.coreLabel, `Opcode: 0x${opcode.toString(16)} (0x${opcode2.toString(16)})`);
-        }
-        this.cycles += deltaCycles;
-        return deltaCycles;
       }
     };
-    exports2.CortexM0Core = CortexM0Core;
-    function checkTraceMagicM0(core, opcodePC) {
-      if (core.readUint16(opcodePC + 2) === 43981 && core.readUint16(opcodePC + 4) === 65535) {
-        let profTag = "";
-        for (let i = opcodePC + 6; ; i++) {
-          const ch = core.readUint8(i);
-          if (ch == 0)
-            break;
-          profTag = profTag + String.fromCharCode(ch);
-        }
-        core.rpchip.onTrace(core.coreNumber, core.PC, profTag);
+    exports2.FIFO = FIFO;
+  }
+});
+
+// dist/cjs/peripherals/peripheral.js
+var require_peripheral = __commonJS({
+  "dist/cjs/peripherals/peripheral.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.UnimplementedPeripheral = exports2.BasePeripheral = void 0;
+    exports2.atomicUpdate = atomicUpdate;
+    var ATOMIC_NORMAL = 0;
+    var ATOMIC_XOR = 1;
+    var ATOMIC_SET = 2;
+    var ATOMIC_CLEAR = 3;
+    function atomicUpdate(currentValue, atomicType, newValue) {
+      switch (atomicType) {
+        case ATOMIC_XOR:
+          return currentValue ^ newValue;
+        case ATOMIC_SET:
+          return currentValue | newValue;
+        case ATOMIC_CLEAR:
+          return currentValue & ~newValue;
+        default:
+          console.warn("Atomic update called with invalid writeType", atomicType);
+          return newValue;
       }
     }
+    var BasePeripheral = class {
+      constructor(rpchip, name) {
+        this.rpchip = rpchip;
+        this.name = name;
+        this.rawWriteValue = 0;
+      }
+      byteAddressable() {
+        return false;
+      }
+      readUint32(offset) {
+        this.warn(`Unimplemented peripheral read from ${offset.toString(16)}`);
+        if (offset > 4096) {
+          this.warn("Unimplemented read from peripheral in the atomic operation region");
+        }
+        return 4294967295;
+      }
+      readUint32ViaCore(offset, core) {
+        this.warn(`Unimplemented peripheral readvia ${core} from 0x${offset.toString(16)}`);
+        return 4294967295;
+      }
+      writeUint32(offset, value) {
+        this.warn(`Unimplemented peripheral write to 0x${offset.toString(16)}: ${value}`);
+      }
+      writeUint32ViaCore(offset, value, core) {
+        this.warn(`Unimplemented peripheral write via ${core} to 0x${offset.toString(16)}: ${value}`);
+      }
+      writeUint32Atomic(offset, value, atomicType) {
+        this.rawWriteValue = value;
+        const newValue = atomicType != ATOMIC_NORMAL ? atomicUpdate(this.readUint32(offset), atomicType, value) : value;
+        this.writeUint32(offset, newValue);
+      }
+      debug(msg) {
+        this.rpchip.logger.debug(this.name, msg);
+      }
+      info(msg) {
+        this.rpchip.logger.info(this.name, msg);
+      }
+      warn(msg) {
+        this.rpchip.logger.warn(this.name, msg);
+      }
+      error(msg) {
+        this.rpchip.logger.error(this.name, msg);
+      }
+    };
+    exports2.BasePeripheral = BasePeripheral;
+    var UnimplementedPeripheral = class extends BasePeripheral {
+    };
+    exports2.UnimplementedPeripheral = UnimplementedPeripheral;
   }
 });
 
@@ -4856,6 +2230,476 @@ var require_dma = __commonJS({
       }
     };
     exports2.RPDMA = RPDMA;
+  }
+});
+
+// dist/cjs/peripherals/i2c.js
+var require_i2c = __commonJS({
+  "dist/cjs/peripherals/i2c.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.RPI2C = exports2.I2CSpeed = exports2.I2CMode = void 0;
+    var fifo_1 = require_fifo();
+    var peripheral_12 = require_peripheral();
+    var IC_CON = 0;
+    var IC_TAR = 4;
+    var IC_SAR = 8;
+    var IC_DATA_CMD = 16;
+    var IC_SS_SCL_HCNT = 20;
+    var IC_SS_SCL_LCNT = 24;
+    var IC_FS_SCL_HCNT = 28;
+    var IC_FS_SCL_LCNT = 32;
+    var IC_INTR_STAT = 44;
+    var IC_INTR_MASK = 48;
+    var IC_RAW_INTR_STAT = 52;
+    var IC_RX_TL = 56;
+    var IC_TX_TL = 60;
+    var IC_CLR_INTR = 64;
+    var IC_CLR_RX_UNDER = 68;
+    var IC_CLR_RX_OVER = 72;
+    var IC_CLR_TX_OVER = 76;
+    var IC_CLR_RD_REQ = 80;
+    var IC_CLR_TX_ABRT = 84;
+    var IC_CLR_RX_DONE = 88;
+    var IC_CLR_ACTIVITY = 92;
+    var IC_CLR_STOP_DET = 96;
+    var IC_CLR_START_DET = 100;
+    var IC_CLR_GEN_CALL = 104;
+    var IC_ENABLE = 108;
+    var IC_STATUS = 112;
+    var IC_TXFLR = 116;
+    var IC_RXFLR = 120;
+    var IC_TX_ABRT_SOURCE = 128;
+    var IC_COMP_PARAM_1 = 244;
+    var IC_COMP_VERSION = 248;
+    var IC_COMP_TYPE = 252;
+    var STOP_DET_IF_MASTER_ACTIVE = 1 << 10;
+    var RX_FIFO_FULL_HLD_CTRL = 1 << 9;
+    var TX_EMPTY_CTRL = 1 << 8;
+    var STOP_DET_IFADDRESSED = 1 << 7;
+    var IC_SLAVE_DISABLE = 1 << 6;
+    var IC_RESTART_EN = 1 << 5;
+    var IC_10BITADDR_MASTER = 1 << 4;
+    var IC_10BITADDR_SLAVE = 1 << 3;
+    var SPEED_SHIFT = 1;
+    var SPEED_MASK = 3;
+    var MASTER_MODE = 1 << 0;
+    var SPECIAL = 1 << 11;
+    var GC_OR_START = 1 << 10;
+    var SLV_ACTIVITY = 1 << 6;
+    var MST_ACTIVITY = 1 << 5;
+    var RFF = 1 << 4;
+    var RFNE = 1 << 3;
+    var TFE = 1 << 2;
+    var TFNF = 1 << 1;
+    var ACTIVITY = 1 << 0;
+    var TX_CMD_BLOCK = 1 << 2;
+    var ABORT = 1 << 1;
+    var ENABLE = 1 << 0;
+    var TX_FLUSH_CNT_MASK = 511;
+    var TX_FLUSH_CNT_SHIFT = 23;
+    var ABRT_USER_ABRT = 1 << 16;
+    var ABRT_SLVRD_INT = 1 << 15;
+    var ABRT_SLV_ARBLOST = 1 << 14;
+    var ABRT_SLVFLUSH_TXFIFO = 1 << 13;
+    var ARB_LOST = 1 << 12;
+    var ABRT_MASTER_DIS = 1 << 11;
+    var ABRT_10B_RD_NORSTRT = 1 << 10;
+    var ABRT_SBYTE_NORSTRT = 1 << 9;
+    var ABRT_HS_NORSTRT = 1 << 8;
+    var ABRT_SBYTE_ACKDET = 1 << 7;
+    var ABRT_HS_ACKDET = 1 << 6;
+    var ABRT_GCALL_READ = 1 << 5;
+    var ABRT_GCALL_NOACK = 1 << 4;
+    var ABRT_TXDATA_NOACK = 1 << 3;
+    var ABRT_10ADDR2_NOACK = 1 << 2;
+    var ABRT_10ADDR1_NOACK = 1 << 1;
+    var ABRT_7B_ADDR_NOACK = 1 << 0;
+    var I2CMode;
+    (function(I2CMode2) {
+      I2CMode2[I2CMode2["Write"] = 0] = "Write";
+      I2CMode2[I2CMode2["Read"] = 1] = "Read";
+    })(I2CMode || (exports2.I2CMode = I2CMode = {}));
+    var I2CSpeed;
+    (function(I2CSpeed2) {
+      I2CSpeed2[I2CSpeed2["Invalid"] = 0] = "Invalid";
+      I2CSpeed2[I2CSpeed2["Standard"] = 1] = "Standard";
+      I2CSpeed2[I2CSpeed2["FastMode"] = 2] = "FastMode";
+      I2CSpeed2[I2CSpeed2["HighSpeedMode"] = 3] = "HighSpeedMode";
+    })(I2CSpeed || (exports2.I2CSpeed = I2CSpeed = {}));
+    var I2CState;
+    (function(I2CState2) {
+      I2CState2[I2CState2["Idle"] = 0] = "Idle";
+      I2CState2[I2CState2["Start"] = 1] = "Start";
+      I2CState2[I2CState2["Connect"] = 2] = "Connect";
+      I2CState2[I2CState2["Connected"] = 3] = "Connected";
+      I2CState2[I2CState2["Stop"] = 4] = "Stop";
+    })(I2CState || (I2CState = {}));
+    var R_RESTART_DET = 1 << 12;
+    var R_GEN_CALL = 1 << 11;
+    var R_START_DET = 1 << 10;
+    var R_STOP_DET = 1 << 9;
+    var R_ACTIVITY = 1 << 8;
+    var R_RX_DONE = 1 << 7;
+    var R_TX_ABRT = 1 << 6;
+    var R_RD_REQ = 1 << 5;
+    var R_TX_EMPTY = 1 << 4;
+    var R_TX_OVER = 1 << 3;
+    var R_RX_FULL = 1 << 2;
+    var R_RX_OVER = 1 << 1;
+    var R_RX_UNDER = 1 << 0;
+    var FIRST_DATA_BYTE = 1 << 10;
+    var RESTART = 1 << 10;
+    var STOP = 1 << 9;
+    var CMD = 1 << 8;
+    var RPI2C = class extends peripheral_12.BasePeripheral {
+      get intStatus() {
+        return this.intRaw & this.intEnable;
+      }
+      get speed() {
+        return this.control >> SPEED_SHIFT & SPEED_MASK;
+      }
+      get sclLowPeriod() {
+        return this.speed === I2CSpeed.Standard ? this.ssClockLowPeriod : this.fsClockLowPeriod;
+      }
+      get sclHighPeriod() {
+        return this.speed === I2CSpeed.Standard ? this.ssClockHighPeriod : this.fsClockHighPeriod;
+      }
+      get masterBits() {
+        return this.control & IC_10BITADDR_MASTER ? 10 : 7;
+      }
+      constructor(rpchip, name, irq) {
+        super(rpchip, name);
+        this.irq = irq;
+        this.state = I2CState.Idle;
+        this.busy = false;
+        this.stop = false;
+        this.pendingRestart = false;
+        this.firstByte = false;
+        this.rxFIFO = new fifo_1.FIFO(16);
+        this.txFIFO = new fifo_1.FIFO(16);
+        this.onStart = () => this.completeStart();
+        this.onConnect = () => this.completeConnect(false);
+        this.onWriteByte = () => this.completeWrite(false);
+        this.onReadByte = () => this.completeRead(255);
+        this.onStop = () => this.completeStop();
+        this.enable = 0;
+        this.rxThreshold = 0;
+        this.txThreshold = 0;
+        this.control = IC_SLAVE_DISABLE | IC_RESTART_EN | I2CSpeed.FastMode << SPEED_SHIFT | MASTER_MODE;
+        this.ssClockHighPeriod = 40;
+        this.ssClockLowPeriod = 47;
+        this.fsClockHighPeriod = 6;
+        this.fsClockLowPeriod = 13;
+        this.targetAddress = 85;
+        this.slaveAddress = 85;
+        this.abortSource = 0;
+        this.intRaw = 0;
+        this.intEnable = 0;
+      }
+      checkInterrupts() {
+        this.rpchip.setInterrupt(this.irq, !!this.intStatus);
+      }
+      clearInterrupts(mask) {
+        if (this.intRaw & mask) {
+          this.intRaw &= ~mask;
+          this.checkInterrupts();
+          return 1;
+        } else {
+          return 0;
+        }
+      }
+      setInterrupts(mask) {
+        if (!(this.intRaw & mask)) {
+          this.intRaw |= mask;
+          this.checkInterrupts();
+        }
+      }
+      abort(reason) {
+        this.abortSource &= ~TX_FLUSH_CNT_MASK;
+        this.abortSource |= reason | this.txFIFO.itemCount << TX_FLUSH_CNT_SHIFT;
+        this.txFIFO.reset();
+        this.setInterrupts(R_TX_ABRT | R_TX_EMPTY);
+      }
+      nextCommand() {
+        const enabled = this.enable & ENABLE;
+        const blocked = this.enable & TX_CMD_BLOCK;
+        if (this.txFIFO.empty || this.busy || blocked || !enabled) {
+          return;
+        }
+        this.busy = true;
+        const restart = !!(this.txFIFO.peek() & RESTART) && !this.pendingRestart && !this.stop;
+        if (this.state === I2CState.Idle || restart) {
+          this.pendingRestart = restart;
+          this.stop = false;
+          this.state = I2CState.Start;
+          this.onStart(restart);
+          return;
+        }
+        this.pendingRestart = false;
+        const cmd = this.txFIFO.pull();
+        const readMode = !!(cmd & CMD);
+        this.stop = !!(cmd & STOP);
+        if (readMode) {
+          this.onReadByte(!this.stop);
+        } else {
+          this.onWriteByte(cmd & 255);
+        }
+        if (this.txFIFO.itemCount <= this.txThreshold) {
+          this.setInterrupts(R_TX_EMPTY);
+        }
+      }
+      pushRX(value) {
+        if (this.rxFIFO.full) {
+          this.setInterrupts(R_RX_OVER);
+          return;
+        }
+        this.rxFIFO.push(value);
+        if (this.rxFIFO.itemCount > this.rxThreshold) {
+          this.setInterrupts(R_RX_FULL);
+        }
+      }
+      completeStart() {
+        if (this.txFIFO.empty || this.state !== I2CState.Start || this.stop) {
+          this.onStop();
+          return;
+        }
+        const mode = this.txFIFO.peek() & CMD ? I2CMode.Read : I2CMode.Write;
+        this.state = I2CState.Connect;
+        this.setInterrupts(R_START_DET);
+        const addressMask = this.masterBits === 10 ? 1023 : 255;
+        this.onConnect(this.targetAddress & addressMask, mode);
+      }
+      completeConnect(ack, nackByte = 0) {
+        if (!ack || this.stop) {
+          if (!ack) {
+            if (!this.targetAddress) {
+              this.abort(ABRT_GCALL_NOACK);
+            } else if (this.control & IC_10BITADDR_MASTER) {
+              this.abort(nackByte === 0 ? ABRT_10ADDR1_NOACK : ABRT_10ADDR2_NOACK);
+            } else {
+              this.abort(ABRT_7B_ADDR_NOACK);
+            }
+          }
+          this.state = I2CState.Stop;
+          this.onStop();
+          return;
+        }
+        this.state = I2CState.Connected;
+        this.busy = false;
+        this.firstByte = true;
+        this.nextCommand();
+      }
+      completeWrite(ack) {
+        if (!ack || this.stop) {
+          if (!ack) {
+            this.abort(ABRT_TXDATA_NOACK);
+          }
+          this.state = I2CState.Stop;
+          this.onStop();
+          return;
+        }
+        this.busy = false;
+        this.nextCommand();
+      }
+      completeRead(value) {
+        this.pushRX(value | (this.firstByte ? FIRST_DATA_BYTE : 0));
+        if (this.stop) {
+          this.state = I2CState.Stop;
+          this.onStop();
+          return;
+        }
+        this.firstByte = false;
+        this.busy = false;
+        this.nextCommand();
+      }
+      completeStop() {
+        this.state = I2CState.Idle;
+        this.setInterrupts(R_STOP_DET);
+        this.busy = false;
+        this.pendingRestart = false;
+        if (this.enable & ABORT) {
+          this.enable &= ~ABORT;
+        } else {
+          this.nextCommand();
+        }
+      }
+      arbitrationLost() {
+        this.state = I2CState.Idle;
+        this.busy = false;
+        this.abort(ARB_LOST);
+      }
+      readUint32(offset) {
+        switch (offset) {
+          case IC_CON:
+            return this.control;
+          case IC_TAR:
+            return this.targetAddress;
+          case IC_SAR:
+            return this.slaveAddress;
+          case IC_DATA_CMD:
+            if (this.rxFIFO.empty) {
+              this.setInterrupts(R_RX_UNDER);
+              return 0;
+            }
+            this.clearInterrupts(R_RX_FULL);
+            return this.rxFIFO.pull();
+          case IC_SS_SCL_HCNT:
+            return this.ssClockHighPeriod;
+          case IC_SS_SCL_LCNT:
+            return this.ssClockLowPeriod;
+          case IC_FS_SCL_HCNT:
+            return this.fsClockHighPeriod;
+          case IC_FS_SCL_LCNT:
+            return this.fsClockLowPeriod;
+          case IC_INTR_STAT:
+            return this.intStatus;
+          case IC_INTR_MASK:
+            return this.intEnable;
+          case IC_RAW_INTR_STAT:
+            return this.intRaw;
+          case IC_RX_TL:
+            return this.rxThreshold;
+          case IC_TX_TL:
+            return this.txThreshold;
+          case IC_CLR_INTR:
+            this.abortSource &= ABRT_SBYTE_NORSTRT;
+            return this.clearInterrupts(R_RX_UNDER | R_RX_OVER | R_TX_OVER | R_RD_REQ | R_TX_ABRT | R_RX_DONE | R_ACTIVITY | R_STOP_DET | R_START_DET | R_GEN_CALL);
+          case IC_CLR_RX_UNDER:
+            return this.clearInterrupts(R_RX_UNDER);
+          case IC_CLR_RX_OVER:
+            return this.clearInterrupts(R_RX_OVER);
+          case IC_CLR_TX_OVER:
+            return this.clearInterrupts(R_TX_OVER);
+          case IC_CLR_RD_REQ:
+            return this.clearInterrupts(R_RD_REQ);
+          case IC_CLR_TX_ABRT:
+            this.abortSource &= ABRT_SBYTE_NORSTRT;
+            return this.clearInterrupts(R_TX_ABRT);
+          case IC_CLR_RX_DONE:
+            return this.clearInterrupts(R_RX_DONE);
+          case IC_CLR_ACTIVITY:
+            return this.clearInterrupts(R_ACTIVITY);
+          case IC_CLR_STOP_DET:
+            return this.clearInterrupts(R_STOP_DET);
+          case IC_CLR_START_DET:
+            return this.clearInterrupts(R_START_DET);
+          case IC_CLR_GEN_CALL:
+            return this.clearInterrupts(R_GEN_CALL);
+          case IC_ENABLE:
+            return this.enable;
+          case IC_STATUS:
+            return (this.state !== I2CState.Idle ? MST_ACTIVITY | ACTIVITY : 0) | (this.rxFIFO.full ? RFF : 0) | (!this.rxFIFO.empty ? RFNE : 0) | (this.txFIFO.empty ? TFE : 0) | (!this.txFIFO.full ? TFNF : 0);
+          case IC_TXFLR:
+            return this.txFIFO.itemCount;
+          case IC_RXFLR:
+            return this.rxFIFO.itemCount;
+          case IC_TX_ABRT_SOURCE: {
+            const value = this.abortSource;
+            this.abortSource &= ABRT_SBYTE_NORSTRT;
+            return value;
+          }
+          case IC_COMP_PARAM_1:
+            return 0;
+          case IC_COMP_VERSION:
+            return 842019114;
+          case IC_COMP_TYPE:
+            return 1146552640;
+        }
+        return super.readUint32(offset);
+      }
+      writeUint32(offset, value) {
+        switch (offset) {
+          case IC_CON:
+            if ((value >> SPEED_SHIFT & SPEED_MASK) === I2CSpeed.Invalid) {
+              value = value & ~(SPEED_MASK << SPEED_SHIFT) | I2CSpeed.HighSpeedMode << SPEED_SHIFT;
+            }
+            this.control = value;
+            return;
+          case IC_TAR:
+            this.targetAddress = value & 1023;
+            return;
+          case IC_SAR:
+            this.slaveAddress = value & 1023;
+            return;
+          case IC_DATA_CMD:
+            if (this.txFIFO.full) {
+              this.setInterrupts(R_TX_OVER);
+            } else {
+              this.txFIFO.push(value);
+              this.clearInterrupts(R_TX_EMPTY);
+              this.nextCommand();
+            }
+            return;
+          case IC_SS_SCL_HCNT:
+            this.ssClockHighPeriod = value & 65535;
+            return;
+          case IC_SS_SCL_LCNT:
+            this.ssClockLowPeriod = value & 65535;
+            return;
+          case IC_FS_SCL_HCNT:
+            this.fsClockHighPeriod = value & 65535;
+            return;
+          case IC_FS_SCL_LCNT:
+            this.fsClockLowPeriod = value & 65535;
+            return;
+          case IC_RX_TL:
+            this.rxThreshold = value & 255;
+            if (this.rxThreshold > this.rxFIFO.size) {
+              this.rxThreshold = this.rxFIFO.size;
+            }
+            return;
+          case IC_TX_TL:
+            this.txThreshold = value & 255;
+            if (this.txThreshold > this.txFIFO.size) {
+              this.txThreshold = this.txFIFO.size;
+            }
+            return;
+          case IC_ENABLE:
+            value |= this.enable & ABORT;
+            if (value & ABORT) {
+              if (this.state === I2CState.Idle) {
+                value &= ~ABORT;
+              } else {
+                this.abort(ABRT_USER_ABRT);
+                this.stop = true;
+              }
+            }
+            if (!(value & ENABLE)) {
+              this.txFIFO.reset();
+              this.rxFIFO.reset();
+            }
+            this.enable = value;
+            this.nextCommand();
+            return;
+          default:
+            super.writeUint32(offset, value);
+        }
+      }
+      transferState(s) {
+        this.state = s.i32(this.state);
+        this.busy = s.bool(this.busy);
+        this.stop = s.bool(this.stop);
+        this.pendingRestart = s.bool(this.pendingRestart);
+        this.firstByte = s.bool(this.firstByte);
+        this.enable = s.i32(this.enable);
+        this.rxThreshold = s.i32(this.rxThreshold);
+        this.txThreshold = s.i32(this.txThreshold);
+        this.control = s.i32(this.control);
+        this.ssClockHighPeriod = s.i32(this.ssClockHighPeriod);
+        this.ssClockLowPeriod = s.i32(this.ssClockLowPeriod);
+        this.fsClockHighPeriod = s.i32(this.fsClockHighPeriod);
+        this.fsClockLowPeriod = s.i32(this.fsClockLowPeriod);
+        this.targetAddress = s.i32(this.targetAddress);
+        this.slaveAddress = s.i32(this.slaveAddress);
+        this.abortSource = s.i32(this.abortSource);
+        this.intRaw = s.i32(this.intRaw);
+        this.intEnable = s.i32(this.intEnable);
+        this.rxFIFO.transferState(s);
+        this.txFIFO.transferState(s);
+      }
+    };
+    exports2.RPI2C = RPI2C;
   }
 });
 
@@ -10874,6 +8718,1021 @@ var require_pads_rp2350 = __commonJS({
   }
 });
 
+// dist/cjs/peripherals/cyw43.js
+var require_cyw43 = __commonJS({
+  "dist/cjs/peripherals/cyw43.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.Cyw43 = void 0;
+    var gpio_pin_12 = require_gpio_pin();
+    var WL_REG_ON = 23;
+    var WL_HOST_WAKE = 24;
+    var WL_CLK = 29;
+    var FUNC_BUS = 0;
+    var FUNC_BACKPLANE = 1;
+    var FUNC_WLAN = 2;
+    var CHIP_ID = 11118247;
+    var HT_AVAIL = 128;
+    var ALP_AVAIL = 64;
+    var AIRC_RESET = 1;
+    var BP_CHIPCLKCSR = 65550;
+    var BP_F2_WATERMARK = 65544;
+    var BP_SLEEPCSR = 65567;
+    var WLAN_RESETCTRL = 403716096;
+    var WLAN_IOCTRL = 403715080;
+    var SOCRAM_RESETCTRL = 403720192;
+    var SOCRAM_IOCTRL = 403719176;
+    var BUS_INT_F2_PKT_AVAIL = 32;
+    var STATUS_F2_RX_READY = 32;
+    var STATUS_F2_PKT_AVAILABLE = 256;
+    var STATUS_F2_PKT_LEN_SHIFT = 9;
+    var CONTROL_CHANNEL = 0;
+    var EVENT_CHANNEL = 1;
+    var DATA_CHANNEL = 2;
+    var WLC_DOWN = 3;
+    var WLC_GET_BSSID = 23;
+    var WLC_GET_SSID = 25;
+    var WLC_SET_SSID = 26;
+    var WLC_DISASSOC = 52;
+    var WLC_SET_WPA_AUTH = 165;
+    var WLC_GET_VAR = 262;
+    var WLC_SET_VAR = 263;
+    var EV_SET_SSID = 0;
+    var EV_AUTH = 3;
+    var EV_LINK = 16;
+    var EV_PSK_SUP = 46;
+    var EV_ESCAN_RESULT = 69;
+    var STATUS_SUCCESS = 0;
+    var STATUS_PARTIAL = 8;
+    var SUP_KEYED = 6;
+    var MAX_FRAME = 2048;
+    var RX_QUEUE = 32;
+    var RX_DATA_SLOTS = RX_QUEUE - 5;
+    var MAX_PENDING = 1536;
+    var RESP_WORDS = 512;
+    var BACKPLANE_PAD_WORDS = 4;
+    var PHASE_IDLE = 0;
+    var PHASE_WRITE = 1;
+    var PHASE_READ = 2;
+    var DEFAULT_MAC = [222, 173, 190, 239, 202, 254];
+    var FAKE_BSSID = [2, 202, 254, 186, 190, 1];
+    var FAKE_GW_MAC = [2, 18, 52, 86, 120, 1];
+    var GW_IP = [192, 168, 4, 1];
+    var CLIENT_IP = [192, 168, 4, 2];
+    var SUBNET = [255, 255, 255, 0];
+    var LEASE_TIME = [0, 0, 14, 16];
+    var RSN_IE = [
+      48,
+      20,
+      1,
+      0,
+      0,
+      15,
+      172,
+      4,
+      1,
+      0,
+      0,
+      15,
+      172,
+      4,
+      1,
+      0,
+      0,
+      15,
+      172,
+      2,
+      0,
+      0
+    ];
+    var VERSION = "wl0: rp2350js CYW43 model\n";
+    var scratch = new Uint8Array(MAX_FRAME);
+    function bswap32(x) {
+      return ((x & 255) << 24 | (x & 65280) << 8 | x >>> 8 & 65280 | x >>> 24) >>> 0;
+    }
+    function rev16(x) {
+      return ((x & 4278255360) >>> 8 | (x & 16711935) << 8) >>> 0;
+    }
+    function decodeTxf(val, isSwap) {
+      const b = bswap32(val);
+      return isSwap ? rev16(b) : b;
+    }
+    function encodeResp(expected, isSwap) {
+      return isSwap ? bswap32(rev16(expected)) : bswap32(expected);
+    }
+    function le32(b, o) {
+      return (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
+    }
+    function put32le(b, o, v) {
+      b[o] = v & 255;
+      b[o + 1] = v >>> 8 & 255;
+      b[o + 2] = v >>> 16 & 255;
+      b[o + 3] = v >>> 24 & 255;
+    }
+    function put32be(b, o, v) {
+      b[o] = v >>> 24 & 255;
+      b[o + 1] = v >>> 16 & 255;
+      b[o + 2] = v >>> 8 & 255;
+      b[o + 3] = v & 255;
+    }
+    function putBytes(b, o, src, len) {
+      for (let i = 0; i < len; i++) {
+        b[o + i] = src[i];
+      }
+    }
+    function ipChecksum(b, o, len) {
+      let sum = 0;
+      for (let i = 0; i < len; i += 2) {
+        sum += b[o + i] << 8 | b[o + i + 1];
+      }
+      while (sum >>> 16) {
+        sum = (sum & 65535) + (sum >>> 16);
+      }
+      return ~sum & 65535;
+    }
+    function isIovar(b, o, len, name) {
+      if (len <= name.length || b[o + name.length] !== 0) {
+        return false;
+      }
+      for (let i = 0; i < name.length; i++) {
+        if (b[o + i] !== name.charCodeAt(i)) {
+          return false;
+        }
+      }
+      return true;
+    }
+    var Cyw43 = class {
+      constructor(rpchip) {
+        this.rpchip = rpchip;
+        this.network = null;
+        this.ssid = "fabelica";
+        this.macAddress = new Uint8Array(DEFAULT_MAC);
+        this.fakeDhcp = true;
+        this.pioNum = -1;
+        this.smNum = -1;
+        this.phase = PHASE_IDLE;
+        this.cmdFunction = 0;
+        this.cmdAddress = 0;
+        this.cmdSize = 0;
+        this.cmdIsSwap = false;
+        this.wordsRemaining = 0;
+        this.preDmaSkip = 0;
+        this.initSwapRemaining = 2;
+        this.respBuf = new Uint32Array(RESP_WORDS);
+        this.respCount = 0;
+        this.respIdx = 0;
+        this.busCtrl = 0;
+        this.busInt = 0;
+        this.busIntMask = 0;
+        this.busTestReg = 0;
+        this.bpWindow = 0;
+        this.chipClkCsr = HT_AVAIL | ALP_AVAIL;
+        this.sleepCsr = 3;
+        this.f2Watermark = 0;
+        this.wlanResetCtrl = AIRC_RESET;
+        this.wlanIoCtrl = 0;
+        this.socramResetCtrl = AIRC_RESET;
+        this.socramIoCtrl = 0;
+        this.wlanTxBuf = new Uint8Array(MAX_FRAME);
+        this.wlanTxOffset = 0;
+        this.rxFrames = new Array(RX_QUEUE);
+        this.rxLens = new Int32Array(RX_QUEUE);
+        this.rxCount = 0;
+        this.txSeq = 0;
+        this.lastFwSeq = 0;
+        this.creditGiven = 0;
+        this.connected = false;
+        this.connectPendingId = -1;
+        this.lastWpaAuth = 0;
+        this.joinedSsid = new Uint8Array(32);
+        this.joinedSsidLen = 0;
+        for (const pio of rpchip.pio) {
+          pio.cyw43 = this;
+        }
+        rpchip.gpio[WL_REG_ON].addListener((state) => {
+          if (state === gpio_pin_12.GPIOPinState.Low) {
+            this.powerOff();
+          }
+        });
+      }
+      /** Queues an Ethernet frame for the firmware. Dropped while not joined or the queue is full. */
+      receiveFrame(frame) {
+        if (this.connected) {
+          this.queueData(frame, frame.length);
+        }
+      }
+      /** Chip-side state back to power-on. The PIO wiring (pioNum/smNum) is the host's and stays. */
+      powerOff() {
+        this.phase = PHASE_IDLE;
+        this.wordsRemaining = 0;
+        this.preDmaSkip = 0;
+        this.initSwapRemaining = 2;
+        this.cmdIsSwap = false;
+        this.respCount = 0;
+        this.respIdx = 0;
+        this.busCtrl = 0;
+        this.busInt = 0;
+        this.busIntMask = 0;
+        this.busTestReg = 0;
+        this.bpWindow = 0;
+        this.chipClkCsr = HT_AVAIL | ALP_AVAIL;
+        this.sleepCsr = 3;
+        this.f2Watermark = 0;
+        this.wlanResetCtrl = AIRC_RESET;
+        this.wlanIoCtrl = 0;
+        this.socramResetCtrl = AIRC_RESET;
+        this.socramIoCtrl = 0;
+        this.wlanTxOffset = 0;
+        this.rxCount = 0;
+        this.txSeq = 0;
+        this.lastFwSeq = 0;
+        this.creditGiven = 0;
+        this.connected = false;
+        this.connectPendingId = -1;
+        this.lastWpaAuth = 0;
+        this.joinedSsidLen = 0;
+        this.updateRxDreq();
+        this.updateHostWake();
+      }
+      /* ---------------------------------------------------------------- */
+      /* PIO glue (called by RPPIO for the detected state machine)        */
+      /* ---------------------------------------------------------------- */
+      /** A PINCTRL write: the state machine whose sideset base is WL_CLK runs the gSPI program. */
+      pinctrlWritten(pio, sm, value) {
+        const isClk = (value >>> 10 & 31) + pio.gpiobase === WL_CLK;
+        if (isClk && (this.pioNum !== pio.index || this.smNum !== sm)) {
+          this.pioNum = pio.index;
+          this.smNum = sm;
+          this.rpchip.updatePioActiveLists();
+        }
+      }
+      get rxReady() {
+        return this.phase === PHASE_READ && this.respIdx < this.respCount;
+      }
+      get idle() {
+        return this.phase === PHASE_IDLE;
+      }
+      /** SM restart: the driver restarts the SM, then puts the X/Y bit counts, before every transfer. */
+      smRestart() {
+        this.preDmaSkip = 2;
+        this.phase = PHASE_IDLE;
+        this.wordsRemaining = 0;
+        this.respCount = 0;
+        this.respIdx = 0;
+        this.updateRxDreq();
+        this.updateHostWake();
+      }
+      txWrite(val) {
+        if (this.preDmaSkip > 0) {
+          this.preDmaSkip--;
+          return;
+        }
+        switch (this.phase) {
+          case PHASE_IDLE:
+            this.startCommand(val);
+            break;
+          case PHASE_WRITE: {
+            const decoded = decodeTxf(val, this.cmdIsSwap);
+            switch (this.cmdFunction) {
+              case FUNC_BUS:
+                this.busWrite(this.cmdAddress, decoded);
+                break;
+              case FUNC_BACKPLANE:
+                this.backplaneWrite(this.cmdAddress, decoded);
+                break;
+              case FUNC_WLAN:
+                if (this.wlanTxOffset + 4 <= MAX_FRAME) {
+                  put32le(this.wlanTxBuf, this.wlanTxOffset, decoded);
+                  this.wlanTxOffset += 4;
+                }
+                break;
+            }
+            this.cmdAddress += 4;
+            if (--this.wordsRemaining <= 0) {
+              if (this.cmdFunction === FUNC_WLAN) {
+                this.wlanTxComplete();
+              }
+              this.phase = PHASE_IDLE;
+              this.updateHostWake();
+            }
+            break;
+          }
+          case PHASE_READ:
+            this.phase = PHASE_IDLE;
+            this.updateRxDreq();
+            this.txWrite(val);
+            break;
+        }
+      }
+      rxRead() {
+        if (!this.rxReady) {
+          return 0;
+        }
+        const val = this.respBuf[this.respIdx++];
+        if (this.respIdx >= this.respCount) {
+          this.phase = PHASE_IDLE;
+          this.updateRxDreq();
+          this.updateHostWake();
+        }
+        return val;
+      }
+      startCommand(val) {
+        this.cmdIsSwap = this.initSwapRemaining > 0;
+        if (this.cmdIsSwap) {
+          this.initSwapRemaining--;
+        }
+        const cmd = decodeTxf(val, this.cmdIsSwap);
+        this.cmdFunction = cmd >>> 28 & 3;
+        this.cmdAddress = cmd >>> 11 & 131071;
+        this.cmdSize = cmd & 2047;
+        if (cmd >>> 31) {
+          this.phase = PHASE_WRITE;
+          this.wordsRemaining = Math.max(1, this.cmdSize + 3 >>> 2);
+          if (this.cmdFunction === FUNC_WLAN) {
+            this.wlanTxOffset = 0;
+          }
+          return;
+        }
+        const { respBuf, cmdIsSwap } = this;
+        const words = Math.min(Math.max(1, this.cmdSize + 3 >>> 2), RESP_WORDS);
+        respBuf.fill(0, 0, Math.min(words + BACKPLANE_PAD_WORDS, RESP_WORDS));
+        this.respIdx = 0;
+        this.respCount = words;
+        switch (this.cmdFunction) {
+          case FUNC_BUS:
+            respBuf[0] = encodeResp(this.busRead(this.cmdAddress), cmdIsSwap);
+            break;
+          case FUNC_BACKPLANE:
+            for (let j = 0; j < words && BACKPLANE_PAD_WORDS + j < RESP_WORDS; j++) {
+              const v = this.backplaneRead(this.cmdAddress + j * 4);
+              respBuf[BACKPLANE_PAD_WORDS + j] = encodeResp(v, cmdIsSwap);
+            }
+            this.respCount = Math.min(words + BACKPLANE_PAD_WORDS, RESP_WORDS);
+            break;
+          case FUNC_WLAN:
+            if (this.rxCount > 0) {
+              const f = this.rxFrames[0];
+              const len = Math.min(this.rxLens[0], this.cmdSize, RESP_WORDS * 4);
+              for (let j = 0; j < len; j += 4) {
+                const b1 = j + 1 < len ? f[j + 1] : 0;
+                const b2 = j + 2 < len ? f[j + 2] : 0;
+                const b3 = j + 3 < len ? f[j + 3] : 0;
+                respBuf[j >>> 2] = (f[j] << 24 | b1 << 16 | b2 << 8 | b3) >>> 0;
+              }
+              if (this.connectPendingId >= 0 && (f[5] & 15) === CONTROL_CHANNEL && this.rxLens[0] >= 24 && (f[22] | f[23] << 8) === this.connectPendingId) {
+                this.connectPendingId = -1;
+                this.queueConnectEvents();
+              }
+              this.rxPop();
+            }
+            break;
+        }
+        this.phase = PHASE_READ;
+        this.updateRxDreq();
+      }
+      // The RX DREQ tracks whether a response word is waiting; TX always accepts, and its
+      // DREQ stays up through the state machine's own (always empty) TX FIFO.
+      updateRxDreq() {
+        if (this.pioNum < 0) {
+          return;
+        }
+        const dreq = this.rpchip.pio[this.pioNum].machines[this.smNum].dreqRx;
+        if (this.rxReady) {
+          this.rpchip.dma_setDREQ(dreq);
+        } else {
+          this.rpchip.dma_clearDREQ(dreq);
+        }
+      }
+      // WL_HOST_WAKE (GPIO 24, shared with DIO) is high while a frame waits; it's level-
+      // triggered in the driver. Only driven between transfers, when the pin is an input.
+      updateHostWake() {
+        if (this.phase === PHASE_IDLE && this.pioNum >= 0) {
+          this.rpchip.gpio[WL_HOST_WAKE].setInputValue(this.rxCount > 0);
+        }
+      }
+      /* ---------------------------------------------------------------- */
+      /* Registers                                                        */
+      /* ---------------------------------------------------------------- */
+      busRead(addr) {
+        switch (addr & 255) {
+          case 0:
+            return this.busCtrl;
+          case 4:
+            return this.rxCount > 0 ? this.busInt | BUS_INT_F2_PKT_AVAIL : this.busInt;
+          case 8: {
+            let val = STATUS_F2_RX_READY;
+            if (this.rxCount > 0 && this.rxLens[0] > 0) {
+              val |= STATUS_F2_PKT_AVAILABLE | (this.rxLens[0] & 2047) << STATUS_F2_PKT_LEN_SHIFT;
+            }
+            return val;
+          }
+          case 20:
+            return 4276993709;
+          case 24:
+            return this.busTestReg;
+        }
+        return 0;
+      }
+      busWrite(addr, val) {
+        switch (addr & 255) {
+          case 0:
+            this.busCtrl = val;
+            break;
+          case 4:
+            this.busInt &= ~val;
+            break;
+          case 8:
+            this.busIntMask = val;
+            break;
+          case 24:
+            this.busTestReg = val;
+            break;
+        }
+      }
+      backplaneRead(addr) {
+        addr &= ~32768;
+        switch (addr) {
+          case BP_CHIPCLKCSR:
+            return this.chipClkCsr;
+          case 65546:
+            return this.bpWindow >>> 8 & 255;
+          case 65547:
+            return this.bpWindow >>> 16 & 255;
+          case 65548:
+            return this.bpWindow >>> 24 & 255;
+          case BP_F2_WATERMARK:
+            return this.f2Watermark;
+          case BP_SLEEPCSR:
+            return this.sleepCsr;
+        }
+        switch ((this.bpWindow | addr & 32767) >>> 0) {
+          case 402653184:
+            return CHIP_ID;
+          case WLAN_RESETCTRL:
+            return this.wlanResetCtrl;
+          case WLAN_IOCTRL:
+            return this.wlanIoCtrl;
+          case SOCRAM_RESETCTRL:
+            return this.socramResetCtrl;
+          case SOCRAM_IOCTRL:
+            return this.socramIoCtrl;
+        }
+        return 0;
+      }
+      backplaneWrite(addr, val) {
+        addr &= ~32768;
+        switch (addr) {
+          case 65546:
+            this.bpWindow = this.bpWindow & 4294902015 | (val & 255) << 8;
+            return;
+          case 65547:
+            this.bpWindow = this.bpWindow & 4278255615 | (val & 255) << 16;
+            return;
+          case 65548:
+            this.bpWindow = this.bpWindow & 16777215 | (val & 255) << 24;
+            return;
+          case 65549:
+            if (val & 1 && this.rxCount > 0) {
+              this.rxPop();
+            }
+            return;
+          case BP_CHIPCLKCSR:
+            this.chipClkCsr = val | HT_AVAIL | ALP_AVAIL;
+            return;
+          case BP_SLEEPCSR:
+            this.sleepCsr = val & 1 | 2;
+            return;
+          case BP_F2_WATERMARK:
+            this.f2Watermark = val & 255;
+            return;
+        }
+        switch ((this.bpWindow | addr & 32767) >>> 0) {
+          case WLAN_RESETCTRL:
+            this.wlanResetCtrl = val & 255;
+            break;
+          case WLAN_IOCTRL:
+            this.wlanIoCtrl = val & 255;
+            break;
+          case SOCRAM_RESETCTRL:
+            this.socramResetCtrl = val & 255;
+            break;
+          case SOCRAM_IOCTRL:
+            this.socramIoCtrl = val & 255;
+            break;
+        }
+      }
+      /* ---------------------------------------------------------------- */
+      /* SDPCM                                                            */
+      /* ---------------------------------------------------------------- */
+      rxPush(frame, len) {
+        const limit = (frame[5] & 15) === DATA_CHANNEL ? RX_DATA_SLOTS : RX_QUEUE - 1;
+        if (this.rxCount >= limit || len > MAX_FRAME) {
+          return;
+        }
+        let slot = this.rxFrames[this.rxCount];
+        if (!slot) {
+          slot = new Uint8Array(MAX_FRAME);
+          this.rxFrames[this.rxCount] = slot;
+        }
+        for (let i = 0; i < len; i++) {
+          slot[i] = frame[i];
+        }
+        this.rxLens[this.rxCount] = len;
+        this.rxCount++;
+        this.creditGiven = frame[9];
+        this.updateHostWake();
+      }
+      rxPop() {
+        const head = this.rxFrames[0];
+        for (let i = 0; i < this.rxCount - 1; i++) {
+          this.rxFrames[i] = this.rxFrames[i + 1];
+          this.rxLens[i] = this.rxLens[i + 1];
+        }
+        this.rxCount--;
+        this.rxFrames[this.rxCount] = head;
+        this.updateHostWake();
+      }
+      sdpcmHeader(b, size, channel, headerLen) {
+        b[0] = size & 255;
+        b[1] = size >>> 8 & 255;
+        b[2] = ~size & 255;
+        b[3] = ~size >>> 8 & 255;
+        b[4] = this.txSeq;
+        this.txSeq = this.txSeq + 1 & 255;
+        b[5] = channel;
+        b[6] = 0;
+        b[7] = headerLen;
+        b[8] = 0;
+        b[9] = this.lastFwSeq + 20 & 255;
+        b[10] = 0;
+        b[11] = 0;
+      }
+      // SDPCM (12) + pad (2) + BDC (4), around a payload already at b[18..len).
+      bdcFrame(b, len, channel) {
+        this.sdpcmHeader(b, len, channel, 14);
+        b[12] = 0;
+        b[13] = 0;
+        b[14] = 32;
+        b[15] = 0;
+        b[16] = 0;
+        b[17] = 0;
+        this.rxPush(b, len);
+      }
+      queueIoctlResponse(cmd, id, payloadLen) {
+        const b = scratch;
+        this.sdpcmHeader(b, 28 + payloadLen, CONTROL_CHANNEL, 12);
+        put32le(b, 12, cmd);
+        put32le(b, 16, payloadLen);
+        put32le(b, 20, id << 16 | 1);
+        put32le(b, 24, 0);
+        this.rxPush(b, 28 + payloadLen);
+      }
+      // Ethernet + bcmilcp header + event message at scratch[18..]; returns the offset past it.
+      eventHeader(type, status, flags) {
+        const b = scratch;
+        let o = 18;
+        b.fill(255, o, o + 6);
+        putBytes(b, o + 6, this.macAddress, 6);
+        b[o + 12] = 136;
+        b[o + 13] = 108;
+        o += 14;
+        b[o++] = 0;
+        b[o++] = 1;
+        o += 2;
+        b[o++] = 0;
+        b[o++] = 0;
+        b[o++] = 16;
+        b[o++] = 24;
+        b[o++] = 128;
+        b[o++] = 2;
+        b[o++] = 0;
+        b[o++] = 2;
+        b[o++] = flags >>> 8 & 255;
+        b[o++] = flags & 255;
+        put32be(b, o, type);
+        put32be(b, o + 4, status);
+        put32be(b, o + 8, 0);
+        put32be(b, o + 12, 0);
+        put32be(b, o + 16, 0);
+        o += 20;
+        putBytes(b, o, this.macAddress, 6);
+        o += 6;
+        b.fill(0, o, o + 16);
+        b[o] = 119;
+        b[o + 1] = 108;
+        b[o + 2] = 48;
+        o += 16;
+        b[o++] = 0;
+        b[o++] = 0;
+        return o;
+      }
+      finishEvent(end) {
+        const evLen = end - 18 - 14 - 4;
+        scratch[18 + 16] = evLen >>> 8 & 255;
+        scratch[18 + 17] = evLen & 255;
+        this.bdcFrame(scratch, end, EVENT_CHANNEL);
+      }
+      queueEvent(type, status, flags) {
+        this.finishEvent(this.eventHeader(type, status, flags));
+      }
+      // One escan PARTIAL result: a wl_bss_info blob (driver struct offsets, LE) after the event.
+      queueEscanResult() {
+        const b = scratch;
+        let o = this.eventHeader(EV_ESCAN_RESULT, STATUS_PARTIAL, 0);
+        const ieLen = RSN_IE.length;
+        put32le(b, o, 140 + ieLen);
+        put32le(b, o + 4, 107);
+        b[o + 8] = 0;
+        b[o + 9] = 0;
+        b[o + 10] = 1;
+        b[o + 11] = 0;
+        o += 12;
+        const bss = o;
+        b.fill(0, bss, bss + 128);
+        put32le(b, bss, 107);
+        put32le(b, bss + 4, 128 + ieLen);
+        let hash = 305419896;
+        const { ssid } = this;
+        for (let i = 0; i < ssid.length; i++) {
+          hash = Math.imul(hash, 31) + ssid.charCodeAt(i) >>> 0;
+        }
+        b[bss + 8] = 2;
+        put32be(b, bss + 9, hash);
+        b[bss + 13] = 0;
+        b[bss + 14] = 100;
+        b[bss + 16] = 49;
+        b[bss + 17] = 4;
+        const ssidLen = Math.min(ssid.length, 32);
+        b[bss + 18] = ssidLen;
+        for (let i = 0; i < ssidLen; i++) {
+          b[bss + 19 + i] = ssid.charCodeAt(i);
+        }
+        b[bss + 52] = 8;
+        b[bss + 56] = 130;
+        b[bss + 57] = 132;
+        b[bss + 58] = 139;
+        b[bss + 59] = 150;
+        b[bss + 72] = 6;
+        b[bss + 76] = 1;
+        b[bss + 78] = -45 & 255;
+        b[bss + 79] = 255;
+        b[bss + 80] = 176;
+        b[bss + 88] = 6;
+        b[bss + 116] = 128;
+        b[bss + 120] = ieLen;
+        o = bss + 128;
+        putBytes(b, o, RSN_IE, ieLen);
+        this.finishEvent(o + ieLen);
+      }
+      queueConnectEvents() {
+        this.queueEvent(EV_AUTH, STATUS_SUCCESS, 0);
+        this.queueEvent(EV_LINK, STATUS_SUCCESS, 1);
+        this.queueEvent(EV_SET_SSID, STATUS_SUCCESS, 0);
+        if (this.lastWpaAuth !== 0) {
+          this.queueEvent(EV_PSK_SUP, SUP_KEYED, 0);
+        }
+        this.connected = true;
+      }
+      queueData(eth, len) {
+        if (18 + len > MAX_PENDING) {
+          return;
+        }
+        putBytes(scratch, 18, eth, len);
+        this.bdcFrame(scratch, 18 + len, DATA_CHANNEL);
+      }
+      wlanTxComplete() {
+        const buf = this.wlanTxBuf;
+        const len = Math.min(this.wlanTxOffset, buf[0] | buf[1] << 8);
+        this.wlanTxOffset = 0;
+        if (len < 12) {
+          return;
+        }
+        this.lastFwSeq = buf[4];
+        this.handleTx(buf, len);
+        if ((this.creditGiven - this.lastFwSeq & 255) <= 4) {
+          const b = new Uint8Array(12);
+          this.sdpcmHeader(b, 12, CONTROL_CHANNEL, 12);
+          this.rxPush(b, 12);
+        }
+      }
+      handleTx(buf, len) {
+        switch (buf[5] & 15) {
+          case CONTROL_CHANNEL:
+            this.handleIoctl(buf, len);
+            break;
+          case DATA_CHANNEL: {
+            const ethOffset = 18 + buf[17] * 4;
+            if (len <= ethOffset) {
+              break;
+            }
+            const eth = buf.subarray(ethOffset, len);
+            if (this.fakeDhcp && (this.handleDhcp(eth) || this.handleArp(eth))) {
+              break;
+            }
+            if (this.network) {
+              this.network.onFrame(eth);
+            }
+            break;
+          }
+        }
+      }
+      handleIoctl(buf, len) {
+        if (len < 28) {
+          return;
+        }
+        const cmd = le32(buf, 12);
+        const flags = le32(buf, 20);
+        const id = flags >>> 16;
+        const isSet = (flags & 2) !== 0;
+        const p = 28;
+        const payloadLen = len - 28;
+        const out = scratch;
+        const resp = 28;
+        switch (cmd) {
+          case WLC_SET_VAR:
+            if (isIovar(buf, p, payloadLen, "escan")) {
+              this.queueEscanResult();
+              this.queueEvent(EV_ESCAN_RESULT, STATUS_SUCCESS, 0);
+            }
+            this.queueIoctlResponse(cmd, id, 0);
+            if (isIovar(buf, p, payloadLen, "join") && payloadLen >= 5 + 36) {
+              this.joinedSsidLen = Math.min(le32(buf, p + 5), 32);
+              for (let i = 0; i < this.joinedSsidLen; i++) {
+                this.joinedSsid[i] = buf[p + 9 + i];
+              }
+              this.connectPendingId = id;
+            }
+            return;
+          case WLC_GET_VAR:
+            if (isIovar(buf, p, payloadLen, "cur_etheraddr")) {
+              putBytes(out, resp, this.macAddress, 6);
+              this.queueIoctlResponse(cmd, id, 6);
+              return;
+            }
+            if (isIovar(buf, p, payloadLen, "ver")) {
+              for (let i = 0; i < VERSION.length; i++) {
+                out[resp + i] = VERSION.charCodeAt(i);
+              }
+              out[resp + VERSION.length] = 0;
+              this.queueIoctlResponse(cmd, id, VERSION.length + 1);
+              return;
+            }
+            break;
+          case WLC_SET_SSID:
+            if (payloadLen >= 36) {
+              this.joinedSsidLen = Math.min(le32(buf, p), 32);
+              for (let i = 0; i < this.joinedSsidLen; i++) {
+                this.joinedSsid[i] = buf[p + 4 + i];
+              }
+            }
+            this.queueIoctlResponse(cmd, id, 0);
+            this.connectPendingId = id;
+            return;
+          case WLC_GET_SSID:
+            out.fill(0, resp, resp + 36);
+            put32le(out, resp, this.joinedSsidLen);
+            putBytes(out, resp + 4, this.joinedSsid, this.joinedSsidLen);
+            this.queueIoctlResponse(cmd, id, 36);
+            return;
+          case WLC_GET_BSSID:
+            putBytes(out, resp, FAKE_BSSID, 6);
+            this.queueIoctlResponse(cmd, id, 6);
+            return;
+          case WLC_SET_WPA_AUTH:
+            if (payloadLen >= 4) {
+              this.lastWpaAuth = le32(buf, p);
+            }
+            break;
+          case WLC_DISASSOC:
+          case WLC_DOWN:
+            this.connected = false;
+            break;
+        }
+        if (isSet) {
+          this.queueIoctlResponse(cmd, id, 0);
+        } else {
+          const n = Math.min(payloadLen > 0 ? payloadLen : 4, 256);
+          out.fill(0, resp, resp + n);
+          this.queueIoctlResponse(cmd, id, n);
+        }
+      }
+      /* ---------------------------------------------------------------- */
+      /* Fake DHCP server and gateway ARP (fakeDhcp)                      */
+      /* ---------------------------------------------------------------- */
+      handleDhcp(eth) {
+        const len = eth.length;
+        if (len < 14 + 20 + 8 + 240 || eth[12] !== 8 || eth[13] !== 0) {
+          return false;
+        }
+        const ip = 14;
+        const ipHlen = (eth[ip] & 15) * 4;
+        if (eth[ip] >>> 4 !== 4 || ipHlen < 20 || ipHlen > 60 || eth[ip + 9] !== 17) {
+          return false;
+        }
+        const udp = ip + ipHlen;
+        if ((eth[udp] << 8 | eth[udp + 1]) !== 68 || (eth[udp + 2] << 8 | eth[udp + 3]) !== 67) {
+          return false;
+        }
+        const dhcp = udp + 8;
+        if (len - dhcp < 240 || eth[dhcp + 236] !== 99 || eth[dhcp + 237] !== 130 || eth[dhcp + 238] !== 83 || eth[dhcp + 239] !== 99) {
+          return false;
+        }
+        let msgType = 0;
+        for (let i = dhcp + 240; i < len; ) {
+          const opt = eth[i++];
+          if (opt === 255)
+            break;
+          if (opt === 0)
+            continue;
+          if (i >= len)
+            break;
+          const olen = eth[i++];
+          if (opt === 53 && olen === 1 && i < len)
+            msgType = eth[i];
+          i += olen;
+        }
+        if (msgType !== 1 && msgType !== 3) {
+          return false;
+        }
+        this.sendDhcpReply(eth, dhcp, msgType === 1 ? 2 : 5);
+        return true;
+      }
+      sendDhcpReply(req, dhcp, replyType) {
+        const b = scratch;
+        const base = 18;
+        b.fill(0, base, base + 512);
+        let o = base;
+        b.fill(255, o, o + 6);
+        putBytes(b, o + 6, this.macAddress, 6);
+        b[o + 12] = 8;
+        b[o + 13] = 0;
+        o += 14;
+        const ipOff = o;
+        b[o] = 69;
+        b[o + 5] = 1;
+        b[o + 8] = 128;
+        b[o + 9] = 17;
+        putBytes(b, o + 12, GW_IP, 4);
+        b.fill(255, o + 16, o + 20);
+        o += 20;
+        const udpOff = o;
+        b[o + 1] = 67;
+        b[o + 3] = 68;
+        o += 8;
+        b[o] = 2;
+        b[o + 1] = 1;
+        b[o + 2] = 6;
+        for (let i = 0; i < 4; i++)
+          b[o + 4 + i] = req[dhcp + 4 + i];
+        b[o + 10] = 128;
+        putBytes(b, o + 16, CLIENT_IP, 4);
+        putBytes(b, o + 20, GW_IP, 4);
+        for (let i = 0; i < 16; i++)
+          b[o + 28 + i] = req[dhcp + 28 + i];
+        o += 236;
+        b[o++] = 99;
+        b[o++] = 130;
+        b[o++] = 83;
+        b[o++] = 99;
+        b[o++] = 53;
+        b[o++] = 1;
+        b[o++] = replyType;
+        const options = [
+          [54, GW_IP],
+          // server id
+          [51, LEASE_TIME],
+          [1, SUBNET],
+          [3, GW_IP],
+          // router
+          [6, GW_IP]
+          // DNS
+        ];
+        for (const [code, value] of options) {
+          b[o++] = code;
+          b[o++] = 4;
+          putBytes(b, o, value, 4);
+          o += 4;
+        }
+        b[o++] = 255;
+        const ipTotal = o - ipOff;
+        const udpTotal = o - udpOff;
+        b[ipOff + 2] = ipTotal >>> 8;
+        b[ipOff + 3] = ipTotal & 255;
+        b[udpOff + 4] = udpTotal >>> 8;
+        b[udpOff + 5] = udpTotal & 255;
+        const csum = ipChecksum(b, ipOff, 20);
+        b[ipOff + 10] = csum >>> 8;
+        b[ipOff + 11] = csum & 255;
+        this.bdcFrame(b, o, DATA_CHANNEL);
+      }
+      // who-has 192.168.4.1 -> is-at FAKE_GW_MAC
+      handleArp(eth) {
+        if (eth.length < 14 + 28 || eth[12] !== 8 || eth[13] !== 6) {
+          return false;
+        }
+        const a = 14;
+        if (eth[a] !== 0 || eth[a + 1] !== 1 || eth[a + 2] !== 8 || eth[a + 3] !== 0 || eth[a + 4] !== 6 || eth[a + 5] !== 4 || eth[a + 6] !== 0 || eth[a + 7] !== 1) {
+          return false;
+        }
+        for (let i = 0; i < 4; i++) {
+          if (eth[a + 24 + i] !== GW_IP[i])
+            return false;
+        }
+        const b = scratch;
+        const o = 18;
+        b.fill(0, o, o + 60);
+        for (let i = 0; i < 6; i++)
+          b[o + i] = eth[a + 8 + i];
+        putBytes(b, o + 6, FAKE_GW_MAC, 6);
+        b[o + 12] = 8;
+        b[o + 13] = 6;
+        b[o + 15] = 1;
+        b[o + 16] = 8;
+        b[o + 18] = 6;
+        b[o + 19] = 4;
+        b[o + 21] = 2;
+        putBytes(b, o + 22, FAKE_GW_MAC, 6);
+        putBytes(b, o + 28, GW_IP, 4);
+        for (let i = 0; i < 10; i++)
+          b[o + 32 + i] = eth[a + 8 + i];
+        this.bdcFrame(b, o + 60, DATA_CHANNEL);
+        return true;
+      }
+      /* ---------------------------------------------------------------- */
+      // `network`, `ssid` and `fakeDhcp` are host configuration, not saved.
+      transferState(s) {
+        this.pioNum = s.i32(this.pioNum);
+        this.smNum = s.i32(this.smNum);
+        if (this.pioNum < -1 || this.pioNum >= this.rpchip.pio.length || this.smNum < -1 || this.smNum > 3 || this.pioNum === -1 !== (this.smNum === -1)) {
+          s.ok = false;
+          return;
+        }
+        this.phase = s.i32(this.phase);
+        this.cmdFunction = s.i32(this.cmdFunction);
+        this.cmdAddress = s.i32(this.cmdAddress);
+        this.cmdSize = s.i32(this.cmdSize);
+        this.cmdIsSwap = s.bool(this.cmdIsSwap);
+        this.wordsRemaining = s.i32(this.wordsRemaining);
+        this.preDmaSkip = s.i32(this.preDmaSkip);
+        this.initSwapRemaining = s.i32(this.initSwapRemaining);
+        s.u32array(this.respBuf, RESP_WORDS);
+        this.respCount = s.i32(this.respCount);
+        this.respIdx = s.i32(this.respIdx);
+        this.busCtrl = s.i32(this.busCtrl);
+        this.busInt = s.i32(this.busInt);
+        this.busIntMask = s.i32(this.busIntMask);
+        this.busTestReg = s.i32(this.busTestReg);
+        this.bpWindow = s.i32(this.bpWindow);
+        this.chipClkCsr = s.i32(this.chipClkCsr);
+        this.sleepCsr = s.i32(this.sleepCsr);
+        this.f2Watermark = s.i32(this.f2Watermark);
+        this.wlanResetCtrl = s.i32(this.wlanResetCtrl);
+        this.wlanIoCtrl = s.i32(this.wlanIoCtrl);
+        this.socramResetCtrl = s.i32(this.socramResetCtrl);
+        this.socramIoCtrl = s.i32(this.socramIoCtrl);
+        s.u8array(this.wlanTxBuf, MAX_FRAME);
+        this.wlanTxOffset = s.i32(this.wlanTxOffset);
+        this.txSeq = s.i32(this.txSeq);
+        this.lastFwSeq = s.i32(this.lastFwSeq);
+        this.creditGiven = s.i32(this.creditGiven);
+        this.connected = s.bool(this.connected);
+        this.connectPendingId = s.i32(this.connectPendingId);
+        this.lastWpaAuth = s.i32(this.lastWpaAuth);
+        s.u8array(this.joinedSsid, 32);
+        this.joinedSsidLen = s.i32(this.joinedSsidLen);
+        const bad = (v, hi) => v < 0 || v > hi;
+        if (bad(this.phase, PHASE_READ) || bad(this.respCount, RESP_WORDS) || bad(this.respIdx, this.respCount) || bad(this.wlanTxOffset, MAX_FRAME) || bad(this.joinedSsidLen, 32)) {
+          s.ok = false;
+          return;
+        }
+        s.u8array(this.macAddress, 6);
+        if (s.measuring) {
+          s.skip(1 + RX_QUEUE + RX_QUEUE * (MAX_FRAME / 4));
+          return;
+        }
+        this.rxCount = s.i32(this.rxCount);
+        s.i32array(this.rxLens, RX_QUEUE);
+        if (this.rxCount < 0 || this.rxCount >= RX_QUEUE) {
+          s.ok = false;
+          return;
+        }
+        for (let i = 0; i < this.rxCount; i++) {
+          const len = this.rxLens[i];
+          if (len < 0 || len > MAX_FRAME) {
+            s.ok = false;
+            return;
+          }
+          if (!this.rxFrames[i]) {
+            this.rxFrames[i] = new Uint8Array(MAX_FRAME);
+          }
+          s.u8array(this.rxFrames[i], len);
+        }
+      }
+    };
+    exports2.Cyw43 = Cyw43;
+  }
+});
+
 // dist/cjs/peripherals/pll_rp2350.js
 var require_pll_rp2350 = __commonJS({
   "dist/cjs/peripherals/pll_rp2350.js"(exports2) {
@@ -11645,6 +10504,373 @@ var require_uart = __commonJS({
       }
     };
     exports2.RPUART = RPUART;
+  }
+});
+
+// dist/cjs/peripherals/usb.js
+var require_usb = __commonJS({
+  "dist/cjs/peripherals/usb.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.RPUSBController = void 0;
+    var peripheral_12 = require_peripheral();
+    var ENDPOINT_COUNT = 16;
+    var EP1_IN_CONTROL = 8;
+    var EP0_IN_BUFFER_CONTROL = 128;
+    var EP0_OUT_BUFFER_CONTROL = 132;
+    var EP15_OUT_BUFFER_CONTROL = 252;
+    var USB_CTRL_DOUBLE_BUF = 1 << 30;
+    var USB_CTRL_INTERRUPT_PER_TRANSFER = 1 << 29;
+    var USB_BUF_CTRL_AVAILABLE = 1 << 10;
+    var USB_BUF_CTRL_FULL = 1 << 15;
+    var USB_BUF_CTRL_LEN_MASK = 1023;
+    var USB_BUF1_SHIFT = 16;
+    var USB_BUF1_OFFSET = 64;
+    var MAIN_CTRL = 64;
+    var SIE_STATUS = 80;
+    var BUFF_STATUS = 88;
+    var BUFF_CPU_SHOULD_HANDLE = 92;
+    var USB_MUXING = 116;
+    var INTR = 140;
+    var INTE = 144;
+    var INTF = 148;
+    var INTS = 152;
+    var SIM_TIMING = 1 << 31;
+    var HOST_NDEVICE = 1 << 1;
+    var CONTROLLER_EN = 1 << 0;
+    var SIE_DATA_SEQ_ERROR = 1 << 31;
+    var SIE_ACK_REC = 1 << 30;
+    var SIE_STALL_REC = 1 << 29;
+    var SIE_NAK_REC = 1 << 28;
+    var SIE_RX_TIMEOUT = 1 << 27;
+    var SIE_RX_OVERFLOW = 1 << 26;
+    var SIE_BIT_STUFF_ERROR = 1 << 25;
+    var SIE_CRC_ERROR = 1 << 24;
+    var SIE_BUS_RESET = 1 << 19;
+    var SIE_TRANS_COMPLETE = 1 << 18;
+    var SIE_SETUP_REC = 1 << 17;
+    var SIE_CONNECTED = 1 << 16;
+    var SIE_RESUME = 1 << 11;
+    var SIE_VBUS_OVER_CURR = 1 << 10;
+    var SIE_SPEED = 1 << 9;
+    var SIE_SUSPENDED = 1 << 4;
+    var SIE_LINE_STATE_MASK = 3;
+    var SIE_LINE_STATE_SHIFT = 2;
+    var SIE_VBUS_DETECTED = 1 << 0;
+    var SOFTCON = 1 << 3;
+    var TO_DIGITAL_PAD = 1 << 2;
+    var TO_EXTPHY = 1 << 1;
+    var TO_PHY = 1 << 0;
+    var INTR_BUFF_STATUS = 1 << 4;
+    var SIELineState;
+    (function(SIELineState2) {
+      SIELineState2[SIELineState2["SE0"] = 0] = "SE0";
+      SIELineState2[SIELineState2["J"] = 1] = "J";
+      SIELineState2[SIELineState2["K"] = 2] = "K";
+      SIELineState2[SIELineState2["SE1"] = 3] = "SE1";
+    })(SIELineState || (SIELineState = {}));
+    var SIE_WRITECLEAR_MASK = SIE_DATA_SEQ_ERROR | SIE_ACK_REC | SIE_STALL_REC | SIE_NAK_REC | SIE_RX_TIMEOUT | SIE_RX_OVERFLOW | SIE_BIT_STUFF_ERROR | SIE_CONNECTED | SIE_CRC_ERROR | SIE_BUS_RESET | SIE_TRANS_COMPLETE | SIE_SETUP_REC | SIE_RESUME;
+    var MAX_PENDING_BUFFERS = 8;
+    var MAX_BUFFER_SIZE = 1024;
+    var USBEndpointAlarm = class {
+      constructor(usb, endpoint, isWrite) {
+        this.usb = usb;
+        this.endpoint = endpoint;
+        this.isWrite = isWrite;
+        this.buffers = new Array(MAX_PENDING_BUFFERS);
+        this.lengths = new Int32Array(MAX_PENDING_BUFFERS);
+        this.bufferCount = 0;
+      }
+      bufferSlot(index) {
+        let buffer = this.buffers[index];
+        if (!buffer) {
+          buffer = new Uint8Array(MAX_BUFFER_SIZE);
+          this.buffers[index] = buffer;
+        }
+        return buffer;
+      }
+      schedule(src, srcOffset, length, delayNanos) {
+        if (this.bufferCount >= MAX_PENDING_BUFFERS) {
+          throw new Error(`USBEndpointAlarm: pending buffer queue full (> ${MAX_PENDING_BUFFERS})`);
+        }
+        const slot = this.bufferSlot(this.bufferCount);
+        for (let i = 0; i < length; i++) {
+          slot[i] = src[srcOffset + i];
+        }
+        this.lengths[this.bufferCount] = length;
+        this.bufferCount++;
+        this.clockAlarm.schedule(delayNanos);
+      }
+      fire() {
+        var _a, _b;
+        if (this.isWrite) {
+          for (let i = 0; i < this.bufferCount; i++) {
+            (_b = (_a = this.usb).onEndpointWrite) === null || _b === void 0 ? void 0 : _b.call(_a, this.endpoint, this.buffers[i], this.lengths[i]);
+          }
+          this.bufferCount = 0;
+        } else if (this.bufferCount > 0) {
+          const buffer = this.buffers[0];
+          const length = this.lengths[0];
+          for (let i = 0; i < this.bufferCount - 1; i++) {
+            this.buffers[i] = this.buffers[i + 1];
+            this.lengths[i] = this.lengths[i + 1];
+          }
+          this.bufferCount--;
+          this.buffers[this.bufferCount] = buffer;
+          this.lengths[this.bufferCount] = length;
+          this.usb.finishRead(this.endpoint, buffer, length);
+        }
+      }
+      // Only the queued buffers are state; the rest of each slot, and the slots behind
+      // the queue, are scratch left over from earlier transfers.
+      transferState(s) {
+        if (s.measuring) {
+          s.skip(MAX_PENDING_BUFFERS * (1 + MAX_BUFFER_SIZE / 4));
+          return;
+        }
+        this.bufferCount = s.i32(this.bufferCount);
+        s.i32array(this.lengths, MAX_PENDING_BUFFERS);
+        for (let i = 0; i < this.bufferCount && i < MAX_PENDING_BUFFERS; i++) {
+          const length = this.lengths[i];
+          if (length < 0) {
+            s.ok = false;
+            return;
+          }
+          s.u8array(this.bufferSlot(i), Math.min(length, MAX_BUFFER_SIZE));
+        }
+        if (this.bufferCount < 0 || this.bufferCount > MAX_PENDING_BUFFERS) {
+          s.ok = false;
+        }
+      }
+    };
+    var RPUSBController = class extends peripheral_12.BasePeripheral {
+      get intStatus() {
+        return this.intRaw & this.intEnable | this.intForce;
+      }
+      constructor(rpchip, name, usbctrl_irq) {
+        super(rpchip, name);
+        this.rpchip = rpchip;
+        this.usbctrl_irq = usbctrl_irq;
+        this.mainCtrl = 0;
+        this.intRaw = 0;
+        this.intEnable = 0;
+        this.intForce = 0;
+        this.sieStatus = 0;
+        this.buffStatus = 0;
+        this.endpointReadAlarms = new Array(ENDPOINT_COUNT);
+        this.endpointWriteAlarms = new Array(ENDPOINT_COUNT);
+        this.readDelayMicroseconds = 10;
+        this.writeDelayMicroseconds = 10;
+        const clock = rpchip.clock;
+        for (let i = 0; i < ENDPOINT_COUNT; ++i) {
+          const readAlarm = new USBEndpointAlarm(this, i, false);
+          readAlarm.clockAlarm = clock.createAlarm(readAlarm);
+          this.endpointReadAlarms[i] = readAlarm;
+          const writeAlarm = new USBEndpointAlarm(this, i, true);
+          writeAlarm.clockAlarm = clock.createAlarm(writeAlarm);
+          this.endpointWriteAlarms[i] = writeAlarm;
+        }
+        this.resetAlarm = clock.createAlarm(this);
+      }
+      fire() {
+        this.sieStatus |= SIE_BUS_RESET;
+        this.sieStatusUpdated();
+      }
+      readUint32(offset) {
+        switch (offset) {
+          case MAIN_CTRL:
+            return this.mainCtrl;
+          case SIE_STATUS:
+            return this.sieStatus;
+          case BUFF_STATUS:
+            return this.buffStatus;
+          case BUFF_CPU_SHOULD_HANDLE:
+            return 0;
+          case INTR:
+            return this.intRaw;
+          case INTE:
+            return this.intEnable;
+          case INTF:
+            return this.intForce;
+          case INTS:
+            return this.intStatus;
+        }
+        return super.readUint32(offset);
+      }
+      writeUint32(offset, value) {
+        var _a, _b;
+        switch (offset) {
+          case MAIN_CTRL:
+            this.mainCtrl = value & (SIM_TIMING | CONTROLLER_EN | HOST_NDEVICE);
+            if (value & CONTROLLER_EN && !(value & HOST_NDEVICE)) {
+              (_a = this.onUSBEnabled) === null || _a === void 0 ? void 0 : _a.call(this);
+            }
+            break;
+          case BUFF_STATUS:
+            this.buffStatus &= ~this.rawWriteValue;
+            this.buffStatusUpdated();
+            break;
+          case USB_MUXING:
+            if (value & TO_DIGITAL_PAD && !(value & TO_PHY)) {
+              this.sieStatus |= SIE_CONNECTED;
+            }
+            break;
+          case SIE_STATUS:
+            this.sieStatus &= ~(this.rawWriteValue & SIE_WRITECLEAR_MASK);
+            if (this.rawWriteValue & SIE_BUS_RESET) {
+              (_b = this.onResetReceived) === null || _b === void 0 ? void 0 : _b.call(this);
+              this.sieStatus &= ~(SIE_LINE_STATE_MASK << SIE_LINE_STATE_SHIFT);
+              this.sieStatus |= SIELineState.J << SIE_LINE_STATE_SHIFT | SIE_CONNECTED;
+            }
+            this.sieStatusUpdated();
+            break;
+          case INTE:
+            this.intEnable = value & 1048575;
+            this.checkInterrupts();
+            break;
+          case INTF:
+            this.intForce = value & 1048575;
+            this.checkInterrupts();
+            break;
+          default:
+            super.writeUint32(offset, value);
+        }
+      }
+      readEndpointControlReg(endpoint, out) {
+        const controlRegOffset = EP1_IN_CONTROL + 8 * (endpoint - 1) + (out ? 4 : 0);
+        return this.rpchip.usbDPRAMView.getUint32(controlRegOffset, true);
+      }
+      getEndpointBufferOffset(endpoint, out) {
+        if (endpoint === 0) {
+          return 256;
+        }
+        return this.readEndpointControlReg(endpoint, out) & 65472;
+      }
+      DPRAMUpdated(offset, value) {
+        var _a, _b;
+        if (value & USB_BUF_CTRL_AVAILABLE && offset >= EP0_IN_BUFFER_CONTROL && offset <= EP15_OUT_BUFFER_CONTROL) {
+          const endpoint = offset - EP0_IN_BUFFER_CONTROL >> 3;
+          const bufferOut = offset & 4 ? true : false;
+          let doubleBuffer = false;
+          let interrupt = true;
+          if (endpoint != 0) {
+            const control = this.readEndpointControlReg(endpoint, bufferOut);
+            doubleBuffer = !!(control & USB_CTRL_DOUBLE_BUF);
+            interrupt = !!(control & USB_CTRL_INTERRUPT_PER_TRANSFER);
+          }
+          if (doubleBuffer && value >> USB_BUF1_SHIFT & USB_BUF_CTRL_AVAILABLE) {
+            const bufferLength2 = value >> USB_BUF1_SHIFT & USB_BUF_CTRL_LEN_MASK;
+            const bufferOffset2 = this.getEndpointBufferOffset(endpoint, bufferOut) + USB_BUF1_OFFSET;
+            this.debug(`Start USB transfer, endPoint=${endpoint}, direction=${bufferOut ? "out" : "in"} buffer=${bufferOffset2.toString(16)} length=${bufferLength2}`);
+            value &= ~(USB_BUF_CTRL_AVAILABLE << USB_BUF1_SHIFT);
+            this.rpchip.usbDPRAMView.setUint32(offset, value, true);
+            if (bufferOut) {
+              (_a = this.onEndpointRead) === null || _a === void 0 ? void 0 : _a.call(this, endpoint, bufferLength2);
+            } else {
+              value &= ~(USB_BUF_CTRL_FULL << USB_BUF1_SHIFT);
+              this.rpchip.usbDPRAMView.setUint32(offset, value, true);
+              this.indicateBufferReady(endpoint, false);
+              this.endpointWriteAlarms[endpoint].schedule(this.rpchip.usbDPRAM, bufferOffset2, bufferLength2, this.writeDelayMicroseconds * 1e3);
+            }
+          }
+          const bufferLength = value & USB_BUF_CTRL_LEN_MASK;
+          const bufferOffset = this.getEndpointBufferOffset(endpoint, bufferOut);
+          this.debug(`Start USB transfer, endPoint=${endpoint}, direction=${bufferOut ? "out" : "in"} buffer=${bufferOffset.toString(16)} length=${bufferLength}`);
+          value &= ~USB_BUF_CTRL_AVAILABLE;
+          this.rpchip.usbDPRAMView.setUint32(offset, value, true);
+          if (bufferOut) {
+            (_b = this.onEndpointRead) === null || _b === void 0 ? void 0 : _b.call(this, endpoint, bufferLength);
+          } else {
+            value &= ~USB_BUF_CTRL_FULL;
+            this.rpchip.usbDPRAMView.setUint32(offset, value, true);
+            if (interrupt || !doubleBuffer) {
+              this.indicateBufferReady(endpoint, false);
+            }
+            this.endpointWriteAlarms[endpoint].schedule(this.rpchip.usbDPRAM, bufferOffset, bufferLength, this.writeDelayMicroseconds * 1e3);
+          }
+        }
+      }
+      endpointReadDone(endpoint, src, length, delay = this.readDelayMicroseconds) {
+        this.endpointReadAlarms[endpoint].schedule(src, 0, length, delay * 1e3);
+      }
+      finishRead(endpoint, buffer, length) {
+        const bufferOffset = this.getEndpointBufferOffset(endpoint, true);
+        const bufControlReg = EP0_OUT_BUFFER_CONTROL + endpoint * 8;
+        let bufControl = this.rpchip.usbDPRAMView.getUint32(bufControlReg, true);
+        const requestedLength = bufControl & USB_BUF_CTRL_LEN_MASK;
+        const newLength = Math.min(length, requestedLength);
+        bufControl |= USB_BUF_CTRL_FULL;
+        bufControl = bufControl & ~USB_BUF_CTRL_LEN_MASK | newLength & USB_BUF_CTRL_LEN_MASK;
+        this.rpchip.usbDPRAMView.setUint32(bufControlReg, bufControl, true);
+        for (let i = 0; i < newLength; i++) {
+          this.rpchip.usbDPRAMView.setUint8(bufferOffset + i, buffer[i]);
+        }
+        this.indicateBufferReady(endpoint, true);
+      }
+      checkInterrupts() {
+        const { intStatus } = this;
+        this.rpchip.setInterrupt(this.usbctrl_irq, !!intStatus);
+      }
+      resetDevice() {
+        this.resetAlarm.schedule(1e7);
+      }
+      sendSetupPacket(setupPacket) {
+        for (let i = 0; i < 8; i++) {
+          this.rpchip.usbDPRAMView.setUint8(i, setupPacket[i]);
+        }
+        this.sieStatus |= SIE_SETUP_REC;
+        this.sieStatusUpdated();
+      }
+      indicateBufferReady(endpoint, out) {
+        this.buffStatus |= 1 << endpoint * 2 + (out ? 1 : 0);
+        this.buffStatusUpdated();
+      }
+      buffStatusUpdated() {
+        if (this.buffStatus) {
+          this.intRaw |= INTR_BUFF_STATUS;
+        } else {
+          this.intRaw &= ~INTR_BUFF_STATUS;
+        }
+        this.checkInterrupts();
+      }
+      mirrorSieBit(sieBit, intRawBit) {
+        if (this.sieStatus & sieBit) {
+          this.intRaw |= intRawBit;
+        } else {
+          this.intRaw &= ~intRawBit;
+        }
+      }
+      sieStatusUpdated() {
+        this.mirrorSieBit(SIE_SETUP_REC, 1 << 16);
+        this.mirrorSieBit(SIE_RESUME, 1 << 15);
+        this.mirrorSieBit(SIE_SUSPENDED, 1 << 14);
+        this.mirrorSieBit(SIE_CONNECTED, 1 << 13);
+        this.mirrorSieBit(SIE_BUS_RESET, 1 << 12);
+        this.mirrorSieBit(SIE_VBUS_DETECTED, 1 << 11);
+        this.mirrorSieBit(SIE_STALL_REC, 1 << 10);
+        this.mirrorSieBit(SIE_CRC_ERROR, 1 << 9);
+        this.mirrorSieBit(SIE_BIT_STUFF_ERROR, 1 << 8);
+        this.mirrorSieBit(SIE_RX_OVERFLOW, 1 << 7);
+        this.mirrorSieBit(SIE_RX_TIMEOUT, 1 << 6);
+        this.mirrorSieBit(SIE_DATA_SEQ_ERROR, 1 << 5);
+        this.checkInterrupts();
+      }
+      transferState(s) {
+        this.mainCtrl = s.i32(this.mainCtrl);
+        this.intRaw = s.i32(this.intRaw);
+        this.intEnable = s.i32(this.intEnable);
+        this.intForce = s.i32(this.intForce);
+        this.sieStatus = s.i32(this.sieStatus);
+        this.buffStatus = s.i32(this.buffStatus);
+        this.readDelayMicroseconds = s.i32(this.readDelayMicroseconds);
+        this.writeDelayMicroseconds = s.i32(this.writeDelayMicroseconds);
+        for (let i = 0; i < ENDPOINT_COUNT; i++) {
+          this.endpointReadAlarms[i].transferState(s);
+          this.endpointWriteAlarms[i].transferState(s);
+        }
+      }
+    };
+    exports2.RPUSBController = RPUSBController;
   }
 });
 
@@ -13114,96 +12340,6 @@ var require_watchdog = __commonJS({
       }
     };
     exports2.RPWatchdog = RPWatchdog;
-  }
-});
-
-// dist/cjs/utils/time.js
-var require_time = __commonJS({
-  "dist/cjs/utils/time.js"(exports, module) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.getCurrentMicroseconds = getCurrentMicroseconds;
-    exports.formatTime = formatTime;
-    function getCurrentMicroseconds() {
-      if (typeof performance != "undefined") {
-        return Math.floor(performance.now() * 1e3);
-      } else {
-        return Math.floor(eval("require")("perf_hooks").performance.now() * 1e3);
-      }
-    }
-    function leftPad(value, minLength, padChar = " ") {
-      if (value.length < minLength) {
-        value = padChar + value;
-      }
-      return value;
-    }
-    function rightPad(value, minLength, padChar = " ") {
-      if (value.length < minLength) {
-        value += padChar;
-      }
-      return value;
-    }
-    function formatTime(date) {
-      const hours = leftPad(date.getHours().toString(), 2, "0");
-      const minutes = leftPad(date.getMinutes().toString(), 2, "0");
-      const seconds = leftPad(date.getSeconds().toString(), 2, "0");
-      const milliseconds = rightPad(date.getMilliseconds().toString(), 3);
-      return `${hours}:${minutes}:${seconds}.${milliseconds}`;
-    }
-  }
-});
-
-// dist/cjs/utils/logging.js
-var require_logging = __commonJS({
-  "dist/cjs/utils/logging.js"(exports2) {
-    "use strict";
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.ConsoleLogger = exports2.LogLevel = void 0;
-    var time_1 = require_time();
-    var LogLevel;
-    (function(LogLevel2) {
-      LogLevel2[LogLevel2["Debug"] = 0] = "Debug";
-      LogLevel2[LogLevel2["Info"] = 1] = "Info";
-      LogLevel2[LogLevel2["Warn"] = 2] = "Warn";
-      LogLevel2[LogLevel2["Error"] = 3] = "Error";
-    })(LogLevel || (exports2.LogLevel = LogLevel = {}));
-    var ConsoleLogger = class {
-      constructor(currentLogLevel, throwOnError = true) {
-        this.currentLogLevel = currentLogLevel;
-        this.throwOnError = throwOnError;
-      }
-      aboveLogLevel(logLevel) {
-        return logLevel >= this.currentLogLevel ? true : false;
-      }
-      formatMessage(componentName, message) {
-        const currentTime = (0, time_1.formatTime)(/* @__PURE__ */ new Date());
-        return `${currentTime} [${componentName}] ${message}`;
-      }
-      debug(componetName, message) {
-        if (this.aboveLogLevel(LogLevel.Debug)) {
-          console.debug(this.formatMessage(componetName, message));
-        }
-      }
-      warn(componetName, message) {
-        if (this.aboveLogLevel(LogLevel.Warn)) {
-          console.warn(this.formatMessage(componetName, message));
-        }
-      }
-      error(componentName, message) {
-        if (this.aboveLogLevel(LogLevel.Error)) {
-          console.error(this.formatMessage(componentName, message));
-          if (this.throwOnError) {
-            throw new Error(`[${componentName}] ${message}`);
-          }
-        }
-      }
-      info(componentName, message) {
-        if (this.aboveLogLevel(LogLevel.Info)) {
-          console.info(this.formatMessage(componentName, message));
-        }
-      }
-    };
-    exports2.ConsoleLogger = ConsoleLogger;
   }
 });
 
@@ -32858,6 +31994,1580 @@ var require_rp2040 = __commonJS({
   }
 });
 
+// dist/cjs/cortex-m0-core.js
+var require_cortex_m0_core = __commonJS({
+  "dist/cjs/cortex-m0-core.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.CortexM0Core = exports2.SYSM_CONTROL = exports2.SYSM_PRIMASK = exports2.SYSM_PSP = exports2.SYSM_MSP = void 0;
+    exports2.checkTraceMagicM0 = checkTraceMagicM0;
+    var irq_1 = require_irq();
+    var rp2040_12 = require_rp2040();
+    var EXC_RESET = 1;
+    var EXC_NMI = 2;
+    var EXC_HARDFAULT = 3;
+    var EXC_SVCALL = 11;
+    var EXC_PENDSV = 14;
+    var EXC_SYSTICK = 15;
+    var SYSM_APSR = 0;
+    var SYSM_XPSR = 3;
+    var SYSM_IPSR = 5;
+    exports2.SYSM_MSP = 8;
+    exports2.SYSM_PSP = 9;
+    exports2.SYSM_PRIMASK = 16;
+    exports2.SYSM_CONTROL = 20;
+    var LOWEST_PRIORITY = 4;
+    var ExecutionModeM0;
+    (function(ExecutionModeM02) {
+      ExecutionModeM02[ExecutionModeM02["Mode_Thread"] = 0] = "Mode_Thread";
+      ExecutionModeM02[ExecutionModeM02["Mode_Handler"] = 1] = "Mode_Handler";
+    })(ExecutionModeM0 || (ExecutionModeM0 = {}));
+    function signExtend8(value) {
+      return value << 24 >> 24;
+    }
+    function signExtend16(value) {
+      return value << 16 >> 16;
+    }
+    var spRegister = 13;
+    var pcRegister = 15;
+    var StackPointerBank;
+    (function(StackPointerBank2) {
+      StackPointerBank2[StackPointerBank2["SPmain"] = 0] = "SPmain";
+      StackPointerBank2[StackPointerBank2["SPprocess"] = 1] = "SPprocess";
+    })(StackPointerBank || (StackPointerBank = {}));
+    var CortexM0Core = class {
+      getCycles() {
+        return this.cycles;
+      }
+      addCycles(delta) {
+        this.cycles += delta;
+      }
+      setOtherCore(other) {
+        this.otherCore = other;
+      }
+      constructor(rpchip, coreLabel, coreNumber) {
+        this.rpchip = rpchip;
+        this.coreLabel = coreLabel;
+        this.coreNumber = coreNumber;
+        this.registers = new Uint32Array(16);
+        this.bankedSP = 0;
+        this.cycles = 0;
+        this.eventRegistered = false;
+        this.waiting = false;
+        this.N = false;
+        this.C = false;
+        this.Z = false;
+        this.V = false;
+        this.breakRewind = 0;
+        this.PM = false;
+        this.SPSEL = StackPointerBank.SPmain;
+        this.nPRIV = false;
+        this.currentMode = ExecutionModeM0.Mode_Thread;
+        this.IPSR = 0;
+        this.interruptNMIMask = 0;
+        this.pendingInterrupts = 0;
+        this.enabledInterrupts = 0;
+        this.interruptPriorities = [4294967295, 0, 0, 0];
+        this.pendingNMI = false;
+        this.pendingPendSV = false;
+        this.pendingSVCall = false;
+        this.pendingSystick = false;
+        this.interruptsUpdated = false;
+        this.VTOR = 0;
+        this.SHPR2 = 0;
+        this.SHPR3 = 0;
+        this.blTaken = (core, blx) => {
+        };
+        this.SP = 4294967292;
+        this.bankedSP = 4294967292;
+      }
+      get logger() {
+        return this.rpchip.logger;
+      }
+      get coreIndex() {
+        return this.coreNumber;
+      }
+      // SEV (send-event): wake the sibling core if it's sleeping, otherwise latch
+      // a pending event so its next WFE returns immediately.
+      fireSEV() {
+        if (this.otherCore.waiting) {
+          this.otherCore.waiting = false;
+        } else {
+          this.otherCore.eventRegistered = true;
+        }
+      }
+      reset() {
+        this.SP = this.rpchip.readUint32(this.VTOR);
+        this.PC = this.rpchip.readUint32(this.VTOR + 4) & 4294967294;
+        this.cycles = 0;
+      }
+      transferState(s) {
+        s.u32array(this.registers, 16);
+        this.bankedSP = s.u32(this.bankedSP);
+        this.cycles = s.i53(this.cycles);
+        this.eventRegistered = s.bool(this.eventRegistered);
+        this.waiting = s.bool(this.waiting);
+        this.N = s.bool(this.N);
+        this.C = s.bool(this.C);
+        this.Z = s.bool(this.Z);
+        this.V = s.bool(this.V);
+        this.breakRewind = s.i32(this.breakRewind);
+        this.PM = s.bool(this.PM);
+        this.SPSEL = s.i32(this.SPSEL);
+        this.nPRIV = s.bool(this.nPRIV);
+        this.currentMode = s.i32(this.currentMode);
+        this.IPSR = s.i32(this.IPSR);
+        this.interruptNMIMask = s.i32(this.interruptNMIMask);
+        this.pendingInterrupts = s.i32(this.pendingInterrupts);
+        this.enabledInterrupts = s.i32(this.enabledInterrupts);
+        s.i32array(this.interruptPriorities, 4);
+        this.pendingNMI = s.bool(this.pendingNMI);
+        this.pendingPendSV = s.bool(this.pendingPendSV);
+        this.pendingSVCall = s.bool(this.pendingSVCall);
+        this.pendingSystick = s.bool(this.pendingSystick);
+        this.interruptsUpdated = s.bool(this.interruptsUpdated);
+        this.VTOR = s.i32(this.VTOR);
+        this.SHPR2 = s.i32(this.SHPR2);
+        this.SHPR3 = s.i32(this.SHPR3);
+      }
+      get SP() {
+        return this.registers[13];
+      }
+      set SP(value) {
+        this.registers[13] = value & ~3;
+      }
+      get LR() {
+        return this.registers[14];
+      }
+      set LR(value) {
+        this.registers[14] = value;
+      }
+      get PC() {
+        return this.registers[15];
+      }
+      set PC(value) {
+        this.registers[15] = value;
+      }
+      get APSR() {
+        return (this.N ? 2147483648 : 0) | (this.Z ? 1073741824 : 0) | (this.C ? 536870912 : 0) | (this.V ? 268435456 : 0);
+      }
+      set APSR(value) {
+        this.N = !!(value & 2147483648);
+        this.Z = !!(value & 1073741824);
+        this.C = !!(value & 536870912);
+        this.V = !!(value & 268435456);
+      }
+      get xPSR() {
+        return this.APSR | this.IPSR | 1 << 24;
+      }
+      set xPSR(value) {
+        this.APSR = value;
+        this.IPSR = value & 63;
+      }
+      checkCondition(cond) {
+        let result = false;
+        switch (cond >> 1) {
+          case 0:
+            result = this.Z;
+            break;
+          case 1:
+            result = this.C;
+            break;
+          case 2:
+            result = this.N;
+            break;
+          case 3:
+            result = this.V;
+            break;
+          case 4:
+            result = this.C && !this.Z;
+            break;
+          case 5:
+            result = this.N === this.V;
+            break;
+          case 6:
+            result = this.N === this.V && !this.Z;
+            break;
+          case 7:
+            result = true;
+            break;
+        }
+        return cond & 1 && cond != 15 ? !result : result;
+      }
+      readUint32(address) {
+        return this.rpchip.readUint32(address);
+      }
+      readUint16(address) {
+        return this.rpchip.readUint16(address);
+      }
+      readUint8(address) {
+        return this.rpchip.readUint8(address);
+      }
+      writeUint32(address, value) {
+        this.rpchip.writeUint32(address, value);
+      }
+      writeUint16(address, value) {
+        this.rpchip.writeUint16(address, value);
+      }
+      writeUint8(address, value) {
+        this.rpchip.writeUint8(address, value);
+      }
+      switchStack(stack) {
+        if (this.SPSEL !== stack) {
+          const temp = this.SP;
+          this.SP = this.bankedSP;
+          this.bankedSP = temp;
+          this.SPSEL = stack;
+        }
+      }
+      get SPprocess() {
+        return this.SPSEL === StackPointerBank.SPprocess ? this.SP : this.bankedSP;
+      }
+      set SPprocess(value) {
+        if (this.SPSEL === StackPointerBank.SPprocess) {
+          this.SP = value;
+        } else {
+          this.bankedSP = value >>> 0;
+        }
+      }
+      get SPmain() {
+        return this.SPSEL === StackPointerBank.SPmain ? this.SP : this.bankedSP;
+      }
+      set SPmain(value) {
+        if (this.SPSEL === StackPointerBank.SPmain) {
+          this.SP = value;
+        } else {
+          this.bankedSP = value >>> 0;
+        }
+      }
+      exceptionEntry(exceptionNumber) {
+        let framePtr = 0;
+        let framePtrAlign = 0;
+        if (this.SPSEL && this.currentMode === ExecutionModeM0.Mode_Thread) {
+          framePtrAlign = this.SPprocess & 4 ? 1 : 0;
+          this.SPprocess = this.SPprocess - 32 & ~4;
+          framePtr = this.SPprocess;
+        } else {
+          framePtrAlign = this.SPmain & 4 ? 1 : 0;
+          this.SPmain = this.SPmain - 32 & ~4;
+          framePtr = this.SPmain;
+        }
+        this.writeUint32(framePtr, this.registers[0]);
+        this.writeUint32(framePtr + 4, this.registers[1]);
+        this.writeUint32(framePtr + 8, this.registers[2]);
+        this.writeUint32(framePtr + 12, this.registers[3]);
+        this.writeUint32(framePtr + 16, this.registers[12]);
+        this.writeUint32(framePtr + 20, this.LR);
+        this.writeUint32(framePtr + 24, this.PC & ~1);
+        this.writeUint32(framePtr + 28, this.xPSR & ~(1 << 9) | framePtrAlign << 9);
+        if (this.currentMode == ExecutionModeM0.Mode_Handler) {
+          this.LR = 4294967281;
+        } else {
+          if (!this.SPSEL) {
+            this.LR = 4294967289;
+          } else {
+            this.LR = 4294967293;
+          }
+        }
+        this.currentMode = ExecutionModeM0.Mode_Handler;
+        this.IPSR = exceptionNumber;
+        this.switchStack(StackPointerBank.SPmain);
+        this.eventRegistered = true;
+        const vectorTable = this.VTOR;
+        this.PC = this.readUint32(vectorTable + 4 * exceptionNumber);
+      }
+      exceptionReturn(excReturn) {
+        let framePtr = this.SPmain;
+        switch (excReturn & 15) {
+          case 1:
+            this.currentMode = ExecutionModeM0.Mode_Handler;
+            this.switchStack(StackPointerBank.SPmain);
+            break;
+          case 9:
+            this.currentMode = ExecutionModeM0.Mode_Thread;
+            this.switchStack(StackPointerBank.SPmain);
+            break;
+          case 13:
+            framePtr = this.SPprocess;
+            this.currentMode = ExecutionModeM0.Mode_Thread;
+            this.switchStack(StackPointerBank.SPprocess);
+            break;
+        }
+        this.registers[0] = this.readUint32(framePtr);
+        this.registers[1] = this.readUint32(framePtr + 4);
+        this.registers[2] = this.readUint32(framePtr + 8);
+        this.registers[3] = this.readUint32(framePtr + 12);
+        this.registers[12] = this.readUint32(framePtr + 16);
+        this.LR = this.readUint32(framePtr + 20);
+        this.PC = this.readUint32(framePtr + 24);
+        const psr = this.readUint32(framePtr + 28);
+        const framePtrAlign = psr & 1 << 9 ? 4 : 0;
+        switch (excReturn & 15) {
+          case 1:
+            this.SPmain = this.SPmain + 32 | framePtrAlign;
+            break;
+          case 9:
+            this.SPmain = this.SPmain + 32 | framePtrAlign;
+            break;
+          case 13:
+            this.SPprocess = this.SPprocess + 32 | framePtrAlign;
+            break;
+        }
+        this.APSR = psr & 4026531840;
+        const forceThread = this.currentMode == ExecutionModeM0.Mode_Thread && this.nPRIV;
+        this.IPSR = forceThread ? 0 : psr & 63;
+        this.interruptsUpdated = true;
+        this.eventRegistered = true;
+      }
+      get pendSVPriority() {
+        return this.SHPR3 >> 22 & 3;
+      }
+      get svCallPriority() {
+        return this.SHPR2 >>> 30;
+      }
+      get systickPriority() {
+        return this.SHPR3 >>> 30;
+      }
+      exceptionPriority(n) {
+        switch (n) {
+          case EXC_RESET:
+            return -3;
+          case EXC_NMI:
+            return -2;
+          case EXC_HARDFAULT:
+            return -1;
+          case EXC_SVCALL:
+            return this.svCallPriority;
+          case EXC_PENDSV:
+            return this.pendSVPriority;
+          case EXC_SYSTICK:
+            return this.systickPriority;
+          default: {
+            if (n < 16) {
+              return LOWEST_PRIORITY;
+            }
+            const intNum = n - 16;
+            for (let priority = 0; priority < 4; priority++) {
+              if (this.interruptPriorities[priority] & 1 << intNum) {
+                return priority;
+              }
+            }
+            return LOWEST_PRIORITY;
+          }
+        }
+      }
+      get vectPending() {
+        if (this.pendingNMI) {
+          return EXC_NMI;
+        }
+        const { svCallPriority, systickPriority, pendSVPriority, pendingInterrupts } = this;
+        for (let priority = 0; priority < LOWEST_PRIORITY; priority++) {
+          const levelInterrupts = pendingInterrupts & this.interruptPriorities[priority];
+          if (this.pendingSVCall && priority === svCallPriority) {
+            return EXC_SVCALL;
+          }
+          if (this.pendingPendSV && priority === pendSVPriority) {
+            return EXC_PENDSV;
+          }
+          if (this.pendingSystick && priority === systickPriority) {
+            return EXC_SYSTICK;
+          }
+          if (levelInterrupts) {
+            for (let interruptNumber = 0; interruptNumber < 32; interruptNumber++) {
+              if (levelInterrupts & 1 << interruptNumber) {
+                return 16 + interruptNumber;
+              }
+            }
+          }
+        }
+        return 0;
+      }
+      setTimerInterrupt(value) {
+      }
+      setInterrupt(irq, value) {
+        const irqBit = 1 << irq;
+        if (value && !(this.pendingInterrupts & irqBit)) {
+          this.pendingInterrupts |= irqBit;
+          this.interruptsUpdated = true;
+          if (this.waiting && this.checkForInterrupts()) {
+            this.waiting = false;
+          }
+        } else if (!value) {
+          this.pendingInterrupts &= ~irqBit;
+        }
+      }
+      checkForInterrupts() {
+        const currentPriority = this.waiting ? this.PM ? this.exceptionPriority(this.IPSR) : LOWEST_PRIORITY : Math.min(this.exceptionPriority(this.IPSR), this.PM ? 0 : LOWEST_PRIORITY);
+        const interruptSet = this.pendingInterrupts & this.enabledInterrupts;
+        const { svCallPriority, systickPriority, pendSVPriority } = this;
+        if (this.pendingNMI) {
+          this.pendingNMI = false;
+          this.exceptionEntry(EXC_NMI);
+          return true;
+        }
+        for (let priority = 0; priority < currentPriority; priority++) {
+          const levelInterrupts = interruptSet & this.interruptPriorities[priority];
+          if (this.pendingSVCall && priority === svCallPriority) {
+            this.pendingSVCall = false;
+            this.exceptionEntry(EXC_SVCALL);
+            return true;
+          }
+          if (this.pendingPendSV && priority === pendSVPriority) {
+            this.pendingPendSV = false;
+            this.exceptionEntry(EXC_PENDSV);
+            return true;
+          }
+          if (this.pendingSystick && priority === systickPriority) {
+            this.pendingSystick = false;
+            this.exceptionEntry(EXC_SYSTICK);
+            return true;
+          }
+          if (levelInterrupts) {
+            for (let interruptNumber = 0; interruptNumber < 32; interruptNumber++) {
+              if (levelInterrupts & 1 << interruptNumber) {
+                if (interruptNumber > irq_1.MAX_HARDWARE_IRQ) {
+                  this.pendingInterrupts &= ~(1 << interruptNumber);
+                }
+                this.exceptionEntry(16 + interruptNumber);
+                return true;
+              }
+            }
+          }
+        }
+        this.interruptsUpdated = false;
+        return false;
+      }
+      readSpecialRegister(sysm) {
+        switch (sysm) {
+          case SYSM_APSR:
+            return this.APSR;
+          case SYSM_XPSR:
+            return this.xPSR;
+          case SYSM_IPSR:
+            return this.IPSR;
+          case exports2.SYSM_PRIMASK:
+            return this.PM ? 1 : 0;
+          case exports2.SYSM_MSP:
+            return this.SPmain;
+          case exports2.SYSM_PSP:
+            return this.SPprocess;
+          case exports2.SYSM_CONTROL:
+            return (this.SPSEL === StackPointerBank.SPprocess ? 2 : 0) | (this.nPRIV ? 1 : 0);
+          default:
+            this.logger.warn(this.coreLabel, `MRS with unimplemented SYSm value: ${sysm}`);
+            return 0;
+        }
+      }
+      writeSpecialRegister(sysm, value) {
+        switch (sysm) {
+          case SYSM_APSR:
+            this.APSR = value;
+            break;
+          case SYSM_XPSR:
+            this.xPSR = value;
+            break;
+          case SYSM_IPSR:
+            this.IPSR = value;
+            break;
+          case exports2.SYSM_PRIMASK:
+            this.PM = !!(value & 1);
+            this.interruptsUpdated = true;
+            break;
+          case exports2.SYSM_MSP:
+            this.SPmain = value;
+            break;
+          case exports2.SYSM_PSP:
+            this.SPprocess = value;
+            break;
+          case exports2.SYSM_CONTROL:
+            this.nPRIV = !!(value & 1);
+            if (this.currentMode === ExecutionModeM0.Mode_Thread) {
+              this.switchStack(value & 2 ? StackPointerBank.SPprocess : StackPointerBank.SPmain);
+            }
+            break;
+          default:
+            this.logger.warn(this.coreLabel, `MRS with unimplemented SYSm value: ${sysm}`);
+            return 0;
+        }
+      }
+      BXWritePC(address) {
+        if (this.currentMode == ExecutionModeM0.Mode_Handler && address >>> 28 == 15) {
+          this.exceptionReturn(address & 268435455);
+        } else {
+          this.PC = address & ~1;
+        }
+      }
+      substractUpdateFlags(minuend, subtrahend) {
+        const result = minuend - subtrahend >>> 0;
+        this.N = !!(result & 2147483648);
+        this.Z = result === 0;
+        this.C = minuend >= subtrahend;
+        this.V = ((minuend ^ subtrahend) & (minuend ^ result)) < 0;
+        return result;
+      }
+      addUpdateFlags(addend1, addend2) {
+        const result = addend1 + addend2 >>> 0;
+        this.N = !!(result & 2147483648);
+        this.Z = result === 0;
+        this.C = addend1 >>> 0 > 4294967295 - (addend2 >>> 0);
+        this.V = (~(addend1 ^ addend2) & (addend1 ^ result)) < 0;
+        return result;
+      }
+      cyclesIO(addr, write = false) {
+        addr = addr >>> 0;
+        if (addr >= rp2040_12.SIO_START_ADDRESS && addr < rp2040_12.SIO_START_ADDRESS + 268435456) {
+          return 0;
+        }
+        if (addr >= rp2040_12.APB_START_ADDRESS && addr < rp2040_12.APB_START_ADDRESS + 268435456) {
+          return write ? 4 : 3;
+        }
+        return 1;
+      }
+      executeInstructionsUpTo(cycle) {
+        if (this.waiting) {
+          if (this.cycles < cycle) {
+            this.cycles = cycle;
+          }
+          return;
+        }
+        while (this.cycles < cycle) {
+          this.executeInstruction();
+        }
+      }
+      executeInstruction() {
+        var _a, _b, _c;
+        if (this.waiting) {
+          this.cycles++;
+          return 1;
+        }
+        if (this.interruptsUpdated) {
+          if (this.checkForInterrupts()) {
+            this.waiting = false;
+          }
+        }
+        const opcodePC = this.PC & ~1;
+        const opcode = this.readUint16(opcodePC);
+        const wideInstruction = opcode >> 12 === 15 || opcode >> 11 === 29;
+        const opcode2 = wideInstruction ? this.readUint16(opcodePC + 2) : 0;
+        this.PC += 2;
+        let deltaCycles = 1;
+        if (opcode >> 6 === 261) {
+          const Rm = opcode >> 3 & 7;
+          const Rdn = opcode & 7;
+          this.registers[Rdn] = this.addUpdateFlags(this.registers[Rm], this.registers[Rdn] + (this.C ? 1 : 0));
+        } else if (opcode >> 11 === 21) {
+          const imm8 = opcode & 255;
+          const Rd = opcode >> 8 & 7;
+          this.registers[Rd] = this.SP + (imm8 << 2);
+        } else if (opcode >> 7 === 352) {
+          const imm32 = (opcode & 127) << 2;
+          this.SP += imm32;
+        } else if (opcode >> 9 === 14) {
+          const imm3 = opcode >> 6 & 7;
+          const Rn = opcode >> 3 & 7;
+          const Rd = opcode & 7;
+          this.registers[Rd] = this.addUpdateFlags(this.registers[Rn], imm3);
+        } else if (opcode >> 11 === 6) {
+          const imm8 = opcode & 255;
+          const Rdn = opcode >> 8 & 7;
+          this.registers[Rdn] = this.addUpdateFlags(this.registers[Rdn], imm8);
+        } else if (opcode >> 9 === 12) {
+          const Rm = opcode >> 6 & 7;
+          const Rn = opcode >> 3 & 7;
+          const Rd = opcode & 7;
+          this.registers[Rd] = this.addUpdateFlags(this.registers[Rn], this.registers[Rm]);
+        } else if (opcode >> 8 === 68) {
+          const Rm = opcode >> 3 & 15;
+          const Rdn = (opcode & 128) >> 4 | opcode & 7;
+          const leftValue = Rdn === pcRegister ? this.PC + 2 : this.registers[Rdn];
+          const rightValue = this.registers[Rm];
+          const result = leftValue + rightValue;
+          if (Rdn !== spRegister && Rdn !== pcRegister) {
+            this.registers[Rdn] = result;
+          } else if (Rdn === pcRegister) {
+            this.registers[Rdn] = result & ~1;
+            deltaCycles++;
+          } else if (Rdn === spRegister) {
+            this.registers[Rdn] = result & ~3;
+          }
+        } else if (opcode >> 11 === 20) {
+          const imm8 = opcode & 255;
+          const Rd = opcode >> 8 & 7;
+          this.registers[Rd] = (opcodePC & 4294967292) + 4 + (imm8 << 2);
+        } else if (opcode >> 6 === 256) {
+          const Rm = opcode >> 3 & 7;
+          const Rdn = opcode & 7;
+          const result = this.registers[Rdn] & this.registers[Rm];
+          this.registers[Rdn] = result;
+          this.N = !!(result & 2147483648);
+          this.Z = (result & 4294967295) === 0;
+        } else if (opcode >> 11 === 2) {
+          const imm5 = opcode >> 6 & 31;
+          const Rm = opcode >> 3 & 7;
+          const Rd = opcode & 7;
+          const input = this.registers[Rm];
+          const shiftN = imm5 ? imm5 : 32;
+          const result = shiftN < 32 ? input >> shiftN : (input & 2147483648) >> 31;
+          this.registers[Rd] = result;
+          this.N = !!(result & 2147483648);
+          this.Z = (result & 4294967295) === 0;
+          this.C = input & 1 << shiftN - 1 ? true : false;
+        } else if (opcode >> 6 === 260) {
+          const Rm = opcode >> 3 & 7;
+          const Rdn = opcode & 7;
+          const input = this.registers[Rdn];
+          const shiftN = (this.registers[Rm] & 255) < 32 ? this.registers[Rm] & 255 : 32;
+          const result = shiftN < 32 ? input >> shiftN : (input & 2147483648) >> 31;
+          this.registers[Rdn] = result;
+          this.N = !!(result & 2147483648);
+          this.Z = (result & 4294967295) === 0;
+          this.C = input & 1 << shiftN - 1 ? true : false;
+        } else if (opcode >> 12 === 13 && (opcode >> 9 & 7) !== 7) {
+          let imm8 = (opcode & 255) << 1;
+          const cond = opcode >> 8 & 15;
+          if (imm8 & 1 << 8) {
+            imm8 = (imm8 & 511) - 512;
+          }
+          if (this.checkCondition(cond)) {
+            this.PC += imm8 + 2;
+            deltaCycles++;
+          }
+        } else if (opcode >> 11 === 28) {
+          checkTraceMagicM0(this, opcodePC);
+          let imm11 = (opcode & 2047) << 1;
+          if (imm11 & 1 << 11) {
+            imm11 = (imm11 & 2047) - 2048;
+          }
+          this.PC += imm11 + 2;
+          deltaCycles++;
+        } else if (opcode >> 6 === 270) {
+          const Rm = opcode >> 3 & 7;
+          const Rdn = opcode & 7;
+          const result = this.registers[Rdn] &= ~this.registers[Rm];
+          this.N = !!(result & 2147483648);
+          this.Z = result === 0;
+        } else if (opcode >> 8 === 190) {
+          const imm8 = opcode & 255;
+          this.breakRewind = 2;
+          (_a = this.onBreak) === null || _a === void 0 ? void 0 : _a.call(this, imm8);
+        } else if (opcode >> 11 === 30 && opcode2 >> 14 === 3 && (opcode2 >> 12 & 1) == 1) {
+          const imm11 = opcode2 & 2047;
+          const J2 = opcode2 >> 11 & 1;
+          const J1 = opcode2 >> 13 & 1;
+          const imm10 = opcode & 1023;
+          const S = opcode >> 10 & 1;
+          const I1 = 1 - (S ^ J1);
+          const I2 = 1 - (S ^ J2);
+          const imm32 = (S ? 255 : 0) << 24 | (I1 << 23 | I2 << 22 | imm10 << 12 | imm11 << 1);
+          this.LR = this.PC + 2 | 1;
+          this.PC += 2 + imm32;
+          deltaCycles += 2;
+          this.blTaken(this, false);
+        } else if (opcode >> 7 === 143 && (opcode & 7) === 0) {
+          const Rm = opcode >> 3 & 15;
+          this.LR = this.PC | 1;
+          this.PC = this.registers[Rm] & ~1;
+          deltaCycles++;
+          this.blTaken(this, true);
+        } else if (opcode >> 7 === 142 && (opcode & 7) === 0) {
+          const Rm = opcode >> 3 & 15;
+          this.BXWritePC(this.registers[Rm]);
+          deltaCycles++;
+        } else if (opcode >> 6 === 267) {
+          const Rm = opcode >> 3 & 7;
+          const Rn = opcode & 7;
+          this.addUpdateFlags(this.registers[Rn], this.registers[Rm]);
+        } else if (opcode >> 11 === 5) {
+          const Rn = opcode >> 8 & 7;
+          const imm8 = opcode & 255;
+          this.substractUpdateFlags(this.registers[Rn], imm8);
+        } else if (opcode >> 6 === 266) {
+          const Rm = opcode >> 3 & 7;
+          const Rn = opcode & 7;
+          this.substractUpdateFlags(this.registers[Rn], this.registers[Rm]);
+        } else if (opcode >> 8 === 69) {
+          const Rm = opcode >> 3 & 15;
+          const Rn = opcode >> 4 & 8 | opcode & 7;
+          this.substractUpdateFlags(this.registers[Rn], this.registers[Rm]);
+        } else if (opcode === 46706) {
+          this.PM = true;
+        } else if (opcode === 46690) {
+          this.PM = false;
+          this.interruptsUpdated = true;
+        } else if (opcode === 62399 && (opcode2 & 65520) === 36688) {
+          this.PC += 2;
+          deltaCycles += 2;
+        } else if (opcode === 62399 && (opcode2 & 65520) === 36672) {
+          this.PC += 2;
+          deltaCycles += 2;
+        } else if (opcode >> 6 === 257) {
+          const Rm = opcode >> 3 & 7;
+          const Rdn = opcode & 7;
+          const result = this.registers[Rm] ^ this.registers[Rdn];
+          this.registers[Rdn] = result;
+          this.N = !!(result & 2147483648);
+          this.Z = result === 0;
+        } else if (opcode === 62399 && (opcode2 & 65520) === 36704) {
+          this.PC += 2;
+          deltaCycles += 2;
+        } else if (opcode >> 11 === 25) {
+          const Rn = opcode >> 8 & 7;
+          const registers = opcode & 255;
+          let address = this.registers[Rn];
+          for (let i = 0; i < 8; i++) {
+            if (registers & 1 << i) {
+              this.registers[i] = this.readUint32(address);
+              address += 4;
+              deltaCycles++;
+            }
+          }
+          if (!(registers & 1 << Rn)) {
+            this.registers[Rn] = address;
+          }
+        } else if (opcode >> 11 === 13) {
+          const imm5 = (opcode >> 6 & 31) << 2;
+          const Rn = opcode >> 3 & 7;
+          const Rt = opcode & 7;
+          const addr = this.registers[Rn] + imm5;
+          deltaCycles += this.cyclesIO(addr);
+          this.registers[Rt] = this.readUint32(addr);
+        } else if (opcode >> 11 === 19) {
+          const Rt = opcode >> 8 & 7;
+          const imm8 = opcode & 255;
+          const addr = this.SP + (imm8 << 2);
+          deltaCycles += this.cyclesIO(addr);
+          this.registers[Rt] = this.readUint32(addr);
+        } else if (opcode >> 11 === 9) {
+          const imm8 = (opcode & 255) << 2;
+          const Rt = opcode >> 8 & 7;
+          const nextPC = this.PC + 2;
+          const addr = (nextPC & 4294967292) + imm8;
+          deltaCycles += this.cyclesIO(addr);
+          this.registers[Rt] = this.readUint32(addr);
+        } else if (opcode >> 9 === 44) {
+          const Rm = opcode >> 6 & 7;
+          const Rn = opcode >> 3 & 7;
+          const Rt = opcode & 7;
+          const addr = this.registers[Rm] + this.registers[Rn];
+          deltaCycles += this.cyclesIO(addr);
+          this.registers[Rt] = this.readUint32(addr);
+        } else if (opcode >> 11 === 15) {
+          const imm5 = opcode >> 6 & 31;
+          const Rn = opcode >> 3 & 7;
+          const Rt = opcode & 7;
+          const addr = this.registers[Rn] + imm5;
+          deltaCycles += this.cyclesIO(addr);
+          this.registers[Rt] = this.readUint8(addr);
+        } else if (opcode >> 9 === 46) {
+          const Rm = opcode >> 6 & 7;
+          const Rn = opcode >> 3 & 7;
+          const Rt = opcode & 7;
+          const addr = this.registers[Rm] + this.registers[Rn];
+          deltaCycles += this.cyclesIO(addr);
+          this.registers[Rt] = this.readUint8(addr);
+        } else if (opcode >> 11 === 17) {
+          const imm5 = opcode >> 6 & 31;
+          const Rn = opcode >> 3 & 7;
+          const Rt = opcode & 7;
+          const addr = this.registers[Rn] + (imm5 << 1);
+          deltaCycles += this.cyclesIO(addr);
+          this.registers[Rt] = this.readUint16(addr);
+        } else if (opcode >> 9 === 45) {
+          const Rm = opcode >> 6 & 7;
+          const Rn = opcode >> 3 & 7;
+          const Rt = opcode & 7;
+          const addr = this.registers[Rm] + this.registers[Rn];
+          deltaCycles += this.cyclesIO(addr);
+          this.registers[Rt] = this.readUint16(addr);
+        } else if (opcode >> 9 === 43) {
+          const Rm = opcode >> 6 & 7;
+          const Rn = opcode >> 3 & 7;
+          const Rt = opcode & 7;
+          const addr = this.registers[Rm] + this.registers[Rn];
+          deltaCycles += this.cyclesIO(addr);
+          this.registers[Rt] = signExtend8(this.readUint8(addr));
+        } else if (opcode >> 9 === 47) {
+          const Rm = opcode >> 6 & 7;
+          const Rn = opcode >> 3 & 7;
+          const Rt = opcode & 7;
+          const addr = this.registers[Rm] + this.registers[Rn];
+          deltaCycles += this.cyclesIO(addr);
+          this.registers[Rt] = signExtend16(this.readUint16(addr));
+        } else if (opcode >> 11 === 0) {
+          const imm5 = opcode >> 6 & 31;
+          const Rm = opcode >> 3 & 7;
+          const Rd = opcode & 7;
+          const input = this.registers[Rm];
+          const result = input << imm5;
+          this.registers[Rd] = result;
+          this.N = !!(result & 2147483648);
+          this.Z = result === 0;
+          this.C = imm5 ? !!(input & 1 << 32 - imm5) : this.C;
+        } else if (opcode >> 6 === 258) {
+          const Rm = opcode >> 3 & 7;
+          const Rdn = opcode & 7;
+          const input = this.registers[Rdn];
+          const shiftCount = this.registers[Rm] & 255;
+          const result = shiftCount >= 32 ? 0 : input << shiftCount;
+          this.registers[Rdn] = result;
+          this.N = !!(result & 2147483648);
+          this.Z = result === 0;
+          this.C = shiftCount ? !!(input & 1 << 32 - shiftCount) : this.C;
+        } else if (opcode >> 11 === 1) {
+          const imm5 = opcode >> 6 & 31;
+          const Rm = opcode >> 3 & 7;
+          const Rd = opcode & 7;
+          const input = this.registers[Rm];
+          const result = imm5 ? input >>> imm5 : 0;
+          this.registers[Rd] = result;
+          this.N = !!(result & 2147483648);
+          this.Z = result === 0;
+          this.C = !!(input >>> (imm5 ? imm5 - 1 : 31) & 1);
+        } else if (opcode >> 6 === 259) {
+          const Rm = opcode >> 3 & 7;
+          const Rdn = opcode & 7;
+          const shiftAmount = this.registers[Rm] & 255;
+          const input = this.registers[Rdn];
+          const result = shiftAmount < 32 ? input >>> shiftAmount : 0;
+          this.registers[Rdn] = result;
+          this.N = !!(result & 2147483648);
+          this.Z = result === 0;
+          this.C = shiftAmount <= 32 ? !!(input >>> shiftAmount - 1 & 1) : false;
+        } else if (opcode >> 8 === 70) {
+          const Rm = opcode >> 3 & 15;
+          const Rd = opcode >> 4 & 8 | opcode & 7;
+          let value = Rm === pcRegister ? this.PC + 2 : this.registers[Rm];
+          if (Rd === pcRegister) {
+            deltaCycles++;
+            value &= ~1;
+          } else if (Rd === spRegister) {
+            value &= ~3;
+          }
+          this.registers[Rd] = value;
+        } else if (opcode >> 11 === 4) {
+          const value = opcode & 255;
+          const Rd = opcode >> 8 & 7;
+          this.registers[Rd] = value;
+          this.N = !!(value & 2147483648);
+          this.Z = value === 0;
+        } else if (opcode === 62447 && opcode2 >> 12 == 8) {
+          const SYSm = opcode2 & 255;
+          const Rd = opcode2 >> 8 & 15;
+          this.registers[Rd] = this.readSpecialRegister(SYSm);
+          this.PC += 2;
+          deltaCycles += 2;
+        } else if (opcode >> 4 === 3896 && opcode2 >> 8 == 136) {
+          const SYSm = opcode2 & 255;
+          const Rn = opcode & 15;
+          this.writeSpecialRegister(SYSm, this.registers[Rn]);
+          this.PC += 2;
+          deltaCycles += 2;
+        } else if (opcode >> 6 === 269) {
+          const Rn = opcode >> 3 & 7;
+          const Rdm = opcode & 7;
+          const result = Math.imul(this.registers[Rn], this.registers[Rdm]);
+          this.registers[Rdm] = result;
+          this.N = !!(result & 2147483648);
+          this.Z = (result & 4294967295) === 0;
+        } else if (opcode >> 6 === 271) {
+          const Rm = opcode >> 3 & 7;
+          const Rd = opcode & 7;
+          const result = ~this.registers[Rm];
+          this.registers[Rd] = result;
+          this.N = !!(result & 2147483648);
+          this.Z = result === 0;
+        } else if (opcode >> 6 === 268) {
+          const Rm = opcode >> 3 & 7;
+          const Rdn = opcode & 7;
+          const result = this.registers[Rdn] | this.registers[Rm];
+          this.registers[Rdn] = result;
+          this.N = !!(result & 2147483648);
+          this.Z = (result & 4294967295) === 0;
+        } else if (opcode >> 9 === 94) {
+          const P = opcode >> 8 & 1;
+          let address = this.SP;
+          for (let i = 0; i <= 7; i++) {
+            if (opcode & 1 << i) {
+              this.registers[i] = this.readUint32(address);
+              address += 4;
+              deltaCycles++;
+            }
+          }
+          if (P) {
+            this.SP = address + 4;
+            this.BXWritePC(this.readUint32(address));
+            deltaCycles += 2;
+          } else {
+            this.SP = address;
+          }
+        } else if (opcode >> 9 === 90) {
+          let bitCount = 0;
+          for (let i = 0; i <= 8; i++) {
+            if (opcode & 1 << i) {
+              bitCount++;
+            }
+          }
+          let address = this.SP - 4 * bitCount;
+          for (let i = 0; i <= 7; i++) {
+            if (opcode & 1 << i) {
+              this.writeUint32(address, this.registers[i]);
+              deltaCycles++;
+              address += 4;
+            }
+          }
+          if (opcode & 1 << 8) {
+            this.writeUint32(address, this.registers[14]);
+          }
+          this.SP -= 4 * bitCount;
+        } else if (opcode >> 6 === 744) {
+          const Rm = opcode >> 3 & 7;
+          const Rd = opcode & 7;
+          const input = this.registers[Rm];
+          this.registers[Rd] = (input & 255) << 24 | (input >> 8 & 255) << 16 | (input >> 16 & 255) << 8 | input >> 24 & 255;
+        } else if (opcode >> 6 === 745) {
+          const Rm = opcode >> 3 & 7;
+          const Rd = opcode & 7;
+          const input = this.registers[Rm];
+          this.registers[Rd] = (input >> 16 & 255) << 24 | (input >> 24 & 255) << 16 | (input & 255) << 8 | input >> 8 & 255;
+        } else if (opcode >> 6 === 747) {
+          const Rm = opcode >> 3 & 7;
+          const Rd = opcode & 7;
+          const input = this.registers[Rm];
+          this.registers[Rd] = signExtend16((input & 255) << 8 | input >> 8 & 255);
+        } else if (opcode >> 6 === 263) {
+          const Rm = opcode >> 3 & 7;
+          const Rdn = opcode & 7;
+          const input = this.registers[Rdn];
+          const shift = (this.registers[Rm] & 255) % 32;
+          const result = input >>> shift | input << 32 - shift;
+          this.registers[Rdn] = result;
+          this.N = !!(result & 2147483648);
+          this.Z = result === 0;
+          this.C = !!(result & 2147483648);
+        } else if (opcode >> 6 === 265) {
+          const Rn = opcode >> 3 & 7;
+          const Rd = opcode & 7;
+          this.registers[Rd] = this.substractUpdateFlags(0, this.registers[Rn]);
+        } else if (opcode === 48896) {
+        } else if (opcode >> 6 === 262) {
+          const Rm = opcode >> 3 & 7;
+          const Rdn = opcode & 7;
+          this.registers[Rdn] = this.substractUpdateFlags(this.registers[Rdn], this.registers[Rm] + (1 - (this.C ? 1 : 0)));
+        } else if (opcode === 48960) {
+          this.fireSEV();
+        } else if (opcode >> 11 === 24) {
+          const Rn = opcode >> 8 & 7;
+          const registers = opcode & 255;
+          let address = this.registers[Rn];
+          for (let i = 0; i < 8; i++) {
+            if (registers & 1 << i) {
+              this.writeUint32(address, this.registers[i]);
+              address += 4;
+              deltaCycles++;
+            }
+          }
+          if (!(registers & 1 << Rn)) {
+            this.registers[Rn] = address;
+          }
+        } else if (opcode >> 11 === 12) {
+          const imm5 = (opcode >> 6 & 31) << 2;
+          const Rn = opcode >> 3 & 7;
+          const Rt = opcode & 7;
+          const address = this.registers[Rn] + imm5;
+          deltaCycles += this.cyclesIO(address, true);
+          this.writeUint32(address, this.registers[Rt]);
+        } else if (opcode >> 11 === 18) {
+          const Rt = opcode >> 8 & 7;
+          const imm8 = opcode & 255;
+          const address = this.SP + (imm8 << 2);
+          deltaCycles += this.cyclesIO(address, true);
+          this.writeUint32(address, this.registers[Rt]);
+        } else if (opcode >> 9 === 40) {
+          const Rm = opcode >> 6 & 7;
+          const Rn = opcode >> 3 & 7;
+          const Rt = opcode & 7;
+          const address = this.registers[Rm] + this.registers[Rn];
+          deltaCycles += this.cyclesIO(address, true);
+          this.writeUint32(address, this.registers[Rt]);
+        } else if (opcode >> 11 === 14) {
+          const imm5 = opcode >> 6 & 31;
+          const Rn = opcode >> 3 & 7;
+          const Rt = opcode & 7;
+          const address = this.registers[Rn] + imm5;
+          deltaCycles += this.cyclesIO(address, true);
+          this.writeUint8(address, this.registers[Rt]);
+        } else if (opcode >> 9 === 42) {
+          const Rm = opcode >> 6 & 7;
+          const Rn = opcode >> 3 & 7;
+          const Rt = opcode & 7;
+          const address = this.registers[Rm] + this.registers[Rn];
+          deltaCycles += this.cyclesIO(address, true);
+          this.writeUint8(address, this.registers[Rt]);
+        } else if (opcode >> 11 === 16) {
+          const imm5 = (opcode >> 6 & 31) << 1;
+          const Rn = opcode >> 3 & 7;
+          const Rt = opcode & 7;
+          const address = this.registers[Rn] + imm5;
+          deltaCycles += this.cyclesIO(address, true);
+          this.writeUint16(address, this.registers[Rt]);
+        } else if (opcode >> 9 === 41) {
+          const Rm = opcode >> 6 & 7;
+          const Rn = opcode >> 3 & 7;
+          const Rt = opcode & 7;
+          const address = this.registers[Rm] + this.registers[Rn];
+          deltaCycles += this.cyclesIO(address, true);
+          this.writeUint16(address, this.registers[Rt]);
+        } else if (opcode >> 7 === 353) {
+          const imm32 = (opcode & 127) << 2;
+          this.SP -= imm32;
+        } else if (opcode >> 9 === 15) {
+          const imm3 = opcode >> 6 & 7;
+          const Rn = opcode >> 3 & 7;
+          const Rd = opcode & 7;
+          this.registers[Rd] = this.substractUpdateFlags(this.registers[Rn], imm3);
+        } else if (opcode >> 11 === 7) {
+          const imm8 = opcode & 255;
+          const Rdn = opcode >> 8 & 7;
+          this.registers[Rdn] = this.substractUpdateFlags(this.registers[Rdn], imm8);
+        } else if (opcode >> 9 === 13) {
+          const Rm = opcode >> 6 & 7;
+          const Rn = opcode >> 3 & 7;
+          const Rd = opcode & 7;
+          this.registers[Rd] = this.substractUpdateFlags(this.registers[Rn], this.registers[Rm]);
+        } else if (opcode >> 8 === 223) {
+          this.pendingSVCall = true;
+          this.interruptsUpdated = true;
+        } else if (opcode >> 6 === 713) {
+          const Rm = opcode >> 3 & 7;
+          const Rd = opcode & 7;
+          this.registers[Rd] = signExtend8(this.registers[Rm]);
+        } else if (opcode >> 6 === 712) {
+          const Rm = opcode >> 3 & 7;
+          const Rd = opcode & 7;
+          this.registers[Rd] = signExtend16(this.registers[Rm]);
+        } else if (opcode >> 6 == 264) {
+          const Rm = opcode >> 3 & 7;
+          const Rn = opcode & 7;
+          const result = this.registers[Rn] & this.registers[Rm];
+          this.N = !!(result & 2147483648);
+          this.Z = result === 0;
+        } else if (opcode >> 8 == 222) {
+          const imm8 = opcode & 255;
+          this.breakRewind = 2;
+          (_b = this.onBreak) === null || _b === void 0 ? void 0 : _b.call(this, imm8);
+        } else if (opcode >> 4 === 3967 && opcode2 >> 12 === 10) {
+          const imm4 = opcode & 15;
+          const imm12 = opcode2 & 4095;
+          this.breakRewind = 4;
+          (_c = this.onBreak) === null || _c === void 0 ? void 0 : _c.call(this, imm4 << 12 | imm12);
+          this.PC += 2;
+        } else if (opcode >> 6 == 715) {
+          const Rm = opcode >> 3 & 7;
+          const Rd = opcode & 7;
+          this.registers[Rd] = this.registers[Rm] & 255;
+        } else if (opcode >> 6 == 714) {
+          const Rm = opcode >> 3 & 7;
+          const Rd = opcode & 7;
+          this.registers[Rd] = this.registers[Rm] & 65535;
+        } else if (opcode === 48928) {
+          deltaCycles++;
+          if (this.eventRegistered) {
+            this.eventRegistered = false;
+          } else {
+            this.waiting = true;
+          }
+        } else if (opcode === 48944) {
+          deltaCycles++;
+          this.waiting = true;
+        } else if (opcode === 48912) {
+          this.logger.info(this.coreLabel, "Yield");
+        } else {
+          this.logger.warn(this.coreLabel, `Warning: Instruction at ${opcodePC.toString(16)} is not implemented yet!`);
+          this.logger.warn(this.coreLabel, `Opcode: 0x${opcode.toString(16)} (0x${opcode2.toString(16)})`);
+        }
+        this.cycles += deltaCycles;
+        return deltaCycles;
+      }
+    };
+    exports2.CortexM0Core = CortexM0Core;
+    function checkTraceMagicM0(core, opcodePC) {
+      if (core.readUint16(opcodePC + 2) === 43981 && core.readUint16(opcodePC + 4) === 65535) {
+        let profTag = "";
+        for (let i = opcodePC + 6; ; i++) {
+          const ch = core.readUint8(i);
+          if (ch == 0)
+            break;
+          profTag = profTag + String.fromCharCode(ch);
+        }
+        core.rpchip.onTrace(core.coreNumber, core.PC, profTag);
+      }
+    }
+  }
+});
+
+// dist/cjs/utils/pio-gpio-dump.js
+var require_pio_gpio_dump = __commonJS({
+  "dist/cjs/utils/pio-gpio-dump.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.formatPioDump = formatPioDump;
+    exports2.formatGpioDump = formatGpioDump;
+    var GPIO_FUNC_NAMES = [
+      "SPI",
+      "UART",
+      "I2C",
+      "XIP",
+      "PWM",
+      "SIO",
+      "PIO0",
+      "PIO1",
+      "PIO2",
+      "CLK",
+      "USB"
+    ];
+    function gpioFuncName(f) {
+      var _a;
+      return (_a = GPIO_FUNC_NAMES[f]) !== null && _a !== void 0 ? _a : `FUNC${f}`;
+    }
+    function formatPioDump(chip, instance) {
+      const pios = chip.pio;
+      const lines = [];
+      const indices = instance != null && instance >= 0 && instance < pios.length ? [instance] : pios.map((_, i) => i);
+      for (const i of indices) {
+        const pio = pios[i];
+        const gb = pio.gpiobase;
+        lines.push(`=== PIO${i} (gpiobase=${gb}) ===`);
+        const abs = (rel) => `GP${rel + gb}`;
+        for (let sm = 0; sm < pio.machines.length; sm++) {
+          const m = pio.machines[sm];
+          lines.push(`  SM${sm}: pc=${m.pc} x=0x${(m.x >>> 0).toString(16)} y=0x${(m.y >>> 0).toString(16)} enabled=${m.enabled ? 1 : 0} waiting=${m.waiting ? 1 : 0} tx=${m.txFIFO.itemCount}/${m.txFIFO.size} rx=${m.rxFIFO.itemCount}/${m.rxFIFO.size} instr=0x${(pio.instructions[m.pc] >>> 0).toString(16).padStart(8, "0")}`);
+          lines.push(`    ISR=0x${(m.inputShiftReg >>> 0).toString(16).padStart(8, "0")} (${(m.inputShiftReg >>> 0).toString(2).padStart(32, "0")}) ${m.inputShiftCount}/${m.pushThreshold} bits` + (m.shiftCtrl & 1 << 16 ? " autopush" : "") + ` shift=${m.shiftCtrl & 1 << 18 ? "right" : "left"}`);
+          lines.push(`    OSR=0x${(m.outputShiftReg >>> 0).toString(16).padStart(8, "0")} (${(m.outputShiftReg >>> 0).toString(2).padStart(32, "0")}) ${m.outputShiftCount}/${m.pullThreshold} bits` + (m.shiftCtrl & 1 << 17 ? " autopull" : "") + ` shift=${m.shiftCtrl & 1 << 19 ? "right" : "left"}`);
+          lines.push(`    pins: in_base=${m.inBase}(${abs(m.inBase)}) out_base=${m.outBase}(${abs(m.outBase)}) set_base=${m.setBase}(${abs(m.setBase)}) sideset_base=${m.sidesetBase}(${abs(m.sidesetBase)}) jmp_pin=${m.jmpPin}(${abs(m.jmpPin)}) out_count=${m.outCount} set_count=${m.setCount} sideset_count=${m.sidesetCount} wrap=${m.wrapBottom}-${m.wrapTop}`);
+        }
+      }
+      return lines.join("\n");
+    }
+    function formatGpioDump(chip) {
+      const pins = chip.gpio;
+      const n = pins.length;
+      const lines = [`=== GPIO (${n} pins) ===`];
+      for (let i = 0; i < n; i++) {
+        const p = pins[i];
+        lines.push(`  GP${i.toString().padStart(2)} ${gpioFuncName(p.functionSelect).padEnd(5)} in=${p.inputValue ? 1 : 0} out=${p.outputValue ? 1 : 0} oe=${p.outputEnable ? 1 : 0} irq=${p.irqValue ? 1 : 0} pu=${p.pullupEnabled ? 1 : 0} pd=${p.pulldownEnabled ? 1 : 0}`);
+      }
+      let inBits = "";
+      let outBits = "";
+      for (let i = 0; i < n; i++) {
+        inBits = (pins[i].inputValue ? "1" : "0") + inBits;
+        outBits = (pins[i].outputValue ? "1" : "0") + outBits;
+      }
+      lines.push(`  inputs:  ${inBits}`);
+      lines.push(`  outputs: ${outBits}`);
+      return lines.join("\n");
+    }
+  }
+});
+
+// dist/cjs/gdb/arm-gdb-server.js
+var require_arm_gdb_server = __commonJS({
+  "dist/cjs/gdb/arm-gdb-server.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.ArmGDBServer = void 0;
+    var cortex_m0_core_1 = require_cortex_m0_core();
+    var gdb_server_12 = require_gdb_server();
+    var gdb_utils_1 = require_gdb_utils();
+    var pio_gpio_dump_1 = require_pio_gpio_dump();
+    var gpr = (core, i) => (core.regs ? i === 16 ? core.regs.xpsr : core.regs.r[i] : i === 16 ? core.xPSR : core.registers[i]) >>> 0;
+    var m33Special = (core, index) => {
+      var _a;
+      return core.regs ? (_a = { 17: "msp", 18: "psp", 19: "primask", 20: "basepri", 21: "faultmask", 22: "control" }[index]) !== null && _a !== void 0 ? _a : null : null;
+    };
+    var lldbTriple = "61726d76366d2d6e6f6e652d756e6b6e6f776e2d65616269";
+    var registers = [
+      `name:r0;bitsize:32;offset:0;encoding:int;format:hex;set:General Purpose Registers;generic:arg1;gcc:0;dwarf:0;`,
+      `name:r1;bitsize:32;offset:4;encoding:int;format:hex;set:General Purpose Registers;generic:arg2;gcc:1;dwarf:1;`,
+      `name:r2;bitsize:32;offset:8;encoding:int;format:hex;set:General Purpose Registers;generic:arg3;gcc:2;dwarf:2;`,
+      `name:r3;bitsize:32;offset:12;encoding:int;format:hex;set:General Purpose Registers;generic:arg4;gcc:3;dwarf:3;`,
+      `name:r4;bitsize:32;offset:16;encoding:int;format:hex;set:General Purpose Registers;gcc:4;dwarf:4;`,
+      `name:r5;bitsize:32;offset:20;encoding:int;format:hex;set:General Purpose Registers;gcc:5;dwarf:5;`,
+      `name:r6;bitsize:32;offset:24;encoding:int;format:hex;set:General Purpose Registers;gcc:6;dwarf:6;`,
+      `name:r7;bitsize:32;offset:28;encoding:int;format:hex;set:General Purpose Registers;gcc:7;dwarf:7;`,
+      `name:r8;bitsize:32;offset:32;encoding:int;format:hex;set:General Purpose Registers;gcc:8;dwarf:8;`,
+      `name:r9;bitsize:32;offset:36;encoding:int;format:hex;set:General Purpose Registers;gcc:9;dwarf:9;`,
+      `name:r10;bitsize:32;offset:40;encoding:int;format:hex;set:General Purpose Registers;gcc:10;dwarf:10;`,
+      `name:r11;bitsize:32;offset:44;encoding:int;format:hex;set:General Purpose Registers;generic:fp;gcc:11;dwarf:11;`,
+      `name:r12;bitsize:32;offset:48;encoding:int;format:hex;set:General Purpose Registers;gcc:12;dwarf:12;`,
+      `name:sp;bitsize:32;offset:52;encoding:int;format:hex;set:General Purpose Registers;generic:sp;alt-name:r13;gcc:13;dwarf:13;`,
+      `name:lr;bitsize:32;offset:56;encoding:int;format:hex;set:General Purpose Registers;generic:ra;alt-name:r14;gcc:14;dwarf:14;`,
+      `name:pc;bitsize:32;offset:60;encoding:int;format:hex;set:General Purpose Registers;generic:pc;alt-name:r15;gcc:15;dwarf:15;`,
+      `name:cpsr;bitsize:32;offset:64;encoding:int;format:hex;set:General Purpose Registers;generic:flags;alt-name:psr;gcc:16;dwarf:16;`
+    ];
+    var targetXML = `<?xml version="1.0"?>
+<!DOCTYPE target SYSTEM "gdb-target.dtd">
+<target version="1.0">
+<architecture>arm</architecture>
+<feature name="org.gnu.gdb.arm.m-profile">
+<reg name="r0" bitsize="32" regnum="0" save-restore="yes" type="int" group="general"/>
+<reg name="r1" bitsize="32" regnum="1" save-restore="yes" type="int" group="general"/>
+<reg name="r2" bitsize="32" regnum="2" save-restore="yes" type="int" group="general"/>
+<reg name="r3" bitsize="32" regnum="3" save-restore="yes" type="int" group="general"/>
+<reg name="r4" bitsize="32" regnum="4" save-restore="yes" type="int" group="general"/>
+<reg name="r5" bitsize="32" regnum="5" save-restore="yes" type="int" group="general"/>
+<reg name="r6" bitsize="32" regnum="6" save-restore="yes" type="int" group="general"/>
+<reg name="r7" bitsize="32" regnum="7" save-restore="yes" type="int" group="general"/>
+<reg name="r8" bitsize="32" regnum="8" save-restore="yes" type="int" group="general"/>
+<reg name="r9" bitsize="32" regnum="9" save-restore="yes" type="int" group="general"/>
+<reg name="r10" bitsize="32" regnum="10" save-restore="yes" type="int" group="general"/>
+<reg name="r11" bitsize="32" regnum="11" save-restore="yes" type="int" group="general"/>
+<reg name="r12" bitsize="32" regnum="12" save-restore="yes" type="int" group="general"/>
+<reg name="sp" bitsize="32" regnum="13" save-restore="yes" type="data_ptr" group="general"/>
+<reg name="lr" bitsize="32" regnum="14" save-restore="yes" type="int" group="general"/>
+<reg name="pc" bitsize="32" regnum="15" save-restore="yes" type="code_ptr" group="general"/>
+<reg name="xPSR" bitsize="32" regnum="16" save-restore="yes" type="int" group="general"/>
+</feature>
+<feature name="org.gnu.gdb.arm.m-system">
+<reg name="msp" bitsize="32" regnum="17" save-restore="yes" type="data_ptr" group="system"/>
+<reg name="psp" bitsize="32" regnum="18" save-restore="yes" type="data_ptr" group="system"/>
+<reg name="primask" bitsize="1" regnum="19" save-restore="yes" type="int8" group="system"/>
+<reg name="basepri" bitsize="8" regnum="20" save-restore="yes" type="int8" group="system"/>
+<reg name="faultmask" bitsize="1" regnum="21" save-restore="yes" type="int8" group="system"/>
+<reg name="control" bitsize="2" regnum="22" save-restore="yes" type="int8" group="system"/>
+</feature>
+</target>`;
+    var ArmGDBServer = class extends gdb_server_12.GDBServer {
+      constructor(target) {
+        super(target.rpchip, () => target.stop());
+        this.target = target;
+      }
+      get rpchip() {
+        return this.target.rpchip;
+      }
+      get core() {
+        return this.rpchip.core[this.currentThread - 1];
+      }
+      readRegister(index) {
+        const core = this.core;
+        if (index >= 0 && index <= 16)
+          return gpr(core, index);
+        const m33 = m33Special(core, index);
+        if (m33)
+          return core.regs[m33] >>> 0;
+        switch (index) {
+          case 16:
+            return core.xPSR;
+          case 17:
+            return core.readSpecialRegister(cortex_m0_core_1.SYSM_MSP);
+          case 18:
+            return core.readSpecialRegister(cortex_m0_core_1.SYSM_PSP);
+          case 19:
+            return core.readSpecialRegister(cortex_m0_core_1.SYSM_PRIMASK);
+          case 20:
+            return 0;
+          case 21:
+            return 0;
+          case 22:
+            return core.readSpecialRegister(cortex_m0_core_1.SYSM_CONTROL);
+        }
+        return 0;
+      }
+      writeRegister(index, value) {
+        const core = this.core;
+        const regs = core.regs;
+        if (regs && index >= 0 && index <= 16) {
+          if (index === 16)
+            regs.xpsr = value;
+          else
+            regs.r[index] = value;
+          return;
+        }
+        const m33 = m33Special(core, index);
+        if (m33) {
+          regs[m33] = value;
+          return;
+        }
+        if (index >= 0 && index <= 15) {
+          core.registers[index] = value;
+          return;
+        }
+        switch (index) {
+          case 16:
+            core.xPSR = value;
+            break;
+          case 17:
+            core.writeSpecialRegister(cortex_m0_core_1.SYSM_MSP, value);
+            break;
+          case 18:
+            core.writeSpecialRegister(cortex_m0_core_1.SYSM_PSP, value);
+            break;
+          case 19:
+            core.writeSpecialRegister(cortex_m0_core_1.SYSM_PRIMASK, value);
+            break;
+          case 22:
+            core.writeSpecialRegister(cortex_m0_core_1.SYSM_CONTROL, value);
+            break;
+        }
+      }
+      processGDBMessage(cmd) {
+        const { rpchip } = this;
+        switch (cmd[0]) {
+          case "?":
+            return (0, gdb_utils_1.gdbMessage)(`T05thread:${this.haltedCore + 1};`);
+          case "T": {
+            const tid = parseInt(cmd.substring(1));
+            if (tid === 1 || tid === 2)
+              return (0, gdb_utils_1.gdbMessage)("OK");
+            return (0, gdb_utils_1.gdbMessage)("E01");
+          }
+          case "H": {
+            const threadId = parseInt(cmd.substring(2));
+            if (threadId === 0 || threadId === -1 || threadId === 1 || threadId === 2) {
+              if (threadId >= 1)
+                this.currentThread = threadId;
+              return (0, gdb_utils_1.gdbMessage)("OK");
+            }
+            return (0, gdb_utils_1.gdbMessage)("E01");
+          }
+          case "q":
+            if (cmd.startsWith("qSupported:")) {
+              return (0, gdb_utils_1.gdbMessage)("PacketSize=4000;vContSupported+;qXfer:features:read+");
+            }
+            if (cmd === "qAttached") {
+              return (0, gdb_utils_1.gdbMessage)("1");
+            }
+            if (cmd.startsWith("qXfer:features:read:target.xml")) {
+              return (0, gdb_utils_1.gdbMessage)("l" + targetXML);
+            }
+            if (cmd.startsWith("qRegisterInfo")) {
+              const index = parseInt(cmd.substring(13), 16);
+              const register = registers[index];
+              if (register)
+                return (0, gdb_utils_1.gdbMessage)(register);
+              return (0, gdb_utils_1.gdbMessage)("E45");
+            }
+            if (cmd === "qHostInfo") {
+              return (0, gdb_utils_1.gdbMessage)(`triple:${lldbTriple};endian:little;ptrsize:4;`);
+            }
+            if (cmd === "qProcessInfo") {
+              return (0, gdb_utils_1.gdbMessage)("pid:1;endian:little;ptrsize:4;");
+            }
+            if (cmd === "qfThreadInfo")
+              return (0, gdb_utils_1.gdbMessage)("m1,2");
+            if (cmd === "qsThreadInfo")
+              return (0, gdb_utils_1.gdbMessage)("l");
+            if (cmd === "qC")
+              return (0, gdb_utils_1.gdbMessage)("QC1");
+            if (cmd.startsWith("qThreadStopInfo")) {
+              const tid = parseInt(cmd.substring(15));
+              return (0, gdb_utils_1.gdbMessage)(`T05thread:${tid};`);
+            }
+            if (cmd.startsWith("qRcmd,")) {
+              return this.handleMonitor(cmd.substring(6));
+            }
+            return (0, gdb_utils_1.gdbMessage)("");
+          case "v":
+            if (cmd === "vCont?") {
+              return (0, gdb_utils_1.gdbMessage)("vCont;c;C;s;S");
+            }
+            if (cmd.startsWith("vCont;")) {
+              const actions = cmd.substring(6).split(";");
+              let continueTids = [];
+              let stepTid = 0;
+              for (const action of actions) {
+                const colonIdx = action.indexOf(":");
+                const tid = colonIdx >= 0 ? parseInt(action.substring(colonIdx + 1)) : 0;
+                if (action[0] === "c") {
+                  continueTids.push(tid);
+                } else if (action[0] === "s") {
+                  stepTid = tid >= 1 ? tid : this.currentThread;
+                }
+              }
+              if (stepTid > 0) {
+                const stepCore = rpchip.core[stepTid - 1];
+                rpchip.currentCore = stepTid - 1;
+                stepCore.executeInstruction();
+                this.haltedCore = stepTid - 1;
+                const regStatus = [];
+                for (let i = 0; i < 17; i++) {
+                  const val = gpr(stepCore, i);
+                  regStatus.push(`${(0, gdb_utils_1.encodeHexByte)(i)}:${(0, gdb_utils_1.encodeHexUint32)(val)}`);
+                }
+                return (0, gdb_utils_1.gdbMessage)(`T05${regStatus.join(";")};thread:${stepTid};reason:trace;`);
+              }
+              if (continueTids.length > 0) {
+                const allThreads = continueTids.some((t) => t === 0);
+                const hasCore0 = allThreads || continueTids.includes(1);
+                const hasCore1 = allThreads || continueTids.includes(2);
+                if (hasCore0 && hasCore1) {
+                  if (rpchip.core[0].waiting && !rpchip.core[1].waiting)
+                    this.singleCore = 1;
+                  else if (rpchip.core[1].waiting && !rpchip.core[0].waiting)
+                    this.singleCore = 0;
+                  else
+                    this.singleCore = -1;
+                } else if (hasCore0) {
+                  this.currentThread = 1;
+                  if (rpchip.core[0].waiting) {
+                    this.haltedCore = 0;
+                    setTimeout(() => this.notifyBreakpoint(1), 0);
+                    return;
+                  }
+                  this.singleCore = 0;
+                } else {
+                  this.currentThread = 2;
+                  if (rpchip.core[1].waiting) {
+                    this.haltedCore = 1;
+                    setTimeout(() => this.notifyBreakpoint(2), 0);
+                    return;
+                  }
+                  this.singleCore = 1;
+                }
+                if (!this.executing)
+                  this.execute();
+                return;
+              }
+              return (0, gdb_utils_1.gdbMessage)("");
+            }
+            if (cmd.startsWith("vKill")) {
+              this.stop();
+              return (0, gdb_utils_1.gdbMessage)("OK");
+            }
+            return (0, gdb_utils_1.gdbMessage)("");
+          case "c":
+            if (!this.executing)
+              this.execute();
+            return (0, gdb_utils_1.gdbMessage)("OK");
+          case "g": {
+            const buf = new Uint32Array(17);
+            const core = this.core;
+            for (let i = 0; i < 17; i++)
+              buf[i] = gpr(core, i);
+            return (0, gdb_utils_1.gdbMessage)((0, gdb_utils_1.encodeHexBuf)(new Uint8Array(buf.buffer)));
+          }
+          case "p": {
+            const index = parseInt(cmd.substring(1), 16);
+            const val = this.readRegister(index);
+            return (0, gdb_utils_1.gdbMessage)((0, gdb_utils_1.encodeHexUint32)(val));
+          }
+          case "P": {
+            const params = cmd.substring(1).split("=");
+            const index = parseInt(params[0], 16);
+            const registerValue = params[1].trim();
+            const decodedValue = (0, gdb_utils_1.decodeHexBuf)(registerValue);
+            const valueBuffer = new Uint8Array(4);
+            valueBuffer.set(decodedValue.slice(0, 4));
+            const value = new DataView(valueBuffer.buffer).getUint32(0, true);
+            this.writeRegister(index, value);
+            return (0, gdb_utils_1.gdbMessage)("OK");
+          }
+          case "m": {
+            const params = cmd.substring(1).split(",");
+            const address = parseInt(params[0], 16);
+            const length = parseInt(params[1], 16);
+            let result = "";
+            for (let i = 0; i < length; i++) {
+              try {
+                result += (0, gdb_utils_1.encodeHexByte)(rpchip.readUint8(address + i));
+              } catch (_a) {
+                result += "ff";
+              }
+            }
+            return (0, gdb_utils_1.gdbMessage)(result);
+          }
+          case "M": {
+            const params = cmd.substring(1).split(/[,:]/);
+            const address = parseInt(params[0], 16);
+            const length = parseInt(params[1], 16);
+            const data = (0, gdb_utils_1.decodeHexBuf)(params[2].substring(0, length * 2));
+            for (let i = 0; i < data.length; i++) {
+              rpchip.writeUint8(address + i, data[i]);
+            }
+            return (0, gdb_utils_1.gdbMessage)("OK");
+          }
+          case "X": {
+            const colonIdx = cmd.indexOf(":");
+            const header = cmd.substring(1, colonIdx).split(",");
+            const address = parseInt(header[0], 16);
+            const data = (0, gdb_utils_1.unescapeBinary)(cmd.substring(colonIdx + 1));
+            for (let i = 0; i < data.length; i++) {
+              rpchip.writeUint8(address + i, data[i]);
+            }
+            return (0, gdb_utils_1.gdbMessage)("OK");
+          }
+          case "Z": {
+            const params = cmd.substring(1).split(",");
+            const type = params[0];
+            const address = parseInt(params[1], 16);
+            if (type === "0" || type === "1") {
+              this.breakpoints.add(address);
+              return (0, gdb_utils_1.gdbMessage)("OK");
+            }
+            return (0, gdb_utils_1.gdbMessage)("");
+          }
+          case "z": {
+            const params = cmd.substring(1).split(",");
+            const type = params[0];
+            const address = parseInt(params[1], 16);
+            if (type === "0" || type === "1") {
+              this.breakpoints.delete(address);
+              return (0, gdb_utils_1.gdbMessage)("OK");
+            }
+            return (0, gdb_utils_1.gdbMessage)("");
+          }
+          case "D":
+            this.stop();
+            return (0, gdb_utils_1.gdbMessage)("OK");
+        }
+        this.warn(`Unhandled GDB packet: ${cmd}`);
+        return (0, gdb_utils_1.gdbMessage)("");
+      }
+      addConnection(connection) {
+        super.addConnection(connection);
+        const setupBreak = (core, coreId) => {
+          core.onBreak = () => {
+            var _a;
+            this.stopped = true;
+            this.executing = false;
+            (_a = this.stopTarget) === null || _a === void 0 ? void 0 : _a.call(this);
+            core.PC -= core.breakRewind;
+            this.haltedCore = coreId;
+            this.notifyBreakpoint(coreId + 1);
+          };
+        };
+        setupBreak(this.rpchip.core[0], 0);
+        setupBreak(this.rpchip.core[1], 1);
+      }
+      handleMonitor(hexCmd) {
+        const cmd = Buffer.from((0, gdb_utils_1.decodeHexBuf)(hexCmd)).toString("ascii").trim();
+        const parts = cmd.split(/\s+/);
+        const sub = parts[0];
+        const monitorReply = (msg) => (0, gdb_utils_1.gdbMessage)("O" + (0, gdb_utils_1.encodeHexBuf)(new TextEncoder().encode(msg))) + (0, gdb_utils_1.gdbMessage)("OK");
+        if (sub === "pio") {
+          return this.dumpPio(parts[1] ? parseInt(parts[1]) : -1);
+        }
+        if (sub === "gpio") {
+          return this.dumpGpio();
+        }
+        if (sub === "help" || sub === "") {
+          return monitorReply("Available monitor commands:\n  pio [n]  - dump PIO state (all or instance n)\n  gpio     - dump GPIO pin state");
+        }
+        return monitorReply(`Unknown monitor command: ${cmd}
+Type "monitor help" for available commands`);
+      }
+      dumpPio(instance) {
+        const body = (0, pio_gpio_dump_1.formatPioDump)(this.rpchip, instance >= 0 ? instance : void 0) + "\n";
+        return (0, gdb_utils_1.gdbMessage)("O" + (0, gdb_utils_1.encodeHexBuf)(new TextEncoder().encode(body))) + (0, gdb_utils_1.gdbMessage)("OK");
+      }
+      dumpGpio() {
+        const body = (0, pio_gpio_dump_1.formatGpioDump)(this.rpchip) + "\n";
+        return (0, gdb_utils_1.gdbMessage)("O" + (0, gdb_utils_1.encodeHexBuf)(new TextEncoder().encode(body))) + (0, gdb_utils_1.gdbMessage)("OK");
+      }
+    };
+    exports2.ArmGDBServer = ArmGDBServer;
+  }
+});
+
 // dist/cjs/usb/interfaces.js
 var require_interfaces = __commonJS({
   "dist/cjs/usb/interfaces.js"(exports2) {
@@ -33111,7 +33821,19 @@ var require_cdc = __commonJS({
 
 // dist/cjs/index.js
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.SERIALIZATION_QUIRK_SINGLE_SESSION = exports.SERIALIZATION_QUIRK_PLATFORM_DEPENDENT = exports.SERIALIZATION_QUIRK_MUST_INITIALIZE = exports.SERIALIZATION_QUIRK_INCOMPLETE = exports.SERIALIZATION_QUIRK_FRONT_VARIABLE_SIZE = exports.SERIALIZATION_QUIRK_ENDIAN_DEPENDENT = exports.SERIALIZATION_QUIRK_CORE_VARIABLE_SIZE = exports.SAVE_STATE_OMIT_PSRAM = exports.SAVE_STATE_OMIT_FLASH = exports.SAVE_STATE_HEADER_WORDS = exports.SAVE_STATE_CHIP_RP2350 = exports.SAVE_STATE_CHIP_RP2040 = exports.SAVE_STATE_ARCH_RISCV = exports.SAVE_STATE_ARCH_ARM = exports.SaveStateStream = exports.readSaveStateHeader = exports.RPPPB2350 = exports.conditionPassed = exports.M33Registers = exports.NO_PENDING_FAULT = exports.Fault = exports.CortexM33Core = exports.ConsoleLogger = exports.setDeviceConfigurationPacket = exports.setDeviceAddressPacket = exports.getDescriptorPacket = exports.createSetupPacket = exports.SetupType = exports.SetupRequest = exports.SetupRecipient = exports.DescriptorType = exports.DataDirection = exports.USBCDC = exports.RP2350 = exports.RP2040 = exports.Cyw43 = exports.RPUSBController = exports.I2CMode = exports.I2CSpeed = exports.RPI2C = exports.BasePeripheral = exports.GPIOPinState = exports.GPIOPin = void 0;
+exports.SERIALIZATION_QUIRK_SINGLE_SESSION = exports.SERIALIZATION_QUIRK_PLATFORM_DEPENDENT = exports.SERIALIZATION_QUIRK_MUST_INITIALIZE = exports.SERIALIZATION_QUIRK_INCOMPLETE = exports.SERIALIZATION_QUIRK_FRONT_VARIABLE_SIZE = exports.SERIALIZATION_QUIRK_ENDIAN_DEPENDENT = exports.SERIALIZATION_QUIRK_CORE_VARIABLE_SIZE = exports.SAVE_STATE_OMIT_PSRAM = exports.SAVE_STATE_OMIT_FLASH = exports.SAVE_STATE_HEADER_WORDS = exports.SAVE_STATE_CHIP_RP2350 = exports.SAVE_STATE_CHIP_RP2040 = exports.SAVE_STATE_ARCH_RISCV = exports.SAVE_STATE_ARCH_ARM = exports.SaveStateStream = exports.readSaveStateHeader = exports.RPPPB2350 = exports.conditionPassed = exports.M33Registers = exports.NO_PENDING_FAULT = exports.Fault = exports.CortexM33Core = exports.ConsoleLogger = exports.setDeviceConfigurationPacket = exports.setDeviceAddressPacket = exports.getDescriptorPacket = exports.createSetupPacket = exports.SetupType = exports.SetupRequest = exports.SetupRecipient = exports.DescriptorType = exports.DataDirection = exports.USBCDC = exports.RP2350 = exports.RP2040 = exports.Cyw43 = exports.RPUSBController = exports.I2CMode = exports.I2CSpeed = exports.RPI2C = exports.BasePeripheral = exports.GPIOPinState = exports.GPIOPin = exports.ArmGDBServer = exports.GDBServer = exports.GDBConnection = void 0;
+var gdb_connection_1 = require_gdb_connection();
+Object.defineProperty(exports, "GDBConnection", { enumerable: true, get: function() {
+  return gdb_connection_1.GDBConnection;
+} });
+var gdb_server_1 = require_gdb_server();
+Object.defineProperty(exports, "GDBServer", { enumerable: true, get: function() {
+  return gdb_server_1.GDBServer;
+} });
+var arm_gdb_server_1 = require_arm_gdb_server();
+Object.defineProperty(exports, "ArmGDBServer", { enumerable: true, get: function() {
+  return arm_gdb_server_1.ArmGDBServer;
+} });
 var gpio_pin_1 = require_gpio_pin();
 Object.defineProperty(exports, "GPIOPin", { enumerable: true, get: function() {
   return gpio_pin_1.GPIOPin;

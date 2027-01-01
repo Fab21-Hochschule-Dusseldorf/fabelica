@@ -81,7 +81,7 @@ A C firmware needs no `program`: `"firmware": "ctrl.uf2"`, the `.uf2` the pico-s
 3. Set the diagram's **Interval** to a few PWM periods or more (20 kHz: 0.1 ms), so that a step's mean is a steady value.
 4. Run, in **Simulate** or **Real time**. The chip starts from power-on with the run; MicroPython takes some 20 ms to start the program, some 100 ms with modules beside it.
 
-What the chip says goes to the run's **Log**, line by line with the block's name: the program's `print`s, its errors with their traceback (naming the program's file), and a C firmware's `printf` over UART0 (`pico_enable_stdio_uart`; over USB it does not show yet). A `.mcu.json` that cannot be read, a pin that is none, a firmware for another chip: the run says so as it starts. The first 5000 lines are shown.
+What the chip says goes to the run's **Log**, line by line with the block's name: the program's `print`s, its errors with their traceback (naming the program's file), and a C firmware's `printf`, over USB (`pico_enable_stdio_usb`) as over UART0 (`pico_enable_stdio_uart`; over USB it does not show yet). A `.mcu.json` that cannot be read, a pin that is none, a firmware for another chip: the run says so as it starts. The first 5000 lines are shown.
 
 A firmware that waits for its timer between its cycles, as the program above does, runs many times faster than real time when unpaced and keeps real time in **Real time**. One that loops without waiting runs at about half real time.
 
@@ -150,7 +150,7 @@ The diagram's folder is the program's project: open it in VS Code and keep the d
 - **Errors.** A traceback in the log names the files as the folder has them; click `File "pid.py", line 5` and VS Code opens that line.
 - **A watchdog.** `machine.WDT` works as on the board: fed within its timeout it holds; not fed, the chip resets, its pins at their reset state (an output goes off). A program the block runs comes back to MicroPython's prompt after the reset, not started again; a board's `main.py` on its file system starts again.
 - **Completion.** The MicroPico extension (or Raspberry Pi's *Raspberry Pi Pico* extension, which brings it) completes `machine`, `time` and the rest: its command *MicroPico: Initialize MicroPico Project* sets up the folder.
-- **C.** The *Raspberry Pi Pico* extension builds the firmware, `build/ctrl.uf2` say: name that in `"firmware"`, and each build restarts the chip with it.
+- **C.** The *Raspberry Pi Pico* extension builds the firmware, `build/ctrl.uf2` say: name that in `"firmware"`, and each build restarts the chip with it. The example [PicoLedDimmerC](../examples/microcontrollers.md#picoleddimmerc) copies its `.uf2` and `.elf` beside its sources after each build (its `CMakeLists.txt`), so the block's `"firmware"` stays one path.
 
 The same program then goes onto the board unchanged, with MicroPico's *Upload project to Pico*.
 
@@ -219,6 +219,16 @@ By hand instead: the `.vsix` from the fork's [latest release](https://github.com
 
 The chip's reset (the debugger's restart, `machine.reset()`) is the chip's own: its flash kept, its USB serial enumerated anew on the same ports. No firmware update is offered for a board reached over the network. With a real Pico 2 on USB, the same extension finds the board itself: leave the two port settings out.
 
+## Debug a C firmware: GDB and Cortex-Debug
+
+A block whose firmware is a file of its own, a C build of the pico-sdk, serves a GDB server beside its USB serial, at the next port: the log says *GDB server on localhost:2218*. GDB reaches the running firmware there as over a debug probe: breakpoints, single steps, the call stack, registers and memory, both cores as two threads.
+
+- **VS Code**: the button **Set up VS Code for debugging** in the block's Properties installs VS Code's [Cortex-Debug](https://marketplace.visualstudio.com/items?itemName=marus25.cortex-debug) and writes a configuration into the folder's `.vscode/launch.json` that attaches it to the chip (`"request": "attach"`, `"servertype": "external"`, `"gdbTarget": "localhost:2218"`), the symbols from the ELF beside the `.uf2` (`dimmer_c/dimmer_c.elf`: the pico-sdk builds both). GDB is the *Raspberry Pi Pico* extension's where that is installed, else `arm-none-eabi-gdb` from the PATH. From the command line: `fabelica --mcu-vscode Pico.mcu.json`.
+- **Debug**: run the diagram in **Real time**, then F5 in VS Code. The chip stops as GDB connects, as on a probe; set breakpoints and continue. When the debug session ends, the chip runs on.
+- **By hand**: `arm-none-eabi-gdb dimmer_c/dimmer_c.elf`, then `target extended-remote localhost:2218`, `break main.c:40`, `continue`.
+- **While it stands**, at a breakpoint or stopped by GDB, the chip's clock stands too, as the RP2350's timer pauses while a core is halted: `time_us_64()` goes on after the pause from where it stopped. The model runs on, as a plant does: the outputs keep their levels, inputs change without the firmware reading them. Unpaced, the run would go on to its end while the chip stands: debug in Real time.
+- Each build restarts the chip, and GDB's connection with it: start the debug session again (F5).
+
 ## Network
 
 With `"board": "Pico 2 W"` and `"network": "nat"` (and the Pico 2 W's MicroPython, or a firmware of your own for it), the chip's WiFi is on a network of its own to this computer, as a virtual machine's is:
@@ -278,6 +288,7 @@ What to expect:
 ## Limits
 
 - Only the RP2350's Arm cores, and of the boards the Pico 2 and Pico 2 W.
+- GDB sees a core's general registers, its xPSR and its stack pointers and masks, not the FPU's registers; watchpoints are not there.
 - An emulator, not the board: a program's timing is close to the board's, not cycle-exact. It has no flash cache and no SysTick: an interrupt's latency hardly varies there, and `time.ticks_us()` is the clock to measure with.
 - A pin's pad, its pull, its output stage and the A2 stepping's erratum E9, at a `GPIOPin` on an input pin; an output pin's part takes its mean voltage only ([fabelica#28](https://github.com/Fab21-Hochschule-Dusseldorf/fabelica/issues/28)). A program's change of a pin's output stage reaches the circuit at the model's next step; a pull, at once ([Pull resistors](#pull-resistors)).
 - The first run needs the Internet, once, for Node.js (where the computer has none) and MicroPython ([What it needs](#what-it-needs)).

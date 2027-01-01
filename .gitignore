@@ -21,3 +21,6 @@ examples/*.vcd
 
 # the proof engine built on its own (cargo test in src-tauri/prove)
 src-tauri/prove/target
+
+# (a C example's ELF, copied beside its sources by its build: for the debugger, not the repository)
+examples/*/*.elf

@@ -4,7 +4,7 @@ The examples' pages (docs/examples/) link each example's file to download, `Tank
 examples/ (outside docs/, where the app takes it from), served as examples/TankWithPlc.mo; an APC file
 there (`ApcTank.apc`), a measured test (`LevelFlowRig-flow-steps.csv`) and a look (`InvertedPendulum.scad`) too.
 An example of a package and a folder of its own files besides (ZIPS: B1Station, its package B1 and its
-Resources/; LabRigFilling and its FMU block's LabRig.fmu) as one archive, examples/<name>.zip.
+Resources/; LabRigFilling and its FMU block's LabRig.fmu; PicoLedDimmerC and its C firmware's folder) as one archive, examples/<name>.zip.
 
 scripts/docs-video.py makes the videos in build/videos/ (not in git: 20 MB, and made again whenever a
 tutorial changes). A page shows one with `<video>` from `../videos/<name>.mp4`; after the build this
@@ -23,7 +23,7 @@ from mkdocs.exceptions import PluginError
 from mkdocs.structure.files import File
 
 # (an example with files of its own beside it: what goes into its archive, examples/<name>.zip)
-ZIPS = {"B1Station": ("B1Station.mo", "B1.mo", "Resources"), "LabRigFilling": ("LabRigFilling.mo", "LabRig.fmu"), "PicoBusSensors": ("PicoBusSensors.mo", "BusPico.mcu.json", "bus"), "PicoPendulumDisplay": ("PicoPendulumDisplay.mo", "PendulumPico.mcu.json", "pendulum"), "PicoGreenhouse": ("PicoGreenhouse.mo", "GreenhousePico.mcu.json", "greenhouse")}
+ZIPS = {"B1Station": ("B1Station.mo", "B1.mo", "Resources"), "LabRigFilling": ("LabRigFilling.mo", "LabRig.fmu"), "PicoBusSensors": ("PicoBusSensors.mo", "BusPico.mcu.json", "bus"), "PicoPendulumDisplay": ("PicoPendulumDisplay.mo", "PendulumPico.mcu.json", "pendulum"), "PicoGreenhouse": ("PicoGreenhouse.mo", "GreenhousePico.mcu.json", "greenhouse"), "PicoLedDimmerC": ("PicoLedDimmerC.mo", "DimmerCPico.mcu.json", "dimmer_c")}
 SHOWN = re.compile(r'src="(?:\.\./)*videos/([\w-]+)\.mp4"')
 state = {"command": "build", "wanted": set()}
 
@@ -44,7 +44,8 @@ def on_files(files, config, **_):
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
             for part in parts:
                 for f in sorted([ex / part] if (ex / part).is_file() else (ex / part).rglob("*")):
-                    if f.is_file():
+                    # (not a C firmware's ELF its build leaves beside its sources: its paths are the builder's)
+                    if f.is_file() and f.suffix != ".elf":
                         z.write(f, f"{name}/{f.relative_to(ex)}")
         files.append(File.generated(config, f"examples/{name}.zip", content=buf.getvalue()))
     return files

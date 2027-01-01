@@ -126,16 +126,24 @@ fn example_dir(app: tauri::AppHandle, name: String, dir: Option<String>) -> Resu
         // (an MCU block's program in a folder of its own, `dimmer/main.py`; it and its description
         // written once: the edits of one who works on them are kept, the example opened again; a
         // class of the example's, BatchAbort's superstate, the app's copy, as the example's diagram)
+        // (a C firmware's sources as a MicroPython program's: its main.c, its CMakeLists.txt)
         let to = dir.join(file);
-        if (file.ends_with(".py") || file.ends_with(".mcu.json")) && to.is_file() {
+        let own = [".py", ".mcu.json", ".c", ".h", "CMakeLists.txt"].iter().any(|x| file.ends_with(x));
+        if own && to.is_file() {
             continue;
         }
         std::fs::create_dir_all(to.parent().unwrap_or(&dir)).map_err(|e| e.to_string())?;
         std::fs::write(&to, text).map_err(|e| e.to_string())?;
     }
-    // (an FMU block's FMU: the app's copy, as the example's diagram)
+    // (an FMU block's FMU: the app's copy, as the example's diagram; a C firmware as its sources, once:
+    // one built anew from them is kept)
     for (_, file, bytes) in blobs {
-        std::fs::write(dir.join(file), bytes).map_err(|e| e.to_string())?;
+        let to = dir.join(file);
+        if file.ends_with(".uf2") && to.is_file() {
+            continue;
+        }
+        std::fs::create_dir_all(to.parent().unwrap_or(&dir)).map_err(|e| e.to_string())?;
+        std::fs::write(&to, bytes).map_err(|e| e.to_string())?;
     }
     Ok(Some(dir.to_string_lossy().into_owned()))
 }

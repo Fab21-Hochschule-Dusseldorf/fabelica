@@ -1995,6 +1995,76 @@ index f185a6e..4427816 100644
 +    expect(exec(0xfb62, 0x2211, { 1: rm, 2: rn })[2] >>> 0).toBe(want);
 +  });
 +});
+diff --git a/src/gdb/arm-gdb-server.ts b/src/gdb/arm-gdb-server.ts
+index e8037ad..4ef4819 100644
+--- a/src/gdb/arm-gdb-server.ts
++++ b/src/gdb/arm-gdb-server.ts
+@@ -25,6 +25,15 @@ import {
+ import { formatPioDump, formatGpioDump } from '../utils/pio-gpio-dump';
+ 
+ /* string value: armv6m-none-unknown-eabi */
++// A core's general registers (r0-r15) and xPSR (16): the RP2040's Cortex-M0 keeps them as
++// registers[] and xPSR, the RP2350's Cortex-M33 in regs (r, xpsr, and its special registers);
++// fabelica's MCU blocks debug the RP2350's Arm cores with this server.
++// eslint-disable-next-line @typescript-eslint/no-explicit-any
++const gpr = (core: any, i: number): number => (core.regs ? (i === 16 ? core.regs.xpsr : core.regs.r[i]) : i === 16 ? core.xPSR : core.registers[i]) >>> 0;
++// eslint-disable-next-line @typescript-eslint/no-explicit-any
++const m33Special = (core: any, index: number): string | null =>
++  core.regs ? ({ 0x11: 'msp', 0x12: 'psp', 0x13: 'primask', 0x14: 'basepri', 0x15: 'faultmask', 0x16: 'control' } as Record<number, string>)[index] ?? null : null;
++
+ const lldbTriple = '61726d76366d2d6e6f6e652d756e6b6e6f776e2d65616269';
+ 
+ const registers = [
+@@ -95,7 +104,10 @@ export class ArmGDBServer extends GDBServer {
+ 
+   protected readRegister(index: number): number {
+     const core = this.core;
+-    if (index >= 0 && index <= 15) return core.registers[index];
++    if (index >= 0 && index <= 16) return gpr(core, index);
++    const m33 = m33Special(core, index);
++    // eslint-disable-next-line @typescript-eslint/no-explicit-any
++    if (m33) return (core as any).regs[m33] >>> 0;
+     switch (index) {
+       case 0x10:
+         return core.xPSR;
+@@ -117,6 +129,18 @@ export class ArmGDBServer extends GDBServer {
+ 
+   protected writeRegister(index: number, value: number) {
+     const core = this.core;
++    // eslint-disable-next-line @typescript-eslint/no-explicit-any
++    const regs = (core as any).regs;
++    if (regs && index >= 0 && index <= 16) {
++      if (index === 16) regs.xpsr = value;
++      else regs.r[index] = value;
++      return;
++    }
++    const m33 = m33Special(core, index);
++    if (m33) {
++      regs[m33] = value;
++      return;
++    }
+     if (index >= 0 && index <= 15) {
+       core.registers[index] = value;
+       return;
+@@ -225,7 +249,7 @@ export class ArmGDBServer extends GDBServer {
+             this.haltedCore = stepTid - 1;
+             const regStatus = [];
+             for (let i = 0; i < 17; i++) {
+-              const val = i === 16 ? stepCore.xPSR : stepCore.registers[i];
++              const val = gpr(stepCore, i);
+               regStatus.push(`${encodeHexByte(i)}:${encodeHexUint32(val)}`);
+             }
+             return gdbMessage(`T05${regStatus.join(';')};thread:${stepTid};reason:trace;`);
+@@ -276,8 +300,7 @@ export class ArmGDBServer extends GDBServer {
+       case 'g': {
+         const buf = new Uint32Array(17);
+         const core = this.core;
+-        buf.set(core.registers);
+-        buf[16] = core.xPSR;
++        for (let i = 0; i < 17; i++) buf[i] = gpr(core, i);
+         return gdbMessage(encodeHexBuf(new Uint8Array(buf.buffer)));
+       }
+ 
 diff --git a/src/gpio-pin.ts b/src/gpio-pin.ts
 index 8b1a038..d716f21 100644
 --- a/src/gpio-pin.ts
@@ -2067,10 +2137,16 @@ index 8b1a038..d716f21 100644
    }
  }
 diff --git a/src/index.ts b/src/index.ts
-index 275a44f..01e0642 100644
+index 275a44f..fae49e1 100644
 --- a/src/index.ts
 +++ b/src/index.ts
-@@ -4,6 +4,7 @@ export { GPIOPin, GPIOPinState } from './gpio-pin';
+@@ -1,9 +1,11 @@
+-//TODO export { GDBConnection } from './gdb/gdb-connection';
+-//TODO export { GDBServer } from './gdb/gdb-server';
++export { GDBConnection } from './gdb/gdb-connection';
++export { GDBServer } from './gdb/gdb-server';
++export { ArmGDBServer } from './gdb/arm-gdb-server';
+ export { GPIOPin, GPIOPinState } from './gpio-pin';
  export { BasePeripheral, Peripheral } from './peripherals/peripheral';
  export { RPI2C, I2CSpeed, I2CMode } from './peripherals/i2c';
  export { RPUSBController } from './peripherals/usb';

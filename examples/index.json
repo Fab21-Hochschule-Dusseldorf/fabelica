@@ -100,6 +100,7 @@
   ]},
   {"theme": "Microcontrollers", "page": "microcontrollers.md", "examples": [
     {"name": "PicoLedDimmer", "title": "A LED dimmed by a knob, switched by a button"},
+    {"name": "PicoLedDimmerC", "title": "The LED dimmer in C: a pico-sdk firmware, printf over USB, a debugger"},
     {"name": "PicoHotWater", "title": "Hot water: two-point control by relay and PT1000"},
     {"name": "PicoLevelControl", "title": "Level control: PWM pump and pressure sensor"},
     {"name": "PicoRoomTemperature", "title": "Room temperature: a servo on the radiator's valve"},

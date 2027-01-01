@@ -1,0 +1,7 @@
+{
+  "board": "Pico 2",
+  "firmware": "dimmer_c/dimmer_c.uf2",
+  "network": "none",
+  "in": ["GP26", "GP14"],
+  "out": ["GP15"]
+}

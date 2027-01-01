@@ -835,6 +835,26 @@ pub(super) fn debugger_launch(text: Option<&str>, program: &str) -> Result<Strin
     serde_json::to_string_pretty(&v).map(|t| t + "\n").map_err(|e| e.to_string())
 }
 
+/// A workspace's `.vscode/launch.json` (`text`, None: none yet) with VS Code's Cortex-Debug attached to
+/// a C firmware's GDB server (fabelica#15: the chip's port + 1, `gdb_target`), the firmware's ELF
+/// `executable` for its symbols and `gdb` for the debugger: its first such configuration set so, or
+/// one added. Attach, not launch: the block has put the firmware on the chip, a launch would load it
+/// again. Comment lines dropped as for [`debugger_launch`].
+pub(super) fn gdb_launch(text: Option<&str>, executable: &str, gdb_target: &str, gdb: &str) -> Result<String, String> {
+    let plain = text.map(|t| t.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n"));
+    let mut v: serde_json::Value = match plain.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        Some(t) => serde_json::from_str(t).map_err(|e| format!("its launch.json is no plain JSON ({e})"))?,
+        None => serde_json::json!({ "version": "0.2.0", "configurations": [] }),
+    };
+    let list = v.get_mut("configurations").and_then(|c| c.as_array_mut()).ok_or("its launch.json has no list of configurations")?;
+    let ours = serde_json::json!({ "type": "cortex-debug", "request": "attach", "servertype": "external", "name": "fabelica: debug the block's C firmware", "gdbTarget": gdb_target, "executable": executable, "gdbPath": gdb, "cwd": "${workspaceFolder}" });
+    match list.iter_mut().find(|c| c["type"] == "cortex-debug" && c["request"] == "attach" && c["servertype"] == "external") {
+        Some(c) => ["gdbTarget", "executable", "gdbPath"].iter().for_each(|k| c[*k] = ours[*k].clone()),
+        None => list.push(ours),
+    }
+    serde_json::to_string_pretty(&v).map(|t| t + "\n").map_err(|e| e.to_string())
+}
+
 /// VS Code made ready to debug the program of the block `.mcu.json` `path` names, its firmware the
 /// MicroPython debugger: the debugger's extension ([`DEBUGGER_VSIX`], downloaded) and MicroPico (its
 /// hints and completion) installed, the two ports in the folder's `.vscode/settings.json`. What was
@@ -842,8 +862,11 @@ pub(super) fn debugger_launch(text: Option<&str>, program: &str) -> Result<Strin
 pub fn setup_vscode(path: &std::path::Path) -> Result<String, String> {
     let b = read_mcu(path).ok_or_else(|| format!("{}: no MCU block", path.display()))?;
     let m = b.mcu.ok_or("no MCU block")?;
+    if !m.debugger && m.firmware.is_none() {
+        return Err(format!("{}: its firmware is MicroPython without the debugger: choose \"MicroPython debugger\", or a C firmware of your own", b.class));
+    }
     if !m.debugger {
-        return Err(format!("{}: its firmware is not \"MicroPython debugger\"", b.class));
+        return setup_vscode_c(&m);
     }
     let port = m.port.unwrap_or(2217);
     let mut done = vec![];
@@ -892,6 +915,49 @@ pub fn setup_vscode(path: &std::path::Path) -> Result<String, String> {
         Err(e) => done.push(format!(".vscode/launch.json not changed, {e}: set its MicroPython configuration's \"program\" to \"{program}\"")),
     }
     done.push(format!("in VS Code, open this folder itself, {} (not one above it: the settings are its), run MicroPico: Initialize MicroPico project once (its hints); then run the diagram in Real time, set a breakpoint, F5", m.dir.display()));
+    Ok(done.join("\n"))
+}
+
+/// [`setup_vscode`] for a C firmware (fabelica#15): VS Code's Cortex-Debug installed, and in the block's
+/// folder a launch.json that attaches it to the block's GDB server, the ELF beside the `.uf2` (as the
+/// pico-sdk builds them) for its symbols.
+fn setup_vscode_c(m: &McuSpec) -> Result<String, String> {
+    let port = m.port.unwrap_or(2217) + 1;
+    let code = vscode_cli().ok_or("VS Code's command `code` was not found: install VS Code (on macOS in Applications), or put `code` on the PATH (its command Shell Command: Install 'code' command in PATH)")?;
+    let run = |args: &[&str]| -> Result<String, String> {
+        let o = crate::git::command(&code.to_string_lossy()).args(args).output().map_err(|e| format!("{}: {e}", code.display()))?;
+        let text = String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr);
+        if o.status.success() { Ok(text) } else { Err(text.trim().to_string()) }
+    };
+    let installed = run(&["--list-extensions"]).unwrap_or_default().to_lowercase();
+    let mut done = vec![];
+    if installed.lines().any(|l| l.trim() == "marus25.cortex-debug") {
+        done.push("Cortex-Debug there already".to_string());
+    } else {
+        run(&["--install-extension", "marus25.cortex-debug"]).map_err(|e| format!("Cortex-Debug was not installed: {e}"))?;
+        done.push("Cortex-Debug installed in VS Code".into());
+    }
+    // (the Raspberry Pi Pico extension's own GDB, where it is there; else arm-none-eabi-gdb from the PATH)
+    let pico = installed.lines().any(|l| l.trim() == "raspberry-pi.raspberry-pi-pico");
+    let gdb = if pico { "${command:raspberry-pi-pico.getGDBPath}" } else { "arm-none-eabi-gdb" };
+    let firmware = m.firmware.as_ref().ok_or("no firmware")?;
+    let elf = firmware.with_extension("elf");
+    let executable = elf.strip_prefix(&m.dir).map_or_else(|_| elf.to_string_lossy().into_owned(), |r| format!("${{workspaceFolder}}/{}", r.to_string_lossy().replace('\\', "/")));
+    let launch = m.dir.join(".vscode").join("launch.json");
+    match gdb_launch(std::fs::read_to_string(&launch).ok().as_deref(), &executable, &format!("localhost:{port}"), gdb) {
+        Ok(text) => {
+            std::fs::create_dir_all(m.dir.join(".vscode")).and_then(|_| std::fs::write(&launch, text)).map_err(|e| format!("{}: {e}", launch.display()))?;
+            done.push(format!(".vscode/launch.json: F5 attaches to the chip's GDB server at localhost:{port}, the symbols from {executable}"));
+        }
+        Err(e) => done.push(format!(".vscode/launch.json not changed, {e}: add a cortex-debug configuration, request attach, servertype external, gdbTarget localhost:{port}")),
+    }
+    if !elf.exists() {
+        done.push(format!("{} is not there yet: build the firmware (its ELF comes beside its .uf2)", elf.display()));
+    }
+    if !pico {
+        done.push("the Raspberry Pi Pico extension is not installed: it builds the firmware and brings its GDB; without it arm-none-eabi-gdb has to be on the PATH".into());
+    }
+    done.push(format!("in VS Code, open this folder itself, {}; run the diagram in Real time, then F5: the chip stops, set breakpoints and continue", m.dir.display()));
     Ok(done.join("\n"))
 }
 
@@ -1052,6 +1118,8 @@ impl McuStepper {
             // (served where it is a board or names its port, its class's first chip only: a program's
             // chip no other program on this computer reaches unasked; `-` none, empty 2217 or the next free)
             .env("FABELICA_MCU_PORT", if !keep || !m.serves() { "-".to_string() } else { m.port.map_or(String::new(), |p| p.to_string()) })
+            // (a firmware of one's own, a C build: a GDB server beside its USB serial, at the next port, fabelica#15)
+            .env("FABELICA_MCU_GDB", if m.firmware.is_some() && !m.debugger { "1" } else { "" })
             .env("FABELICA_MCU_STEPPING", &m.stepping)
             .env("FABELICA_MCU_VCD", if m.vcd { m.dir.join(format!("{inst}.vcd")).into_os_string() } else { Default::default() })
             .env("FABELICA_MCU_AVOID", avoid.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(","))
@@ -1230,5 +1298,124 @@ pub(super) fn read_lines(from: impl std::io::Read, to: &Mutex<Vec<String>>) {
     }
     if !line.is_empty() {
         say(&mut line);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    /// A packet of GDB's remote protocol sent, and the reply read (the acks before it passed over)
+    fn ask(s: &mut std::net::TcpStream, cmd: &str) -> String {
+        let sum = cmd.bytes().fold(0u8, |a, b| a.wrapping_add(b));
+        s.write_all(format!("${cmd}#{sum:02x}").as_bytes()).unwrap();
+        reply(s).unwrap()
+    }
+
+    /// The next packet GDB's server sends, acked; None if none came before the socket's read timeout
+    fn reply(s: &mut std::net::TcpStream) -> Option<String> {
+        let mut b = [0u8; 1];
+        loop {
+            s.read_exact(&mut b).ok()?;
+            if b[0] == b'$' {
+                break;
+            }
+        }
+        let mut body = vec![];
+        loop {
+            s.read_exact(&mut b).unwrap();
+            if b[0] == b'#' {
+                break;
+            }
+            body.push(b[0]);
+        }
+        let mut sum = [0u8; 2];
+        s.read_exact(&mut sum).unwrap();
+        s.write_all(b"+").unwrap();
+        Some(String::from_utf8(body).unwrap())
+    }
+
+    /// A 32-bit word of the chip's memory, read over GDB (little-endian hex)
+    fn word(s: &mut std::net::TcpStream, at: u32) -> u32 {
+        let hex = ask(s, &format!("m{at:x},4"));
+        u32::from_le_bytes(std::array::from_fn(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()))
+    }
+
+    #[test]
+    fn cortex_debug_is_attached_to_the_chip_s_gdb_server() {
+        let l = |t: Option<&str>| serde_json::from_str::<serde_json::Value>(&gdb_launch(t, "${workspaceFolder}/dimmer_c/dimmer_c.elf", "localhost:2218", "arm-none-eabi-gdb").unwrap()).unwrap();
+        let fresh = l(None);
+        let c = &fresh["configurations"][0];
+        assert_eq!((c["type"].as_str(), c["request"].as_str(), c["servertype"].as_str(), c["gdbTarget"].as_str()), (Some("cortex-debug"), Some("attach"), Some("external"), Some("localhost:2218")));
+        // (one of the user's own kept beside it, ours set anew, comment lines dropped)
+        let theirs = "{\n  // mine\n  \"version\": \"0.2.0\",\n  \"configurations\": [\n    {\"type\": \"python\", \"request\": \"launch\", \"name\": \"Py\"},\n    {\"type\": \"cortex-debug\", \"request\": \"attach\", \"servertype\": \"external\", \"name\": \"Mine\", \"gdbTarget\": \"localhost:9\", \"showDevDebugOutput\": \"raw\"}\n  ]\n}";
+        let kept = l(Some(theirs));
+        let c = &kept["configurations"][1];
+        assert_eq!((kept["configurations"].as_array().unwrap().len(), c["name"].as_str(), c["gdbTarget"].as_str(), c["showDevDebugOutput"].as_str()), (2, Some("Mine"), Some("localhost:2218"), Some("raw")));
+        assert!(gdb_launch(Some("{ /* mine */ }"), "x", "y", "z").unwrap_err().contains("no plain JSON"));
+    }
+
+    /// The example PicoLedDimmerC's C firmware debugged over GDB (fabelica#15): the chip stops when GDB
+    /// connects, its clock stands while the model runs on, and a breakpoint at the timer's interrupt
+    /// handler (the pico-sdk's RAM vector table at 0x20000000: its alarm 3, sleep_ms's) stops it there
+    /// within a sleep. Needs node (downloaded once); without it it is skipped.
+    #[test]
+    fn a_c_firmware_is_debugged_over_gdb() {
+        let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples");
+        let mut m = read_mcu(&examples.join("DimmerCPico.mcu.json")).and_then(|b| b.mcu).unwrap();
+        let Ok(node) = node(&|| ()) else {
+            eprintln!("a_c_firmware_is_debugged_over_gdb: skipped (no node)");
+            return;
+        };
+        let port = 41000 + (std::process::id() % 2000) as u16 * 2;
+        m.port = Some(port);
+        m.flash = std::env::temp_dir().join(format!("fabelica-gdb-{}.flash", std::process::id()));
+        let fw = m.firmware.clone().unwrap();
+        let mut chip = McuStepper::start("pico", &m, &fw, &node, 1, 0.0, true, &[]).unwrap();
+        let ms = 1_000_000u64;
+        let ins = [1.65, 3.3]; // (the knob at half, the button released)
+        for k in 1..=100 {
+            chip.step(k * ms, &ins).unwrap();
+        }
+        assert!(chip.said().iter().any(|l| l.contains(&format!("GDB server on localhost:{}", port + 1))));
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port + 1)).unwrap();
+        s.set_read_timeout(Some(std::time::Duration::from_secs(10))).unwrap();
+        assert!(ask(&mut s, "?").starts_with("T05"));
+        // (its timer, TIMER0's TIMERAWL: what the chip's time is)
+        let t0 = word(&mut s, 0x400b_0028);
+        for k in 101..=200 {
+            chip.step(k * ms, &ins).unwrap();
+        }
+        assert_eq!(word(&mut s, 0x400b_0028), t0, "the chip's clock ran on while it stood");
+        let handler = word(&mut s, 0x2000_004c) & !1;
+        assert!((0x1000_0000..0x1040_0000).contains(&handler), "{handler:#x}");
+        assert_eq!(ask(&mut s, &format!("Z0,{handler:x},2")), "OK");
+        s.write_all(b"$c#63").unwrap();
+        s.set_read_timeout(Some(std::time::Duration::from_millis(20))).unwrap();
+        let mut stopped = None;
+        for k in 201..=300 {
+            chip.step(k * ms, &ins).unwrap();
+            if let Some(r) = reply(&mut s).filter(|r| r.starts_with("T05")) {
+                stopped = Some(k);
+                break;
+            }
+        }
+        // (stopped within a sleep of 20 ms, at the handler; the chip's time run on by no more than the model's)
+        let k = stopped.expect("the breakpoint was not hit");
+        assert!(k <= 230, "{k}");
+        s.set_read_timeout(Some(std::time::Duration::from_secs(10))).unwrap();
+        let pc = u32::from_str_radix(&ask(&mut s, "p0f"), 16).map(u32::swap_bytes).unwrap();
+        assert_eq!(pc, handler);
+        let t1 = word(&mut s, 0x400b_0028);
+        assert!(t1 > t0 && t1 - t0 <= (k - 200) as u32 * 1000, "{t0} {t1}");
+        assert_eq!(ask(&mut s, &format!("z0,{handler:x},2")), "OK");
+        assert_eq!(ask(&mut s, "D"), "OK");
+        drop(s);
+        for k in 301..=320 {
+            chip.step(k * ms, &ins).unwrap();
+        }
+        chip.finish();
+        std::fs::remove_file(&m.flash).ok();
     }
 }
