@@ -207,6 +207,7 @@ if (args[5] === 'nat') {
   // MicroPython's interrupt handler, clearing the socket's interrupts, took that SEND_OK away)
   vnet = new VNet((frame) => (W5500 ? later(50_000, () => w5500In(w5500, frame)) : mcu.cyw43.receiveFrame(frame)), { now: () => mcu.clock.nanos / 1e6 });
   if (!W5500) mcu.cyw43.network = vnet;
+  else ((open) => (vnet.tcpOpen = (sock, to) => w5500Accept(w5500, sock, to, open)))(vnet.tcpOpen.bind(vnet));
   // (ports of this computer's forwarded to the chip's, FABELICA_MCU_FORWARD "address:port:chip's
   // port,…", fabelica#17: a browser or a PLC reaches a server the chip runs)
   for (const f of (process.env.FABELICA_MCU_FORWARD || '').split(',').filter(Boolean)) {
@@ -804,12 +805,16 @@ const wsLatch = (d) => {
 // (low while one of its sockets has one unmasked), its reset at GP20. Its registers and its sockets'
 // buffers as its datasheet has them, the cable plugged in (100 Mbit/s, full duplex). Socket 0 in
 // MACRAW mode, as MicroPython's driver has it (lwIP on the chip), sends and takes Ethernet frames as
-// they are: on this bridge's user-mode network. The W5500's own TCP/IP (a socket in TCP or UDP
-// mode) opens, but sends nothing.
+// they are: on this bridge's user-mode network. Its own TCP/IP (a socket in TCP or UDP mode, as
+// WIZnet's ioLibrary uses it, in C or in a MicroPython without lwIP) on sockets of this computer's,
+// with the network "nat" only: a CONNECT a connection from here, a LISTEN reached by a forwarded port,
+// UDP on a UDP socket; 10.0.2.2 this computer (localhost). No DHCP or DNS through them: the chip's
+// address as its program sets it.
 const w16 = (r, a) => (r[a] << 8) | r[a + 1];
 const s16 = (r, a, v) => ((r[a] = (v >> 8) & 0xff), (r[a + 1] = v & 0xff));
 const w5500Size = (kb) => ([1, 2, 4, 8, 16].includes(kb) ? kb << 10 : 0);
 const w5500Reset = (d) => {
+  (d.s.sn || []).forEach(w5500Drop);
   // (RTR 200 ms, RCR 8, PTIMER, PMRU; PHYCFGR: link up, 100 Mbit/s, full duplex; VERSIONR 4)
   const c = new Uint8Array(0x40);
   c.set([0x07, 0xd0, 0x08, 0x28], 0x19);
@@ -824,7 +829,7 @@ const w5500Reset = (d) => {
     r[0x1e] = r[0x1f] = 2;
     r[0x2c] = 0xff;
     r[0x2d] = 0x40;
-    return { r, tx: new Uint8Array(0x4000), rx: new Uint8Array(0x4000) };
+    return { r, tx: new Uint8Array(0x4000), rx: new Uint8Array(0x4000), conn: null, udp: null, pend: [] };
   });
   Object.assign(d.s, { c, sn });
   w5500Int(d);
@@ -873,22 +878,112 @@ const w5500Write = (d, bsb, a, b) => {
 const w5500Command = (d, k, n, cmd) => {
   const r = k.r;
   if (cmd === 0x01) {
-    // OPEN: socket 0 in MACRAW, a TCP socket INIT, a UDP one UDP; its pointers from 0
+    // OPEN: socket 0 in MACRAW, a TCP socket INIT, a UDP one UDP (on a UDP socket of this computer's,
+    // its port the next free one, as behind a NAT); its pointers from 0
     const mode = r[0] & 0x0f;
+    w5500Drop(k);
     r[3] = mode === 0x04 && n === 0 ? 0x42 : mode === 0x01 ? 0x13 : mode === 0x02 ? 0x22 : 0;
     r.fill(0, 0x22, 0x2c);
-  } else if (cmd === 0x10) r[3] = 0;
-  else if ((cmd === 0x20 || cmd === 0x21) && r[3]) {
-    // SEND: from TX_RD to TX_WR, in MACRAW one frame, onto the network
+    if (r[3] === 0x22 && vnet) {
+      k.udp = require('dgram').createSocket('udp4');
+      k.udp.on('error', () => {});
+      k.udp.on('message', (m, from) => {
+        const ip = from.address === '127.0.0.1' ? [10, 0, 2, 2] : from.address.split('.').map(Number);
+        w5500Put(d, k, Buffer.concat([Buffer.from([...ip, from.port >> 8, from.port & 0xff, m.length >> 8, m.length & 0xff]), m]), true);
+      });
+      k.udp.bind(0);
+    }
+  } else if (cmd === 0x02 && r[3] === 0x13) r[3] = 0x14; // LISTEN: a forwarded port's client is handed to it
+  else if (cmd === 0x04 && r[3] === 0x13) {
+    // CONNECT: from this computer to its DIPR and DPORT (10.0.2.2: localhost); none without the network
+    if (!vnet) return void ((r[2] |= 0x08), (r[3] = 0), w5500Int(d));
+    const c = require('net').connect({ host: w5500Host(r, 0x0c), port: w16(r, 0x10), allowHalfOpen: true });
+    w5500Take(d, k, c);
+    c.on('connect', () => k.conn === c && ((r[3] = 0x17), (r[2] |= 0x01), w5500Int(d)));
+  } else if (cmd === 0x08 || cmd === 0x10) {
+    // DISCON (its FIN sent, the socket closed) and CLOSE
+    if (cmd === 0x08 && r[3]) r[2] |= 0x02;
+    w5500Drop(k);
+    r[3] = 0;
+  } else if ((cmd === 0x20 || cmd === 0x21) && r[3]) {
+    // SEND: from TX_RD to TX_WR: in MACRAW one frame onto the network, in TCP to its connection, in UDP a
+    // datagram to its DIPR and DPORT
     const size = w5500Size(r[0x1f]), from = w16(r, 0x22), to = w16(r, 0x24), len = (to - from) & 0xffff;
-    if (size && len <= size && r[3] === 0x42 && vnet) {
+    if (size && len <= size) {
       const f = Buffer.alloc(len);
       for (let i = 0; i < len; i++) f[i] = k.tx[(from + i) & (size - 1)];
-      vnet.onFrame(f);
+      if (r[3] === 0x42 && vnet) vnet.onFrame(f);
+      else if (k.conn && (r[3] === 0x17 || r[3] === 0x1c)) k.conn.write(f);
+      else if (k.udp && r[3] === 0x22) k.udp.send(f, w16(r, 0x10), w5500Host(r, 0x0c));
     }
     s16(r, 0x22, to);
     r[2] |= 0x10;
-  } else if (cmd === 0x40 && w16(r, 0x2a) !== w16(r, 0x28)) r[2] |= 0x04; // RECV, frames left: RECV again
+  } else if (cmd === 0x40) {
+    // RECV: what waited for room now in; data left, RECV again
+    w5500Drain(d, k);
+    if (w16(r, 0x2a) !== w16(r, 0x28)) r[2] |= 0x04;
+  }
+};
+// (the address at a socket's register a: 10.0.2.2 this computer's localhost)
+const w5500Host = (r, a) => ((ip) => (ip === '10.0.2.2' ? '127.0.0.1' : ip))([...r.subarray(a, a + 4)].join('.'));
+// (its connection and UDP socket ended)
+const w5500Drop = (k) => {
+  if (k.conn) k.conn.destroy();
+  if (k.udp) k.udp.close();
+  (k.conn = null), (k.udp = null), (k.pend = []);
+};
+// (bytes into a socket's RX buffer: a datagram whole or not at all (dropped, as the chip drops it);
+// TCP's as far as there is room, the rest kept, the connection paused, until a RECV makes room)
+const w5500Room = (k) => ((size) => (size ? size - ((w16(k.r, 0x2a) - w16(k.r, 0x28)) & 0xffff) : 0))(w5500Size(k.r[0x1e]));
+const w5500Fill = (d, k, b) => {
+  const r = k.r, size = w5500Size(r[0x1e]), wr = w16(r, 0x2a);
+  for (let i = 0; i < b.length; i++) k.rx[(wr + i) & (size - 1)] = b[i];
+  s16(r, 0x2a, wr + b.length);
+  r[2] |= 0x04;
+  w5500Int(d);
+};
+const w5500Put = (d, k, b, whole) => {
+  if (whole) return void (b.length <= w5500Room(k) && w5500Fill(d, k, b));
+  k.pend.push(b);
+  w5500Drain(d, k);
+};
+const w5500Drain = (d, k) => {
+  while (k.pend.length) {
+    const b = k.pend[0], n = Math.min(w5500Room(k), b.length);
+    if (n) w5500Fill(d, k, b.subarray(0, n));
+    if (n < b.length) return void ((k.pend[0] = b.subarray(n)), k.conn?.pause());
+    k.pend.shift();
+  }
+  k.conn?.resume();
+};
+// (a TCP connection as a socket's: what comes in to its RX buffer, its end CLOSE_WAIT, a failure or a
+// reset a timeout before it was made, else its socket CLOSED)
+const w5500Take = (d, k, c) => {
+  const r = k.r;
+  k.conn = c;
+  c.on('data', (b) => k.conn === c && w5500Put(d, k, b, false));
+  c.on('end', () => k.conn === c && r[3] === 0x17 && ((r[3] = 0x1c), (r[2] |= 0x02), w5500Int(d)));
+  c.on('error', () => {});
+  c.on('close', () => {
+    if (k.conn !== c) return;
+    r[2] |= r[3] === 0x13 ? 0x08 : 0x02;
+    (r[3] = 0), (k.conn = null);
+    w5500Int(d);
+  });
+};
+// A forwarded port's client to the socket listening on the chip's port `to` (TCP, LISTEN): the socket's
+// connection, from 10.0.2.2; none listening yet, a moment waited for one (MicroPython listens anew after
+// each accept). With socket 0 in MACRAW (lwIP on the chip) the user-mode network's, as with the WiFi.
+const w5500Accept = (d, sock, to, open, tries = 0) => {
+  if (d.s.sn[0].r[3] === 0x42) return open(sock, to);
+  const k = d.s.sn.find((k) => k.r[3] === 0x14 && w16(k.r, 0x04) === to);
+  if (!k) return void (tries < 250 && !sock.destroyed ? setTimeout(() => w5500Accept(d, sock, to, open, tries + 1), 20) : sock.destroy());
+  k.r.set([10, 0, 2, 2], 0x0c);
+  s16(k.r, 0x10, sock.remotePort || 0);
+  w5500Take(d, k, sock);
+  (k.r[3] = 0x17), (k.r[2] |= 0x01);
+  sock.resume();
+  w5500Int(d);
 };
 // A frame from the network to socket 0 in MACRAW: its own MAC's, a broadcast, a multicast as its mode
 // lets them through (MFEN, BCASTB, MMB, MIP6B), its length (2 bytes, themselves counted) before it in

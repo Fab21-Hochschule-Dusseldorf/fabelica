@@ -1533,6 +1533,68 @@ mod tests {
         std::fs::remove_dir_all(dir).ok();
     }
 
+    /// A W5500-EVB-Pico2's own TCP/IP (fabelica#26), as WIZnet's ioLibrary uses it (a MicroPython built
+    /// without lwIP, its sockets the W5500's): a TCP connection to this computer (10.0.2.2), a UDP datagram
+    /// there and its answer back, and a TCP server on the chip reached through a forwarded port. Needs
+    /// FABELICA_MPY_W5500_SOCK_FIRMWARE (such a build); without it it is skipped.
+    #[test]
+    fn a_w5500_s_own_sockets_reach_this_computer() {
+        let Some(fw) = std::env::var_os("FABELICA_MPY_W5500_SOCK_FIRMWARE") else {
+            eprintln!("a_w5500_s_own_sockets_reach_this_computer: skipped (FABELICA_MPY_W5500_SOCK_FIRMWARE)");
+            return;
+        };
+        let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let (tp, up) = (tcp.local_addr().unwrap().port(), udp.local_addr().unwrap().port());
+        std::thread::spawn(move || {
+            let (mut c, _) = tcp.accept().unwrap();
+            let mut b = [0u8; 64];
+            let n = c.read(&mut b).unwrap();
+            c.write_all(&[b"pong:", &b[..n]].concat()).unwrap();
+        });
+        std::thread::spawn(move || {
+            let mut b = [0u8; 64];
+            let (n, from) = udp.recv_from(&mut b).unwrap();
+            udp.send_to(&[b"echo:", &b[..n]].concat(), from).unwrap();
+        });
+        let dir = std::env::temp_dir().join(format!("fabelica-w5500-sock-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.py"), format!("import network, socket\nnic = network.WIZNET5K()\nnic.active(True)\nnic.ifconfig(('10.0.2.15', '255.255.255.0', '10.0.2.2', '10.0.2.3'))\ns = socket.socket()\ns.connect(('10.0.2.2', {tp}))\ns.send(b'ping')\nprint('tcp', s.recv(64))\ns.close()\nu = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\nu.sendto(b'udp', ('10.0.2.2', {up}))\nprint('udp', u.recvfrom(64))\nu.close()\nsrv = socket.socket()\nsrv.bind(('0.0.0.0', 80))\nsrv.listen(1)\nwhile True:\n    c, a = srv.accept()\n    c.recv(512)\n    c.send(b'HTTP/1.0 200 OK\\r\\n\\r\\nW5500 sockets')\n    c.close()\n")).unwrap();
+        let port = 46000 + (std::process::id() % 2000) as u16;
+        std::fs::write(dir.join("Eth.mcu.json"), serde_json::json!({"board": "W5500-EVB-Pico2", "firmware": fw.to_string_lossy(), "program": "main.py", "network": "nat", "forward": [format!("{port}:80")]}).to_string()).unwrap();
+        let m = read_mcu(&dir.join("Eth.mcu.json")).and_then(|b| b.mcu).unwrap();
+        assert_eq!(m.error, None);
+        let node = node(&|| ()).unwrap();
+        let mut chip = McuStepper::start("eth", &m, std::path::Path::new(&fw), &node, 1, 0.0, true, &[]).unwrap();
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        let get = std::thread::spawn(move || -> Option<String> {
+            while std::time::Instant::now() < end {
+                if let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", port)) {
+                    s.set_read_timeout(Some(std::time::Duration::from_secs(5))).ok()?;
+                    s.write_all(b"GET / HTTP/1.0\r\n\r\n").ok()?;
+                    let mut page = String::new();
+                    if s.read_to_string(&mut page).is_ok() && !page.is_empty() {
+                        return Some(page);
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            None
+        });
+        let mut k = 0u64;
+        while !get.is_finished() && k < 60_000 {
+            k += 10;
+            chip.step(k * 1_000_000, &[]).unwrap();
+        }
+        let said = chip.said();
+        let page = get.join().unwrap();
+        assert!(page.as_deref().is_some_and(|p| p.ends_with("W5500 sockets")), "{page:?} {said:?}");
+        assert!(said.iter().any(|l| l == "tcp b'pong:ping'") && said.iter().any(|l| l == &format!("udp (b'echo:udp', ('10.0.2.2', {up}))")), "{said:?}");
+        chip.finish();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
     /// The example PicoLedDimmerC's C firmware debugged over GDB (fabelica#15): the chip stops when GDB
     /// connects, its clock stands while the model runs on, and a breakpoint at the timer's interrupt
     /// handler (the pico-sdk's RAM vector table at 0x20000000: its alarm 3, sleep_ms's) stops it there

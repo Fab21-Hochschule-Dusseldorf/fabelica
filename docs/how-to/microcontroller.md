@@ -277,7 +277,7 @@ while not nic.isconnected():
 print(nic.ifconfig()[0])  # 10.0.2.15
 ```
 
-Sockets, forwarded ports and `10.0.2.2` work as with the Pico 2 W's WiFi. The W5500's own TCP/IP, its sockets in TCP or UDP mode as WIZnet's C library uses them, is not emulated: such a socket opens, but sends nothing.
+Sockets, forwarded ports and `10.0.2.2` work as with the Pico 2 W's WiFi. The W5500's own TCP/IP works too, its sockets in TCP or UDP mode as WIZnet's ioLibrary uses them (a C firmware, or a MicroPython built without lwIP): a CONNECT becomes a connection from this computer, a socket listening on the chip's port takes a forwarded port's client, UDP goes through a UDP socket of this computer's; `10.0.2.2` is this computer there as well. DHCP and DNS do not go through these sockets: such a program sets the chip's address itself (`10.0.2.15`, gateway `10.0.2.2`).
 
 MicroPython has no build for this board, only for the first W5500-EVB-Pico (RP2040). A build for it: in MicroPython's source (1.29), copy `ports/rp2/boards/W5500_EVB_PICO` to `W5500_EVB_PICO2`, and in its `mpconfigboard.cmake` set `PICO_BOARD` to `pico2`, add `set(PICO_PLATFORM "rp2350")` and raise `MICROPY_HW_FLASH_STORAGE_BYTES` to `3145728`; then `make -C mpy-cross`, `make -C ports/rp2 BOARD=W5500_EVB_PICO2 submodules` and `make -C ports/rp2 BOARD=W5500_EVB_PICO2` (the Arm GCC and CMake needed; with GCC 15, set `CFLAGS=-Wno-error=array-bounds` for the last, as mbedtls stops on a false warning there). Name `ports/rp2/build-W5500_EVB_PICO2/firmware.uf2` as the block's `firmware`.
 
